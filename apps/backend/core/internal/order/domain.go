@@ -275,6 +275,8 @@ type Repository interface {
 	SetPaymentReference(ctx context.Context, id uuid.UUID, paymentReference string) (Order, error)
 	// The payment-sync sweep's worklist - unpaid gateway orders holding a provider reference, bounded so ancient ones stop polling
 	ListOrdersAwaitingPaymentSync(ctx context.Context, notBefore, olderThan time.Time, maxRows int32) ([]Order, error)
+	// The unpaid-order sweep's worklist - one channel's unpaid, unshipped orders placed before the cutoff, oldest first
+	ListStaleUnpaidOrders(ctx context.Context, channelID uuid.UUID, placedBefore time.Time, maxRows int32) ([]Order, error)
 
 	// The payment ledger - a durable record of every authorize, capture, refund and void - It's the source of truth for amounts, and payment_status derives from the succeeded sums
 	InsertPaymentTransaction(ctx context.Context, t PaymentTransaction) (PaymentTransaction, error)
