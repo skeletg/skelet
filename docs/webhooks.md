@@ -46,6 +46,11 @@ There's a worked example, in three languages, under *Verifying the signature* in
 Custom headers you set ride along, but they can never shadow the dispatcher's own; reserved
 names (`Content-Type`, `X-Webhook-*`) are rejected when you save the webhook.
 
+Their values are stored sealed and never shown again, and they belong to the address they
+were entered for. Pointing a webhook at another host - a different scheme, name or port -
+is refused with `WEBHOOK_HEADERS_NEED_REENTRY` until each header's value is entered again or
+the headers are removed; a new path on the same host keeps them.
+
 ## Answering a sync webhook
 
 Return **2xx** and the operation proceeds. Return anything else and what happens depends on

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -90,6 +91,15 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Webhook, error
 	}
 	if err := validateDeliverySettings(policy, timeout, input.CustomHeaders); err != nil {
 		return Webhook{}, err
+	}
+	if input.TargetURL != nil {
+		current, err := s.repo.GetByID(ctx, input.ID)
+		if err != nil {
+			return Webhook{}, err
+		}
+		if err := headersFollowTheTarget(current, input); err != nil {
+			return Webhook{}, err
+		}
 	}
 	if input.EventTypes != nil {
 		// Kind is immutable - validate new event types against the webhook's
@@ -219,6 +229,46 @@ func MaskHeaders(h map[string]string) map[string]string {
 		out[k] = MaskedHeaderValue
 	}
 	return out
+}
+
+// Custom headers are usually credentials for the receiver - an Authorization token, an API key - and the admin view never shows their values.
+// An update that moved the address and left the headers alone, or sent them back masked, delivered those values to the new host: anyone who
+// could edit a webhook could read a colleague's token by pointing it at a server of their own. So a webhook that moves to another origin takes
+// only header values given in the same update - typed again by someone who knows them - or none. A new path on the same origin is the same receiver
+func headersFollowTheTarget(current Webhook, input UpdateInput) error {
+	if len(current.CustomHeaders) == 0 || sameOrigin(current.TargetURL, *input.TargetURL) {
+		return nil
+	}
+	if input.CustomHeaders == nil {
+		return fmt.Errorf("%w: this webhook sends custom headers to %s - enter their values again, or remove them, to deliver to a different host", ErrHeadersNeedReentry, originOf(current.TargetURL))
+	}
+	for name, v := range input.CustomHeaders {
+		if v == MaskedHeaderValue {
+			return fmt.Errorf("%w: %q keeps a value saved for %s - enter it again, or remove it, to deliver to a different host", ErrHeadersNeedReentry, name, originOf(current.TargetURL))
+		}
+	}
+	return nil
+}
+
+// scheme://host:port, lower-cased, with the scheme's own port left off - empty for an address that doesn't parse, which matches nothing
+func originOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme, host, port := strings.ToLower(u.Scheme), strings.ToLower(u.Hostname()), u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	return scheme + "://" + host
+}
+
+func sameOrigin(a, b string) bool {
+	oa := originOf(a)
+	return oa != "" && oa == originOf(b)
 }
 
 // keepMasked resolves an update's masked values to what is stored under the same name - a masked value for a header that isn't stored is dropped rather than saved as the mask
