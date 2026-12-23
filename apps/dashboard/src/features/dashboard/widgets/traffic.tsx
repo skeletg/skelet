@@ -9,7 +9,7 @@ import {
   YAxis,
 } from 'recharts'
 import { ChartTooltipContent } from '@/components/ui/chart'
-import { CHART_ACCENT } from '@/lib/chart-colors'
+import { SERIES_OTHER } from '@/lib/chart-colors'
 import { useConfigScope } from '@/lib/config-scope'
 import { LensOverviewDocument } from '@/features/lens/Lens.gql'
 import { NeedsChannel, Tile, WidgetSection } from './primitives'
@@ -33,7 +33,7 @@ export function TrafficWidget() {
   return (
     <WidgetSection
       title="Traffic"
-      description={`Storefront page views over the last ${DAYS} days.`}
+      description={`Storefront page views over the last ${DAYS} days`}
       to="/lens"
       loading={!!effectiveChannelId && loading && !overview}
       error={error ?? null}
@@ -55,17 +55,11 @@ export function TrafficWidget() {
             <div className="h-48 rounded border p-3">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}>
-                  <defs>
-                    <linearGradient id="home-traffic" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={CHART_ACCENT} stopOpacity={0.35} />
-                      <stop offset="100%" stopColor={CHART_ACCENT} stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
                   <CartesianGrid strokeDasharray="3 3" className="stroke-muted" vertical={false} />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={24} />
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} width={36} />
                   <Tooltip content={<ChartTooltipContent />} />
-                  <Area type="monotone" dataKey="views" name="Views" stroke={CHART_ACCENT} strokeWidth={2} fill="url(#home-traffic)" />
+                  <Area type="monotone" dataKey="views" name="Views" stroke={SERIES_OTHER} strokeWidth={1.5} fill="none" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
