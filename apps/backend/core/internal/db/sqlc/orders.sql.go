@@ -1352,6 +1352,109 @@ func (q *Queries) ListOrdersPagedInChannels(ctx context.Context, arg ListOrdersP
 	return items, nil
 }
 
+const listStaleUnpaidOrders = `-- name: ListStaleUnpaidOrders :many
+SELECT id, number, customer_id, status, payment_status, billing_first_name, billing_last_name, billing_company, billing_street_1, billing_street_2, billing_city, billing_state, billing_postal_code, billing_country, billing_phone, shipping_first_name, shipping_last_name, shipping_company, shipping_street_1, shipping_street_2, shipping_city, shipping_state, shipping_postal_code, shipping_country, shipping_phone, subtotal_amount, shipping_amount, discount_amount, tax_amount, total_amount, currency_code, customer_note, metadata, created_at, updated_at, channel_id, email, carrier, tracking_number, payment_provider, gift_card_amount, payment_reference, shipping_method_id, shipping_carrier_slug, shipping_method_code, store_credit_amount, po_number, held_from_status, shipping_tax_amount, anon_id, business_ids, fulfillment_need, assisted_by, locale, tax_inclusive, checkout_fields, stage, seller, fees FROM orders
+WHERE  channel_id = $1
+  AND  payment_status = 'unpaid'
+  AND  payment_provider <> ''
+  AND  status IN ('pending', 'confirmed')
+  AND  created_at < $2
+ORDER  BY created_at
+LIMIT  $3
+`
+
+type ListStaleUnpaidOrdersParams struct {
+	ChannelID    uuid.UUID `json:"channel_id"`
+	PlacedBefore time.Time `json:"placed_before"`
+	MaxRows      int32     `json:"max_rows"`
+}
+
+// The unpaid-order sweep's worklist for one channel: orders placed before the cutoff that nobody has paid
+// for and nothing has shipped from, oldest first. A draft was never placed, and an order with no payment
+// method has nothing it is waiting on
+func (q *Queries) ListStaleUnpaidOrders(ctx context.Context, arg ListStaleUnpaidOrdersParams) ([]Order, error) {
+	rows, err := q.db.QueryContext(ctx, listStaleUnpaidOrders, arg.ChannelID, arg.PlacedBefore, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Order{}
+	for rows.Next() {
+		var i Order
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.CustomerID,
+			&i.Status,
+			&i.PaymentStatus,
+			&i.BillingFirstName,
+			&i.BillingLastName,
+			&i.BillingCompany,
+			&i.BillingStreet1,
+			&i.BillingStreet2,
+			&i.BillingCity,
+			&i.BillingState,
+			&i.BillingPostalCode,
+			&i.BillingCountry,
+			&i.BillingPhone,
+			&i.ShippingFirstName,
+			&i.ShippingLastName,
+			&i.ShippingCompany,
+			&i.ShippingStreet1,
+			&i.ShippingStreet2,
+			&i.ShippingCity,
+			&i.ShippingState,
+			&i.ShippingPostalCode,
+			&i.ShippingCountry,
+			&i.ShippingPhone,
+			&i.SubtotalAmount,
+			&i.ShippingAmount,
+			&i.DiscountAmount,
+			&i.TaxAmount,
+			&i.TotalAmount,
+			&i.CurrencyCode,
+			&i.CustomerNote,
+			&i.Metadata,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ChannelID,
+			&i.Email,
+			&i.Carrier,
+			&i.TrackingNumber,
+			&i.PaymentProvider,
+			&i.GiftCardAmount,
+			&i.PaymentReference,
+			&i.ShippingMethodID,
+			&i.ShippingCarrierSlug,
+			&i.ShippingMethodCode,
+			&i.StoreCreditAmount,
+			&i.PoNumber,
+			&i.HeldFromStatus,
+			&i.ShippingTaxAmount,
+			&i.AnonID,
+			&i.BusinessIds,
+			&i.FulfillmentNeed,
+			&i.AssistedBy,
+			&i.Locale,
+			&i.TaxInclusive,
+			&i.CheckoutFields,
+			&i.Stage,
+			&i.Seller,
+			&i.Fees,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOrderForPayment = `-- name: LockOrderForPayment :exec
 SELECT 1 FROM orders WHERE id = $1 FOR UPDATE
 `
