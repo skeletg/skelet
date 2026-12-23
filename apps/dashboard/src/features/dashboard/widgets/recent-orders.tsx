@@ -29,7 +29,7 @@ export function RecentOrdersWidget() {
   return (
     <WidgetSection
       title="Recent orders"
-      description="The latest orders across the store."
+      description="The latest orders across the store"
       to="/orders"
       loading={loading && orders.length === 0}
       error={error ?? null}
@@ -38,7 +38,7 @@ export function RecentOrdersWidget() {
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b text-left text-xs text-muted-foreground">
               <th className="px-3 py-2">Order</th>
               <th className="px-3 py-2">Customer</th>
               <th className="px-3 py-2">Status</th>

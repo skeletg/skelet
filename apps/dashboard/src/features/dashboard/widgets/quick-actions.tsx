@@ -16,7 +16,7 @@ export function QuickActionsWidget() {
   return (
     <WidgetSection
       title="Quick actions"
-      description="Jump into the most common admin tasks."
+      description="Jump into the most common admin tasks"
       loading={loading}
       empty={actions.length === 0}
     >
@@ -25,13 +25,13 @@ export function QuickActionsWidget() {
           <Link
             key={a.path}
             to={a.path}
-            className="group flex items-start gap-3 rounded-lg border p-4 transition hover:border-primary/40 hover:bg-muted/40"
+            className="group flex items-start gap-3 rounded-lg border p-4 transition-colors hover:bg-muted/40"
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
               <a.icon className="size-5" />
             </span>
             <span className="min-w-0">
-              <span className="block font-medium group-hover:text-primary">{a.title}</span>
+              <span className="block font-medium">{a.title}</span>
               <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
                 {a.description}
               </span>

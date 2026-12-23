@@ -14,7 +14,7 @@ export function PromotionsWidget() {
   return (
     <WidgetSection
       title="Promotions"
-      description={`What your discounts did over the last ${SALES_DAYS} days.`}
+      description={`What your discounts did over the last ${SALES_DAYS} days`}
       to="/promotions"
       loading={loading && !totals}
       error={error ?? null}

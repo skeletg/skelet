@@ -28,7 +28,7 @@ export function FulfillmentWidget() {
   return (
     <WidgetSection
       title="Order queues"
-      description="What is waiting on someone."
+      description="What is waiting on someone"
       to="/orders"
       loading={loading && !data}
       error={error ?? null}
