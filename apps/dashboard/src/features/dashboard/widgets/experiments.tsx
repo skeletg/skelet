@@ -20,7 +20,7 @@ export function ExperimentsWidget() {
   return (
     <WidgetSection
       title="Experiments"
-      description={`Running tests and whether any of them has decided, over ${DAYS} days.`}
+      description={`Running tests and whether any of them has decided, over ${DAYS} days`}
       to="/prism"
       loading={!!effectiveChannelId && loading && !overview}
       error={error ?? null}
@@ -35,14 +35,14 @@ export function ExperimentsWidget() {
             <Tile label="Exposed" value={(overview?.totalExposed ?? 0).toLocaleString()} sub="visitors bucketed" />
           </div>
           {rows.length === 0 ? (
-            <Empty>Nothing running right now.</Empty>
+            <Empty>Nothing running right now</Empty>
           ) : (
             <div className="divide-y rounded-md border">
               {rows.map((x) => (
                 <Link
                   key={x.id}
                   to={`/prism/${x.id}`}
-                  className="flex items-center gap-3 px-3 py-2 transition hover:bg-muted/40"
+                  className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/40"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{x.name}</span>

@@ -9,7 +9,7 @@ export function TopProductsWidget() {
   return (
     <WidgetSection
       title="Top products"
-      description={`Best sellers by revenue over the last ${SALES_DAYS} days.`}
+      description={`Best sellers by revenue over the last ${SALES_DAYS} days`}
       loading={loading && topProducts.length === 0}
       error={error}
       empty={!loading && topProducts.length === 0}
@@ -17,7 +17,7 @@ export function TopProductsWidget() {
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b text-left text-xs text-muted-foreground">
               <th className="px-3 py-2">Product</th>
               <th className="px-3 py-2 text-right">Units</th>
               <th className="px-3 py-2 text-right">Revenue</th>

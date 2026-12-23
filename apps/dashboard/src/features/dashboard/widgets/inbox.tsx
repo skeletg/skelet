@@ -51,7 +51,7 @@ export function InboxWidget() {
   return (
     <WidgetSection
       title="Inbox"
-      description="Store-ops notices, newest first."
+      description="Store-ops notices, newest first"
       to="/inbox"
       loading={loading && items.length === 0}
       error={error ?? null}
@@ -68,7 +68,7 @@ export function InboxWidget() {
             key={n.id}
             type="button"
             onClick={() => void open(n.id, n.read, n.actionUrl)}
-            className="flex w-full items-start gap-3 px-3 py-2 text-left transition hover:bg-muted/40"
+            className="flex w-full items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/40"
           >
             <span className={`mt-1.5 size-2 shrink-0 rounded-full ${SEVERITY_DOT[n.severity] ?? 'bg-muted-foreground'}`} />
             <span className="min-w-0 flex-1">

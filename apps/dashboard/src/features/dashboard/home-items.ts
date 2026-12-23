@@ -40,13 +40,14 @@ export const QUICK_ACTIONS: QuickAction[] = [
 export type TileDef = { id: string; label: string; permission: string; defaultHidden?: boolean }
 
 export const TILE_DEFS: TileDef[] = [
-  { id: 'revenue', label: 'Revenue', permission: 'reports.view' },
-  { id: 'orders', label: 'Orders', permission: 'reports.view' },
-  { id: 'aov', label: 'Avg order value', permission: 'reports.view' },
+  { id: 'revenue', label: 'Revenue', permission: 'reports.view', defaultHidden: true },
+  { id: 'orders', label: 'Orders', permission: 'reports.view', defaultHidden: true },
+  { id: 'aov', label: 'Avg order value', permission: 'reports.view', defaultHidden: true },
   { id: 'pending', label: 'Pending', permission: 'orders.view' },
   { id: 'customers', label: 'Customers', permission: 'customers.view' },
   { id: 'products', label: 'Products', permission: 'catalog.view' },
   { id: 'collections', label: 'Collections', permission: 'catalog.view' },
+  // the money tiles start hidden because the Revenue section repeats them right below
   // reporting-grade extras, off until asked for - a dashboard opening with ten tiles reads as noise
   { id: 'margin', label: 'Margin', permission: 'reports.view', defaultHidden: true },
   { id: 'refunds', label: 'Refunds', permission: 'reports.view', defaultHidden: true },

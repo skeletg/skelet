@@ -10,7 +10,7 @@ export function AccountWidget() {
   return (
     <WidgetSection
       title="Your account"
-      description="Who you're signed in as and what you can do."
+      description="Who you're signed in as and what you can do"
       to="/preferences?tab=account"
       toLabel="Preferences"
       loading={loading && !me}
