@@ -204,6 +204,7 @@ func (s *Service) EditOrder(ctx context.Context, in EditOrderInput) (Order, erro
 
 	oldAmountDue := o.AmountDue()
 	var updated Order
+	reopenedAs := "" // the payment status a paid order fell back to, when the edit left more to collect
 	err = s.tx.InTransaction(ctx, func(sqlTx *sql.Tx) error {
 		r := s.repo.WithTx(sqlTx)
 		// Re-check under the order lock - the plan above comes from an unlocked read, so a shipment, a cancel or another edit committing meanwhile was edited over: a shipped line dropped, stock re-held on a cancelled order, totals from a line set that no longer existed
@@ -306,6 +307,29 @@ func (s *Service) EditOrder(ctx context.Context, in EditOrderInput) (Order, erro
 			return err
 		}
 
+		// "paid" was true of the old total. Left standing over a dearer one it refuses every further payment, so the
+		// added goods ship with nothing collected for them
+		totals, err := r.PaymentTotalsByKind(ctx, o.ID)
+		if err != nil {
+			return err
+		}
+		if next, reopen := paymentStatusAfterEdit(o.PaymentStatus, totals, oldAmountDue, updated.AmountDue()); reopen {
+			_, applied, err := r.SetPaymentStateFrom(ctx, o.ID, o.PaymentStatus, next, o.PaymentReference)
+			if err != nil {
+				return err
+			}
+			if applied {
+				reopenedAs = next
+				if _, err := r.AddOrderEvent(ctx, OrderEvent{
+					OrderID: o.ID,
+					Type:    "payment_reopened",
+					Message: fmt.Sprintf("Edit raised the amount due from %d to %d cents - the order is no longer paid in full, collect the %d cents difference.", oldAmountDue, updated.AmountDue(), updated.AmountDue()-max(oldAmountDue, 0)),
+				}); err != nil {
+					return fmt.Errorf("add payment-reopened event: %w", err)
+				}
+			}
+		}
+
 		// Re-reserve for the new line set - a shortage aborts - Drafts hold no stock
 		// until placed, so editing a draft only re-prices and must not reserve
 		if s.inventoryEditor != nil && o.Status != OrderStatusDraft {
@@ -330,6 +354,9 @@ func (s *Service) EditOrder(ctx context.Context, in EditOrderInput) (Order, erro
 	// Payment-drift signal. amountDue↓ reconciles at capture (the over-capture guard
 	// caps it), amountDue↑ above the authorization needs a re-auth, surfaced here
 	newAmountDue := updated.AmountDue()
+	if s.bus != nil && reopenedAs != "" {
+		s.publishDurable(ctx, &OrderPaymentStatusChanged{OrderID: o.ID, ChannelID: o.ChannelID, Status: reopenedAs, Reference: o.PaymentReference})
+	}
 	if s.bus != nil {
 		s.publishDurable(ctx, &OrderEdited{OrderID: o.ID, ChannelID: o.ChannelID, OldAmountDue: oldAmountDue, NewAmountDue: newAmountDue, Before: before})
 	}
@@ -337,6 +364,23 @@ func (s *Service) EditOrder(ctx context.Context, in EditOrderInput) (Order, erro
 }
 
 // A recompute invalidates the whole breakdown, so it is replaced rather than merged
+// What a paid order's payment status becomes once an edit has raised what it owes - the one move back the status makes, which is why it lives
+// here and not in the transition table that gateway events go through. Only "paid" reopens, and only on the ledger's own evidence: a capture
+// that no longer covers the amount due, or an order gift cards and store credit had covered in full that now owes money beyond them. An order
+// marked paid by a gateway that reported no amount has nothing to measure against and stays as it is
+func paymentStatusAfterEdit(current string, totals PaymentTotals, oldAmountDue, newAmountDue int64) (string, bool) {
+	if current != PaymentPaid || newAmountDue <= oldAmountDue {
+		return current, false
+	}
+	switch {
+	case totals.Captured > 0 && totals.Refunded == 0 && totals.Captured < newAmountDue:
+		return PaymentPartiallyCaptured, true
+	case totals.Captured == 0 && totals.Authorized == 0 && totals.Refunded == 0 && oldAmountDue <= 0 && newAmountDue > 0:
+		return PaymentUnpaid, true
+	}
+	return current, false
+}
+
 func replaceTaxLines(ctx context.Context, repo Repository, orderID uuid.UUID, lines []TaxLine) error {
 	if err := repo.DeleteTaxLines(ctx, orderID); err != nil {
 		return err

@@ -216,7 +216,7 @@ func (s *Service) RecordCreditMemoIntent(ctx context.Context, in IssueCreditMemo
 		}
 		amount := gross
 		// Book the clamped shortfall as a fee so the memo's own arithmetic stays true
-		if remaining := refundCeiling(target, totals, o.TotalAmount); amount > remaining {
+		if remaining := refundCeiling(target, totals, o.TenderedCents()); amount > remaining {
 			if remaining <= 0 {
 				return apperr.New("CREDIT_MEMO_NOTHING_TO_REFUND", apperr.ClassConflict, nothingToRefundReason(totals, o))
 			}

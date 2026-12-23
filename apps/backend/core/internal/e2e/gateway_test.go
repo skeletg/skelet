@@ -27,6 +27,8 @@ type fakeGateway struct {
 	// decline refuses the next authorizations, as a bank does a card
 	decline bool
 	sync    sdk.SyncPaymentResult
+	// completed is what the gateway answers when core asks whether a parked authorization's challenge has since passed
+	completed bool
 	// what the last Authorize actually received - the typed token slots once had NO producer and every
 	// gateway silently authorized with nothing, so e2e now watches the seam itself
 	lastAuthorize sdk.AuthorizeRequest
@@ -52,11 +54,13 @@ func (g *fakeGateway) Authorize(_ context.Context, req sdk.AuthorizeRequest) (sd
 	if decline {
 		return sdk.AuthorizeResult{}, errors.New("card declined")
 	}
+	// The whole id: orders are numbered by time, so two placed within a minute share their first characters, and a
+	// gateway never hands two payments one reference
 	if park {
-		return sdk.AuthorizeResult{ProviderReference: "auth-" + req.OrderID.String()[:8],
+		return sdk.AuthorizeResult{ProviderReference: "auth-" + req.OrderID.String(),
 			Action: sdk.PendingAction{Kind: sdk.ActionRedirect, Value: "https://gateway.example.test/checkout"}}, nil
 	}
-	return sdk.AuthorizeResult{ProviderReference: "auth-" + req.OrderID.String()[:8]}, nil
+	return sdk.AuthorizeResult{ProviderReference: "auth-" + req.OrderID.String()}, nil
 }
 
 func (g *fakeGateway) SyncPayment(context.Context, sdk.SyncPaymentRequest) (sdk.SyncPaymentResult, error) {
@@ -71,7 +75,7 @@ func (g *fakeGateway) parkAuthorizations(t *testing.T) {
 	g.mu.Unlock()
 	t.Cleanup(func() {
 		g.mu.Lock()
-		g.park, g.sync = false, sdk.SyncPaymentResult{}
+		g.park, g.sync, g.completed = false, sdk.SyncPaymentResult{}, false
 		g.mu.Unlock()
 	})
 }
@@ -85,6 +89,18 @@ func (g *fakeGateway) declineAuthorizations(t *testing.T) {
 		g.decline = false
 		g.mu.Unlock()
 	})
+}
+
+func (g *fakeGateway) completeChallenge() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.completed = true
+}
+
+func (g *fakeGateway) VerifyAuthorization(_ context.Context, req sdk.VerifyAuthorizationRequest) (sdk.VerifyAuthorizationResult, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return sdk.VerifyAuthorizationResult{Authorized: g.completed, ProviderReference: req.ProviderReference}, nil
 }
 
 func (g *fakeGateway) answerSync(res sdk.SyncPaymentResult) {

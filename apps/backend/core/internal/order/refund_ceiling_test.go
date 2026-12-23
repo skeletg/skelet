@@ -8,33 +8,38 @@ import (
 
 // The gateway ceiling is right for money a gateway holds and wrong for everything else - clamping gift-card refunds to it made gift-card, store-credit and COD orders un-refundable
 func TestRefundCeiling(t *testing.T) {
-	const orderTotal = 10_000
-
 	cases := []struct {
-		name   string
-		target string
-		totals PaymentTotals
-		want   int64
+		name     string
+		target   string
+		totals   PaymentTotals
+		tendered int64
+		want     int64
 	}{
-		{"gateway order, nothing refunded yet", RefundTargetOriginal, PaymentTotals{Captured: 10_000}, 10_000},
-		{"gateway order, partly refunded", RefundTargetOriginal, PaymentTotals{Captured: 10_000, Refunded: 4_000}, 6_000},
-		{"gateway order, fully refunded", RefundTargetOriginal, PaymentTotals{Captured: 10_000, Refunded: 10_000}, 0},
+		{"gateway order, nothing refunded yet", RefundTargetOriginal, PaymentTotals{Captured: 10_000}, 0, 10_000},
+		{"gateway order, partly refunded", RefundTargetOriginal, PaymentTotals{Captured: 10_000, Refunded: 4_000}, 0, 6_000},
+		{"gateway order, fully refunded", RefundTargetOriginal, PaymentTotals{Captured: 10_000, Refunded: 10_000}, 0, 0},
 
 		// Covered entirely by gift card or store credit, so the ledger holds no capture to measure against
-		{"gift-card target with an empty ledger", RefundTargetGiftCard, PaymentTotals{}, 10_000},
-		{"gift-card target, partly refunded", RefundTargetGiftCard, PaymentTotals{Refunded: 2_500}, 7_500},
-		{"gift-card target, fully refunded", RefundTargetGiftCard, PaymentTotals{Refunded: 10_000}, 0},
+		{"gift-card target with an empty ledger", RefundTargetGiftCard, PaymentTotals{}, 10_000, 10_000},
+		{"gift-card target, partly refunded", RefundTargetGiftCard, PaymentTotals{Refunded: 2_500}, 10_000, 7_500},
+		{"gift-card target, fully refunded", RefundTargetGiftCard, PaymentTotals{Refunded: 10_000}, 10_000, 0},
 
 		// Mixed tender - a gift-card refund reaches the whole total, a gateway one only its share
-		{"mixed order via gateway", RefundTargetOriginal, PaymentTotals{Captured: 6_000}, 6_000},
-		{"mixed order via gift card", RefundTargetGiftCard, PaymentTotals{Captured: 6_000}, 10_000},
+		{"mixed order via gateway", RefundTargetOriginal, PaymentTotals{Captured: 6_000}, 4_000, 6_000},
+		{"mixed order via gift card", RefundTargetGiftCard, PaymentTotals{Captured: 6_000}, 4_000, 10_000},
 
-		{"offline capture behaves like a card", RefundTargetOriginal, PaymentTotals{Captured: 10_000}, 10_000},
+		{"offline capture behaves like a card", RefundTargetOriginal, PaymentTotals{Captured: 10_000}, 0, 10_000},
+
+		// A new gift card is store value handed out, so it can only return money that came in
+		{"unpaid order to a gift card", RefundTargetGiftCard, PaymentTotals{}, 0, 0},
+		{"authorized, never captured, to a gift card", RefundTargetGiftCard, PaymentTotals{Authorized: 10_000}, 0, 0},
+		{"mixed order whose card share was never captured", RefundTargetGiftCard, PaymentTotals{Authorized: 6_000}, 4_000, 4_000},
+		{"captured order to a gift card", RefundTargetGiftCard, PaymentTotals{Captured: 10_000}, 0, 10_000},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := refundCeiling(c.target, c.totals, orderTotal); got != c.want {
-				t.Errorf("refundCeiling(%q, %+v, %d) = %d, want %d", c.target, c.totals, orderTotal, got, c.want)
+			if got := refundCeiling(c.target, c.totals, c.tendered); got != c.want {
+				t.Errorf("refundCeiling(%q, %+v, %d) = %d, want %d", c.target, c.totals, c.tendered, got, c.want)
 			}
 		})
 	}
@@ -42,8 +47,8 @@ func TestRefundCeiling(t *testing.T) {
 
 // The exact shape of the bug - gift-card order, refund to a gift card, empty ledger
 func TestRefundCeiling_GiftCardOrderCanBeRefundedToAGiftCard(t *testing.T) {
-	if got := refundCeiling(RefundTargetGiftCard, PaymentTotals{}, 5_000); got <= 0 {
-		t.Fatalf("refundCeiling = %d, want the order total", got)
+	if got := refundCeiling(RefundTargetGiftCard, PaymentTotals{}, 5_000); got != 5_000 {
+		t.Fatalf("refundCeiling = %d, want what the gift card paid", got)
 	}
 	if got := refundCeiling(RefundTargetOriginal, PaymentTotals{}, 5_000); got != 0 {
 		t.Errorf("gateway ceiling = %d, want 0 - no captured gateway money to return", got)
@@ -121,5 +126,30 @@ func TestOfflineProviderSlug(t *testing.T) {
 	// Stored on every offline ledger row and read back to decide whether a gateway call is needed - changing it is a data migration
 	if OfflineProviderSlug != "offline" {
 		t.Errorf("OfflineProviderSlug = %q, want %q", OfflineProviderSlug, "offline")
+	}
+}
+
+func TestPaymentStatusAfterEdit(t *testing.T) {
+	for name, c := range map[string]struct {
+		current        string
+		totals         PaymentTotals
+		oldDue, newDue int64
+		want           string
+	}{
+		"a captured order made dearer owes the difference":   {PaymentPaid, PaymentTotals{Captured: 2_500}, 2_500, 5_000, PaymentPartiallyCaptured},
+		"an order tenders covered in full now owes money":    {PaymentPaid, PaymentTotals{}, 0, 2_500, PaymentUnpaid},
+		"over-tendered before, still covered after":          {PaymentPaid, PaymentTotals{}, -500, 0, PaymentPaid},
+		"made cheaper stays paid":                            {PaymentPaid, PaymentTotals{Captured: 5_000}, 5_000, 2_500, PaymentPaid},
+		"same amount stays paid":                             {PaymentPaid, PaymentTotals{Captured: 5_000}, 5_000, 5_000, PaymentPaid},
+		"paid by a gateway that reported no amount":          {PaymentPaid, PaymentTotals{}, 2_500, 5_000, PaymentPaid},
+		"paid on an uncaptured hold reported without amount": {PaymentPaid, PaymentTotals{Authorized: 2_500}, 2_500, 5_000, PaymentPaid},
+		"an unpaid order is already collectable":             {PaymentUnpaid, PaymentTotals{}, 2_500, 5_000, PaymentUnpaid},
+		"an authorized order is already collectable":         {PaymentAuthorized, PaymentTotals{Authorized: 2_500}, 2_500, 5_000, PaymentAuthorized},
+		"a refunded order is never reopened":                 {PaymentRefunded, PaymentTotals{Captured: 2_500, Refunded: 2_500}, 2_500, 5_000, PaymentRefunded},
+	} {
+		got, reopened := paymentStatusAfterEdit(c.current, c.totals, c.oldDue, c.newDue)
+		if got != c.want || reopened != (c.want != c.current) {
+			t.Errorf("%s: got %q (reopened %v), want %q", name, got, reopened, c.want)
+		}
 	}
 }
