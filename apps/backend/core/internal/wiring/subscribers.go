@@ -256,9 +256,20 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 		}
 		return nil
 	}
+	// The hold goes on the ledger before the status moves - every capture is measured against the authorized total, so an order that reads "authorized" with no authorize row ships without being charged. Placement books its own hold; this is the only writer for one confirmed later, by a passed 3DS challenge or the gateway's webhook
+	settleAuthorized := func(ctx context.Context, orderID uuid.UUID, amount int64, slug, ref string) error {
+		if orderID == uuid.Nil {
+			return nil
+		}
+		if err := orderSvc.EnsureAuthorization(ctx, orderID, amount, slug, ref); err != nil {
+			log.Printf("[events] record authorization for order %s: %v", orderID, err)
+			return err
+		}
+		return settle(ctx, orderID, order.PaymentAuthorized, ref)
+	}
 	bus.Subscribe(payment.EventAuthorized, func(ctx context.Context, e events.Event) error {
 		evt := e.(*payment.PaymentAuthorized)
-		return settle(ctx, evt.OrderID, order.PaymentAuthorized, evt.ProviderReference)
+		return settleAuthorized(ctx, evt.OrderID, evt.AmountCents, evt.ProviderSlug, evt.ProviderReference)
 	})
 	// Record the AMOUNT and let status derive - blind name mapping made a $10 goodwill refund mark a $500 order fully refunded, and a partial capture read as paid in full
 	settleAmount := func(ctx context.Context, orderID uuid.UUID, kind string, amount int64, slug, ref string) error { // same replay contract as settle - SettleGatewayAmount dedupes per (kind, ref)
@@ -295,6 +306,9 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 		// settle by AMOUNT when the plugin reports one (a partial capture must not flip the whole order) - absent falls back to the old coarse label
 		if kind, amountAware := providerWebhookTxnKind(evt.EventName); amountAware {
 			return settleAmount(ctx, evt.OrderID, kind, evt.AmountCents, evt.ProviderSlug, evt.ProviderReference)
+		}
+		if evt.EventName == payment.EventAuthorized {
+			return settleAuthorized(ctx, evt.OrderID, evt.AmountCents, evt.ProviderSlug, evt.ProviderReference)
 		}
 		return settle(ctx, evt.OrderID, paymentEventToOrderStatus(evt.EventName), evt.ProviderReference)
 	})

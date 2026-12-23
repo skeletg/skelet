@@ -643,12 +643,17 @@ func nothingToRefundReason(totals PaymentTotals, o Order) string {
 }
 
 // The most still refundable for a target - the gateway ceiling is right for money a gateway holds and wrong for everything else
-// A refund issued as a NEW gift card moves store value, so clamping it to the gateway's capture made gift-card and store-credit orders un-refundable
-func refundCeiling(target string, totals PaymentTotals, totalTendered int64) int64 {
+// A refund issued as a NEW gift card moves store value, so clamping it to the gateway's capture made gift-card and store-credit orders un-refundable. It still only returns money the store has: what was captured plus what a gift card or store credit paid at placement. Measured against the order total it minted a card for an order nobody had paid for yet
+func refundCeiling(target string, totals PaymentTotals, tenderedCents int64) int64 {
 	if target == RefundTargetGiftCard {
-		return totalTendered - totals.Refunded
+		return totals.Captured + tenderedCents - totals.Refunded
 	}
 	return totals.Captured - totals.Refunded
+}
+
+// What gift cards and store credit paid at placement - collected the moment the order exists, with no ledger row behind it
+func (o Order) TenderedCents() int64 {
+	return o.GiftCardAmount + o.StoreCreditAmount
 }
 
 // RecordReturnRefundIntent validates a received return and reserves its refund - gross from the per-line snapshots, clamped to the captured remaining, written as a pending row under a deterministic key ("return:<id>") so a retry returns the existing row instead of double-refunding - Drive the action next, then FinalizeReturnRefund
@@ -705,7 +710,7 @@ func (s *Service) RecordReturnRefundIntent(ctx context.Context, returnID uuid.UU
 			return err
 		}
 		amount := gross
-		if remaining := refundCeiling(ret.RefundTarget, totals, o.TotalAmount); amount > remaining {
+		if remaining := refundCeiling(ret.RefundTarget, totals, o.TenderedCents()); amount > remaining {
 			amount = remaining
 		}
 		if amount <= 0 {

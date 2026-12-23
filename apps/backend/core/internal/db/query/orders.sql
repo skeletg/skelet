@@ -111,6 +111,19 @@ WHERE  payment_status = 'unpaid'
 ORDER  BY updated_at
 LIMIT  sqlc.arg(max_rows);
 
+-- name: ListStaleUnpaidOrders :many
+-- The unpaid-order sweep's worklist for one channel: orders placed before the cutoff that nobody has paid
+-- for and nothing has shipped from, oldest first. A draft was never placed, and an order with no payment
+-- method has nothing it is waiting on
+SELECT * FROM orders
+WHERE  channel_id = sqlc.arg(channel_id)
+  AND  payment_status = 'unpaid'
+  AND  payment_provider <> ''
+  AND  status IN ('pending', 'confirmed')
+  AND  created_at < sqlc.arg(placed_before)
+ORDER  BY created_at
+LIMIT  sqlc.arg(max_rows);
+
 -- name: ListOrdersByCustomer :many
 SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC;
 

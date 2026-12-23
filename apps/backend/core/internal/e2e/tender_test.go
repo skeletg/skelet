@@ -225,3 +225,72 @@ func TestCancellingAGiftCardOrderRevokesItsCards(t *testing.T) {
 		t.Fatalf("a cancelled order's card is %s with %d left, want disabled and empty", card.Status, card.Balance)
 	}
 }
+
+// Scenario: two gift cards bought on one order, one of them refunded. The order is only partly refunded, so nothing
+// revokes "the order's cards" - the refunded unit's card has to go on its own, and only that one
+func TestRefundingOneGiftCardRevokesThatCardOnly(t *testing.T) {
+	h := newHarness(t)
+	f := h.NewStore(t, 5, 1000)
+	gc := h.AddGiftcardProduct(t, f, 1500)
+	o, err := h.TryPlace(t, f.Channel, h.NewGuestCartSKU(t, f, gc.SKU, 2))
+	if err != nil {
+		t.Fatalf("place gift card purchase: %v", err)
+	}
+	h.Settle(t)
+	h.collectCOD(t, o.ID)
+
+	standing := func() (active, revoked int) {
+		t.Helper()
+		minted, err := h.D.Queries.ListGiftCardsByIssuedOrder(h.Ctx, uuid.NullUUID{UUID: o.ID, Valid: true})
+		if err != nil {
+			t.Fatalf("minted cards: %v", err)
+		}
+		for _, c := range minted {
+			switch {
+			case c.Status == giftcard.StatusDisabled && c.Balance == 0:
+				revoked++
+			case c.Status == giftcard.StatusActive && c.Balance == 1500:
+				active++
+			default:
+				t.Errorf("card %s is %s with %d left", c.ID, c.Status, c.Balance)
+			}
+		}
+		return active, revoked
+	}
+	if active, revoked := standing(); active != 2 || revoked != 0 {
+		t.Fatalf("before any refund: %d active, %d revoked, want 2 and 0", active, revoked)
+	}
+
+	refundOne := func() {
+		t.Helper()
+		intent, err := h.D.Order.RecordCreditMemoIntent(h.Ctx, order.IssueCreditMemoInput{
+			OrderID: o.ID,
+			Lines:   []order.CreditMemoLineInput{{OrderLineID: o.Lines[0].ID, Quantity: 1}},
+		})
+		if err != nil {
+			t.Fatalf("refund one card: %v", err)
+		}
+		if _, _, err := h.D.Order.FinalizeCreditMemo(h.Ctx, intent.Txn.ID, true, "manual"); err != nil {
+			t.Fatalf("finalize: %v", err)
+		}
+		h.Settle(t)
+	}
+	refundOne()
+	if got := h.paymentStatus(t, o.ID); got != order.PaymentPartiallyRefunded {
+		t.Fatalf("payment_status = %q after refunding one of two cards, want partially_refunded", got)
+	}
+	if active, revoked := standing(); active != 1 || revoked != 1 {
+		t.Fatalf("after refunding one card: %d active, %d revoked, want 1 and 1", active, revoked)
+	}
+
+	h.RearmOutbox(t, "order.refunded", o.ID.String(), 1)
+	h.Settle(t)
+	if active, revoked := standing(); active != 1 || revoked != 1 {
+		t.Fatalf("after a replayed refund event: %d active, %d revoked, want still 1 and 1", active, revoked)
+	}
+
+	refundOne()
+	if active, revoked := standing(); active != 0 || revoked != 2 {
+		t.Fatalf("after refunding both cards: %d active, %d revoked, want 0 and 2", active, revoked)
+	}
+}

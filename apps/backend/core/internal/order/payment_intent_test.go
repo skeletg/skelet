@@ -17,7 +17,9 @@ import (
 
 type intentRepo struct {
 	Repository
-	totals   PaymentTotals
+	totals PaymentTotals
+	// what a capture finds when it looks for the order behind an empty authorized total
+	order    Order
 	inserted []PaymentTransaction
 	locked   []uuid.UUID
 }
@@ -32,6 +34,8 @@ func (r *intentRepo) LockOrderForPayment(_ context.Context, orderID uuid.UUID) e
 func (r *intentRepo) PaymentTotalsActiveByKind(context.Context, uuid.UUID) (PaymentTotals, error) {
 	return r.totals, nil
 }
+
+func (r *intentRepo) GetOrderByID(context.Context, uuid.UUID) (Order, error) { return r.order, nil }
 
 func (r *intentRepo) InsertPaymentTransaction(_ context.Context, t PaymentTransaction) (PaymentTransaction, error) {
 	t.ID = uuid.New()
@@ -211,4 +215,46 @@ func newOrderNoopTxManager(t *testing.T) *txrunner.Manager {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return txrunner.New(db)
+}
+
+// An order the gateway confirmed after checkout once reached "authorized" with no hold on the ledger. The status is
+// the gateway's word, so a capture books the hold it describes and goes through - and nothing else earns one
+func TestACaptureBooksTheHoldAnAuthorizedOrderIsMissing(t *testing.T) {
+	for name, c := range map[string]struct {
+		order   Order
+		capture int64
+		wantOK  bool
+	}{
+		"authorized with no hold on the ledger":   {Order{PaymentStatus: PaymentAuthorized, TotalAmount: 10000}, 10000, true},
+		"only what the gateway was asked to hold": {Order{PaymentStatus: PaymentAuthorized, TotalAmount: 10000, GiftCardAmount: 4000}, 6001, false},
+		"the tendered share is not held":          {Order{PaymentStatus: PaymentAuthorized, TotalAmount: 10000, GiftCardAmount: 4000}, 6000, true},
+		"an unpaid order has no hold to book":     {Order{PaymentStatus: PaymentUnpaid, TotalAmount: 10000}, 10000, false},
+		"a voided order has no hold to book":      {Order{PaymentStatus: PaymentVoided, TotalAmount: 10000}, 10000, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo := newIntentSvc(t, PaymentTotals{})
+			repo.order = c.order
+			_, err := svc.RecordCaptureIntent(context.Background(), uuid.New(), c.capture, "stripe", "test")
+			if !c.wantOK {
+				if err == nil || !strings.Contains(err.Error(), "authorized remaining") {
+					t.Fatalf("error = %v, want the over-capture guard", err)
+				}
+				for _, row := range repo.inserted {
+					if row.Kind == PaymentTxnCapture {
+						t.Fatalf("a refused capture still wrote its row: %+v", row)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("capture refused: %v", err)
+			}
+			if len(repo.inserted) != 2 || repo.inserted[0].Kind != PaymentTxnAuthorize || repo.inserted[1].Kind != PaymentTxnCapture {
+				t.Fatalf("ledger rows = %+v, want the hold then the capture", repo.inserted)
+			}
+			if hold := repo.inserted[0]; hold.AmountCents != c.order.AmountDue() || hold.Status != PaymentTxnSucceeded {
+				t.Errorf("hold = %d %s, want %d succeeded", hold.AmountCents, hold.Status, c.order.AmountDue())
+			}
+		})
+	}
 }

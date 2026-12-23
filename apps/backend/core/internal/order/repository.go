@@ -1184,6 +1184,22 @@ func (r *postgresRepository) ListOrdersAwaitingPaymentSync(ctx context.Context, 
 	return orders, nil
 }
 
+func (r *postgresRepository) ListStaleUnpaidOrders(ctx context.Context, channelID uuid.UUID, placedBefore time.Time, maxRows int32) ([]Order, error) {
+	rows, err := r.queries.ListStaleUnpaidOrders(ctx, db.ListStaleUnpaidOrdersParams{
+		ChannelID:    channelID,
+		PlacedBefore: placedBefore,
+		MaxRows:      maxRows,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list stale unpaid orders: %w", err)
+	}
+	orders := make([]Order, len(rows))
+	for i, row := range rows {
+		orders[i] = toOrder(row)
+	}
+	return orders, nil
+}
+
 func (r *postgresRepository) ListOrdersByCustomer(ctx context.Context, customerID uuid.UUID) ([]Order, error) {
 	rows, err := r.queries.ListOrdersByCustomer(ctx, uuid.NullUUID{UUID: customerID, Valid: true})
 	if err != nil {

@@ -122,15 +122,24 @@ func (s *Service) SettlePayment(ctx context.Context, orderID uuid.UUID, event, p
 
 const settleAttempts = 3
 
-// Settles a pending ledger row - moved is false when the row was already final with this same outcome, so a repeat finalize changes nothing, and a different final outcome is refused rather than flipped
+// Settles a pending ledger row and takes the order's payment lock - moved is false when the row was already final with this same outcome, so a repeat finalize changes nothing, and a different final outcome is refused rather than flipped
 func finalizeTxn(ctx context.Context, r Repository, txnID uuid.UUID, ok bool, providerReference string) (PaymentTransaction, bool, error) {
 	status := PaymentTxnFailed
 	if ok {
 		status = PaymentTxnSucceeded
 	}
 	txn, moved, err := r.MarkPaymentTransaction(ctx, txnID, status, providerReference)
-	if err != nil || moved {
+	if err != nil {
 		return txn, moved, err
+	}
+	// Every caller goes on to sum the ledger and write the status it derives. Two rows of one order settling at once each summed without the
+	// other and the later write stood - a capture and a refund finalizing together could leave the order reading "paid". Taken after the mark,
+	// since the row is what names the order, so the second finalize waits here and sums a ledger that holds the first
+	if err := r.LockOrderForPayment(ctx, txn.OrderID); err != nil {
+		return txn, moved, fmt.Errorf("lock order for payment: %w", err)
+	}
+	if moved {
+		return txn, moved, nil
 	}
 	if txn.Status == status {
 		return txn, false, nil
@@ -287,6 +296,56 @@ func (s *Service) RecordAuthorization(ctx context.Context, orderID uuid.UUID, am
 		return PaymentTransaction{}, apperr.New("PAYMENT_INVALID_AMOUNT", apperr.ClassValidation, "authorization amount must be positive")
 	}
 	return s.recordSettledTxn(ctx, orderID, PaymentTxnAuthorize, amountCents, providerSlug, providerReference, "authorized at checkout")
+}
+
+// EnsureAuthorization books the hold a gateway confirmed after placement - a passed 3DS challenge, a webhook, a completed redirect - which RecordAuthorization at checkout never saw. An order that already has an authorize row keeps it, whatever reference this report carries, so a replayed or re-referenced webhook can't double the authorized total. One that has moved past authorized (paid, voided, refunded) is left alone, since a late report describes a hold that no longer exists. A report with no amount books what the gateway was asked to hold.
+func (s *Service) EnsureAuthorization(ctx context.Context, orderID uuid.UUID, amountCents int64, providerSlug, providerReference string) error {
+	return s.tx.InTransaction(ctx, func(sqlTx *sql.Tx) error {
+		r := s.repo.WithTx(sqlTx)
+		if err := r.LockOrderForPayment(ctx, orderID); err != nil {
+			return fmt.Errorf("lock order for payment: %w", err)
+		}
+		totals, err := r.PaymentTotalsActiveByKind(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if totals.Authorized > 0 {
+			return nil
+		}
+		o, err := r.GetOrderByID(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		switch o.PaymentStatus {
+		case PaymentUnpaid, PaymentAuthorized, "":
+		default:
+			return nil
+		}
+		if amountCents <= 0 {
+			amountCents = o.AmountDue()
+		}
+		if amountCents <= 0 {
+			return nil
+		}
+		if providerSlug == "" {
+			providerSlug = o.PaymentProvider
+		}
+		key := PaymentTxnAuthorize + ":" + orderID.String()
+		if providerReference != "" {
+			key += ":" + providerReference
+		}
+		_, err = r.InsertPaymentTransaction(ctx, PaymentTransaction{
+			OrderID:           orderID,
+			Kind:              PaymentTxnAuthorize,
+			AmountCents:       amountCents,
+			Status:            PaymentTxnSucceeded,
+			ProviderSlug:      providerSlug,
+			ProviderReference: providerReference,
+			IdempotencyKey:    key,
+			Reason:            "authorized after checkout",
+		})
+		return err
+	})
 }
 
 // authorizationValidFor bounds how long a gateway hold is assumed good. Most card networks expire an authorization around 7 days; capturing after that is declined. Nothing modelled expiry before, so a backordered line that shipped two weeks late simply failed to capture with only a log line to show for it.
@@ -469,6 +528,38 @@ func (s *Service) recordSettledTxn(ctx context.Context, orderID uuid.UUID, kind 
 	return txn, err
 }
 
+// An order reads "authorized" only once a gateway has confirmed the hold, yet holds confirmed after checkout - a 3DS challenge, a webhook - once
+// reached the status without reaching the ledger, and a placement whose ledger write failed leaves the same gap. Such an order can never be
+// captured, since the guard measures against an authorized total of zero. The status is the evidence, so the hold is booked here, for what the
+// gateway was asked to hold, at the moment a capture needs it. Runs under the caller's order lock and returns the authorized total to measure against
+func bookMissingAuthorization(ctx context.Context, r Repository, orderID uuid.UUID) (int64, error) {
+	o, err := r.GetOrderByID(ctx, orderID)
+	if err != nil {
+		return 0, err
+	}
+	amount := o.AmountDue()
+	if o.PaymentStatus != PaymentAuthorized || amount <= 0 {
+		return 0, nil
+	}
+	key := PaymentTxnAuthorize + ":" + orderID.String()
+	if o.PaymentReference != "" {
+		key += ":" + o.PaymentReference
+	}
+	if _, err := r.InsertPaymentTransaction(ctx, PaymentTransaction{
+		OrderID:           orderID,
+		Kind:              PaymentTxnAuthorize,
+		AmountCents:       amount,
+		Status:            PaymentTxnSucceeded,
+		ProviderSlug:      o.PaymentProvider,
+		ProviderReference: o.PaymentReference,
+		IdempotencyKey:    key,
+		Reason:            "authorized order had no hold on the ledger - booked at capture",
+	}); err != nil {
+		return 0, fmt.Errorf("book missing authorization: %w", err)
+	}
+	return amount, nil
+}
+
 // Reserves a capture before the gateway call - validates the amount against the authorized remaining and writes a pending ledger row, which FinalizePaymentTransaction settles once the provider responds
 func (s *Service) RecordCaptureIntent(ctx context.Context, orderID uuid.UUID, amountCents int64, providerSlug, reason string) (PaymentTransaction, error) {
 	return s.recordPaymentIntent(ctx, orderID, PaymentTxnCapture, amountCents, providerSlug, reason, "")
@@ -504,6 +595,11 @@ func (s *Service) recordPaymentIntent(ctx context.Context, orderID uuid.UUID, ki
 		}
 		switch kind {
 		case PaymentTxnCapture:
+			if totals.Authorized == 0 {
+				if totals.Authorized, err = bookMissingAuthorization(ctx, r, orderID); err != nil {
+					return err
+				}
+			}
 			if amountCents > totals.Authorized-totals.Captured {
 				return apperr.New("PAYMENT_OVER_CAPTURE", apperr.ClassConflict, "capture exceeds the authorized remaining")
 			}
