@@ -82,7 +82,7 @@ func (s *Service) CreateFulfillment(ctx context.Context, in CreateFulfillmentInp
 		carrier, tracking = ing.Carrier, ing.TrackingNumber
 	}
 
-	var evtLines []FulfillmentLineQty
+	var evtLines, unshipped []FulfillmentLineQty
 	var fulfillmentID uuid.UUID
 	var staged *OrderStageChanged
 	err = s.tx.InTransaction(ctx, func(sqlTx *sql.Tx) error {
@@ -126,6 +126,9 @@ func (s *Service) CreateFulfillment(ctx context.Context, in CreateFulfillmentInp
 			}
 			evtLines = append(evtLines, FulfillmentLineQty{OrderLineID: lineID, Quantity: qty})
 		}
+		if fully {
+			unshipped = completedUnshipped(o.Lines, mustShip, lockedShipped, reqByLine)
+		}
 		// Guarded on the status read above, so two shipments racing on the same order can't both pass planFulfillment's unshipped check and over-ship
 		moved, err := r.UpdateOrderStatusFrom(ctx, o.ID, o.Status, newStatus)
 		if err != nil {
@@ -153,7 +156,7 @@ func (s *Service) CreateFulfillment(ctx context.Context, in CreateFulfillmentInp
 				return fmt.Errorf("enqueue order.status_changed: %w", err)
 			}
 			if err := s.outbox.Enqueue(ctx, sqlTx, &OrderFulfillmentCreated{
-				OrderID: o.ID, ChannelID: o.ChannelID, FulfillmentID: f.ID, Lines: evtLines, FullyShipped: fully,
+				OrderID: o.ID, ChannelID: o.ChannelID, FulfillmentID: f.ID, Lines: evtLines, FullyShipped: fully, CompletedUnshipped: unshipped,
 			}); err != nil {
 				return fmt.Errorf("enqueue order.fulfillment_created: %w", err)
 			}
@@ -168,7 +171,7 @@ func (s *Service) CreateFulfillment(ctx context.Context, in CreateFulfillmentInp
 	// Without the outbox, fall back to best-effort in-process dispatch
 	if s.bus != nil && s.outbox == nil {
 		s.bus.Publish(ctx, &OrderStatusChanged{OrderID: o.ID, ChannelID: o.ChannelID, FromStatus: o.Status, ToStatus: newStatus})
-		s.bus.Publish(ctx, &OrderFulfillmentCreated{OrderID: o.ID, ChannelID: o.ChannelID, FulfillmentID: fulfillmentID, Lines: evtLines, FullyShipped: fully})
+		s.bus.Publish(ctx, &OrderFulfillmentCreated{OrderID: o.ID, ChannelID: o.ChannelID, FulfillmentID: fulfillmentID, Lines: evtLines, FullyShipped: fully, CompletedUnshipped: unshipped})
 	}
 	if s.bus != nil && fully {
 		s.bus.Publish(ctx, &OrderFulfilled{OrderID: o.ID, ChannelID: o.ChannelID, FromStatus: o.Status})
@@ -196,6 +199,24 @@ func linesToShip(lines []OrderLine) map[uuid.UUID]bool {
 	}
 	if len(out) == 0 {
 		return nil
+	}
+	return out
+}
+
+// What is left unshipped on the lines a fulfilled order never had to ship, in the lines' order. With mustShip nil every line counted, so
+// a fulfilled order has shipped them all and there is nothing left
+func completedUnshipped(lines []OrderLine, mustShip map[uuid.UUID]bool, shipped, shipping map[uuid.UUID]float64) []FulfillmentLineQty {
+	if mustShip == nil {
+		return nil
+	}
+	var out []FulfillmentLineQty
+	for _, l := range lines {
+		if mustShip[l.ID] {
+			continue
+		}
+		if left := l.Quantity - shipped[l.ID] - shipping[l.ID]; left > 0 {
+			out = append(out, FulfillmentLineQty{OrderLineID: l.ID, Quantity: left})
+		}
 	}
 	return out
 }

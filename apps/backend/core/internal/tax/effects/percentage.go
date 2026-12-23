@@ -8,8 +8,8 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/tax"
 )
 
-// percentage applies a basis-point rate to the taxable base - Tax-inclusive extracts from the gross (base*r/(10000+r)),
-// else it's an additive surcharge (base*r/10000) - Integer math keeps cents deterministic, rounded half-up
+// percentage applies a basis-point rate to the taxable base - Tax-inclusive takes it out of the gross together with every other rate in that
+// price (see Ledger.AddInclusive), else it's an additive surcharge (base*r/10000) - Integer math keeps cents deterministic, rounded half-up
 type percentage struct{}
 
 type percentageParams struct {
@@ -56,13 +56,11 @@ func (percentage) Apply(_ context.Context, env tax.Environment, raw json.RawMess
 	if base <= 0 {
 		return nil
 	}
-	var cents int64
 	if env.TaxInclusive() {
-		cents = divRoundHalfUp(base*int64(p.BPS), 10000+int64(p.BPS))
-	} else {
-		cents = divRoundHalfUp(base*int64(p.BPS), 10000)
+		ledger.AddInclusive(base, p.BPS)
+		return nil
 	}
-	ledger.Add(cents, p.BPS)
+	ledger.Add(divRoundHalfUp(base*int64(p.BPS), 10000), p.BPS)
 	return nil
 }
 

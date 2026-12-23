@@ -2,6 +2,7 @@ package loyalty
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -178,5 +179,67 @@ func TestRevokeForOrder_CancelAfterPartialRefundTakesTheRemainder(t *testing.T) 
 	}
 	if got := orderPoints(t, svc, orderID); got != 0 {
 		t.Errorf("net %d points, want 0", got)
+	}
+}
+
+// Points spent before the refund come back as store credit, once. The balance stays negative after the first refund's
+// clawback, and taking the whole deficit again on the next one charged the first refund's points twice
+func TestRevokeForOrder_EachRefundClawsBackOnlyItsOwnPoints(t *testing.T) {
+	svc, st, customerID, orderID := earnFixture(t, "USD", 10000)
+	ctx := t.Context()
+	seedEarn(t, svc, customerID, orderID, 100)
+	if _, err := svc.Redeem(ctx, customerID, 100, st.o.ChannelID, "USD"); err != nil {
+		t.Fatalf("redeem: %v", err)
+	}
+	// Credit from elsewhere, so a clawback that asks for too much finds it to take
+	if err := svc.tx.InTransaction(ctx, func(tx *sql.Tx) error {
+		return svc.credit.GrantTx(ctx, tx, customerID, 500, "USD", "goodwill")
+	}); err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+	credit := func() int64 {
+		t.Helper()
+		bal, err := svc.credit.Balance(ctx, customerID, "USD")
+		if err != nil {
+			t.Fatalf("credit balance: %v", err)
+		}
+		return bal
+	}
+	if got := credit(); got != 600 {
+		t.Fatalf("credit = %d before any refund, want 600", got)
+	}
+
+	for _, step := range []struct {
+		fraction   float64
+		wantCredit int64
+	}{
+		{0.3, 570}, // 30 points revoked, all of them spent: 30 cents back
+		{0.6, 540}, // 30 more, not the 60 the balance now shows
+		{0.6, 540}, // a replay takes nothing
+		{1, 500},   // the last 40
+	} {
+		if err := svc.revokeForOrder(ctx, orderID, step.fraction, "refund"); err != nil {
+			t.Fatalf("revoke to %.1f: %v", step.fraction, err)
+		}
+		if got := credit(); got != step.wantCredit {
+			t.Fatalf("credit = %d after refunds reaching %.0f%%, want %d", got, step.fraction*100, step.wantCredit)
+		}
+	}
+}
+
+// Points the customer still holds cover a revoke first, and only the shortfall comes out of credit
+func TestRevokeForOrder_UnspentPointsAreTakenBeforeCredit(t *testing.T) {
+	svc, st, customerID, orderID := earnFixture(t, "USD", 10000)
+	ctx := t.Context()
+	seedEarn(t, svc, customerID, orderID, 100)
+	if _, err := svc.Redeem(ctx, customerID, 70, st.o.ChannelID, "USD"); err != nil {
+		t.Fatalf("redeem: %v", err)
+	}
+	if err := svc.revokeForOrder(ctx, orderID, 0.5, "refund"); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	// 50 revoked against 30 held: 20 came out of the 70 cents redeemed
+	if bal, err := svc.credit.Balance(ctx, customerID, "USD"); err != nil || bal != 50 {
+		t.Fatalf("credit = %d (%v), want 50", bal, err)
 	}
 }

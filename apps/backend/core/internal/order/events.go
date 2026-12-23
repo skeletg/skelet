@@ -363,6 +363,9 @@ type OrderFulfillmentCreated struct {
 	FulfillmentID uuid.UUID
 	Lines         []FulfillmentLineQty
 	FullyShipped  bool
+	// What the shipment that fulfils the order leaves unshipped on lines that are nothing to ship - a service, a custom charge. They are done
+	// with the order and no later shipment will name them, so whoever holds something against those lines settles it on this event
+	CompletedUnshipped []FulfillmentLineQty `json:",omitempty"`
 }
 
 func (*OrderFulfillmentCreated) Type() string                { return EventFulfillmentCreated }

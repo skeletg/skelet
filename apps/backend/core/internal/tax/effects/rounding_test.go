@@ -87,6 +87,73 @@ func TestPerLineRoundingSumsWithoutLeak(t *testing.T) {
 	}
 }
 
+// A tax-inclusive price holds every rate that applies to it at once: gross = net x (1 + r1 + r2). Each rule taking its
+// share out of the gross on its own, as if it were the only tax in the price, takes more than the price contains
+func TestStackedRatesShareOneInclusivePrice(t *testing.T) {
+	rule := func(name string, effectType string, bps int) tax.Rule {
+		return tax.Rule{ID: uuid.New(), Name: name, IsActive: true,
+			Effects: []tax.Effect{{Type: effectType, Params: json.RawMessage(fmt.Sprintf(`{"bps":%d}`, bps))}}}
+	}
+	for name, tc := range map[string]struct {
+		gross int64
+		rules []tax.Rule
+		want  []int64
+	}{
+		// net 100.00, so 5.00 and 7.00 - extracted one at a time it was 5.33 and 7.33
+		"two rates": {11200, []tax.Rule{rule("gst", "core.percentage", 500), rule("pst", "core.percentage", 700)}, []int64{500, 700}},
+		// 99.99 holds 10.71 of tax at 12%, which is 4.4625 and 6.2475 - the shares still sum to it, the cent going to the larger remainder
+		"a cent to place": {9999, []tax.Rule{rule("gst", "core.percentage", 500), rule("pst", "core.percentage", 700)}, []int64{446, 625}},
+		"three rates":     {12000, []tax.Rule{rule("a", "core.percentage", 1000), rule("b", "core.percentage", 600), rule("c", "core.percentage", 400)}, []int64{1000, 600, 400}},
+		// Compounding has no meaning on a gross price, so it shares the price like any other rate
+		"a compound rate beside a plain one": {11200, []tax.Rule{rule("gst", "core.percentage", 500), rule("pst", "core.compound_percentage", 700)}, []int64{500, 700}},
+		"one rate is what it always was":     {1999, []tax.Rule{rule("vat", "core.percentage", 2000)}, []int64{333}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for i := range tc.rules {
+				tc.rules[i].SortOrder = int32(i) // rules tie on priority, so without this they run in the order of their random ids
+			}
+			svc := tax.NewService(roundingRepo{rules: tc.rules})
+			res, err := svc.ComputeOrder(context.Background(), tax.ComputeOrderInput{
+				ChannelID: uuid.New(), TaxInclusive: true, Lines: []tax.LineTaxInput{{TaxableCents: tc.gross}},
+			})
+			if err != nil {
+				t.Fatalf("ComputeOrder: %v", err)
+			}
+			var want int64
+			for _, w := range tc.want {
+				want += w
+			}
+			if res.TotalCents != want {
+				t.Errorf("total = %d, want %d", res.TotalCents, want)
+			}
+			applied := res.Lines[0].Applied
+			if len(applied) != len(tc.want) {
+				t.Fatalf("%d rules applied, want %d", len(applied), len(tc.want))
+			}
+			for i, a := range applied {
+				if a.Cents != tc.want[i] {
+					t.Errorf("%s = %d, want %d", a.Name, a.Cents, tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+// Stacking on a price before tax is unchanged: each rate is a share of the same net
+func TestStackedRatesOnANetPriceAreUntouched(t *testing.T) {
+	svc := tax.NewService(roundingRepo{rules: []tax.Rule{
+		{ID: uuid.New(), Name: "gst", IsActive: true, Effects: []tax.Effect{{Type: "core.percentage", Params: json.RawMessage(`{"bps":500}`)}}},
+		{ID: uuid.New(), Name: "pst", IsActive: true, SortOrder: 1, Effects: []tax.Effect{{Type: "core.compound_percentage", Params: json.RawMessage(`{"bps":700}`)}}},
+	}})
+	res, err := svc.ComputeOrder(context.Background(), tax.ComputeOrderInput{ChannelID: uuid.New(), Lines: []tax.LineTaxInput{{TaxableCents: 10000}}})
+	if err != nil {
+		t.Fatalf("ComputeOrder: %v", err)
+	}
+	if res.TotalCents != 500+735 {
+		t.Errorf("total = %d, want 1235 - 5%% of the net, then 7%% of net plus that", res.TotalCents)
+	}
+}
+
 // Embeds the interface so only the one read the engine makes has to exist
 type roundingRepo struct {
 	tax.Repository

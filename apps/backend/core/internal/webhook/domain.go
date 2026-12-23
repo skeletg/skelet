@@ -119,6 +119,8 @@ var (
 	ErrInvalidTimeout        = errors.New("invalid timeout")
 	ErrReservedHeader        = errors.New("reserved header name")
 	ErrInvalidPayloadVersion = errors.New("invalid payload version")
+	// The webhook's stored header values were asked to go to another host - see headersFollowTheTarget
+	ErrHeadersNeedReentry = errors.New("custom headers must be entered again for a new address")
 )
 
 // A successful delivery deletes its row, since the delivery history is the log - exhausted ones park as dead

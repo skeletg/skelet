@@ -442,6 +442,16 @@ func (q *Queries) DeleteCartLineOptionByValue(ctx context.Context, arg DeleteCar
 	return err
 }
 
+const deleteCartLineRuleOptions = `-- name: DeleteCartLineRuleOptions :exec
+DELETE FROM cart_line_options WHERE cart_line_id = $1 AND input_type = 'rule'
+`
+
+// What the line's option rules added to it, for writing again from the picks it has now
+func (q *Queries) DeleteCartLineRuleOptions(ctx context.Context, cartLineID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteCartLineRuleOptions, cartLineID)
+	return err
+}
+
 const deleteCartLinesByCart = `-- name: DeleteCartLinesByCart :exec
 DELETE FROM cart_lines WHERE cart_id = $1
 `

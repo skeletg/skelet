@@ -576,6 +576,8 @@ type Repository interface {
 	CapLineQuantity(ctx context.Context, lineID uuid.UUID) error
 	// Removes an add-on line and the pick it stood for on its parent
 	RemoveAddOnLine(ctx context.Context, line CartLine) error
+	// Replaces what the line's option rules added to it, and prices the line at unitPrice - its catalog price, which a line whose price was set keeps as its list price
+	SetLineRuleRows(ctx context.Context, line CartLine, rows []CartLineOption, unitPrice int64) error
 	InsertCustomLine(ctx context.Context, cartID uuid.UUID, in CustomLineInput) (CartLine, error)
 
 	ListCarts(ctx context.Context, f CartFilter) ([]CartListItem, error)

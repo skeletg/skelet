@@ -48,10 +48,16 @@ func (e *Engine) activeRules(ctx context.Context, channelID uuid.UUID) ([]Rule, 
 }
 
 func (e *Engine) evaluate(ctx context.Context, env Environment, rules []Rule) (EvalResult, error) {
+	// What a rule put on the ledger is read back only after every rule has applied: rates taken out of a tax-inclusive price share it, so an
+	// earlier rule's amount changes when a later one joins it
+	type appliedRule struct {
+		rule     Rule
+		from, to int
+	}
 	var (
-		ledger  Ledger
-		applied []AppliedTax
-		seen    = map[string]bool{}
+		ledger Ledger
+		ran    []appliedRule
+		seen   = map[string]bool{}
 	)
 
 	for _, rule := range rules {
@@ -70,34 +76,28 @@ func (e *Engine) evaluate(ctx context.Context, env Environment, rules []Rule) (E
 		if err := e.applyEffects(ctx, env, rule, &ledger); err != nil {
 			return EvalResult{}, fmt.Errorf("rule %s: %w", rule.ID, err)
 		}
-		added := ledger.since(mark)
-		if len(added) == 0 {
-			// Conditions matched but effects produced no tax (e.g. 0%) - Still mark
-			// the group consumed so a lower-priority fallback can't sneak in
-			if rule.ExclusivityGroup != "" {
-				seen[rule.ExclusivityGroup] = true
-			}
-			applied = append(applied, AppliedTax{RuleID: rule.ID, Name: rule.Name})
-			continue
+		ran = append(ran, appliedRule{rule: rule, from: mark, to: ledger.mark()})
+		// A rule whose conditions matched consumes its group even when its effects produced no tax (0%), so a lower-priority fallback can't sneak in
+		if rule.ExclusivityGroup != "" {
+			seen[rule.ExclusivityGroup] = true
 		}
+	}
 
+	applied := make([]AppliedTax, 0, len(ran))
+	for _, r := range ran {
 		var ruleCents int64
 		var rateBPS int32
-		for _, en := range added {
+		for _, en := range ledger.between(r.from, r.to) {
 			ruleCents += en.Cents
 			if rateBPS == 0 && en.RateBPS != 0 {
 				rateBPS = en.RateBPS
 			}
 		}
-		applied = append(applied, AppliedTax{
-			RuleID:  rule.ID,
-			Name:    rule.Name,
-			RateBPS: rateBPS,
-			Cents:   ruleCents,
-		})
-		if rule.ExclusivityGroup != "" {
-			seen[rule.ExclusivityGroup] = true
+		if ruleCents == 0 {
+			applied = append(applied, AppliedTax{RuleID: r.rule.ID, Name: r.rule.Name})
+			continue
 		}
+		applied = append(applied, AppliedTax{RuleID: r.rule.ID, Name: r.rule.Name, RateBPS: rateBPS, Cents: ruleCents})
 	}
 
 	return EvalResult{TotalCents: ledger.Total(), Applied: applied}, nil

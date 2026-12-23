@@ -12,7 +12,7 @@ import (
 )
 
 // Adapts a remoteprovider kind=pricing endpoint to cart.RemotePricingSource - it runs on every cart op, so SET A CACHE TTL on the provider
-// Wire contract: request {channelId, sku, customerId, basePriceCents}, response {unitPriceCents} where omitted or negative means no override - fail_open (the default) keeps the catalog price on an error, fail_closed aborts the cart op for catalogs that must never sell at list price
+// Wire contract: request {channelId, sku, customerId, basePriceCents}, response {unitPriceCents} where omitted or negative means no answer - fail_open (the default) keeps the catalog price on an error or no answer, fail_closed aborts the cart op on either, for catalogs that must never sell at list price
 type cartRemotePricing struct {
 	svc     *remoteprovider.Service
 	invoker *remoteprovider.Invoker
@@ -57,6 +57,11 @@ func (r *cartRemotePricing) Price(ctx context.Context, channelID uuid.UUID, sku 
 		return 0, false, nil
 	}
 	if resp.UnitPriceCents == nil || *resp.UnitPriceCents < 0 {
+		// A provider that answers without a price has not priced the line. fail_closed is for catalogs that must never sell at list, so
+		// falling back to list here is the one outcome that policy exists to prevent
+		if p.FailurePolicy == remoteprovider.FailClosed {
+			return 0, false, fmt.Errorf("pricing provider %q returned no price for %q", p.Slug, sku)
+		}
 		return 0, false, nil
 	}
 	return *resp.UnitPriceCents, true, nil

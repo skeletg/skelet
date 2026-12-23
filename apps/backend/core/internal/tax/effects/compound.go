@@ -57,8 +57,8 @@ func (compound) Apply(_ context.Context, env tax.Environment, raw json.RawMessag
 		return nil
 	}
 	if env.TaxInclusive() {
-		// Compounding on a gross price is ill-defined - treat it as a plain percentage of the gross base
-		ledger.Add(divRoundHalfUp(base*int64(p.BPS), 10000+int64(p.BPS)), p.BPS)
+		// Compounding on a gross price is ill-defined - it shares the price like a plain percentage
+		ledger.AddInclusive(base, p.BPS)
 		return nil
 	}
 	// Tax-on-tax - the rate applies to base plus the tax accumulated so far
