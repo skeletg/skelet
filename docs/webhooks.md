@@ -64,6 +64,10 @@ because that is you making a decision rather than your server failing.
 Include a `reason` alongside it; it propagates back to the emitting service and into the
 error the shopper or admin sees.
 
+A 2xx counts once its whole body has arrived. One that stalls or is cut off part-way, or
+runs past 64 KiB, is a failed delivery - handled by the failure policy like any other -
+rather than read as whatever had come in. An empty body is a complete answer, and approves.
+
 Some sync events also accept **modifications** in the response body - the fields differ per
 event, because each event decides how to fold a response in. Cart line events take
 `unitPriceCents` and `quantity` overrides, for instance. Events that don't implement this
@@ -287,7 +291,7 @@ The event picker in Settings shows what your install actually has.
 | `order.edited` | async | Fires after an admin edits a placed order (lines/quantities/prices). Subscribe to re-sync external systems that mirror the order. |
 | `order.fulfilled` | async | Fires after an order transitions to fulfilled. Subscribe here for shipping notifications, accounting closeout, or post-fulfillment surveys. |
 | `order.fulfilling` | sync | Fires before a fulfilled transition commits. Blocks the flow until response. Response schema: {"reject": bool, "reason": string, "carrier": string, "trackingNumber": string}. Carrier + trackingNumber, if returned, are appended to the order_event message. |
-| `order.fulfillment_created` | async | Fires when a (possibly partial) fulfillment/shipment is created for an order. Payload includes the fulfilled lines + tracking when set. |
+| `order.fulfillment_created` | async | Fires when a (possibly partial) fulfillment/shipment is created for an order. Payload includes the fulfilled lines + tracking when set, and on the shipment that fulfils the order CompletedUnshipped: what is left on lines that are nothing to ship. |
 | `order.payment_status_changed` | async | Fires when an order's payment state transitions (e.g. pending → paid → refunded). Payload includes orderId, fromStatus, toStatus. |
 | `order.placed` | async | Fires after a new order commits. Response is ignored (async). |
 | `order.placing` | sync | Fires before order placement commits. Blocks the flow until response. Response schema: {"reject": bool, "reason": string, "discountCents": int, "riskScore": int, "tags": [string]}. Discounts accumulate across webhooks; risk score takes the max; tags append. Tax/shipping/total are owned by the remote tax + shipping providers, not this webhook. |

@@ -162,6 +162,10 @@ DELETE FROM cart_lines WHERE parent_line_id = $1;
 -- The pick a removed add-on line stood for comes off the line it was picked on
 DELETE FROM cart_line_options WHERE cart_line_id = $1 AND option_value_id = $2;
 
+-- name: DeleteCartLineRuleOptions :exec
+-- What the line's option rules added to it, for writing again from the picks it has now
+DELETE FROM cart_line_options WHERE cart_line_id = $1 AND input_type = 'rule';
+
 -- name: UpdateCartLineQuantityPrice :one
 -- Quantity change that also re-prices the line (tier-price boundary cross). The price is the catalog's, so a line
 -- whose price was set meanwhile keeps it and takes the new figure as its list price

@@ -409,9 +409,14 @@ func (s *Service) onFulfillmentCreated(ctx context.Context, e events.Event) erro
 	if s.flatModeEnabled(ctx) {
 		return nil
 	}
-	lines := make([]FulfillLineQty, len(evt.Lines))
-	for i, l := range evt.Lines {
-		lines[i] = FulfillLineQty{OrderLineID: l.OrderLineID, Quantity: l.Quantity}
+	// A line that doesn't ship is never in a shipment, so its hold is consumed when the order is fulfilled without it. Left alone, the units
+	// stayed reserved on an order nothing would ever touch again - unsellable, and still counted as on hand
+	lines := make([]FulfillLineQty, 0, len(evt.Lines)+len(evt.CompletedUnshipped))
+	for _, l := range evt.Lines {
+		lines = append(lines, FulfillLineQty{OrderLineID: l.OrderLineID, Quantity: l.Quantity})
+	}
+	for _, l := range evt.CompletedUnshipped {
+		lines = append(lines, FulfillLineQty{OrderLineID: l.OrderLineID, Quantity: l.Quantity})
 	}
 	op := func(ctx context.Context) error { return s.FulfillLines(ctx, evt.OrderID, lines) }
 	if err := retryWithBackoff(ctx, 5, 100*time.Millisecond, op); err != nil {

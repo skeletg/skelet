@@ -205,7 +205,7 @@ func (s *Service) onOrderRefunded(ctx context.Context, e events.Event) error {
 	return s.revoke(ctx, refunded.OrderID, refunded.MerchandiseFraction, "order refunded - points revoked")
 }
 
-// Idempotent - a negative order-linked row means the revoke already ran A negative balance after the revoke means those points already became store credit, so it's clawed back too - else place unpaid, redeem, cancel mints free money on every loop fraction revokes only the points attributable to the UNSHIPPED share - points earned on goods the customer kept stay earned
+// Idempotent - a negative order-linked row means the revoke already ran A balance this revoke pushes below zero means those points already became store credit, so that much is clawed back too - else place unpaid, redeem, cancel mints free money on every loop fraction revokes only the points attributable to the UNSHIPPED share - points earned on goods the customer kept stay earned
 func (s *Service) revokeForOrder(ctx context.Context, orderID uuid.UUID, fraction float64, reason string) error {
 	// Read before the tx for the currency and program - a failed lookup returns so the outbox retries, since skipping the clawback is how spent points turned into free credit
 	var currency string
@@ -275,7 +275,9 @@ func (s *Service) revokeForOrder(ctx context.Context, orderID uuid.UUID, fractio
 		if bal >= 0 {
 			return nil
 		}
-		cents := -bal * prog.RedeemCentsPerPoint
+		// Only the part of THIS revoke that the balance couldn't cover. The balance stays below zero once credit has been taken for it, so
+		// measuring the whole deficit again took the earlier refunds' share a second time on every refund after the first
+		cents := min(delta, -bal) * prog.RedeemCentsPerPoint
 		if _, err := s.credit.ClawbackTx(ctx, t, customerID, cents, currency, reason); err != nil {
 			return fmt.Errorf("claw back redeemed credit: %w", err)
 		}

@@ -33,6 +33,7 @@ func (s *Service) removeAddOn(ctx context.Context, c Cart, line CartLine) error 
 	if err != nil {
 		return err
 	}
+	var rules *ruleRowChange
 	if s.products != nil {
 		res, rerr := s.products.ResolveProductOptions(ctx, c.ChannelID, parent.ProductSku, c.CustomerID)
 		if rerr != nil {
@@ -41,8 +42,77 @@ func (s *Service) removeAddOn(ctx context.Context, c Cart, line CartLine) error 
 		if addOnRequired(res, parent, *line.ParentValueID) {
 			return ErrAddOnRequired
 		}
+		if rules, err = ruleRowsWithout(res, parent, *line.ParentValueID); err != nil {
+			return err
+		}
 	}
-	return s.inTx(ctx, func(r Repository) error { return r.RemoveAddOnLine(ctx, line) })
+	return s.inTx(ctx, func(r Repository) error {
+		if err := r.RemoveAddOnLine(ctx, line); err != nil {
+			return err
+		}
+		if rules == nil {
+			return nil
+		}
+		return r.SetLineRuleRows(ctx, parent, rules.rows, rules.unitPrice)
+	})
+}
+
+type ruleRowChange struct {
+	rows      []CartLineOption
+	unitPrice int64 // the line's catalog price with the new rows in it
+}
+
+// What the line's option rules add to it once one of its picks is gone, nil when that is what they add now. A rule that read the pick - "with
+// the plan, 500 off" - stops firing with it, and one that read its absence starts. The rows were only ever written when the line was
+// configured, so the pick left and its discount stayed on the line through to the order.
+// A rule still firing keeps the amount it was added at, as a quantity edit keeps it
+func ruleRowsWithout(res ProductOptionsResolution, line CartLine, valueID uuid.UUID) (*ruleRowChange, error) {
+	left := make([]CartLineOption, 0, len(line.Options))
+	had := make(map[uuid.UUID]CartLineOption)
+	var before, sort int64
+	for _, o := range line.Options {
+		sort = max(sort, int64(o.SortOrder)+1)
+		if o.InputType == OptionRuleInputType {
+			had[o.ProductOptionID] = o
+			before += o.PriceDelta
+			continue
+		}
+		if o.OptionValueID != nil && *o.OptionValueID == valueID {
+			continue
+		}
+		left = append(left, o)
+	}
+	fired := evaluateOptionRules(res.Rules, picksFromSnapshot(left)).priced
+	rows := make([]CartLineOption, 0, len(fired))
+	var after int64
+	same := len(fired) == len(had)
+	for _, rule := range fired {
+		row, kept := had[rule.ID]
+		if !kept {
+			same = false
+			amount, ok := ruleContribution(res.BasePrice, rule)
+			if !ok {
+				return nil, fmt.Errorf("%w: rule %s", ErrOptionPriceUnavailable, rule.ID)
+			}
+			title := rule.Label
+			if title == "" {
+				title = "Adjustment"
+			}
+			row = CartLineOption{ProductOptionID: rule.ID, InputType: OptionRuleInputType, OptionTitle: title, PriceDelta: amount, Quantity: 1, SortOrder: int32(sort)}
+			sort++
+		}
+		after += row.PriceDelta
+		rows = append(rows, row)
+	}
+	if same {
+		return nil, nil
+	}
+	// A set price stays the line's price; its list price underneath is what moves
+	base := line.UnitPrice
+	if line.PriceSet() && line.ListUnitPrice != nil {
+		base = *line.ListUnitPrice
+	}
+	return &ruleRowChange{rows: rows, unitPrice: base - before + after}, nil
 }
 
 // Whether the pick is the only one left on an option the product requires a choice for

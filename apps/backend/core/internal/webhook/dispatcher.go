@@ -22,9 +22,13 @@ import (
 )
 
 const (
+	// How much of a response the delivery log keeps
 	maxResponseBodyBytes = 4096
-	asyncHTTPTimeout     = 10 * time.Second
-	syncHTTPTimeout      = 5 * time.Second
+	// How much of a response is read as the endpoint's answer. Cut at what the log keeps, a veto with a long reason stopped parsing, and a
+	// fail_open webhook's invalid answer is forgiven - so the veto was read as approval
+	maxAnswerBytes   = 64 << 10
+	asyncHTTPTimeout = 10 * time.Second
+	syncHTTPTimeout  = 5 * time.Second
 	// A hard client-level ceiling - per-attempt deadlines come from the request context, so this only backstops response-body reads that outlive the ctx deadline
 	maxHTTPTimeout = time.Duration(MaxTimeoutMs)*time.Millisecond + 5*time.Second
 )
@@ -291,10 +295,19 @@ func (d *Dispatcher) attemptDelivery(ctx context.Context, wh Webhook, secret str
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes))
-	respBodyStr := string(respBody)
+	// A 2xx is the endpoint's answer only once all of it has arrived. Headers followed by a body that stalls, is cut off or never ends used to
+	// be read as whatever had come in - often nothing, which is how an endpoint approves
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
 	statusCode := int32(resp.StatusCode)
 	success := resp.StatusCode >= 200 && resp.StatusCode < 300
+	bodyProblem := ""
+	switch {
+	case readErr != nil:
+		bodyProblem = "response body: " + classifyTransportError(readErr)
+	case len(respBody) > maxAnswerBytes:
+		bodyProblem = fmt.Sprintf("response body is over %d bytes", maxAnswerBytes)
+	}
+	respBodyStr := string(respBody[:min(len(respBody), maxResponseBodyBytes)])
 
 	delivery := Delivery{
 		WebhookID:       wh.ID,
@@ -312,6 +325,12 @@ func (d *Dispatcher) attemptDelivery(ctx context.Context, wh Webhook, secret str
 	if !success {
 		errMsg := fmt.Sprintf("HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 		delivery.ErrorMessage = &errMsg
+		return delivery, respBody
+	}
+	if bodyProblem != "" {
+		delivery.Success = false
+		delivery.ErrorMessage = &bodyProblem
+		return delivery, nil
 	}
 	return delivery, respBody
 }

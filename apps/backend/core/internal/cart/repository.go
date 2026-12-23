@@ -388,6 +388,30 @@ func (r *postgresRepository) RemoveAddOnLine(ctx context.Context, line CartLine)
 	return nil
 }
 
+// Several statements - the caller runs them in one transaction
+func (r *postgresRepository) SetLineRuleRows(ctx context.Context, line CartLine, rows []CartLineOption, unitPrice int64) error {
+	if err := r.queries.DeleteCartLineRuleOptions(ctx, line.ID); err != nil {
+		return fmt.Errorf("clear option rule rows: %w", err)
+	}
+	for _, o := range rows {
+		if _, err := r.queries.InsertCartLineOption(ctx, db.InsertCartLineOptionParams{
+			CartLineID:      line.ID,
+			ProductOptionID: o.ProductOptionID,
+			InputType:       OptionRuleInputType,
+			OptionTitle:     o.OptionTitle,
+			PriceDelta:      o.PriceDelta,
+			Quantity:        o.Quantity,
+			SortOrder:       o.SortOrder,
+		}); err != nil {
+			return fmt.Errorf("insert option rule row: %w", err)
+		}
+	}
+	if _, err := r.UpdateCartLineQuantityPrice(ctx, line.ID, line.Quantity, unitPrice); err != nil {
+		return fmt.Errorf("price the line: %w", err)
+	}
+	return nil
+}
+
 func (r *postgresRepository) UpsertCartLineBySku(ctx context.Context, cartID uuid.UUID, input AddCartLineInput) (CartLine, error) {
 	row, err := r.queries.UpsertCartLineBySku(ctx, db.UpsertCartLineBySkuParams{
 		CartID:      cartID,

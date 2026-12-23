@@ -158,6 +158,10 @@ Some consumers pick per operation regardless of the setting. Shipping is the cle
 example: quoting fails open, so a dead carrier just drops out of the list, but pricing the
 method the customer already chose fails closed rather than charging a guessed rate.
 
+For `pricing`, an answer with no `unitPriceCents`, or a negative one, is no price: under
+`fail_open` the line keeps its catalog price, and under `fail_closed` the cart operation is
+refused, the same as if the call had failed. Zero is a price.
+
 **Circuit breaker.** Five consecutive failures opens the circuit for that provider row;
 calls short-circuit for 30 seconds, then one is allowed through to test recovery. The admin
 shows breaker state, so a provider that looks "not called" may be tripped rather than

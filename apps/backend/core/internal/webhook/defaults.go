@@ -327,7 +327,7 @@ func init() {
 		Type:        order.EventFulfillmentCreated,
 		Kind:        KindAsync,
 		Name:        "Order Fulfillment Created",
-		Description: "Fires when a (possibly partial) fulfillment/shipment is created for an order. Payload includes the fulfilled lines + tracking when set.",
+		Description: "Fires when a (possibly partial) fulfillment/shipment is created for an order. Payload includes the fulfilled lines + tracking when set, and on the shipment that fulfils the order CompletedUnshipped: what is left on lines that are nothing to ship.",
 	})
 	RegisterEvent(EventDefinition{
 		Type:        order.EventReturnReceived,

@@ -167,3 +167,68 @@ func TestAddOnsMoveWithTheirItem(t *testing.T) {
 		t.Fatalf("merged lines: %+v, want the plan bought alone, the jacket and its two add-ons", merged.Lines)
 	}
 }
+
+// A rule that reads an add-on's pick stops firing when the add-on is removed, and one that reads its absence starts.
+// The rule's row used to stay as the line was configured, so "500 off with the plan" outlived the plan
+func TestRemovingAnAddOnReReadsTheRulesThatPricedItsItem(t *testing.T) {
+	cat, ids := addOnCatalog()
+	withPlan, noSpares, always := uuid.New(), uuid.New(), uuid.New()
+	price := func(cents int32) []OptionRuleActionConfig {
+		return []OptionRuleActionConfig{{Type: ruleActionAdjustPrice, PriceType: "fixed", PriceValue: cents}}
+	}
+	res := cat.options["jacket"]
+	res.Rules = []ProductOptionRuleConfig{
+		{ID: withPlan, Label: "Plan discount", Actions: price(-500),
+			Condition: OptionVisibilityGroup{Rules: []OptionVisibilityRule{{OptionID: ids.protection, Op: ruleAnyOf, ValueIDs: []uuid.UUID{ids.plan}}}}},
+		{ID: noSpares, Label: "Handling", Actions: price(200),
+			Condition: OptionVisibilityGroup{Rules: []OptionVisibilityRule{{OptionID: ids.buttons, Op: ruleEmpty}}}},
+		{ID: always, Label: "Gift service", Actions: price(100),
+			Condition: OptionVisibilityGroup{Rules: []OptionVisibilityRule{{OptionID: ids.wrap, Op: ruleFilled}}}},
+	}
+	cat.options["jacket"] = res
+	r := newDBRig(t, cat)
+	ctx := context.Background()
+	c := r.guestCart(t)
+	pick := func(optionID, valueID uuid.UUID) CartLineOptionInput {
+		return CartLineOptionInput{OptionID: optionID, ValueIDs: []uuid.UUID{valueID}}
+	}
+	got, err := r.svc.AddConfiguredToCart(ctx, c.ID, nil, AddConfiguredToCartInput{ProductSku: "jacket", Quantity: 2,
+		Options: []CartLineOptionInput{pick(ids.protection, ids.plan), pick(ids.buttons, ids.pack), pick(ids.wrap, ids.paper)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := func(l CartLine) map[uuid.UUID]int64 {
+		out := map[uuid.UUID]int64{}
+		for _, o := range l.Options {
+			if o.InputType == OptionRuleInputType {
+				out[o.ProductOptionID] = o.PriceDelta
+			}
+		}
+		return out
+	}
+	jacket := got.Lines[0]
+	if on := rules(jacket); jacket.UnitPrice != 9_600 || len(on) != 2 || on[withPlan] != -500 || on[always] != 100 {
+		t.Fatalf("configured: the jacket at %d with rules %v, want 9600 - 500 off for the plan, 100 for the gift service", jacket.UnitPrice, on)
+	}
+
+	got, err = r.svc.RemoveFromCart(ctx, c.ID, lineBySku(t, got, "PLAN").ID, nil)
+	if err != nil {
+		t.Fatalf("removing the plan: %v", err)
+	}
+	jacket = got.Lines[0]
+	if on := rules(jacket); jacket.UnitPrice != 10_100 || len(on) != 1 || on[always] != 100 {
+		t.Fatalf("without the plan: the jacket at %d with rules %v, want 10100 and the plan's discount gone", jacket.UnitPrice, on)
+	}
+	if jacket.Quantity != 2 || lineBySku(t, got, "BUTTONS").Quantity != 4 {
+		t.Errorf("without the plan: %v jackets and %v buttons, want 2 and 4 untouched", jacket.Quantity, lineBySku(t, got, "BUTTONS").Quantity)
+	}
+
+	got, err = r.svc.RemoveFromCart(ctx, c.ID, lineBySku(t, got, "BUTTONS").ID, nil)
+	if err != nil {
+		t.Fatalf("removing the buttons: %v", err)
+	}
+	jacket = got.Lines[0]
+	if on := rules(jacket); jacket.UnitPrice != 10_300 || len(on) != 2 || on[noSpares] != 200 || on[always] != 100 {
+		t.Fatalf("without the buttons: the jacket at %d with rules %v, want 10300 with the handling charge on", jacket.UnitPrice, on)
+	}
+}

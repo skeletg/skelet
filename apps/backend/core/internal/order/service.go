@@ -571,6 +571,9 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (Order, er
 	if err != nil {
 		return Order{}, err
 	}
+	// Carriers, fee plugins and a tax provider are other people's servers. Asked inside the transaction, a slow one held a connection and the
+	// stock rows the placing chain had just locked for as long as it took to answer
+	ahead := s.priceAhead(ctx, in, cc, placing.DiscountCents, ranEngine, evalResult)
 	var orderID uuid.UUID
 	var placedEvent *OrderPlaced
 	err = s.tx.InTransaction(ctx, func(sqlTx *sql.Tx) error {
@@ -587,7 +590,16 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (Order, er
 			shipSel         shippingSelection
 			shipmentAmounts []int64
 		)
-		if placing.ShippingCents == nil && (len(in.Shipments) > 0 || in.FulfillmentNeed == FulfillmentNone) {
+		// What was priced ahead stands unless the chain claimed shipping or moved the discount, which everything after is priced on
+		if !ahead.holds(placing) {
+			ahead = nil
+		}
+		if ahead != nil && ahead.shipped {
+			cents := ahead.ship.Cents
+			placing.ShippingCents = &cents
+			shipSel, shipmentAmounts = ahead.ship, ahead.shipmentAmounts
+		}
+		if ahead == nil && placing.ShippingCents == nil && (len(in.Shipments) > 0 || in.FulfillmentNeed == FulfillmentNone) {
 			sel, amounts, err := s.selectShipments(ctx, in, cc, placing.DiscountCents, ranEngine, evalResult)
 			if err != nil {
 				return err
@@ -596,7 +608,7 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (Order, er
 			placing.ShippingCents = &cents
 			shipSel, shipmentAmounts = sel, amounts
 		}
-		if placing.ShippingCents == nil && s.shipping != nil {
+		if ahead == nil && placing.ShippingCents == nil && s.shipping != nil {
 			sel, err := s.resolveShippingCents(ctx, in, cc, placing.DiscountCents, ranEngine, evalResult)
 			if err != nil {
 				return err
@@ -613,13 +625,24 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (Order, er
 		pluginTaxed := placing.TaxCents != nil
 
 		// Plugins' fees go on after shipping, which some follow, and before tax, which is charged on them too
-		if err := s.priceFees(ctx, cc, in, placing.DiscountCents, shipSel, shippingCents); err != nil {
+		if ahead != nil {
+			cc.fees = slices.Clone(ahead.fees)
+		} else if err := s.priceFees(ctx, cc, in, placing.DiscountCents, shipSel, shippingCents); err != nil {
 			return fmt.Errorf("order rejected: %w", err)
 		}
 
 		// The remote tax provider claims the TaxCents seam ahead of core when no plugin took it - fail_open falls through to core, fail_closed aborts
 		if placing.TaxCents == nil && s.remoteTax != nil {
-			cents, ok, err := s.remoteTax.Tax(ctx, remoteTaxInputFromCheckout(cc, placing.DiscountCents, shippingCents))
+			var (
+				cents int64
+				ok    bool
+				err   error
+			)
+			if ahead != nil {
+				cents, ok, err = ahead.taxCents, ahead.taxed, ahead.taxErr
+			} else {
+				cents, ok, err = s.remoteTax.Tax(ctx, remoteTaxInputFromCheckout(cc, placing.DiscountCents, shippingCents))
+			}
 			if err != nil {
 				return fmt.Errorf("order rejected: %w", err)
 			}
