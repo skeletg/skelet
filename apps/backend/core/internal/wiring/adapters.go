@@ -854,6 +854,12 @@ func (l DownloadOrderLookup) DownloadsForOrder(ctx context.Context, orderID uuid
 type GiftcardOrderLookup struct {
 	orderSvc   orderReader
 	catalogSvc catalogSKUReader
+	// Nil reads as nothing refunded
+	credits orderCreditReader
+}
+
+type orderCreditReader interface {
+	CreditableByOrderLine(ctx context.Context, orderID uuid.UUID) (map[uuid.UUID]float64, error)
 }
 
 func (l GiftcardOrderLookup) GiftcardLines(ctx context.Context, orderID uuid.UUID) (giftcard.OrderGiftcards, error) {
@@ -863,6 +869,8 @@ func (l GiftcardOrderLookup) GiftcardLines(ctx context.Context, orderID uuid.UUI
 	}
 	out := giftcard.OrderGiftcards{Status: o.Status, PaymentStatus: o.PaymentStatus, Email: o.Email, CustomerID: o.CustomerID,
 		ChannelID: o.ChannelID, Currency: o.CurrencyCode}
+	// Read lazily - most orders carry no gift card, and those never pay for the query
+	var creditable map[uuid.UUID]float64
 	for _, line := range o.Lines {
 		if line.ProductSku == "" {
 			continue
@@ -874,9 +882,21 @@ func (l GiftcardOrderLookup) GiftcardLines(ctx context.Context, orderID uuid.UUI
 		if err != nil {
 			return giftcard.OrderGiftcards{}, fmt.Errorf("resolve sku %q for order %s issuance: %w", line.ProductSku, orderID, err)
 		}
-		if kind == string(catalog.KindGiftcard) {
-			out.Lines = append(out.Lines, giftcard.IssuableLine{UnitPrice: line.UnitPrice, Quantity: line.Quantity})
+		if kind != string(catalog.KindGiftcard) {
+			continue
 		}
+		issuable := giftcard.IssuableLine{UnitPrice: line.UnitPrice, Quantity: line.Quantity}
+		if l.credits != nil {
+			if creditable == nil {
+				if creditable, err = l.credits.CreditableByOrderLine(ctx, orderID); err != nil {
+					return giftcard.OrderGiftcards{}, fmt.Errorf("read refunded quantities for order %s: %w", orderID, err)
+				}
+			}
+			if left, ok := creditable[line.ID]; ok {
+				issuable.Refunded = line.Quantity - left
+			}
+		}
+		out.Lines = append(out.Lines, issuable)
 	}
 	return out, nil
 }
@@ -1166,7 +1186,7 @@ func NewDownloadOrderLookup(ord *order.Service, cat *catalog.Service) DownloadOr
 }
 
 func NewGiftcardOrderLookup(ord *order.Service, cat *catalog.Service) GiftcardOrderLookup {
-	return GiftcardOrderLookup{orderSvc: ord, catalogSvc: cat}
+	return GiftcardOrderLookup{orderSvc: ord, catalogSvc: cat, credits: ord}
 }
 
 func NewPaymentAuthorizerAdapter(pay *payment.Service) PaymentAuthorizerAdapter {

@@ -495,3 +495,56 @@ func (h *harness) newBundleProduct(t *testing.T, f *store, comp catalog.Product,
 	}
 	return b, opt, sel
 }
+
+// Scenario: the cash for one unit is in, then the order is edited up to two. "Paid" described the old total - left
+// standing it refuses the second unit's payment, and the order ships half collected
+func TestEditingAPaidOrderUpReopensItForPayment(t *testing.T) {
+	h := newHarness(t)
+	f := h.NewStore(t, 50, 2500)
+	o := h.PlaceGuestCOD(t, f, 1)
+	h.Settle(t)
+	h.collectCOD(t, o.ID)
+	if got := h.paymentStatus(t, o.ID); got != order.PaymentPaid {
+		t.Fatalf("payment_status = %q after the cash came in, want paid", got)
+	}
+	collected := h.LedgerByKind(t, o.ID)[order.PaymentTxnCapture]
+
+	edited, err := h.D.Order.EditOrder(h.Ctx, order.EditOrderInput{
+		OrderID:   o.ID,
+		UpdateQty: []order.EditLineQty{{OrderLineID: h.OrderLines(t, o.ID)[0].ID, Quantity: 2}},
+	})
+	if err != nil {
+		t.Fatalf("EditOrder: %v", err)
+	}
+	h.Settle(t)
+	if edited.PaymentStatus != order.PaymentPartiallyCaptured {
+		t.Fatalf("payment_status = %q after doubling a paid order, want partially_captured", edited.PaymentStatus)
+	}
+	if got := h.eventTypes(t, o.ID)["payment_reopened"]; got != 1 {
+		t.Errorf("%d payment_reopened events, want 1 on the timeline", got)
+	}
+
+	settled, err := h.D.Order.RecordOfflinePayment(h.Ctx, order.RecordOfflinePaymentInput{OrderID: o.ID, Method: "cod", Reference: "e2e-cod-second-unit"})
+	if err != nil {
+		t.Fatalf("collect the difference: %v", err)
+	}
+	if settled.PaymentStatus != order.PaymentPaid {
+		t.Errorf("payment_status = %q once the difference is in, want paid", settled.PaymentStatus)
+	}
+	if got := h.LedgerByKind(t, o.ID)[order.PaymentTxnCapture]; got != edited.TotalAmount || got <= collected {
+		t.Errorf("capture ledger = %d, want the edited total %d", got, edited.TotalAmount)
+	}
+
+	// Lowering it again changes nothing about what was paid
+	back, err := h.D.Order.EditOrder(h.Ctx, order.EditOrderInput{
+		OrderID:   o.ID,
+		UpdateQty: []order.EditLineQty{{OrderLineID: h.OrderLines(t, o.ID)[0].ID, Quantity: 1}},
+	})
+	if err != nil {
+		t.Fatalf("EditOrder down: %v", err)
+	}
+	if back.PaymentStatus != order.PaymentPaid {
+		t.Errorf("payment_status = %q after editing a paid order down, want still paid", back.PaymentStatus)
+	}
+	h.Settle(t)
+}

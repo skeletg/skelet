@@ -60,6 +60,33 @@ func (*Adjusted) Type() string { return EventAdjusted }
 type IssuableLine struct {
 	UnitPrice int64
 	Quantity  float64
+	// Units of the line refunded so far, across every credit memo and return
+	Refunded float64
+}
+
+// How many cards a line mints - one per whole unit, and never none
+func (l IssuableLine) cards() int { return max(int(l.Quantity), 1) }
+
+// The ref a purchased card is minted under: its place among the order's cards, counted line by line. Minting and a
+// per-unit revoke both walk the lines through here, so a refunded unit always names the card that unit bought
+func purchaseRef(orderID uuid.UUID, n int) string {
+	return fmt.Sprintf("%s%s:%d", purchaseRefPrefix, orderID, n)
+}
+
+// The refs of the cards whose units have been refunded - the first cards of each line, as many as it has units refunded
+func refundedPurchaseRefs(orderID uuid.UUID, lines []IssuableLine) map[string]bool {
+	refs := map[string]bool{}
+	n := 0
+	for _, l := range lines {
+		refunded := min(int(l.Refunded), l.cards())
+		for i := range l.cards() {
+			n++
+			if i < refunded {
+				refs[purchaseRef(orderID, n)] = true
+			}
+		}
+	}
+	return refs
 }
 
 // What minting needs of an order - its gift-card lines, who bought them and whether they're paid for - declared locally so giftcard doesn't import catalog, with the adapter in wiring resolving each line's product kind
@@ -78,7 +105,8 @@ type OrderGiftcardLookup interface {
 }
 
 // Wires the order lifecycle, durable through the outbox and at-least-once: placement or a payment advance mints a paid-for order's cards, and
-// cancellation, a void or a full refund revokes them - cancellation also restores what the order spent from cards
+// cancellation, a void or a full refund revokes them - cancellation also restores what the order spent from cards. A refund that takes back some
+// of the cards revokes those and leaves the rest
 func (s *Service) SubscribeToOrderEvents(bus *events.Bus) {
 	if bus == nil {
 		return
@@ -86,6 +114,26 @@ func (s *Service) SubscribeToOrderEvents(bus *events.Bus) {
 	bus.Subscribe(order.EventPlaced, s.onOrderPlaced)
 	bus.Subscribe(order.EventPaymentStatusChanged, s.onPaymentStatusChanged)
 	bus.Subscribe(order.EventCancelled, s.onOrderCancelled)
+	bus.Subscribe(order.EventRefunded, s.onOrderRefunded)
+}
+
+// A refund of a gift-card line returns the money for a card that would otherwise stay spendable. The payment status only says "refunded" once the
+// whole order is, so a card refunded beside something the customer kept - or one of several - is revoked from here, unit by unit
+func (s *Service) onOrderRefunded(ctx context.Context, e events.Event) error {
+	refunded, ok := e.(*order.OrderRefunded)
+	if !ok || s.orders == nil {
+		return nil
+	}
+	o, err := s.orders.GiftcardLines(ctx, refunded.OrderID)
+	if err != nil {
+		log.Printf("[giftcard] resolve gift-card lines for refunded order %s: %v", refunded.OrderID, err)
+		return err
+	}
+	refs := refundedPurchaseRefs(refunded.OrderID, o.Lines)
+	if len(refs) == 0 {
+		return nil
+	}
+	return s.revokeIssued(ctx, refunded.OrderID, func(c GiftCard) bool { return refs[c.IssueRef] })
 }
 
 func (s *Service) onOrderPlaced(ctx context.Context, e events.Event) error {
@@ -125,6 +173,11 @@ func (s *Service) onOrderCancelled(ctx context.Context, e events.Event) error {
 // Zeroes and disables the cards an order bought, with an adjust row each so the ledger shows where the balance went - idempotent, since a revoked card
 // has nothing left to take. What was already spent from a card can't be taken back here, so it's logged for an admin to settle
 func (s *Service) revokeIssuedForOrder(ctx context.Context, orderID uuid.UUID) error {
+	return s.revokeIssued(ctx, orderID, func(GiftCard) bool { return true })
+}
+
+// revokeIssuedForOrder for the purchased cards `which` picks
+func (s *Service) revokeIssued(ctx context.Context, orderID uuid.UUID, which func(GiftCard) bool) error {
 	type revocation struct {
 		card  GiftCard
 		taken int64
@@ -139,7 +192,7 @@ func (s *Service) revokeIssuedForOrder(ctx context.Context, orderID uuid.UUID) e
 		sort.Slice(issued, func(i, j int) bool { return issued[i].ID.String() < issued[j].ID.String() })
 		revoked = revoked[:0]
 		for _, c := range issued {
-			if !c.Purchased() {
+			if !c.Purchased() || !which(c) {
 				continue
 			}
 			card, err := r.GetByIDForUpdate(ctx, c.ID)
@@ -282,7 +335,7 @@ func (s *Service) issueForOrder(ctx context.Context, orderID uuid.UUID) error {
 		issued = issued[:0]
 		n := 0
 		for _, l := range o.Lines {
-			for range max(int(l.Quantity), 1) {
+			for range l.cards() {
 				n++
 				card, err := issueTx(ctx, r, IssueInput{
 					CurrencyCode:   o.Currency,
@@ -291,7 +344,7 @@ func (s *Service) issueForOrder(ctx context.Context, orderID uuid.UUID) error {
 					CustomerID:     o.CustomerID,
 					IssuedOrderID:  &orderID,
 					ChannelID:      &o.ChannelID,
-					IssueRef:       fmt.Sprintf("%s%s:%d", purchaseRefPrefix, orderID, n),
+					IssueRef:       purchaseRef(orderID, n),
 				})
 				if err != nil {
 					return err

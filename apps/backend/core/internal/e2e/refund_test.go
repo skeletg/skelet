@@ -168,22 +168,31 @@ func TestRefundLineQuantityGuard(t *testing.T) {
 	h.Settle(t)
 }
 
-// Scenario: a gift-card-target refund measures against the TOTAL TENDERED, not captures - it can return money that was
-// never collected through a gateway, which the original-target ceiling correctly refuses
-func TestRefundGiftCardTargetCeilingIsTendered(t *testing.T) {
+// Scenario: a refund issued as a new gift card hands out store value, so it returns only money that came in - an order
+// nobody has paid for yields no card, and once the cash is recorded the whole of it can go back as one
+func TestRefundToAGiftCardReturnsOnlyWhatWasCollected(t *testing.T) {
 	h := newHarness(t)
 	f := h.NewStore(t, 5, 2000)
-	o := h.PlaceGuestCOD(t, f, 1) // nothing ever collected
+	o := h.PlaceGuestCOD(t, f, 1) // nothing collected yet
 	h.Settle(t)
 
-	if _, err := h.D.Order.RecordCreditMemoIntent(h.Ctx, order.IssueCreditMemoInput{
-		OrderID: o.ID, AdjustmentRefundCents: 100,
-	}); err == nil {
-		t.Fatal("original-target memo succeeded with zero captured")
-	} else if ae, ok := apperr.AsAppError(err); !ok || ae.Code != "CREDIT_MEMO_NOTHING_TO_REFUND" {
-		t.Errorf("zero-captured memo error = %v, want CREDIT_MEMO_NOTHING_TO_REFUND", err)
+	for _, target := range []string{"", "gift_card"} {
+		_, err := h.D.Order.RecordCreditMemoIntent(h.Ctx, order.IssueCreditMemoInput{
+			OrderID: o.ID, AdjustmentRefundCents: 100, RefundTarget: target,
+		})
+		if err == nil {
+			t.Fatalf("a memo to %q succeeded with nothing collected", target)
+		}
+		if ae, ok := apperr.AsAppError(err); !ok || ae.Code != "CREDIT_MEMO_NOTHING_TO_REFUND" {
+			t.Errorf("memo to %q with nothing collected: %v, want CREDIT_MEMO_NOTHING_TO_REFUND", target, err)
+		}
 	}
 
+	if _, err := h.D.Order.RecordOfflinePayment(h.Ctx, order.RecordOfflinePaymentInput{
+		OrderID: o.ID, Method: "cod", Reference: "e2e-cash",
+	}); err != nil {
+		t.Fatalf("record the cash: %v", err)
+	}
 	intent, err := h.D.Order.RecordCreditMemoIntent(h.Ctx, order.IssueCreditMemoInput{
 		OrderID: o.ID, AdjustmentRefundCents: 999_999, RefundTarget: "gift_card",
 	})
@@ -191,18 +200,18 @@ func TestRefundGiftCardTargetCeilingIsTendered(t *testing.T) {
 		t.Fatalf("gift-card-target memo: %v", err)
 	}
 	if intent.AmountCents != o.TotalAmount {
-		t.Errorf("gift-card-target clamped to %d, want the tendered total %d", intent.AmountCents, o.TotalAmount)
+		t.Errorf("gift-card-target clamped to %d, want the %d collected", intent.AmountCents, o.TotalAmount)
 	}
 	updated, _, err := h.D.Order.FinalizeCreditMemo(h.Ctx, intent.Txn.ID, true, "manual")
 	if err != nil {
 		t.Fatalf("finalize: %v", err)
 	}
 	if updated.PaymentStatus != "refunded" {
-		t.Errorf("payment_status = %q, want refunded - full total returned as a card", updated.PaymentStatus)
+		t.Errorf("payment_status = %q, want refunded - everything collected went back as a card", updated.PaymentStatus)
 	}
 	sums := h.LedgerByKind(t, o.ID)
-	if sums[order.PaymentTxnRefund] != o.TotalAmount || sums[order.PaymentTxnCapture] != 0 {
-		t.Errorf("ledger = %+v, want refund %d against zero captures", sums, o.TotalAmount)
+	if sums[order.PaymentTxnRefund] != o.TotalAmount || sums[order.PaymentTxnCapture] != o.TotalAmount {
+		t.Errorf("ledger = %+v, want refund and capture both %d", sums, o.TotalAmount)
 	}
 	h.Settle(t)
 }
