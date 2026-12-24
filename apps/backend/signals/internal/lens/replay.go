@@ -35,6 +35,12 @@ func (s *Service) IngestReplay(ctx context.Context, channelID uuid.UUID, userAge
 	if err != nil || b.AnonID == "" {
 		return
 	}
+	// Replay switched off stores no recording, whoever sends one - the recorder only ever asked. The sample is the recorder's own:
+	// a signed-in customer is always recorded, and only the customer the session proves counts as one
+	cfg := s.IngestConfig(ctx, channelID)
+	if !cfg.ReplayEnabled || (verifiedCustomer == uuid.Nil && !sampledIn(b.AnonID, cfg.ReplaySamplingRate)) {
+		return
+	}
 	// Just the timestamps - rrweb events all carry one in epoch ms - for the chunk's time range and event count
 	var stamped []struct {
 		Timestamp int64 `json:"timestamp"`

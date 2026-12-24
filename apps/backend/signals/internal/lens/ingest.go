@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"time"
+	"unicode/utf16"
 
 	"github.com/google/uuid"
 
@@ -53,6 +54,11 @@ type elemKey struct {
 
 // Routes a batch onto the spine and the aggregate tables, best-effort so one bad event never drops the rest page_view and custom land on the spine; click, move and scroll bin into the grid, pre-aggregated here so the upsert loop is bounded by distinct cells rather than raw points; snapshots upsert once per layout verifiedCustomer is the customer proven by the request's session token, and the identify path stitches ONLY to it - the batch body's customerId is client-supplied and forgeable, and trusting it let any request bind any anon id to any customer, poisoning that profile and triggering attacker-chosen marketing email through the browse-abandonment scanner
 func (s *Service) Ingest(ctx context.Context, channelID uuid.UUID, anonID string, hit analytics.Hit, b Batch, verifiedCustomer uuid.UUID) {
+	// The tracker is told these settings and honours them; anything else that posts here isn't, and switching Lens off has to mean
+	// nothing more is stored. The sample is the tracker's own - the same bucket of the same id - so the two never disagree on a visitor
+	if cfg := s.IngestConfig(ctx, channelID); !cfg.Enabled || !sampledIn(anonID, cfg.SamplingRate) {
+		return
+	}
 	kept := b.Events[:0]
 	for i := range b.Events {
 		if hit.IsBot && heatmapEvents[b.Events[i].Type] {
@@ -387,6 +393,28 @@ type ClientConfig struct {
 	ReplayEnabled      bool `json:"replayEnabled"`
 	ReplaySamplingRate int  `json:"replaySamplingRate"` // anonymous-visitor sample %; logged-in always recorded
 	ReplayMaxMinutes   int  `json:"replayMaxMinutes"`   // per-session recording cap; 0 = no cap
+}
+
+// The visitor's 0-99 bucket as the storefront tracker computes it (sampleBucket in storefront-core's analytics/visitor.ts):
+// 32-bit FNV-1a over the id's UTF-16 code units, each folded in whole
+func sampleBucket(id string) int {
+	h := uint32(2166136261)
+	for _, unit := range utf16.Encode([]rune(id)) {
+		h ^= uint32(unit)
+		h *= 16777619
+	}
+	return int(h % 100)
+}
+
+// Whether a visitor falls inside a sample of rate percent. A visitor with no id is in no sample short of everyone
+func sampledIn(id string, rate int) bool {
+	switch {
+	case rate >= 100:
+		return true
+	case rate <= 0 || id == "":
+		return false
+	}
+	return sampleBucket(id) < rate
 }
 
 func (s *Service) IngestConfig(ctx context.Context, channelID uuid.UUID) ClientConfig {

@@ -166,6 +166,36 @@ func TestTheTrackingPlanHoldsAtIngest(t *testing.T) {
 	}
 }
 
+// The tracker is told whether Lens is on and who is in the sample. The server holds to both, with the tracker's own arithmetic
+func TestLensOffAndTheSampleHoldAtIngest(t *testing.T) {
+	// What sampleBucket in storefront-core's analytics/visitor.ts answers for the same ids - the two must not drift
+	for id, want := range map[string]int{"": 61, "a": 20, "anon-1": 41, "3f2b9c1e-7a4d-4e0b-9c55-0d6a1b2c3d4e": 60, "žluťoučký": 16} {
+		if got := sampleBucket(id); got != want {
+			t.Errorf("sampleBucket(%q) = %d, want the tracker's %d", id, got, want)
+		}
+	}
+	view := Batch{Events: []Event{{ID: "v", Type: analytics.EventPageView, PageKey: "/"}}}
+	for name, tc := range map[string]struct {
+		settings map[string]string
+		anon     string
+		want     int
+	}{
+		"Lens off stores nothing":            {map[string]string{cfgEnabled: "false"}, "anon-1", 0},
+		"inside the sample":                  {map[string]string{cfgSamplingRate: "42"}, "anon-1", 1},
+		"outside it":                         {map[string]string{cfgSamplingRate: "41"}, "anon-1", 0},
+		"a sample of nobody":                 {map[string]string{cfgSamplingRate: "0"}, "anon-1", 0},
+		"everyone, a visitor with no id too": {map[string]string{cfgSamplingRate: "100"}, "", 1},
+		"no id is in no smaller sample":      {map[string]string{cfgSamplingRate: "99"}, "", 0},
+	} {
+		spine := &fakeSpine{}
+		svc := NewService(nil, analytics.NewRecorder(nil, spine), stubSettings{values: tc.settings}, nil)
+		svc.Ingest(context.Background(), uuid.New(), tc.anon, analytics.Hit{}, view, uuid.Nil)
+		if got := len(spine.named(analytics.EventPageView)); got != tc.want {
+			t.Errorf("%s: %d page views stored, want %d", name, got, tc.want)
+		}
+	}
+}
+
 func TestABotIsFlaggedOnEveryWebEvent(t *testing.T) {
 	spine := &fakeSpine{}
 	svc := NewService(nil, analytics.NewRecorder(nil, spine), nil, nil)
