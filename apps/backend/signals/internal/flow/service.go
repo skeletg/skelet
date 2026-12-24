@@ -279,7 +279,8 @@ func (s *Service) Enroll(ctx context.Context, trigger string, channelID, custome
 	return n
 }
 
-// A flow took the moment when it started a run or already holds this key's, and an error means some flow wasn't asked, so a keyed moment is safe to raise again
+// A flow took the moment when it holds the moment's run - started now, or already there for this key - and, where the moment's mail has
+// to arrive, that run is the mail: see sendsTheMomentsMail. An error means some flow wasn't asked, so a keyed moment is safe to raise again
 func (s *Service) EnrollMoment(ctx context.Context, trigger string, channelID, customerID uuid.UUID, email string, payload json.RawMessage, key string) (int, error) {
 	if customerID == uuid.Nil && email == "" {
 		return 0, nil // no customer and no email - nothing to key a run on
@@ -308,7 +309,9 @@ func (s *Service) EnrollMoment(ctx context.Context, trigger string, channelID, c
 			errs = append(errs, fmt.Errorf("enroll %s/%s into %s: %w", customerID, email, f.ID, err))
 			continue
 		}
-		if took {
+		// The run is the flow's either way. On a moment whose mail has to arrive - an order's, an account's - only a flow that is
+		// that mail tells the caller to keep its own back; on any other, a flow that took it is the whole of what gets sent
+		if took && (!signalsapi.CanBeTransactional(trigger) || sendsTheMomentsMail(f)) {
 			n++
 		}
 		// A sync run is created under its lease, so the engine can't claim it while this advance runs
@@ -583,8 +586,9 @@ func (s *Service) failRun(ctx context.Context, run FlowRun, msg string) error {
 
 // --- node executors (best-effort: a failure logs + the flow continues) ---
 
-// execEmail answers an error only for a delivery worth retrying - everything else, a skipped or unrenderable send included,
-// is logged and the run moves on
+// execEmail answers an error for what is worth trying again: a delivery that may yet succeed, and in a transactional flow anything
+// that stopped the mail before it was sent - the run retries, then fails where an admin can see why. Everything else, a
+// skipped send included, is logged and the run moves on
 func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun) error {
 	// Guest runs carry their recipient email on the run while customer runs load the account - guests only ever reach transactional order flows, which render from order data and send regardless of consent
 	var cust Contact
@@ -595,6 +599,10 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 			return nil
 		}
 		if err != nil {
+			// Mail the customer has to get is this run's alone to send - the caller kept its own back - so what stops it is retried, not skipped
+			if flowTransactional(f) {
+				return fmt.Errorf("email node %s: load customer %s: %w", node.ID, run.CustomerID, err)
+			}
 			log.Printf("[flow] email node: load customer %s: %v", run.CustomerID, err)
 			return nil
 		}
@@ -622,6 +630,9 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 		}
 	}
 	ch, err := s.stores.Get(ctx, f.ChannelID)
+	if err != nil && transactional {
+		return fmt.Errorf("email node %s: load channel %s: %w", node.ID, f.ChannelID, err)
+	}
 	if err != nil || (!ch.Active && !transactional) {
 		return nil
 	}
@@ -635,6 +646,9 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 	case strings.TrimSpace(node.Data.EmailID) != "":
 		e, ok := s.ownEmail(ctx, f.ChannelID, node.Data.EmailID)
 		if !ok {
+			if transactional {
+				return fmt.Errorf("email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
+			}
 			log.Printf("[flow] email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
 			return nil
 		}
@@ -644,6 +658,9 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 		subj, html, text, err = s.tmpl.RenderContent(ctx, ch.ID, node.Data.Subject, "", node.Data.Blocks, node.Data.Styles, vars)
 	}
 	if err != nil {
+		if transactional {
+			return fmt.Errorf("email node %s render: %w", node.ID, err)
+		}
 		log.Printf("[flow] email node render: %v", err)
 		return nil
 	}
@@ -671,7 +688,23 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 	if !transactional {
 		msg.Headers = emailpkg.ListUnsubscribeHeaders(s.unsubscribeLink(ch, cust.ID))
 	}
+	// Claimed before the sender has the message, as a campaign claims its recipient. A run whose new position can't be saved - or
+	// whose process dies after the send - is claimed again when its lease lapses and comes back to this step; without the claim
+	// that was a second receipt, or a second reset link. A crash between the claim and the send costs the mail instead, which is
+	// the rarer and the smaller harm
+	mine, err := s.repo.ClaimSend(ctx, run.ID, node.ID)
+	if err != nil {
+		return fmt.Errorf("email node %s: claim the send: %w", node.ID, err)
+	}
+	if !mine {
+		log.Printf("[flow] run %s already sent email node %s, not sending again", run.ID, node.ID)
+		return nil
+	}
 	if err := s.sender.Send(ctx, msg); err != nil {
+		// Released so the retry can send. Under the caller's cancelled context it would stay held, and the retry would skip the mail
+		if rerr := s.repo.ReleaseSend(context.WithoutCancel(ctx), run.ID, node.ID); rerr != nil {
+			log.Printf("[flow] run %s: release the claim on email node %s: %v", run.ID, node.ID, rerr)
+		}
 		if s.bounces != nil {
 			s.bounces.Capture(ctx, recipient, err)
 		}

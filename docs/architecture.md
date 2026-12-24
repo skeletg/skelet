@@ -196,7 +196,9 @@ answering the dashboard through core's relaying resolvers, sending through the s
 SMTP relay, and reading who a customer is and what shop a channel is off the rosters
 core pushes. Core raises the moments a flow can start on (an order placed, a
 password reset, a product back in stock) through `Enroll`, and sends its own
-transactional mail when no flow takes one. Each moment is keyed by what it
+transactional mail when no flow takes one. A flow takes a moment only when it is that
+moment's mail: marked transactional, with a send-email step on every way through it.
+Any other flow still runs, beside core's mail rather than in place of it. Each moment is keyed by what it
 happened to, so a retried or replayed call starts one run and answers the same
 count, and the customer and consent events that keep the roster current ride
 core's outbox, so a suite that was down gets them on the relay's next pass. Core

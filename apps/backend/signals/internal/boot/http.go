@@ -71,6 +71,11 @@ func newBeaconMux(d beaconDeps) *http.ServeMux {
 				return
 			}
 		}
+		// Nil where this process doesn't drain the queue, or there is none
+		if err := d.Stack.Queue.Healthy(); err != nil {
+			http.Error(w, "ingest queue not draining", http.StatusServiceUnavailable)
+			return
+		}
 		_, _ = w.Write([]byte("ok"))
 	})
 	return mux

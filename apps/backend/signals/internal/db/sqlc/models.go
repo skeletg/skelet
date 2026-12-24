@@ -483,6 +483,12 @@ type FlowRun struct {
 	SendAttempts  int32           `json:"send_attempts"`
 }
 
+type FlowRunSend struct {
+	RunID     uuid.UUID `json:"run_id"`
+	NodeID    string    `json:"node_id"`
+	ClaimedAt time.Time `json:"claimed_at"`
+}
+
 type GdprIdentityErasure struct {
 	CustomerID  uuid.UUID `json:"customer_id"`
 	RequestedAt time.Time `json:"requested_at"`

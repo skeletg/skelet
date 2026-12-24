@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,15 @@ func (m *memBlobs) Delete(_ context.Context, key string) error {
 
 func lensService(t *testing.T, conn *sql.DB, cfg Settings) (*Service, *memBlobs) {
 	t.Helper()
+	if cfg == nil {
+		cfg = stubSettings{values: map[string]string{}}
+	}
+	// Every visitor is recorded unless the test sets its own sample, so a test's visitor ids don't have to fall inside the default one
+	if stub, ok := cfg.(stubSettings); ok {
+		if _, set := stub.values[cfgReplaySamplingRate]; !set {
+			stub.values[cfgReplaySamplingRate] = "100"
+		}
+	}
 	svc := NewService(signalsdb.New(conn), analytics.NewRecorder(nil, &fakeSpine{}), cfg, nil)
 	blobs := &memBlobs{}
 	svc.SetBlobStore(blobs)
@@ -109,6 +119,45 @@ func TestARetransmittedChunkWritesNothingTwice(t *testing.T) {
 	}
 	if blobs.puts != 1 {
 		t.Errorf("the retransmit uploaded again (%d puts), replacing the stored chunk", blobs.puts)
+	}
+}
+
+// The recorder asks whether to record; the server holds to the answer it gave, because not everything that posts here asked
+func TestReplaySettingsHoldOnTheServer(t *testing.T) {
+	conn := lensDB(t)
+	ctx := context.Background()
+	in, out := "", ""
+	for i := 0; in == "" || out == ""; i++ {
+		id := "anon-" + strconv.Itoa(i)
+		if sampleBucket(id) < 10 {
+			in = id
+		} else {
+			out = id
+		}
+	}
+	for name, tc := range map[string]struct {
+		settings map[string]string
+		anon     string
+		customer uuid.UUID
+		want     int
+	}{
+		"replay off stores nothing":                       {map[string]string{cfgReplayEnabled: "false", cfgReplaySamplingRate: "100"}, in, uuid.Nil, 0},
+		"replay off, signed in, still nothing":            {map[string]string{cfgReplayEnabled: "false", cfgReplaySamplingRate: "100"}, in, uuid.New(), 0},
+		"a visitor outside the sample isn't recorded":     {map[string]string{cfgReplaySamplingRate: "10"}, out, uuid.Nil, 0},
+		"a visitor inside it is":                          {map[string]string{cfgReplaySamplingRate: "10"}, in, uuid.Nil, 1},
+		"a signed-in customer is recorded outside it":     {map[string]string{cfgReplaySamplingRate: "10"}, out, uuid.New(), 1},
+		"a sample of nobody still records the signed-in":  {map[string]string{cfgReplaySamplingRate: "0"}, in, uuid.New(), 1},
+		"a sample of nobody records no anonymous visitor": {map[string]string{cfgReplaySamplingRate: "0"}, in, uuid.Nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, _ := lensService(t, conn, stubSettings{values: tc.settings})
+			sid := uuid.New()
+			cleanupSession(t, conn, sid)
+			svc.IngestReplay(ctx, uuid.New(), "ua", ReplayBatch{SessionID: sid.String(), AnonID: tc.anon, Seq: 0, Events: rrweb(t, time.Now(), 2)}, tc.customer)
+			if _, chunks := sessionRow(t, conn, sid); chunks != tc.want {
+				t.Fatalf("%d chunks stored, want %d", chunks, tc.want)
+			}
+		})
 	}
 }
 

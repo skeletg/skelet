@@ -89,6 +89,16 @@ SET current_node_id = sqlc.arg(current_node_id), status = sqlc.arg(status),
     send_attempts = sqlc.arg(send_attempts), updated_at = NOW()
 WHERE id = sqlc.arg(id);
 
+-- name: ClaimFlowRunSend :execrows
+-- Taken BEFORE the message is handed to the sender, as a campaign claims its recipient: zero rows means this run already sent,
+-- or is sending, this step's mail
+INSERT INTO flow_run_sends (run_id, node_id) VALUES (sqlc.arg(run_id), sqlc.arg(node_id))
+ON CONFLICT (run_id, node_id) DO NOTHING;
+
+-- name: ReleaseFlowRunSend :exec
+-- Hands the claim back when the sender refused the message, so the run's retry can send it
+DELETE FROM flow_run_sends WHERE run_id = sqlc.arg(run_id) AND node_id = sqlc.arg(node_id);
+
 -- name: PruneFinishedFlowRuns :execrows
 -- Finished runs past the send-history window - live runs are never touched
 DELETE FROM flow_runs WHERE status IN ('completed', 'cancelled', 'failed') AND updated_at < sqlc.arg(before);

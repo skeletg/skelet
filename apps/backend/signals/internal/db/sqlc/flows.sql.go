@@ -15,6 +15,26 @@ import (
 	"github.com/lib/pq"
 )
 
+const claimFlowRunSend = `-- name: ClaimFlowRunSend :execrows
+INSERT INTO flow_run_sends (run_id, node_id) VALUES ($1, $2)
+ON CONFLICT (run_id, node_id) DO NOTHING
+`
+
+type ClaimFlowRunSendParams struct {
+	RunID  uuid.UUID `json:"run_id"`
+	NodeID string    `json:"node_id"`
+}
+
+// Taken BEFORE the message is handed to the sender, as a campaign claims its recipient: zero rows means this run already sent,
+// or is sending, this step's mail
+func (q *Queries) ClaimFlowRunSend(ctx context.Context, arg ClaimFlowRunSendParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimFlowRunSend, arg.RunID, arg.NodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimRunnableFlowRuns = `-- name: ClaimRunnableFlowRuns :many
 WITH candidates AS (
     SELECT c.id, c.created_at, row_number() OVER (PARTITION BY f.channel_id ORDER BY c.created_at) AS turn
@@ -460,6 +480,21 @@ func (q *Queries) PruneFinishedFlowRuns(ctx context.Context, before time.Time) (
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const releaseFlowRunSend = `-- name: ReleaseFlowRunSend :exec
+DELETE FROM flow_run_sends WHERE run_id = $1 AND node_id = $2
+`
+
+type ReleaseFlowRunSendParams struct {
+	RunID  uuid.UUID `json:"run_id"`
+	NodeID string    `json:"node_id"`
+}
+
+// Hands the claim back when the sender refused the message, so the run's retry can send it
+func (q *Queries) ReleaseFlowRunSend(ctx context.Context, arg ReleaseFlowRunSendParams) error {
+	_, err := q.db.ExecContext(ctx, releaseFlowRunSend, arg.RunID, arg.NodeID)
+	return err
 }
 
 const restoreFlow = `-- name: RestoreFlow :execrows

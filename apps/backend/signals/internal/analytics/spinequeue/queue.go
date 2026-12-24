@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -27,7 +28,21 @@ const (
 type Queue struct {
 	nc *nats.Conn
 	js jetstream.JetStream
+
+	// Set by Run, for Healthy: whether this process drains the stream, and when it last reached it
+	draining atomic.Bool
+	reached  atomic.Int64 // unix nanoseconds
 }
+
+const (
+	// How long the consumer may go without reaching the stream before the process reports unhealthy - long enough to sit through a
+	// server restart, short enough that a consumer which never attached is noticed well inside the day the stream holds
+	stallAfter     = 2 * time.Minute
+	attachRetryMax = 30 * time.Second
+)
+
+// Between attempts to attach, doubling up to attachRetryMax - a variable so a test needn't wait it out
+var attachRetryMin = 2 * time.Second
 
 func New(ctx context.Context, url string) (*Queue, error) {
 	nc, err := nats.Connect(url, nats.MaxReconnects(-1))
@@ -152,6 +167,45 @@ func (s *queueSpine) AppendEvents(ctx context.Context, events []analytics.SpineE
 	return nil
 }
 
+// Run is Consume kept alive: it attaches again, backing off, for as long as ctx lives. Consume answers an error when it can't find the
+// stream or its consumer, which is what a queue server that is restarting looks like - left at that, a blip at boot ended the consumer
+// for good while producers went on publishing, and the stream shed what nobody drained a day later
+func (q *Queue) Run(ctx context.Context, inner analytics.SpineStore) {
+	q.draining.Store(true)
+	q.reached.Store(time.Now().UnixNano()) // the clock starts now, so a slow first attach isn't a stall
+	defer q.draining.Store(false)
+	wait := attachRetryMin
+	for ctx.Err() == nil {
+		started := time.Now()
+		err := q.Consume(ctx, inner)
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(started) > attachRetryMax {
+			wait = attachRetryMin // it ran for a while, so this is a new failure, not the same one again
+		}
+		slog.Error("signals queue consumer stopped - attaching again", "err", err, "in", wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, attachRetryMax)
+	}
+}
+
+// Healthy is nil unless this process is the one draining the stream and hasn't reached it for stallAfter. A process that only
+// publishes has nothing to answer for here
+func (q *Queue) Healthy() error {
+	if q == nil || !q.draining.Load() {
+		return nil
+	}
+	if idle := time.Since(time.Unix(0, q.reached.Load())); idle > stallAfter {
+		return fmt.Errorf("signals queue consumer has not reached the stream for %s", idle.Round(time.Second))
+	}
+	return nil
+}
+
 // Consume drains the stream into the engine until ctx ends - at-least-once, a batch acks only after the engine took it (and flushed, when it buffers), and the engines collapse redeliveries on the dedupe key
 // Redelivery never exhausts (no MaxDeliver): an engine outage is indistinguishable from a poison batch, and only genuinely malformed payloads Term - shedding is the stream's MaxAge alone
 func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
@@ -175,6 +229,10 @@ func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
 				return nil
 			}
 			slog.Error("signals queue fetch", "err", err)
+			// A consumer deleted under it never comes back on its own - attach again rather than fetch from nothing forever
+			if errors.Is(err, jetstream.ErrConsumerNotFound) || errors.Is(err, jetstream.ErrConsumerDeleted) || errors.Is(err, jetstream.ErrStreamNotFound) {
+				return err
+			}
 			select { // a down server would otherwise spin this loop
 			case <-time.After(2 * time.Second):
 			case <-ctx.Done():
@@ -183,6 +241,7 @@ func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
 		}
 		var pending []jetstream.Msg
 		var events []analytics.SpineEvent
+		reached := true
 		for msg := range batch.Messages() {
 			var e analytics.SpineEvent
 			if err := json.Unmarshal(msg.Data(), &e); err != nil {
@@ -194,6 +253,14 @@ func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
 		}
 		if err := batch.Error(); err != nil {
 			slog.Error("signals queue batch", "err", err) // partial fetch - the missing messages just redeliver
+			reached = len(pending) > 0
+			if errors.Is(err, jetstream.ErrConsumerDeleted) || errors.Is(err, jetstream.ErrConsumerNotFound) {
+				nakAll(pending)
+				return err
+			}
+		}
+		if reached {
+			q.reached.Store(time.Now().UnixNano())
 		}
 		if len(pending) == 0 {
 			continue
