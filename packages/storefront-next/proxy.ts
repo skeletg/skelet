@@ -7,6 +7,7 @@ import {
   REFRESH_TOKEN_COOKIE,
   REFRESH_TOKEN_MAX_AGE,
   isAccessTokenExpiringSoon,
+  isMasqueradeToken,
   sessionCookieOptions,
 } from "@skelet/storefront-core/auth/cookies";
 import {
@@ -111,6 +112,9 @@ async function maybeRefreshSession(req: NextRequest, channelId: string): Promise
   const refresh = req.cookies.get(REFRESH_TOKEN_COOKIE)?.value;
   if (!refresh) return { kind: "noop" }; // anonymous - nothing to refresh
   const access = req.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
+  // A masquerade ends with its token. Whatever refresh token sits beside it is somebody else's session, and trading it
+  // in would turn the rep into that customer
+  if (access && isMasqueradeToken(access)) return { kind: "noop" };
   if (!isAccessTokenExpiringSoon(access)) return { kind: "noop" }; // still fresh
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json", "X-Channel-Id": channelId };
