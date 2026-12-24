@@ -53,3 +53,29 @@ it("sends no session with a read asked for as public", async () => {
   await gqlFetch(doc, {}, { public: true });
   expect((fetchMock.mock.calls[1][1].headers as Record<string, string>).Authorization).toBeUndefined();
 });
+
+// Next hashes every request header into its data-cache key, so a cached read that names its shopper is cached once per
+// shopper. Two different shoppers asking the same cached thing have to make the same request
+it("sends nothing of the shopper with a read the framework caches for everyone", async () => {
+  const shopper = (ip: string, ua: string, aid: string) => {
+    const jar = new Map([["storefront_consent", "v2:a1.d0.p0"], ["lens_aid", aid]]);
+    useTestRequest({
+      headers: async () => new Headers({ "x-forwarded-for": ip, "user-agent": ua }),
+      cookies: async () => ({ get: (n: string) => (jar.has(n) ? { value: jar.get(n) } : undefined) }),
+    });
+  };
+  const sent = (call: number) => fetchMock.mock.calls[call][1].headers as Record<string, string>;
+  fetchMock.mockImplementation(async () => new Response(JSON.stringify({ data: { product: null } })));
+
+  shopper("203.0.113.7", "Firefox", "visitor-a");
+  await gqlFetch(ProductDocument, { id: "p1" }, { cache: "force-cache", revalidate: 300 });
+  shopper("198.51.100.9", "Safari", "visitor-b");
+  await gqlFetch(ProductDocument, { id: "p1" }, { cache: "force-cache", revalidate: 300 });
+  expect(sent(0)).toEqual(sent(1));
+  expect(Object.keys(sent(0)).sort()).toEqual(["Content-Type", "Locale", "X-Channel-Id"]);
+
+  // The same read uncached is made for that shopper, and says so - the backend's per-IP limits and the visitor's own
+  // activity depend on it
+  await gqlFetch(ProductDocument, { id: "p1" });
+  expect(sent(2)).toMatchObject({ "X-Forwarded-For": "198.51.100.9", "User-Agent": "Safari", "X-Anon-Id": "visitor-b" });
+});

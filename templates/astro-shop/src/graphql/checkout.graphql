@@ -97,6 +97,7 @@ query PaymentOptions($countryCode: String!, $cartId: ID) {
     providerSlug
     displayName
     instructions
+    isOffline
   }
 }
 

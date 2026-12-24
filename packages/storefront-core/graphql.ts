@@ -108,7 +108,11 @@ export type FetchOptions = {
   signal?: AbortSignal;
 };
 
-export async function backendHeaders(options: { shared?: boolean; locale?: string } = {}): Promise<Record<string, string>> {
+// `cached` is a read whose answer the framework keeps and hands to other shoppers. It carries nothing of the one who
+// happened to ask: Next hashes every request header into its data-cache key, so one shopper's address, browser or
+// visitor id on the request gave each of them an entry of their own - no shared hits, and a cache that grows with
+// traffic. The backend sees this server as the caller for those reads, as it already does on statically rendered routes
+export async function backendHeaders(options: { shared?: boolean; locale?: string; cached?: boolean } = {}): Promise<Record<string, string>> {
   const [locale, channelId] = await Promise.all([getCurrentLocale(), getCurrentChannelId()]);
   const accessToken = options.shared ? null : await getAccessToken();
   const headers: Record<string, string> = {
@@ -120,7 +124,7 @@ export async function backendHeaders(options: { shared?: boolean; locale?: strin
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
   }
-  Object.assign(headers, await shopperHeaders());
+  if (!options.cached) Object.assign(headers, await shopperHeaders());
   // An offer cart answers to its link, not its id - the link's token goes with every private call
   if (!options.shared) {
     try {
@@ -145,15 +149,19 @@ export async function gqlFetch<TData, TVariables>(
   const variables = args[0];
   const options = (args[1] as FetchOptions | undefined) ?? {};
   const opName = extractOpName(document); // resolved first so a public op never touches the auth cookie - reading one forces the route dynamic
-  const headers = await backendHeaders({ shared: options.public === true || isPublicOp(opName), locale: options.locale });
+  // Default: never cache (every request hits the backend fresh)
+  const hint = options.cache === "force-cache" ? { tags: options.tags, revalidate: options.revalidate } : undefined;
+  const headers = await backendHeaders({
+    shared: options.public === true || isPublicOp(opName),
+    locale: options.locale,
+    cached: hint !== undefined,
+  });
   if (options.surface) headers["X-Skelet-Cache-Surface"] = options.surface;
   if (options.extraHeaders) {
     for (const [k, v] of Object.entries(options.extraHeaders)) {
       if (v) headers[k] = v;
     }
   }
-  // Default: never cache (every request hits the backend fresh)
-  const hint = options.cache === "force-cache" ? { tags: options.tags, revalidate: options.revalidate } : undefined;
 
   let res: Response;
   try {

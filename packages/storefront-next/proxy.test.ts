@@ -141,6 +141,15 @@ describe("session refresh", () => {
     expect((call?.[1]?.headers as Record<string, string>)["X-Forwarded-For"]).toBe("203.0.113.7");
   });
 
+  // A masquerade token about to expire, beside a refresh token an earlier sign-in left in the same browser
+  it("never trades a refresh token in under a masquerade - it is somebody else's session", async () => {
+    const msq = `h.${Buffer.from(JSON.stringify({ msq: true, exp: Math.floor(Date.now() / 1000) + 30 })).toString("base64url")}.sig`;
+    const fetchMock = backend(() => Response.json({ data: { customerRefreshToken: { accessToken: "other-access", refreshToken: "other-refresh" } } }));
+    const res = await storefrontProxy(req("/cart", { cookie: `storefront_access_token=${msq}; storefront_refresh_token=someone-elses` }), event);
+    expect(fetchMock.mock.calls.some(([, init]) => String(init?.body ?? "").includes("customerRefreshToken"))).toBe(false);
+    expect(res.cookies.get("storefront_access_token")).toBeUndefined();
+  });
+
   it("ends the session only when the backend says the token is no good", async () => {
     backend(() => Response.json({ errors: [{ message: "invalid refresh token", extensions: { class: "UNAUTHENTICATED" } }] }));
     const res = await storefrontProxy(signedIn(), event);

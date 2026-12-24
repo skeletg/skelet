@@ -30,10 +30,14 @@ const checkout = {
   totals: { subtotalCents: 2000, discountCents: 0, shippingCents: 0, taxCents: 0, totalCents: 2000, giftCardCents: 0, storeCreditCents: 0, amountDueCents: 2000 },
 } as unknown as CheckoutState;
 
-function renderStep(savedCards: SavedPaymentMethod[] = []) {
+const card = { providerSlug: "card", displayName: "Card", sortOrder: 0, instructions: "", isOffline: false };
+
+// "card" is a hosted gateway unless a test registers its fields, so a test that registers nothing still has it on offer
+function renderStep(savedCards: SavedPaymentMethod[] = [], methods = [card], hosted: string[] = ["card"]) {
   return renderWithIntl(
     <PaymentStep
-      methods={[{ providerSlug: "card", displayName: "Card", sortOrder: 0, instructions: "", isOffline: false }]}
+      methods={methods}
+      hostedGateways={hosted}
       checkout={checkout}
       note=""
       savedCards={savedCards}
@@ -138,7 +142,7 @@ describe("paying through a gateway's fields", () => {
     expect(link.getAttribute("href")).toContain("/orders/order-1?email=ana%40example.com&payment=incomplete");
   });
 
-  it("places as before when no gateway UI is registered", async () => {
+  it("places a hosted gateway's order with no fields and no token", async () => {
     actions.place.mockResolvedValue({ status: "success" });
     renderStep();
     await userEvent.click(screen.getByRole("button", { name: /Pay/ }));
@@ -146,6 +150,39 @@ describe("paying through a gateway's fields", () => {
     const sent = actions.place.mock.calls[0][1] as FormData;
     expect(sent.get("paymentToken")).toBeNull();
     expect(sent.get("paymentUi")).toBeNull();
+  });
+});
+
+// A gateway the channel takes is on offer only when this storefront can run its payment: its fields are installed, or
+// it is named as hosted. Listed without either, the shopper would place an order no page here can take payment for
+describe("which methods are offered", () => {
+  const cod = { providerSlug: "cod", displayName: "Cash on delivery", sortOrder: 1, instructions: "", isOffline: true };
+
+  it("leaves out a gateway with no payment UI here, and falls back from a saved pick of it", async () => {
+    actions.place.mockResolvedValue({ status: "success" });
+    renderStep([], [card, cod], []);
+    expect(screen.queryByText("Card")).toBeNull();
+    expect(screen.getByText("Cash on delivery")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Pay|Place/ }));
+    await waitFor(() => expect(actions.place).toHaveBeenCalled());
+    expect((actions.place.mock.calls[0][1] as FormData).get("providerSlug")).toBe("cod");
+  });
+
+  it("offers a gateway whose fields are installed", () => {
+    registerCard({ tokenize: async () => "tok" });
+    renderStep([], [card, cod], []);
+    expect(screen.getByText("Card")).toBeInTheDocument();
+    expect(screen.getByText("card fields")).toBeInTheDocument();
+  });
+
+  it("offers a gateway named as hosted", () => {
+    renderStep([], [card, cod], ["card"]);
+    expect(screen.getByText("Card")).toBeInTheDocument();
+  });
+
+  it("says there is no way to pay when a gateway without its UI is all the channel takes", () => {
+    renderStep([], [card], []);
+    expect(screen.queryByRole("button", { name: /Pay|Place/ })).toBeNull();
   });
 });
 

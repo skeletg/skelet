@@ -20,11 +20,11 @@ it("can recover a point-source failure on retry", async () => {
   expect(await getDeliveryPoints("cart", "group", "station")).toEqual({ points: [{ id: "point-21" }], unavailable: false });
 });
 
-it("offers only offline methods, in sort order - the demo has no gateway SDK to finish a payment action", async () => {
+it("answers every eligible method in sort order, a gateway's included - which to offer is the storefront's call", async () => {
   gqlFetch.mockResolvedValue({ data: { paymentMethods: [
     { providerSlug: "bank", sortOrder: 2, isOffline: true },
     { providerSlug: "stripe", sortOrder: 0, isOffline: false },
     { providerSlug: "cod", sortOrder: 1, isOffline: true },
   ] } });
-  expect((await getPaymentMethods("DE", "cart")).map((m) => m.providerSlug)).toEqual(["cod", "bank"]);
+  expect((await getPaymentMethods("DE", "cart")).map((m) => m.providerSlug)).toEqual(["stripe", "cod", "bank"]);
 });

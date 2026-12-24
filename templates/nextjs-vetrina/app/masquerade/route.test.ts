@@ -17,6 +17,14 @@ it("installs a masquerade session and lands on the homepage of this host", () =>
   expect(res.cookies.get("storefront_masquerade")?.value).toBe("1");
 });
 
+// The browser a rep opens the link in may still hold their own, or another customer's, sign-in. Its refresh token would
+// later be traded for that account's session while the banner names the masqueraded customer
+it("drops a refresh token left in the browser by an earlier sign-in", () => {
+  const res = land(jwt({ msq: true, customer_id: "c1" }), { cookie: "storefront_refresh_token=someone-elses" });
+  expect(res.cookies.get("storefront_refresh_token")?.value).toBe("");
+  expect(res.cookies.get("storefront_refresh_token")?.maxAge).toBe(0);
+});
+
 it.each([
   ["a customer's own token", jwt({ customer_id: "c1" })],
   ["one claiming msq as a string", jwt({ msq: "true" })],
@@ -27,4 +35,5 @@ it.each([
   expect(res.headers.get("location")).toBe("/");
   expect(res.cookies.get("storefront_access_token")).toBeUndefined();
   expect(res.cookies.get("storefront_masquerade")).toBeUndefined();
+  expect(res.cookies.get("storefront_refresh_token")).toBeUndefined();
 });

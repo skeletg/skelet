@@ -104,8 +104,10 @@ const checkout = (destination: { countryCode: string; postalCode: string } | nul
 const countries = { countries: [{ code: "FR", name: "France" }, { code: "DE", name: "Germany" }] };
 const payments = {
   paymentMethods: [
-    { providerSlug: "cod", displayName: "Cash on delivery", instructions: "Pay the courier." },
-    { providerSlug: "bank", displayName: "Bank transfer", instructions: "" },
+    { providerSlug: "cod", displayName: "Cash on delivery", instructions: "Pay the courier.", isOffline: true },
+    { providerSlug: "bank", displayName: "Bank transfer", instructions: "", isOffline: true },
+    // A gateway the channel takes and this template can't run - never listed, never placed
+    { providerSlug: "card", displayName: "Card", instructions: "", isOffline: false },
   ],
 };
 const fr = { countryCode: "FR", postalCode: "75001" };
@@ -297,6 +299,26 @@ describe("page output", () => {
     const { html } = await renderCheckout(form);
     expect(html).toContain("Enter a valid email");
     await expect(html).toMatchFileSnapshot(snap("checkout-error"));
+  });
+
+  it("checkout refuses a posted gateway method - nothing here can take its payment", async () => {
+    // SetPayment and Place have no answer here, so reaching either fails the render with "unexpected operation"
+    backend({
+      Checkout: checkout(fr),
+      Countries: countries,
+      PaymentOptions: payments,
+      SetDelivery: { setCartDelivery: { id: "c1" } },
+      SetDetails: { setCartDetails: { id: "c1" } },
+    });
+    const form = { intent: "place", group: "g1", "delivery:g1": "o2|post|m2", email: "mila@example.com", firstName: "Mila", payment: "card", acceptTerms: "on" };
+    const { html } = await renderCheckout(form);
+    expect(html).toContain("available here - please choose another");
+    expect(html).not.toContain("unexpected operation");
+    expect(html).not.toContain('value="card"');
+    const ops = gql.mock.calls.map(([doc]) => (doc as { definitions: { name?: { value: string } }[] }).definitions[0]?.name?.value);
+    expect(ops).toContain("SetDetails");
+    expect(ops).not.toContain("SetPayment");
+    expect(ops).not.toContain("Place");
   });
 
   it("order placed", async () => {

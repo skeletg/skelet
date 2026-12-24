@@ -36,19 +36,21 @@ export const getCheckoutState = perRequest(async (cartId: string): Promise<Check
   return (res.data.cart?.checkout as CheckoutState | undefined) ?? null;
 });
 
-// This demo ships no gateway SDK, so it offers only methods with no third party behind them - a gateway method would
-// place an order whose payment nobody can complete
+// Every method the channel takes for this cart, a gateway's included. Which of them a storefront can see a shopper
+// through is the storefront's to say - it knows what payment UI it has installed, and this package doesn't. A storefront
+// that lists a gateway it has no UI for places orders nobody can pay
 export async function getPaymentMethods(countryCode: string, cartId: string): Promise<PaymentMethodOption[]> {
   try {
     const res = await gqlFetch(PaymentMethodsDocument, { countryCode, cartId });
-    return res.data.paymentMethods.filter((m) => m.isOffline).sort((a, b) => a.sortOrder - b.sortOrder);
+    return [...res.data.paymentMethods].sort((a, b) => a.sortOrder - b.sortOrder);
   } catch {
     return [];
   }
 }
 
 // What this checkout can pay with: eligible in the destination's country (or the billing address's, for a cart with
-// nothing to ship), narrowed to an offer's own list. The page lists these and placeOrderAction rechecks against them
+// nothing to ship), narrowed to an offer's own list. The page lists the ones it can take payment for, and
+// placeOrderAction rechecks the shopper's pick against all of them
 export async function checkoutPaymentMethods(
   checkout: CheckoutState,
   cartId: string,

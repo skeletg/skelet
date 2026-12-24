@@ -34,6 +34,7 @@ import { ga4CartEcommerce } from "@skelet/storefront-core/track/items";
 import { DeliveryStep, type LineInfo } from "./delivery-step";
 import { DetailsStep } from "./details-step";
 import { OrderSummary } from "./order-summary";
+import { hostedGateways } from "./payable";
 import { PaymentStep } from "./payment-step";
 import { oneLine, StepCard } from "./summary";
 
@@ -289,6 +290,7 @@ export default async function CheckoutPage({
             <StepCard number={n("payment")} title={t("steps.payment")} status={status("payment")} editLabel={tc("edit")}>
               <PaymentStep
                 methods={paymentMethods}
+                hostedGateways={hostedGateways()}
                 checkout={checkout}
                 note={cart.note}
                 savedCards={savedCards}

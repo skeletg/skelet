@@ -125,8 +125,8 @@ export const getVariantOwnUrl = perRequest(async (): Promise<boolean> => {
       revalidate: 300,
       tags: [CONFIG_TAG],
       surface: CONFIG_SURFACE,
-      // publicConfig resolves per channel and Next keys the Data Cache off the request body, not
-      // the X-Channel-Id header - without this one channel's values would be served to all
+      // publicConfig resolves per channel. Next's data cache keys on the request's headers as well as its body, so
+      // X-Channel-Id already keeps channels apart there - this states it in the body for a cache that reads only that
       cacheKeyExtra: [await getCurrentChannelId()],
     });
     const data = res.data as PublicConfigQuery;

@@ -395,8 +395,16 @@ export const getCollection = perRequest(async (id: string): Promise<{
     });
     const res = await gqlFetch(CollectionDocument, { id }, cacheOpts);
     return { collection: res.data.collection as unknown as CollectionDetail | null };
-  } catch {
-    return { collection: null };
+  } catch (err) {
+    // As getCategory and getProduct: the backend reports a missing or unpublished collection as an error, and only
+    // that is "no such collection". Anything else is the store failing, which must not render (and cache) as a 404
+    if (
+      err instanceof Error &&
+      /not found|no rows|invalid/i.test(err.message)
+    ) {
+      return { collection: null };
+    }
+    throw err;
   }
 });
 

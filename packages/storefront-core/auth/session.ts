@@ -41,10 +41,14 @@ export async function setSessionCookies(
     ...opts,
     maxAge: REFRESH_TOKEN_MAX_AGE,
   });
+  // A sign-in replaces whatever session was here - a masquerade's marker would label the customer's own session
+  store.delete(MASQUERADE_COOKIE);
 }
 
 export async function clearSessionCookies(): Promise<void> {
   const store = await request().cookies();
   store.delete(ACCESS_TOKEN_COOKIE);
   store.delete(REFRESH_TOKEN_COOKIE);
+  // The marker outlives nothing: left behind, the banner comes back over the next sign-in on this browser
+  store.delete(MASQUERADE_COOKIE);
 }
