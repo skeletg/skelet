@@ -8,8 +8,9 @@ import { clickIdsHeader } from "./consent/click-ids";
 
 // Who a server-side call to the backend is made for. Without these the backend sees this Next server instead of the
 // shopper: every visitor shares one per-IP rate-limit bucket (brute-force pooling, cross-user lockout), and guest
-// activity loses the anonymous visitor it belongs to. Every server→backend request sends them - gqlFetch, the
-// experiments feed and postBeacon - so none of them can drift
+// activity loses the anonymous visitor it belongs to. Every server→backend request made for one shopper sends them -
+// gqlFetch, the experiments feed and postBeacon - so none of them can drift. A read the framework caches for everyone is
+// the exception: it is made for nobody in particular, and gqlFetch leaves these off it (see backendHeaders)
 export async function shopperHeaders(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   try {

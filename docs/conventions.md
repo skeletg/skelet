@@ -234,10 +234,15 @@ convention is the one most code comments point at.
   only - the browser can't reach `BACKEND_INTERNAL_URL`. If you need
   client-side data, expose it via a Next.js route handler instead of
   leaking the internal URL into the client bundle.
-- **Force-dynamic everywhere.** `app/layout.tsx` sets
-  `export const dynamic = "force-dynamic"` and `gqlFetch` uses
-  `cache: "no-store"` - every request hits the backend. Don't introduce
-  Full Route Cache / ISR without a deliberate per-route decision.
+- **Caching is a per-route decision.** The `[...slug]` catch-all, which serves
+  product, category and CMS URLs, is `force-static` with a five minute
+  `revalidate`, busted on demand by the backend's revalidate queue; routes that
+  read the shopper's cookies render per request. `gqlFetch` is `no-store`
+  unless a read asks for the data cache (`surfaceCacheOpts`), and a cached read
+  is shared by every shopper, so it carries none of the shopper's headers. A
+  read on a cached route must tell "nothing here" from "the backend didn't
+  answer" and throw on the second - a 404 rendered from an outage is cached
+  with the page.
 - **Operations are colocated.** `*.graphql` files live next to their
   consumers in the core; codegen produces `*.gql.ts` siblings. The
   shared baseline is the core's `graphql/schema.types.ts` (DO NOT EDIT).
