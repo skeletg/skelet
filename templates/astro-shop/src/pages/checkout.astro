@@ -39,6 +39,12 @@ const saveDelivery = async (form: FormData) => {
   }
 };
 
+// shortcut: card gateways aren't wired - there is no client step here to run a gateway's fields or its 3DS challenge, so
+// only methods with nobody else behind them are offered. Listing a gateway placed an order that then said "Thank you"
+// with the payment never taken. Add the gateway's client step, then offer it here
+const payable = async (countryCode: string) =>
+  (await gql(PaymentOptionsDocument, { countryCode, cartId: id })).paymentMethods.filter((m) => m.isOffline);
+
 if (Astro.request.method === "POST") {
   posted = await Astro.request.formData();
   const intent = field("intent");
@@ -67,7 +73,8 @@ if (Astro.request.method === "POST") {
       // asks for billing, and the address typed here is it
       // The plugins' fields post as field:<key>, read and checked by the same rules the other template uses - an unticked
       // box posts nothing, which is no answer
-      const asked = (await gql(CheckoutDocument, { id })).cart?.checkout.fields ?? [];
+      const saved = (await gql(CheckoutDocument, { id })).cart?.checkout;
+      const asked = saved?.fields ?? [];
       const raw = (f: (typeof asked)[number]) => posted?.get(`field:${f.key}`)?.toString() ?? null;
       if (asked.some((f) => fieldIssue(f, raw(f)) !== null)) throw new GqlError("Check your answers to the questions under your details.", "VALIDATION");
       const fields = asked.map((f) => ({ key: f.key, value: fieldAnswer(f, raw(f)) }));
@@ -75,11 +82,14 @@ if (Astro.request.method === "POST") {
         cartId: id,
         input: { email: field("email").trim(), phone: opt("phone"), billingSameAsShipping: true, shippingAddress: address, billingAddress: address, fields },
       });
+      // The list the shopper picked from is checked again - a posted slug is whatever the browser sent
+      if (!(await payable(saved?.destination?.countryCode ?? address.countryCode)).some((m) => m.providerSlug === field("payment"))) {
+        throw new GqlError("That way to pay isn't available here - please choose another.", "VALIDATION");
+      }
       await gql(SetPaymentDocument, { cartId: id, providerSlug: field("payment") });
       // The total the page showed goes with the order, so nothing is placed at a figure the shopper didn't see
       const shown = Number.parseInt(field("expectedTotalCents"), 10);
       const { placeOrder } = await gql(PlaceDocument, { cartId: id, acceptTerms: field("acceptTerms") === "on", expectedTotalCents: Number.isFinite(shown) ? shown : null });
-      // shortcut: card gateways that confirm in the browser (3DS) aren't wired - offline methods only, add the gateway's client step for cards
       forgetCart(Astro.cookies);
       return Astro.redirect(`/order-placed?n=${encodeURIComponent(placeOrder.number)}`, 303);
     }
@@ -95,7 +105,7 @@ const c = cart.checkout;
 const dest = Astro.url.searchParams.get("step") === "destination" ? null : c.destination;
 const [{ countries }, payments] = await Promise.all([
   gql(CountriesDocument),
-  dest ? gql(PaymentOptionsDocument, { countryCode: dest.countryCode, cartId: id }).then((r) => r.paymentMethods) : [],
+  dest ? payable(dest.countryCode) : [],
 ]);
 const addr = c.shippingAddress;
 const choiceValue = (ch: { optionId: string; carrierSlug: string; methodCode: string }) => `${ch.optionId}|${ch.carrierSlug}|${ch.methodCode}`;

@@ -15,6 +15,7 @@ import {
   setStoreCreditAction,
 } from "@skelet/storefront-next/checkout/actions";
 import { getPaymentUI, type PaymentHandle } from "@/app/plugins/registry";
+import { payableMethods } from "./payable";
 import { Slots } from "@/app/plugins/Slots";
 import type { PendingPayment } from "@skelet/storefront-core/checkout/actions";
 import type { CheckoutState, PaymentMethodOption } from "@skelet/storefront-next/checkout/read";
@@ -32,7 +33,8 @@ type Currency = string | { code: string; symbol?: string; symbolPosition?: strin
 const STALL_MS = 60_000;
 
 export function PaymentStep({
-  methods,
+  methods: eligible,
+  hostedGateways,
   checkout,
   note,
   savedCards,
@@ -43,6 +45,7 @@ export function PaymentStep({
   currency,
 }: {
   methods: PaymentMethodOption[];
+  hostedGateways: string[];
   checkout: CheckoutState;
   note: string;
   savedCards: SavedPaymentMethod[];
@@ -54,6 +57,8 @@ export function PaymentStep({
 }) {
   const t = useTranslations("checkout.payment");
   const tenders = checkout.totals.giftCardCents + checkout.totals.storeCreditCents;
+  // Filtered here rather than on the server: the payment UIs register in this bundle, the one that will run them
+  const methods = useMemo(() => payableMethods(eligible, hostedGateways), [eligible, hostedGateways]);
   return (
     <div className="grid gap-6">
       {/* The step reads like a receipt - what's owed first, then how to settle it */}
@@ -100,7 +105,9 @@ function PlaceOrderForm({
   const t = useTranslations("checkout.payment");
   // Gift cards and store credit covering the total leave nothing for a method to charge
   const covered = checkout.totals.amountDueCents <= 0;
-  const provider = covered ? "" : (checkout.paymentProviderSlug ?? methods[0]?.providerSlug ?? "");
+  // The pick the cart has saved stands only while it is still one of the methods on offer
+  const saved = methods.some((m) => m.providerSlug === checkout.paymentProviderSlug) ? checkout.paymentProviderSlug : null;
+  const provider = covered ? "" : (saved ?? methods[0]?.providerSlug ?? "");
   const schema = useMemo(() => paymentStepSchema({ requireMethod: !covered, consent }), [covered, consent]);
   const { form, fields, formAction, onSubmit, pending, lastResult } = useActionForm(placeOrderAction, schema, {
     defaultValue: { providerSlug: provider, savedPaymentMethodId: "", note },

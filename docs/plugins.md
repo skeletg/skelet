@@ -676,6 +676,15 @@ rather than on a thank-you.
 The gateway's hosts also have to be in the storefront's CSP - see `PAYMENT_ORIGINS` in
 [env.md](env.md).
 
+Checkout lists a gateway's method only once the storefront can see a shopper through it: a
+payment UI registered for its provider slug, or the slug named in `PAYMENT_HOSTED_GATEWAYS` for a
+gateway that takes payment on its own hosted page. Enabled on the backend with neither, the method
+is left out, because the order it placed would have a payment step no page can run. The rule lives
+in the template (`checkout/payable.ts`), not in `@skelet/storefront-core`, whose
+`checkoutPaymentMethods` answers every method the channel takes - a storefront of your own decides
+what it can offer. The Astro template has no client step for a gateway, and offers offline methods
+only.
+
 Everything in the storefront registry is client-safe on purpose. A slot renders in a client
 component; a plugin needing server data calls its own `"use server"` action from it, which is how
 a plugin shows its own data at checkout without core fetching it on the plugin's behalf.

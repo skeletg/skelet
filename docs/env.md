@@ -447,6 +447,13 @@ its manifest's `SecurityOrigins` (Stripe: `https://js.stripe.com
 https://api.stripe.com`). The backend, dashboard and Caddy CSPs pick those up
 from the compiled-in plugin on `skelet gen`, so only the storefront needs this.
 
+The Next storefront's checkout offers a gateway only when it can take the payment
+itself: the plugin's card fields are installed there, or `PAYMENT_HOSTED_GATEWAYS`
+names its provider slug - separated by spaces or commas, read by the storefront's
+server when the page renders. Name the gateways that send the shopper to their own
+hosted payment page and so have no fields to install. A gateway that is neither is
+left off the list rather than offered with no way to pay.
+
 ### S3
 
 Two shapes:

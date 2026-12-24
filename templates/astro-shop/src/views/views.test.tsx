@@ -169,7 +169,7 @@ describe("CheckoutView", () => {
   });
 
   it("then takes delivery, details and payment in one form, keeping what was typed", () => {
-    const payments = [{ providerSlug: "cod", displayName: "Cash on delivery", instructions: "Pay the courier." }];
+    const payments = [{ providerSlug: "cod", displayName: "Cash on delivery", instructions: "Pay the courier.", isOffline: true }];
     const { container } = render(
       <CheckoutView {...base} dest={{ countryCode: "FR", postalCode: "75001" }} groups={[{ key: "g1", selection: null, choices: [choice] }]} picks={new Map([["g1", "o1|post|m1"]])} payments={payments} pickedPayment="cod" error="Enter a valid email" />,
     );
