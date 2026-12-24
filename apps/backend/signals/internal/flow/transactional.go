@@ -31,6 +31,45 @@ func flowTransactional(f Flow) bool {
 	return tc.Transactional && signalsapi.CanBeTransactional(f.TriggerType)
 }
 
+// Whether a run of the flow is the mail of the moment it started on, so that core keeps its own back. Two things have to hold. The
+// flow is transactional: anything else skips guests, customers who haven't opted in and suppressed addresses, and is a follow-up,
+// not the receipt or the reset link. And every way through it reaches a send-email step: a split with one side that sends nothing
+// would leave that side's customers with no mail from anyone.
+// A flow that doesn't qualify still runs - the customer gets core's mail and whatever the flow sends
+func sendsTheMomentsMail(f Flow) bool {
+	if !flowTransactional(f) {
+		return false
+	}
+	trig, ok := f.Graph.triggerNode()
+	if !ok {
+		return false
+	}
+	walking := map[string]bool{}
+	var always func(id string) bool
+	always = func(id string) bool {
+		n, ok := f.Graph.node(id)
+		if !ok || walking[id] {
+			return false
+		}
+		if n.Type == NodeSendEmail {
+			return true
+		}
+		ways := f.Graph.ways(n)
+		if len(ways) == 0 || (n.Type == NodeSplit && len(ways) < 2) {
+			return false // the path ends here, or one side of the split does
+		}
+		walking[id] = true
+		defer delete(walking, id)
+		for _, next := range ways {
+			if !always(next) {
+				return false
+			}
+		}
+		return true
+	}
+	return always(trig.ID)
+}
+
 // orderIDFromRun extracts the order id carried in the run context (Nil if none)
 func orderIDFromRun(run FlowRun) uuid.UUID {
 	if len(run.Context) == 0 {

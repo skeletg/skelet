@@ -14,6 +14,8 @@ type fakeRepo struct {
 	flows     map[uuid.UUID]Flow
 	runs      map[uuid.UUID]FlowRun
 	createErr error
+	updateErr error
+	sends     map[string]bool
 }
 
 func newFakeRepo() *fakeRepo {
@@ -127,7 +129,28 @@ func (r *fakeRepo) CreateRun(_ context.Context, run FlowRun) (FlowRun, error) {
 func (r *fakeRepo) ClaimRunnable(context.Context, int32, time.Duration) ([]FlowRun, error) {
 	return nil, nil
 }
-func (r *fakeRepo) UpdateRun(_ context.Context, run FlowRun) error { r.runs[run.ID] = run; return nil }
+func (r *fakeRepo) UpdateRun(_ context.Context, run FlowRun) error {
+	if r.updateErr != nil {
+		return r.updateErr
+	}
+	r.runs[run.ID] = run
+	return nil
+}
+func (r *fakeRepo) ClaimSend(_ context.Context, runID uuid.UUID, nodeID string) (bool, error) {
+	k := runID.String() + "/" + nodeID
+	if r.sends[k] {
+		return false, nil
+	}
+	if r.sends == nil {
+		r.sends = map[string]bool{}
+	}
+	r.sends[k] = true
+	return true, nil
+}
+func (r *fakeRepo) ReleaseSend(_ context.Context, runID uuid.UUID, nodeID string) error {
+	delete(r.sends, runID.String()+"/"+nodeID)
+	return nil
+}
 func (r *fakeRepo) ListRuns(context.Context, uuid.UUID, int32) ([]FlowRun, error) {
 	return nil, nil
 }

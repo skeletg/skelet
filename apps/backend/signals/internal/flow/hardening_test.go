@@ -43,7 +43,7 @@ func (l *sendLog) Sent(_ context.Context, s sendlog.Spec) error {
 	return nil
 }
 
-func mailingService(repo *fakeRepo, sender emailpkg.Sender, sends sendTracker) *Service {
+func mailingService(repo Repository, sender emailpkg.Sender, sends sendTracker) *Service {
 	return NewService(repo, emailtemplate.NewService(nil, nil), optedIn{}, fixedStore{active: true}, sender, nil, sends, nil, false, emailtrack.NewSigner([]byte("k")))
 }
 
@@ -116,6 +116,51 @@ func TestADeliveredSendResetsTheLadderAndIsLogged(t *testing.T) {
 	}
 	if len(log.specs) != 1 {
 		t.Errorf("logged %d sends, want the one delivered", len(log.specs))
+	}
+}
+
+// A run that sent its mail and then couldn't save where it got to is claimed again when its lease lapses, and comes back to
+// the same step. That was a second receipt
+func TestARunThatCannotSaveItsPlaceDoesNotSendItsMailAgain(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRepo()
+	box, log := &mailbox{}, &sendLog{}
+	svc := mailingService(repo, box, log)
+	f := mailingFlow(repo, true)
+	run := FlowRun{ID: uuid.New(), FlowID: f.ID, CustomerID: uuid.New(), CurrentNodeID: "m", Status: RunActive}
+
+	repo.updateErr = errors.New("db down")
+	if err := svc.advanceWithFlow(ctx, run, f, true); err == nil {
+		t.Fatal("the run reported its place saved")
+	}
+	repo.updateErr = nil
+	if err := svc.advanceWithFlow(ctx, run, f, true); err != nil { // the same run, as the next claim finds it
+		t.Fatal(err)
+	}
+	if len(box.sent) != 1 || len(log.specs) != 1 {
+		t.Fatalf("%d messages sent and %d logged, want the one", len(box.sent), len(log.specs))
+	}
+	if got := repo.runs[run.ID]; got.Status != RunCompleted {
+		t.Errorf("the run is %q, want it completed past the step it had already sent", got.Status)
+	}
+}
+
+// The claim is given back when the sender refuses the message, or the retry would skip the mail it exists to send
+func TestAFailedSendGivesItsClaimBack(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRepo()
+	box := &failingMailbox{err: errors.New("421 4.7.0 try again later")}
+	svc := mailingService(repo, box, &sendLog{})
+	f := mailingFlow(repo, true)
+	run := FlowRun{ID: uuid.New(), FlowID: f.ID, CustomerID: uuid.New(), CurrentNodeID: "m", Status: RunActive}
+	for range 2 {
+		if err := svc.advanceWithFlow(ctx, run, f, true); err != nil {
+			t.Fatal(err)
+		}
+		run = repo.runs[run.ID]
+	}
+	if box.tries != 2 {
+		t.Fatalf("the sender was tried %d times, want the retry to reach it", box.tries)
 	}
 }
 

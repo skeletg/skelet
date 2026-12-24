@@ -118,8 +118,8 @@ func TestPausedFlowRunsAreLeftUntouched(t *testing.T) {
 func TestAKeyedMomentStartsOneRunAndAnswersTheSameCount(t *testing.T) {
 	repo := newFakeRepo()
 	// A node nothing executes, so one advance runs the run to completion
-	f := mkFlow(repo, []Node{{ID: "t", Type: NodeTrigger}, {ID: "n", Type: NodeAddSegment}}, []Edge{{ID: "e", Source: "t", Target: "n"}})
-	svc := &Service{repo: repo}
+	f := asTheMomentsMail(repo, mkFlow(repo, []Node{{ID: "t", Type: NodeTrigger}, {ID: "n", Type: NodeAddSegment}}, []Edge{{ID: "e", Source: "t", Target: "n"}}))
+	svc := mailingService(repo, &mailbox{}, &sendLog{})
 	ctx := context.Background()
 	key := "order_placed:" + uuid.NewString()
 

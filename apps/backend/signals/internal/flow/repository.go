@@ -33,6 +33,9 @@ type Repository interface {
 	CreateRun(ctx context.Context, r FlowRun) (FlowRun, error)
 	ClaimRunnable(ctx context.Context, limit int32, lease time.Duration) ([]FlowRun, error)
 	UpdateRun(ctx context.Context, r FlowRun) error
+	// ClaimSend is the run taking its one send of a send-email step - false when it already has
+	ClaimSend(ctx context.Context, runID uuid.UUID, nodeID string) (bool, error)
+	ReleaseSend(ctx context.Context, runID uuid.UUID, nodeID string) error
 	ListRuns(ctx context.Context, flowID uuid.UUID, limit int32) ([]FlowRun, error)
 	RunsForCustomer(ctx context.Context, customerID uuid.UUID) ([]CustomerRun, error)
 	PruneFinishedRuns(ctx context.Context, before time.Time) (int64, error)
@@ -209,6 +212,15 @@ func (r *repo) UpdateRun(ctx context.Context, rn FlowRun) error {
 		SendAttempts:  int32(rn.SendAttempts),
 		ID:            rn.ID,
 	})
+}
+
+func (r *repo) ClaimSend(ctx context.Context, runID uuid.UUID, nodeID string) (bool, error) {
+	n, err := r.q.ClaimFlowRunSend(ctx, db.ClaimFlowRunSendParams{RunID: runID, NodeID: nodeID})
+	return n > 0, err
+}
+
+func (r *repo) ReleaseSend(ctx context.Context, runID uuid.UUID, nodeID string) error {
+	return r.q.ReleaseFlowRunSend(ctx, db.ReleaseFlowRunSendParams{RunID: runID, NodeID: nodeID})
 }
 
 func (r *repo) ListRuns(ctx context.Context, flowID uuid.UUID, limit int32) ([]FlowRun, error) {
