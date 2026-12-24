@@ -96,11 +96,9 @@ func run() error {
 	var wg sync.WaitGroup
 	if queue := d.Stack.Queue; queue != nil { // this process never wraps its spine, so the recorder's store is the engine itself
 		wg.Go(func() {
-			// SuperviseLoop keeps a panicking consumer from killing the process - a clean Consume error stays terminal
+			// SuperviseLoop keeps a panicking consumer from killing the process, and Run attaches again after an error
 			boot.SuperviseLoop(ctx, func(ctx context.Context) {
-				if err := queue.Consume(ctx, d.Stack.Recorder.SpineStore()); err != nil {
-					slog.Error("signals queue consumer", "err", err)
-				}
+				queue.Run(ctx, d.Stack.Recorder.SpineStore())
 			})
 		})
 		slog.Info("signals ingest queue consumer started")
