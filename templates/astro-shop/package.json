@@ -17,7 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.0",
+    "@astrojs/node": "^11.2.2",
     "@astrojs/react": "^7.1.1",
     "@graphql-typed-document-node/core": "catalog:",
     "@skelet/storefront-astro": "workspace:*",
@@ -28,8 +28,8 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.11",
-    "@graphql-codegen/cli": "^7.3.1",
+    "@astrojs/check": "^0.9.12",
+    "@graphql-codegen/cli": "^7.4.6",
     "@graphql-codegen/near-operation-file-preset": "^5.2.2",
     "@graphql-codegen/typed-document-node": "^7.1.0",
     "@graphql-codegen/typescript": "^6.1.0",
@@ -40,13 +40,13 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "eslint": "^10.13.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-astro": "^3.2.1",
     "jsdom": "catalog:",
     "motion": "~14.5.0",
     "tailwindcss": "^4.3.3",
     "typescript": "catalog:",
-    "typescript-eslint": "^8.72.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "catalog:"
   }
 }

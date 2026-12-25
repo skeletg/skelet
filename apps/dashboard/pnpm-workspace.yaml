@@ -19,6 +19,10 @@ overrides:
   "@graphql-codegen/near-operation-file-preset>auto-bind": "4.0.0"
   # near-operation-file-preset 5.2.3 still asks for ^11, and GHSA-7mx3-vvmw-hjmv is fixed only in 12.0.1
   "@graphql-tools/utils@<12.0.1": "^12.0.1"
+  # @lingui/cli 5 asks for glob ^11 and graphql-config 5 for minimatch ^10; the fixes are in glob 14 and minimatch
+  # 11.0.8 only
+  "@lingui/cli>glob": "^14.0.6"
+  "graphql-config>minimatch": "^11.0.8"
 
 # Reviewed and accepted: braces has no patched release, and only dev tooling reaches it (glob matching
 # in eslint, the codegen loaders and the CLIs) over patterns written in this repo, never user input
