@@ -86,6 +86,8 @@ import {
 import { LoadError } from '@/shared/errors/LoadError'
 import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
 import { NotFound } from '@/shared/errors/NotFound'
+import { useSaveReview } from '@/shared/saving/useSaveReview'
+import { humanize, structuralDiff } from '@/shared/saving/structuralDiff'
 
 // A hot reload restarts the counter, not the open editor - the prefix keeps new ids off old ones, which select together
 const LOAD = Math.random().toString(36).slice(2, 7)
@@ -443,7 +445,7 @@ function Editor({
   const [savedDoc, setSavedDoc] = useState(() => JSON.stringify(hist.present))
   const dirty = JSON.stringify(doc) !== savedDoc
 
-  async function onSave() {
+  async function onSave(): Promise<boolean> {
     if (locale && emailId) {
       setError(null)
       setSaving(true)
@@ -453,16 +455,17 @@ function Editor({
         })
         setSavedDoc(JSON.stringify(doc))
         languages?.onChanged()
+        return true
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Save failed.')
+        return false
       } finally {
         setSaving(false)
       }
-      return
     }
     if (!doc.name.trim()) {
       setError('Give the email a name.')
-      return
+      return false
     }
     setError(null)
     setSaving(true)
@@ -479,12 +482,39 @@ function Editor({
         // Re-run the checklist against the just-saved content
         void refetchPreflight()
       }
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed.')
+      return false
     } finally {
       setSaving(false)
     }
   }
+
+  // The email in the words the review shows it in: blocks by their kind, the group by its name
+  const reviewable = (d: Doc) => ({
+    name: d.name,
+    subject: d.subject,
+    preheader: d.preheader,
+    group: groups.find((g) => g.id === d.groupId)?.name ?? '',
+    blocks: d.items.map((i) => ({ ...i.block, id: i.id })),
+    styles: d.styles,
+  })
+  // Save lists what changed before anything is written, like every other detail page
+  const review = useSaveReview({
+    title: locale ? `Email · ${locale}` : 'Email',
+    channelId: initial.channelId,
+    diff: () => structuralDiff('', reviewable(JSON.parse(savedDoc) as Doc), reviewable(doc), { nameOf: (b) => (typeof b.type === 'string' ? humanize(b.type) : undefined) }),
+    // A language's version has no name of its own to give
+    ready: () => {
+      if ((locale && emailId) || doc.name.trim()) return true
+      setError('Give the email a name.')
+      return false
+    },
+    save: onSave,
+    saving,
+    error,
+  })
 
   // AI copy assist (only wired when AI is configured)
   const [rewriteText] = useMutation(RewriteEmailTextDocument)
@@ -538,7 +568,7 @@ function Editor({
         <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => setPreviewOpen(true)}>
           Preview
         </Button>
-        <Button type="button" size="sm" className="flex-1" disabled={saving} onClick={onSave}>
+        <Button type="button" size="sm" className="flex-1" disabled={saving} onClick={review.request}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
       </div>
@@ -696,6 +726,7 @@ function Editor({
       <HistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} emailId={emailId} onRestore={onRestore} />
 
       <SaveAsBlockDialog block={saveBlockFor} channelId={initial.channelId} onClose={() => setSaveBlockFor(null)} />
+      {review.dialog}
     </DndContext>
   )
 }

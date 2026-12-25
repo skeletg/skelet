@@ -17,6 +17,8 @@ type Setters<T> = {
 
 export type Draft<T> = {
   values: T
+  /** What is stored now - what a review of the pending changes compares the values against */
+  baseline: T
   setters: Setters<T>
   set: <K extends keyof T>(key: K, next: Updater<T[K]>) => void
   patch: (next: Partial<T>) => void
@@ -71,5 +73,5 @@ export function useDraft<T extends object>(initial: T, label?: string): Draft<T>
     [mounted],
   )
 
-  return { values, setters, set, patch, dirty, saved, reset }
+  return { values, baseline, setters, set, patch, dirty, saved, reset }
 }

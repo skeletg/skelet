@@ -1,3 +1,4 @@
+import { formatCents } from '@/lib/format'
 import { useState, useId } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useDraft } from '@/shared/saving/useDraft'
@@ -34,6 +35,8 @@ import { PluginAside, PluginSections } from '@/plugins/detail-sections'
 import { Panel } from '@/components/layout/panels'
 import { LoadError } from '@/shared/errors/LoadError'
 import { NotFound } from '@/shared/errors/NotFound'
+import { useSaveReview } from '@/shared/saving/useSaveReview'
+import { structuralDiff } from '@/shared/saving/structuralDiff'
 
 type Variation = { key: string; name: string; weight: number; value: string }
 type Draft = {
@@ -157,7 +160,7 @@ function EditorInner({ initial, onSaved }: { initial: Draft; onSaved: (id: strin
     }
   }
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setError(null)
     setSaving(true)
     try {
@@ -172,12 +175,24 @@ function EditorInner({ initial, onSaved }: { initial: Draft; onSaved: (id: strin
           onSaved(nid)
         }
       }
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
+      return false
     } finally {
       setSaving(false)
     }
   }
+
+  // The header Save lists what changed before anything is written, like every other detail page
+  const review = useSaveReview({
+    title: 'Experiment',
+    channelId: initial.channelId,
+    diff: () => structuralDiff('', draft.baseline, draft.values, { labels: { key: 'Key', goalEvent: 'Goal event', segmentSlug: 'Audience segment', coverage: 'Traffic in the experiment (%)' } }),
+    save,
+    saving,
+    error,
+  })
 
   async function remove() {
     if (!expId) return
@@ -197,7 +212,7 @@ function EditorInner({ initial, onSaved }: { initial: Draft; onSaved: (id: strin
                 Delete
               </Button>
             )}
-            <Button size="sm" onClick={save} disabled={saving}>
+            <Button size="sm" onClick={review.request} disabled={saving}>
               {saving ? 'Saving…' : 'Save'}
             </Button>
           </div>
@@ -336,6 +351,7 @@ function EditorInner({ initial, onSaved }: { initial: Draft; onSaved: (id: strin
         </div>
         <PluginSections target="experiment" entity={initial} mode={initial.id ? 'edit' : 'create'} />
       </DetailPageBody>
+      {review.dialog}
     </DetailPageLayout>
   )
 }
@@ -355,7 +371,9 @@ function Results({ id, goalEvent }: { id: string; goalEvent: string }) {
   const res = data?.experimentResults
   const rows = res?.variations ?? []
   const pct = (x: number) => `${(x * 100).toFixed(1)}%`
-  const money = (cents: number) => (cents / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD' })
+  // shortcut: experiment results carry no currency, so revenue is a plain number rather than a guessed "$" - give it
+  // one once the API reports the channel's
+  const money = (cents: number) => formatCents(cents, '')
   const hasRevenue = (res?.totalRevenue ?? 0) > 0
   const winnerName = res?.winner ? rows.find((r) => r.variation === res.winner)?.name || res.winner : ''
 

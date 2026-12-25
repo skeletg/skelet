@@ -49,6 +49,10 @@ import {
 import { CreateFlowDocument, FlowDocument, FlowSegmentsDocument, FlowTriggersDocument, SetFlowStatusDocument, UpdateFlowDocument } from './Flows.gql'
 import { LoadError } from '@/shared/errors/LoadError'
 import { NotFound } from '@/shared/errors/NotFound'
+import { useSaveReview } from '@/shared/saving/useSaveReview'
+import { structuralDiff } from '@/shared/saving/structuralDiff'
+import { sameJson } from '@/shared/saving/diff'
+import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'outline'> = {
   draft: 'outline',
@@ -403,6 +407,34 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
     edges.map((e) => ({ id: e.id, source: e.source, target: e.target, type: e.type, data: e.data })),
   ])
 
+  // What a save sends, in the words the review shows it in: steps by their kind, connections by the steps they join
+  function reviewable() {
+    const kind = (id: string) => NODE_LABELS[nodes.find((n) => n.id === id)?.type ?? ''] ?? 'Step'
+    return {
+      name,
+      trigger: triggerType,
+      enrollmentFilter,
+      transactional,
+      steps: nodes.map((n) => ({ id: n.id, type: n.type, position: n.position, settings: n.data })),
+      connections: edges.map((e) => ({ id: e.id, name: `${kind(e.source)} → ${kind(e.target)}`, branch: e.sourceHandle ?? '' })),
+    }
+  }
+  // The flow as it is stored - the first render's, then whatever the last save sent
+  const [stored, setStored] = useState(reviewable)
+
+  function pendingChanges(): SectionDiffEntry[] {
+    const now = reviewable()
+    const rows = structuralDiff('', stored, now, {
+      skip: ['position'],
+      labels: { enrollmentFilter: 'Who can enter', transactional: 'Sends the store\'s own email' },
+      nameOf: (item) => (typeof item.type === 'string' ? NODE_LABELS[item.type] : undefined),
+    })
+    // Where a step sits is saved too, and is one row however many were dragged
+    const was = new Map(stored.steps.map((s) => [s.id, s.position]))
+    const moved = now.steps.filter((s) => was.has(s.id) && !sameJson(was.get(s.id), s.position)).length
+    return moved > 0 ? [...rows, { kind: 'change', label: 'Steps moved on the canvas', before: '0', after: String(moved) }] : rows
+  }
+
   async function save(): Promise<string | null> {
     setError(null)
     setSaving(true)
@@ -413,11 +445,15 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
       const input = { channelId: initial.channelId, name: name.trim() || 'Untitled flow', triggerType, triggerConfig, graph: buildGraph() }
       if (flowId) {
         await updateFlow({ variables: { id: flowId, input } })
+        setStored(reviewable())
         return flowId
       }
       const res = await createFlow({ variables: { input } })
       const nid = res.data?.createFlow?.id ?? null
-      if (nid) setFlowId(nid)
+      if (nid) {
+        setFlowId(nid)
+        setStored(reviewable())
+      }
       return nid
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed.')
@@ -427,10 +463,15 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
     }
   }
 
-  async function onSaveClick() {
+  async function onSaveClick(): Promise<boolean> {
     const nid = await save()
     if (nid && !initial.id) onCreated(nid)
+    return nid !== null
   }
+
+  // Save lists what changed before anything is written, like every other detail page. Activate and Pause are
+  // lifecycle actions, and carry the pending edits with them as before
+  const review = useSaveReview({ title: 'Flow', channelId: initial.channelId, diff: pendingChanges, save: onSaveClick, saving, error })
 
   async function toggleStatus(next: string) {
     const nid = await save()
@@ -449,7 +490,7 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
     duplicate: duplicateSelected,
     remove: removeSelection,
     deselect: () => selectStep(null),
-    save: () => void onSaveClick(),
+    save: () => review.request(),
   })
 
   const stepName = (id: string | null) => {
@@ -474,7 +515,7 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
         <Button type="button" variant="outline" size="icon" className="size-8 shrink-0" aria-label="Redo" disabled={future.length === 0} onClick={redo}>
           <Redo2Icon className="size-4" />
         </Button>
-        <Button type="button" variant="outline" size="sm" className="flex-1" disabled={saving} onClick={onSaveClick}>
+        <Button type="button" variant="outline" size="sm" className="flex-1" disabled={saving} onClick={review.request}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
         {status === 'active' ? (
@@ -721,6 +762,7 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
           </div>
         ) : null}
       </div>
+      {review.dialog}
     </DetailPageLayout>
   )
 }

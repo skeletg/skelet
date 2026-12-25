@@ -97,7 +97,19 @@ convention is the one most code comments point at.
   text shown as 'previous → updated') would otherwise persist stale
   drafts. Also key draft-reset effects on entity IDENTITY
   (`[entity.id]`), never the refetched object, or unrelated refetches
-  wipe staged edits mid-edit.
+  wipe staged edits mid-edit. An editor whose draft is a document
+  rather than a set of sections - the flow, email and block builders,
+  the experiment and form editors - keeps its own state and goes
+  through `useSaveReview` (`src/shared/saving/useSaveReview.tsx`)
+  instead: its Save opens the same dialog, with rows built by
+  `structuralDiff` from the stored version and the one on screen.
+- **Money is typed and shown in its currency's decimals.** Convert with
+  `textToMinor(text, currency)` and `minorToText(amount, currency)`
+  (`src/shared/schemas/fields.ts`), step a number input with
+  `moneyStep(currency)`, and display with `formatCents`. Never multiply
+  or divide by 100: yen has no decimals and a dinar has three. The
+  currency is the record's own - the order's, the cart's, the product's
+  default, or the channel's for a listing or a shipping zone.
 - **Diff entries follow the standard contract**
   (`src/shared/saving/diff.ts`). Build them with `changed(label,
   before, after)` / `added(label, summary)` / `removed(label,

@@ -57,6 +57,8 @@ import { RenderCampaignPreviewDocument } from '@/features/campaigns/Campaigns.gq
 import { toComponent } from './model'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { useSaveReview } from '@/shared/saving/useSaveReview'
+import { humanize, structuralDiff } from '@/shared/saving/structuralDiff'
 
 const MERGE_TAGS = ['store.name', 'store.logoUrl', 'storefront.url', 'customer.firstName', 'customer.email']
 const FIELD_KINDS: CustomFieldKind[] = ['text', 'textarea', 'url', 'color', 'number', 'date', 'image', 'select', 'boolean']
@@ -261,19 +263,26 @@ function Editor({ initial, onSaved, onDeleted }: { initial: Loaded; onSaved: (sl
   }
 
   const [saveBlock] = useMutation(SaveEmailBlockDocument)
-  async function onSave() {
+  // What has to be right before a save - says what isn't, and where
+  function readyToSave(): boolean {
     const cleanSlug = slug.trim()
     if (!cleanSlug || !name.trim()) {
       setError(name.trim() ? 'Give the block a slug.' : 'Give the block a name.')
       // The fields sit under Settings - bring that tab forward and put the cursor where it's missing
       setSel(null)
       requestAnimationFrame(() => document.getElementById(name.trim() ? 'block-slug' : 'block-name')?.focus())
-      return
+      return false
     }
     if (bodyMode === 'html' && !htmlTemplate.trim()) {
       setError('Add an HTML template, or switch the body back to Visual.')
-      return
+      return false
     }
+    return true
+  }
+
+  async function onSave(): Promise<boolean> {
+    if (!readyToSave()) return false
+    const cleanSlug = slug.trim()
     setError(null)
     setSaving(true)
     try {
@@ -295,12 +304,30 @@ function Editor({ initial, onSaved, onDeleted }: { initial: Loaded; onSaved: (sl
       })
       setSaved(true)
       if (initial.isNew) onSaved(cleanSlug)
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed.')
+      return false
     } finally {
       setSaving(false)
     }
   }
+
+  // Save lists what changed before anything is written, like every other detail page. Both sides are the same
+  // snapshots the dirty check compares
+  const review = useSaveReview({
+    title: 'Block',
+    channelId: initial.channelId,
+    diff: () =>
+      structuralDiff('', { slug: initial.slug, ...(JSON.parse(baseline) as object) }, { slug: slug.trim(), ...(JSON.parse(current) as object) }, {
+        labels: { slug: 'Slug', html: 'HTML template', text: 'Plain-text template', css: 'CSS', scripted: 'Runs template logic', fields: 'Fields', blocks: 'Blocks' },
+        nameOf: (b) => (typeof b.label === 'string' && b.label ? b.label : typeof b.type === 'string' ? humanize(b.type) : undefined),
+      }),
+    ready: readyToSave,
+    save: onSave,
+    saving,
+    error,
+  })
 
   const [deleteBlock] = useMutation(DeleteEmailBlockDocument)
   async function onConfirmDelete() {
@@ -333,7 +360,7 @@ function Editor({ initial, onSaved, onDeleted }: { initial: Loaded; onSaved: (sl
           Preview
         </Button>
         {canEdit && (
-          <Button type="button" size="sm" className="flex-1" disabled={saving || !dirty} onClick={onSave}>
+          <Button type="button" size="sm" className="flex-1" disabled={saving || !dirty} onClick={review.request}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
         )}
@@ -480,6 +507,7 @@ function Editor({ initial, onSaved, onDeleted }: { initial: Loaded; onSaved: (sl
             />
           )}
         </fieldset>
+        {review.dialog}
       </DetailPageLayout>
 
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
