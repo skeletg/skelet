@@ -3,7 +3,7 @@ import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
 import { added, changed, clip, fieldDiff, removed, sameJson } from '@/shared/saving/diff'
 import { formatCents } from '@/lib/format'
 import { metadataDiff, metadataSchema, toMetadataValues, type MetadataEntry } from '@/shared/schemas/metadata'
-import { centsToDollars, dateRangeIssues, dollarsToCents, isNumberText, isoToLocalInput, localInputToISO, money, numberText } from '@/shared/schemas/fields'
+import { dateRangeIssues, isNumberText, isoToLocalInput, localInputToISO, minorToText, money, numberText, textToMinor } from '@/shared/schemas/fields'
 import { richTextToPlainText, type RichTextValue } from '../LexicalRichTextEditor'
 
 // Product page - its sections each stage their own form (shared/saving/useSectionForm), so the field
@@ -34,6 +34,7 @@ type GeneralProduct = {
   sku?: string | null
   taxClass?: string | null
   defaultPrice: number
+  defaultCurrencyCode: string
   content: { locale: string; name?: string | null }[]
 }
 
@@ -43,16 +44,16 @@ export function toProductGeneralValues(product: GeneralProduct, locale: string):
     name: content?.name ?? product.name ?? '',
     sku: product.sku ?? '',
     taxClass: product.taxClass ?? 'standard',
-    priceDollars: centsToDollars(product.defaultPrice),
+    priceDollars: minorToText(product.defaultPrice, product.defaultCurrencyCode),
   }
 }
 
 // The section's writes, each only when its part changed: SKU and price share the product update,
 // the tax class and the locale's name have their own
-export function productGeneralChanges(before: ProductGeneralValues, after: ProductGeneralValues) {
-  const skuOrPrice = before.sku !== after.sku || dollarsToCents(before.priceDollars) !== dollarsToCents(after.priceDollars)
+export function productGeneralChanges(before: ProductGeneralValues, after: ProductGeneralValues, currency: string) {
+  const skuOrPrice = before.sku !== after.sku || textToMinor(before.priceDollars, currency) !== textToMinor(after.priceDollars, currency)
   return {
-    update: skuOrPrice ? { sku: after.sku || undefined, defaultPrice: dollarsToCents(after.priceDollars) } : null,
+    update: skuOrPrice ? { sku: after.sku || undefined, defaultPrice: textToMinor(after.priceDollars, currency) } : null,
     taxClass: before.taxClass.trim() !== after.taxClass.trim() ? after.taxClass.trim() || 'standard' : null,
     name: before.name.trim() !== after.name.trim() ? after.name.trim() : null,
   }
@@ -62,8 +63,8 @@ export function productGeneralDiff(currency: string) {
   return (original: ProductGeneralValues, draft: ProductGeneralValues): SectionDiffEntry[] => {
     const price = changed(
       PRODUCT_GENERAL_LABELS.priceDollars,
-      formatCents(dollarsToCents(original.priceDollars), currency),
-      formatCents(dollarsToCents(draft.priceDollars), currency),
+      formatCents(textToMinor(original.priceDollars, currency), currency),
+      formatCents(textToMinor(draft.priceDollars, currency), currency),
     )
     return [
       ...fieldDiff(original, draft, [
@@ -144,9 +145,9 @@ type AdvancedProduct = {
 
 // Zero means "not set" for the dimension and quantity columns
 const positive = (v?: number | null) => (v != null && v > 0 ? String(v) : '')
-const optionalMoney = (cents?: number | null) => (cents != null ? centsToDollars(cents) : '')
-
-export function toProductAdvancedValues(p: AdvancedProduct): ProductAdvancedValues {
+// `currency` throughout this section is the product's default currency, which its prices and cost are in
+export function toProductAdvancedValues(p: AdvancedProduct, currency: string): ProductAdvancedValues {
+  const optionalMoney = (minor?: number | null) => (minor != null ? minorToText(minor, currency) : '')
   return {
     cost: optionalMoney(p.costCents),
     compareAt: optionalMoney(p.compareAtPrice),
@@ -168,12 +169,12 @@ const whole = (v: string) => (v.trim() === '' ? 0 : Math.max(0, Math.round(Numbe
 
 // One product update carrying only the groups that changed. Compare-at and special price send the
 // clear flags when emptied; the special trio travels together - a price replaces the whole schedule
-export function toProductAdvancedInput(before: ProductAdvancedValues, v: ProductAdvancedValues) {
+export function toProductAdvancedInput(before: ProductAdvancedValues, v: ProductAdvancedValues, currency: string) {
   return {
-    ...(differs(before, v, ['compareAt']) ? (v.compareAt.trim() ? { compareAtPrice: dollarsToCents(v.compareAt) } : { clearCompareAtPrice: true }) : {}),
+    ...(differs(before, v, ['compareAt']) ? (v.compareAt.trim() ? { compareAtPrice: textToMinor(v.compareAt, currency) } : { clearCompareAtPrice: true }) : {}),
     ...(differs(before, v, ['special', 'specialFrom', 'specialTo'])
       ? v.special.trim()
-        ? { specialPrice: dollarsToCents(v.special), specialFrom: localInputToISO(v.specialFrom), specialTo: localInputToISO(v.specialTo) }
+        ? { specialPrice: textToMinor(v.special, currency), specialFrom: localInputToISO(v.specialFrom), specialTo: localInputToISO(v.specialTo) }
         : { clearSpecialPrice: true }
       : {}),
     ...(differs(before, v, ['weight', 'length', 'width', 'height'])
@@ -182,21 +183,27 @@ export function toProductAdvancedInput(before: ProductAdvancedValues, v: Product
     ...(differs(before, v, ['minQty', 'maxQty'])
       ? { minOrderQty: v.minQty.trim() ? Math.max(0, Number(v.minQty)) || 0 : 0, maxOrderQty: v.maxQty.trim() ? Math.max(0, Number(v.maxQty)) || 0 : 0 }
       : {}),
-    ...(differs(before, v, ['cost']) ? (v.cost.trim() ? { costCents: dollarsToCents(v.cost) } : { clearCostCents: true }) : {}),
+    ...(differs(before, v, ['cost']) ? (v.cost.trim() ? { costCents: textToMinor(v.cost, currency) } : { clearCostCents: true }) : {}),
   }
 }
 
-const moneyText = (s: string) => (s.trim() === '' ? '' : (Number(s) || 0).toFixed(2))
+// An amount as typed, in the currency's own decimals - so "12.5" and "12.50" read as one price, and two that differ
+// in a dinar's third decimal as two
+const moneyText = (s: string, currency: string) => (s.trim() === '' ? '' : minorToText(textToMinor(s, currency), currency))
 
-export function productAdvancedDiff(original: ProductAdvancedValues, draft: ProductAdvancedValues): SectionDiffEntry[] {
+export function productAdvancedDiff(currency: string) {
+  return (original: ProductAdvancedValues, draft: ProductAdvancedValues): SectionDiffEntry[] => advancedDiff(original, draft, currency)
+}
+
+function advancedDiff(original: ProductAdvancedValues, draft: ProductAdvancedValues, currency: string): SectionDiffEntry[] {
   const sale = (v: ProductAdvancedValues) =>
-    v.special.trim() ? `${moneyText(v.special)}${v.specialFrom ? ` from ${v.specialFrom}` : ''}${v.specialTo ? ` until ${v.specialTo}` : ''}` : ''
+    v.special.trim() ? `${moneyText(v.special, currency)}${v.specialFrom ? ` from ${v.specialFrom}` : ''}${v.specialTo ? ` until ${v.specialTo}` : ''}` : ''
   const dims = (v: ProductAdvancedValues) =>
     [v.weight && `${v.weight}g`, (v.length || v.width || v.height) && `${v.length || '?'}x${v.width || '?'}x${v.height || '?'}mm`].filter(Boolean).join(' ')
   const qty = (v: ProductAdvancedValues) => (v.minQty || v.maxQty ? `${v.minQty || '-'} to ${v.maxQty || '-'}` : '')
   return fieldDiff(original, draft, [
-    { label: PRODUCT_ADVANCED_LABELS.cost, value: (v) => moneyText(v.cost) },
-    { label: PRODUCT_ADVANCED_LABELS.compareAt, value: (v) => moneyText(v.compareAt) },
+    { label: PRODUCT_ADVANCED_LABELS.cost, value: (v) => moneyText(v.cost, currency) },
+    { label: PRODUCT_ADVANCED_LABELS.compareAt, value: (v) => moneyText(v.compareAt, currency) },
     { label: PRODUCT_ADVANCED_LABELS.special, value: sale },
     { label: 'Weight / dimensions', value: dims },
     { label: 'Order quantity limits', value: qty },
@@ -244,19 +251,19 @@ export const PRODUCT_TIER_LABELS: Record<keyof ProductTierValues, string> = { ti
 
 type ExistingTier = { customerGroupId?: string | null; minQty: number; price: number }
 
-export function toProductTierValues(prices: ExistingTier[]): ProductTierValues {
-  return { tiers: prices.map((p) => ({ customerGroupId: p.customerGroupId ?? '', minQty: String(p.minQty), price: centsToDollars(p.price) })) }
+export function toProductTierValues(prices: ExistingTier[], currency: string): ProductTierValues {
+  return { tiers: prices.map((p) => ({ customerGroupId: p.customerGroupId ?? '', minQty: String(p.minQty), price: minorToText(p.price, currency) })) }
 }
 
-export function toProductTierInput(v: ProductTierValues) {
-  return v.tiers.map((r) => ({ customerGroupId: r.customerGroupId || null, minQty: Number(r.minQty), price: dollarsToCents(r.price) }))
+export function toProductTierInput(v: ProductTierValues, currency: string) {
+  return v.tiers.map((r) => ({ customerGroupId: r.customerGroupId || null, minQty: Number(r.minQty), price: textToMinor(r.price, currency) }))
 }
 
 // One entry per tier added, repriced or removed, matched on group + quantity - reordering is no change
-export function productTiersDiff(groupName: (id: string) => string) {
+export function productTiersDiff(groupName: (id: string) => string, currency: string) {
   return (original: ProductTierValues, draft: ProductTierValues): SectionDiffEntry[] => {
     const label = (r: ProductTierRow) => `Tier · ${groupName(r.customerGroupId)} · ${r.minQty.trim() ? `${Number(r.minQty)}+` : '?'}`
-    const at = (r: ProductTierRow) => (r.price.trim() ? `@ ${moneyText(r.price)}` : '')
+    const at = (r: ProductTierRow) => (r.price.trim() ? `@ ${moneyText(r.price, currency)}` : '')
     const before = new Map(original.tiers.map((r) => [tierKey(r), r]))
     const after = new Set(draft.tiers.map(tierKey))
     const out: SectionDiffEntry[] = []
@@ -521,30 +528,36 @@ export const PRODUCT_LISTING_LABELS: Record<keyof ProductListingsValues, string>
 
 type ExistingListing = { isPublished: boolean; price?: number | null; channel: { id: string } }
 
-export function toProductListingValues(channelIds: string[], listings: ExistingListing[]): ProductListingsValues {
+// `currencyOf` answers a channel's currency - a listing's own price is in the channel's, not the product's
+export function toProductListingValues(channelIds: string[], listings: ExistingListing[], currencyOf: (channelId: string) => string): ProductListingsValues {
   const byId = new Map(listings.map((l) => [l.channel.id, l]))
   return {
     stores: channelIds.map((channelId) => {
       const l = byId.get(channelId)
-      return { channelId, isPublished: l?.isPublished ?? false, inheritPrice: l?.price == null, price: l?.price != null ? centsToDollars(l.price) : '', clear: false }
+      return { channelId, isPublished: l?.isPublished ?? false, inheritPrice: l?.price == null, price: l?.price != null ? minorToText(l.price, currencyOf(channelId)) : '', clear: false }
     }),
   }
 }
 
 export const clearedStore = (channelId: string): ProductStoreListing => ({ channelId, isPublished: false, inheritPrice: true, price: '', clear: true })
 
-const sameStore = (a: ProductStoreListing, b: ProductStoreListing) =>
-  a.clear === b.clear && a.isPublished === b.isPublished && a.inheritPrice === b.inheritPrice && (a.inheritPrice || moneyText(a.price) === moneyText(b.price))
+const sameStore = (a: ProductStoreListing, b: ProductStoreListing, currency: string) =>
+  a.clear === b.clear && a.isPublished === b.isPublished && a.inheritPrice === b.inheritPrice && (a.inheritPrice || moneyText(a.price, currency) === moneyText(b.price, currency))
 
 type ListingChange = { channelId: string; clear: true } | { channelId: string; clear: false; isPublished: boolean; price: number | null }
 
 // What each changed store needs: a clear (only when it had a listing to clear) or a write
-export function productListingChanges(before: ProductListingsValues, after: ProductListingsValues, hasListing: (id: string) => boolean): ListingChange[] {
+export function productListingChanges(
+  before: ProductListingsValues,
+  after: ProductListingsValues,
+  hasListing: (id: string) => boolean,
+  currencyOf: (channelId: string) => string,
+): ListingChange[] {
   return after.stores.flatMap((s): ListingChange[] => {
     const was = before.stores.find((b) => b.channelId === s.channelId)
-    if (!was || sameStore(was, s)) return []
+    if (!was || sameStore(was, s, currencyOf(s.channelId))) return []
     if (s.clear) return hasListing(s.channelId) ? [{ channelId: s.channelId, clear: true }] : []
-    return [{ channelId: s.channelId, clear: false, isPublished: s.isPublished, price: s.inheritPrice ? null : dollarsToCents(s.price) }]
+    return [{ channelId: s.channelId, clear: false, isPublished: s.isPublished, price: s.inheritPrice ? null : textToMinor(s.price, currencyOf(s.channelId)) }]
   })
 }
 
@@ -552,10 +565,10 @@ export function productListingsDiff(store: (id: string) => { name: string; curre
   return (original: ProductListingsValues, draft: ProductListingsValues): SectionDiffEntry[] => {
     const describe = (s: ProductStoreListing | undefined) =>
       s
-        ? `${s.inheritPrice ? 'inherit default' : formatCents(dollarsToCents(s.price), store(s.channelId).currencyCode)} · ${s.isPublished ? 'published' : 'unpublished'}`
+        ? `${s.inheritPrice ? 'inherit default' : formatCents(textToMinor(s.price, store(s.channelId).currencyCode), store(s.channelId).currencyCode)} · ${s.isPublished ? 'published' : 'unpublished'}`
         : ''
     const find = (v: ProductListingsValues, id: string) => v.stores.find((s) => s.channelId === id)
-    return productListingChanges(original, draft, hasListing).map(({ channelId, clear }) => ({
+    return productListingChanges(original, draft, hasListing, (id) => store(id).currencyCode).map(({ channelId, clear }) => ({
       kind: 'change',
       label: store(channelId).name,
       before: describe(find(original, channelId)),

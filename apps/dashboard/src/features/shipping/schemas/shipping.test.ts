@@ -41,18 +41,18 @@ describe('method schema', () => {
   }
 
   it('accepts a stored method unchanged and round-trips cents', () => {
-    const values = toMethodValues(method)
+    const values = toMethodValues(method, 'USD')
     expect(methodSchema.safeParse(values).success).toBe(true)
-    expect(toMethodInput(values)).toMatchObject({ flatCents: 500, freeAboveCents: 5000, allowedCountries: [] })
+    expect(toMethodInput(values, 'USD')).toMatchObject({ flatCents: 500, freeAboveCents: 5000, allowedCountries: [] })
   })
 
   it('rejects a negative price', () => {
-    expect(methodSchema.safeParse({ ...toMethodValues(method), flatDollars: '-1' }).success).toBe(false)
+    expect(methodSchema.safeParse({ ...toMethodValues(method, 'USD'), flatDollars: '-1' }).success).toBe(false)
   })
 
   it('only sends allowed countries in specific mode', () => {
-    const values = { ...toMethodValues(method), allowedCountries: 'us' }
-    expect(toMethodInput(values).allowedCountries).toEqual([])
-    expect(toMethodInput({ ...values, countryMode: 'specific' }).allowedCountries).toEqual(['US'])
+    const values = { ...toMethodValues(method, 'USD'), allowedCountries: 'us' }
+    expect(toMethodInput(values, 'USD').allowedCountries).toEqual([])
+    expect(toMethodInput({ ...values, countryMode: 'specific' }, 'USD').allowedCountries).toEqual(['US'])
   })
 })

@@ -2,20 +2,20 @@ import { useMutation } from '@apollo/client/react'
 import { FormDialog } from '@/components/form/FormDialog'
 import { FormDialogBody } from '@/components/form/FormDialogBody'
 import { useDialogForm } from '@/components/form/useDialogForm'
-import { dollarsToCents, parseNumberText } from '@/shared/schemas/fields'
+import { moneyStep, parseNumberText, textToMinor } from '@/shared/schemas/fields'
 import { AdminAddCustomCartLineDocument } from '../Carts.gql'
 import { customLineSchema, emptyCustomLine, type CustomLineValues } from '../schemas/customLine'
 
 // Adds a free-form charge to an offer - the CRUD-dialog exception, so it writes on its own submit
-export function CustomLineDialog({ open, onOpenChange, cartId }: { open: boolean; onOpenChange: (open: boolean) => void; cartId: string }) {
+export function CustomLineDialog({ open, onOpenChange, cartId, currency }: { open: boolean; onOpenChange: (open: boolean) => void; cartId: string; currency: string }) {
   return (
     <FormDialog open={open} onOpenChange={onOpenChange} className="sm:max-w-md">
-      {(close) => <CustomLineForm cartId={cartId} onClose={close} />}
+      {(close) => <CustomLineForm cartId={cartId} currency={currency} onClose={close} />}
     </FormDialog>
   )
 }
 
-function CustomLineForm({ cartId, onClose }: { cartId: string; onClose: () => void }) {
+function CustomLineForm({ cartId, currency, onClose }: { cartId: string; currency: string; onClose: () => void }) {
   const [add] = useMutation(AdminAddCustomCartLineDocument)
   const dialog = useDialogForm({
     baseline: emptyCustomLine,
@@ -26,7 +26,7 @@ function CustomLineForm({ cartId, onClose }: { cartId: string; onClose: () => vo
           cartId,
           input: {
             name: v.name.trim(),
-            unitPrice: dollarsToCents(v.price),
+            unitPrice: textToMinor(v.price, currency),
             quantity: parseNumberText(v.quantity) ?? 1,
             taxClass: v.taxClass.trim() || null,
           },
@@ -46,7 +46,7 @@ function CustomLineForm({ cartId, onClose }: { cartId: string; onClose: () => vo
     >
       <form.AppField name="name">{(f) => <f.TextField id="cl-name" label="Name" placeholder="Installation" />}</form.AppField>
       <div className="grid grid-cols-2 items-start gap-2">
-        <form.AppField name="price">{(f) => <f.TextField id="cl-price" label="Unit price" type="number" step="0.01" min="0" />}</form.AppField>
+        <form.AppField name="price">{(f) => <f.TextField id="cl-price" label="Unit price" type="number" step={moneyStep(currency)} min="0" />}</form.AppField>
         <form.AppField name="quantity">{(f) => <f.TextField id="cl-qty" label="Quantity" type="number" step="any" min="0" />}</form.AppField>
       </div>
       <form.AppField name="taxClass">

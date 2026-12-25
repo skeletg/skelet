@@ -345,6 +345,7 @@ export function CartDetail() {
                       <LinePrice
                         key={`${l.id}:${l.unitPrice}:${l.priceReason}:${l.promotionsApply}`}
                         unitPrice={l.unitPrice}
+                        currency={currency}
                         reason={l.isCustom ? null : l.priceReason}
                         promotionsApply={l.promotionsApply}
                         override={l.priceOverride}
@@ -412,7 +413,7 @@ export function CartDetail() {
           <PluginSections target="cart" entity={cart ?? null} mode="edit" />
         </DetailPageBody>
       </DetailPageLayout>
-      {offer && <CustomLineDialog open={customOpen} onOpenChange={setCustomOpen} cartId={cart.id} />}
+      {offer && <CustomLineDialog open={customOpen} onOpenChange={setCustomOpen} cartId={cart.id} currency={currency} />}
       {canSetPrice && limits && (
         <SetPriceDialog
           line={cart.lines.find((l) => l.id === pricing) ?? null}

@@ -7,6 +7,7 @@ import { useDialogForm } from '@/components/form/useDialogForm'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { CreateFulfillmentDocument, OrderDocument, OrdersPagedDocument, type OrderQuery } from './Orders.gql'
+import { moneyStep } from '@/shared/schemas/fields'
 import { remainingByLine, shipmentSchema, toShipmentInput, toShipmentValues } from './schemas/shipment'
 
 type OrderData = OrderQuery['order']
@@ -32,7 +33,7 @@ function CreateShipmentForm({ order, onClose }: { order: OrderData; onClose: () 
     baseline: toShipmentValues(order.lines, remaining),
     schema: shipmentSchema,
     submit: async (v) => {
-      await createFulfillment({ variables: { input: toShipmentInput(v, order.id) } })
+      await createFulfillment({ variables: { input: toShipmentInput(v, order.id, order.currencyCode) } })
     },
     onSaved: onClose,
   })
@@ -105,7 +106,7 @@ function CreateShipmentForm({ order, onClose }: { order: OrderData; onClose: () 
             label="Insured value (optional)"
             type="number"
             min={0}
-            step="0.01"
+            step={moneyStep(order.currencyCode)}
             placeholder="Declared value for shipment insurance"
             className="tabular-nums"
           />

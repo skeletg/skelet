@@ -42,13 +42,14 @@ describe('product content', () => {
 })
 
 describe('per-store listings', () => {
-  const before = toProductListingValues(['c1', 'c2'], [{ isPublished: true, price: 1250, channel: { id: 'c1' } }])
+  const usd = () => 'USD'
+  const before = toProductListingValues(['c1', 'c2'], [{ isPublished: true, price: 1250, channel: { id: 'c1' } }], usd)
 
   it('writes only the stores that changed, and clears only a store that has a listing', () => {
     const after = { stores: [{ ...before.stores[0], price: '12.5' }, clearedStore('c2')] }
-    expect(productListingChanges(before, after, (id) => id === 'c1')).toEqual([])
+    expect(productListingChanges(before, after, (id) => id === 'c1', usd)).toEqual([])
     const repriced = { stores: [{ ...before.stores[0], price: '9' }, before.stores[1]] }
-    expect(productListingChanges(before, repriced, (id) => id === 'c1')).toEqual([{ channelId: 'c1', clear: false, isPublished: true, price: 900 }])
+    expect(productListingChanges(before, repriced, (id) => id === 'c1', usd)).toEqual([{ channelId: 'c1', clear: false, isPublished: true, price: 900 }])
   })
 
   it('refuses a blank store price instead of saving it as zero', () => {

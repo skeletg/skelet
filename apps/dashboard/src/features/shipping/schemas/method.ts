@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { countryListText, formatCountryList, parseCountryList } from '@/shared/schemas/countries'
-import { dollarsToCents, money, numberText, parseNumberText, wholeNumber } from '@/shared/schemas/fields'
+import { minorToText, money, numberText, parseNumberText, textToMinor, wholeNumber } from '@/shared/schemas/fields'
 
 // Shipping method row - an inline CRUD row with its own Save (the conventions' allowed exception),
 // validated by the same kind of schema as the record forms
@@ -45,20 +45,20 @@ export function tierUnit(basis: TableBasis, currency: string): string {
   return currency || 'amount'
 }
 
-function tierFromToText(basis: TableBasis, from: number): string {
+function tierFromToText(basis: TableBasis, from: number, currency: string): string {
   if (basis === 'WEIGHT') return String(from / 1000)
-  if (basis === 'SUBTOTAL') return (from / 100).toFixed(2)
+  if (basis === 'SUBTOTAL') return minorToText(from, currency)
   return String(from)
 }
 
-export function tierFromTextToValue(basis: TableBasis, text: string): number {
+export function tierFromTextToValue(basis: TableBasis, text: string, currency: string): number {
   const n = parseNumberText(text) ?? 0
   if (basis === 'WEIGHT') return Math.round(n * 1000)
-  if (basis === 'SUBTOTAL') return Math.round(n * 100)
+  if (basis === 'SUBTOTAL') return textToMinor(text, currency)
   return Math.round(n)
 }
 
-// Prices are typed in dollars as text and stored in cents
+// Prices are typed in the zone's channel currency as text and stored in its minor units
 const dollars = (what: string) =>
   money({ optional: true }).describe(`${what} in major currency units written as text, such as "12.50" - empty string for 0`)
 
@@ -121,7 +121,7 @@ export const methodSchema = z
       ctx.addIssue({ code: 'custom', path: ['rateTiers'], message: 'Add at least one tier' })
       return
     }
-    const starts = v.rateTiers.map((t) => tierFromTextToValue(v.tableBasis, t.from))
+    const starts = v.rateTiers.map((t) => parseNumberText(t.from) ?? 0)
     if (new Set(starts).size !== starts.length) {
       ctx.addIssue({ code: 'custom', path: ['rateTiers'], message: 'Each tier starts at a different value' })
     }
@@ -139,13 +139,14 @@ export const methodSchema = z
 
 export type MethodValues = z.infer<typeof methodSchema>
 
-export function toMethodValues(method?: ExistingMethod): MethodValues {
+// `currency` is the zone's channel currency - every price on a method is in it
+export function toMethodValues(method: ExistingMethod | undefined, currency: string): MethodValues {
   return {
     code: method?.code ?? '',
     name: method?.name ?? '',
     calcType: method?.calcType ?? 'FLAT',
-    flatDollars: method ? (method.flatCents / 100).toFixed(2) : '',
-    freeAboveDollars: method ? (method.freeAboveCents / 100).toFixed(2) : '',
+    flatDollars: method ? minorToText(method.flatCents, currency) : '',
+    freeAboveDollars: method ? minorToText(method.freeAboveCents, currency) : '',
     sortOrder: method?.sortOrder ?? 0,
     isActive: method?.isActive ?? true,
     countryMode: method?.countryMode === 'specific' ? 'specific' : 'all',
@@ -156,26 +157,26 @@ export function toMethodValues(method?: ExistingMethod): MethodValues {
     deliversOnWeekends: method?.deliversOnWeekends ?? false,
     typeRates: (method?.typeRates ?? []).map((r) => ({
       productTypeId: r.productTypeId,
-      priceDollars: (r.priceCents / 100).toFixed(2),
+      priceDollars: minorToText(r.priceCents, currency),
       unitsPerCharge: r.unitsPerCharge,
       freeShippingEligible: r.freeShippingEligible,
     })),
     tableBasis: method?.tableBasis ?? 'WEIGHT',
     rateTiers: (method?.rateTiers ?? []).map((t) => ({
-      from: tierFromToText(method?.tableBasis ?? 'WEIGHT', t.from),
-      priceDollars: t.notOffered ? '' : (t.priceCents / 100).toFixed(2),
+      from: tierFromToText(method?.tableBasis ?? 'WEIGHT', t.from, currency),
+      priceDollars: t.notOffered ? '' : minorToText(t.priceCents, currency),
       notOffered: t.notOffered,
     })),
   }
 }
 
-export function toMethodInput(v: MethodValues) {
+export function toMethodInput(v: MethodValues, currency: string) {
   return {
     code: v.code.trim(),
     name: v.name,
     calcType: v.calcType,
-    flatCents: dollarsToCents(v.flatDollars),
-    freeAboveCents: dollarsToCents(v.freeAboveDollars),
+    flatCents: textToMinor(v.flatDollars, currency),
+    freeAboveCents: textToMinor(v.freeAboveDollars, currency),
     sortOrder: v.sortOrder,
     isActive: v.isActive,
     countryMode: v.countryMode,
@@ -186,7 +187,7 @@ export function toMethodInput(v: MethodValues) {
     deliversOnWeekends: v.deliversOnWeekends,
     typeRates: v.typeRates.map((r) => ({
       productTypeId: r.productTypeId,
-      priceCents: dollarsToCents(r.priceDollars),
+      priceCents: textToMinor(r.priceDollars, currency),
       unitsPerCharge: r.unitsPerCharge,
       freeShippingEligible: r.freeShippingEligible,
     })),
@@ -194,8 +195,8 @@ export function toMethodInput(v: MethodValues) {
     rateTiers:
       v.calcType === 'TABLE'
         ? v.rateTiers.map((t) => ({
-            from: tierFromTextToValue(v.tableBasis, t.from),
-            priceCents: t.notOffered ? 0 : dollarsToCents(t.priceDollars),
+            from: tierFromTextToValue(v.tableBasis, t.from, currency),
+            priceCents: t.notOffered ? 0 : textToMinor(t.priceDollars, currency),
             notOffered: t.notOffered,
           }))
         : [],
