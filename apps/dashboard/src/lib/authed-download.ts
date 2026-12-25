@@ -19,10 +19,10 @@ const signed = (url: string, init: Init) => {
 export async function fetchWithSession(url: string, init: Init = {}): Promise<Response> {
   const res = await signed(url, init)
   if (res.status !== 401) return res
-  if (!(await refreshSession())) {
-    setAuthStoredState(null)
-    return res
-  }
+  const renewal = await refreshSession()
+  // Signed out only when the server refused the refresh token - one that couldn't be asked keeps the session
+  if (renewal.status === 'rejected') setAuthStoredState(null)
+  if (renewal.status !== 'renewed') return res
   return signed(url, init)
 }
 

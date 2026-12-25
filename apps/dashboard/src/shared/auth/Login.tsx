@@ -11,6 +11,7 @@ import { AuthHeader } from './AuthShell'
 import { AdminLoginDocument, AdminSsoOptionDocument, AdminSsoStartDocument } from './Login.gql'
 import { goToProvider, ssoReturnUrl } from './sso'
 import { markFirstLogin } from '@/features/onboarding/first-login'
+import { graphQLErrorCodes } from '@/lib/auth-errors'
 
 export function Login() {
   const { t } = useLingui()
@@ -51,9 +52,7 @@ export function Login() {
       navigate(redirectTo, { replace: true })
     } catch (err) {
       // TOTP_REQUIRED = right password, prompt for the second factor
-      const code = (err as { graphQLErrors?: { extensions?: { code?: string } }[] })
-        ?.graphQLErrors?.[0]?.extensions?.code
-      if (code === 'TOTP_REQUIRED') setTotpNeeded(true)
+      if (graphQLErrorCodes(err).includes('TOTP_REQUIRED')) setTotpNeeded(true)
       // other errors surface via the `error` binding below
     }
   }
