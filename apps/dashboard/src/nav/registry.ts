@@ -6,45 +6,51 @@ import {
   type NavNode,
   type NavSubgroup,
 } from './types'
+import { refuseRegistration } from '@/plugins/registration'
 
 const navNodes: NavNode[] = []
 const footerNodes: NavNode[] = []
 const detailRoutes: NavLeaf[] = []
 
-function assertUniquePath(path: string) {
-  const all = [
+// The first of these paths that something already registered - a node goes in whole or not at all
+function takenPath(paths: string[]): string | undefined {
+  const all = new Set([
     ...flattenLeaves(navNodes).map((l) => l.path),
     ...flattenLeaves(footerNodes).map((l) => l.path),
     ...detailRoutes.map((l) => l.path),
-  ]
-  if (all.includes(path)) {
-    throw new Error(`nav registry: duplicate path "${path}"`)
-  }
+  ])
+  return paths.find((p, i) => all.has(p) || paths.indexOf(p) !== i)
 }
+
+const duplicate = (path: string) => `nav registry: duplicate path "${path}"`
 
 function leafPathsIn(node: NavNode): string[] {
   return isGroup(node) ? flattenLeaves([node]).map((l) => l.path) : [node.path]
 }
 
-/** A leaf, or a group with children or subgroups - throws on duplicate paths, and on a group with
- *  no `id`, since that is what `extendGroup` targets and what a hidden-group preference stores */
+/** A leaf, or a group with children or subgroups - refused on duplicate paths, and on a group with
+ *  no `id`, since that is what `extendGroup` targets and what a hidden-group preference stores.
+ *  A refusal throws in development and tests, and is logged and skipped in a production build
+ *  (plugins/registration) */
 export function registerNavNode(node: NavNode) {
-  for (const path of leafPathsIn(node)) assertUniquePath(path)
+  const taken = takenPath(leafPathsIn(node))
+  if (taken !== undefined) return refuseRegistration(duplicate(taken))
   if (isGroup(node) && !node.id) {
-    throw new Error(`nav registry: group "${node.title}" needs an id`)
+    return refuseRegistration(`nav registry: group "${node.title}" needs an id`)
   }
   navNodes.push(node)
 }
 
 /** Renders in the sidebar footer - empty in core, reserved for channel-style pinning */
 export function registerFooterNode(node: NavNode) {
-  for (const path of leafPathsIn(node)) assertUniquePath(path)
+  const taken = takenPath(leafPathsIn(node))
+  if (taken !== undefined) return refuseRegistration(duplicate(taken))
   footerNodes.push(node)
 }
 
 /** Router-only route with no sidebar entry - for dynamic detail pages like `/orders/:id` */
 export function registerDetailRoute(route: NavLeaf) {
-  assertUniquePath(route.path)
+  if (takenPath([route.path]) !== undefined) return refuseRegistration(duplicate(route.path))
   detailRoutes.push(route)
 }
 
@@ -59,9 +65,10 @@ export function extendGroup(
   const group = navNodes.find((n): n is NavGroup => isGroup(n) && n.id === id)
     ?? footerNodes.find((n): n is NavGroup => isGroup(n) && n.id === id)
   if (!group) {
-    throw new Error(`nav registry: extendGroup target "${id}" not found`)
+    return refuseRegistration(`nav registry: extendGroup target "${id}" not found`)
   }
-  for (const leaf of items) assertUniquePath(leaf.path)
+  const taken = takenPath(items.map((leaf) => leaf.path))
+  if (taken !== undefined) return refuseRegistration(duplicate(taken))
 
   if (group.subgroups) {
     const label = opts?.subgroupLabel
