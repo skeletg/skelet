@@ -42,10 +42,22 @@ describe('fetchWithSession', () => {
   it('signs out when the session cannot be renewed, and hands back the refusal', async () => {
     server({
       '/api/admin/media/file/x': [new Response('', { status: 401 })],
-      [ADMIN_GRAPHQL_ENDPOINT]: [Response.json({ errors: [{ message: 'refresh token revoked' }] })],
+      [ADMIN_GRAPHQL_ENDPOINT]: [Response.json({ errors: [{ message: 'invalid refresh token', extensions: { code: 'INVALID_REFRESH_TOKEN', class: 'UNAUTHENTICATED' } }] })],
     })
     expect((await fetchWithSession('/api/admin/media/file/x')).status).toBe(401)
     expect(readStored()).toBeNull()
+  })
+
+  it.each([
+    ['a 502', () => new Response('bad gateway', { status: 502 })],
+    ['a rate limit', () => Response.json({ errors: [{ message: 'slow down', extensions: { class: 'TOO_MANY_REQUESTS' } }] })],
+  ])('keeps the session when the renewal meets %s - nobody said the session is over', async (_label, answer) => {
+    server({
+      '/api/admin/media/file/x': [new Response('', { status: 401 })],
+      [ADMIN_GRAPHQL_ENDPOINT]: [answer()],
+    })
+    expect((await fetchWithSession('/api/admin/media/file/x')).status).toBe(401)
+    expect(readStored()?.refreshToken).toBe('r1')
   })
 
   it('leaves a refusal for a missing grant alone - renewing the session would not change it', async () => {

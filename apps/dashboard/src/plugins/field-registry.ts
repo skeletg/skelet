@@ -1,4 +1,5 @@
 import { formatYesNo } from '@/lib/format'
+import { refuseRegistration } from '@/plugins/registration'
 
 // Plugin fields on core detail pages, each one a metadata key of the record. They edit the page's own metadata, so the
 // header Save, its before-and-after dialog and the unsaved-work guard cover them with no wiring of their own
@@ -20,14 +21,16 @@ const fields: DetailFieldEntry[] = []
 const METADATA_KEY = /^[\w.:-]{1,100}$/
 
 export function registerDetailField(entry: DetailFieldEntry) {
-  if (fields.some((f) => f.id === entry.id)) throw new Error(`detail-fields: duplicate id "${entry.id}"`)
-  if (!METADATA_KEY.test(entry.key)) {
-    throw new Error(`detail-fields: "${entry.id}" needs a metadata key of letters, digits and _ . : -, at most 100 characters`)
-  }
-  if (fields.some((f) => f.target === entry.target && f.key === entry.key)) {
-    throw new Error(`detail-fields: "${entry.target}" already has a field on "${entry.key}"`)
-  }
-  if (entry.type === 'select' && !entry.options?.length) throw new Error(`detail-fields: the select "${entry.id}" needs options`)
+  const problem = fields.some((f) => f.id === entry.id)
+    ? `detail-fields: duplicate id "${entry.id}"`
+    : !METADATA_KEY.test(entry.key)
+      ? `detail-fields: "${entry.id}" needs a metadata key of letters, digits and _ . : -, at most 100 characters`
+      : fields.some((f) => f.target === entry.target && f.key === entry.key)
+        ? `detail-fields: "${entry.target}" already has a field on "${entry.key}"`
+        : entry.type === 'select' && !entry.options?.length
+          ? `detail-fields: the select "${entry.id}" needs options`
+          : null
+  if (problem) return refuseRegistration(problem)
   fields.push(entry)
 }
 

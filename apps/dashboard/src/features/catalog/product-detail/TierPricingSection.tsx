@@ -7,6 +7,7 @@ import { useSectionForm } from '@/shared/saving/useSectionForm'
 import { CustomerGroupsDocument } from '../../customers/CustomerGroups.gql'
 import { ProductDocument, SetProductGroupPricesDocument } from '../Catalog.gql'
 import { PRODUCT_TIER_LABELS, productTiersDiff, productTiersSchema, toProductTierInput, toProductTierValues } from '../schemas/product'
+import { minorToText, moneyStep, textToMinor } from '@/shared/schemas/fields'
 
 // Tier (customer-group / quantity-break) pricing - the whole row set stages as one section and saves
 // through a replace-all mutation. "All groups" rows apply to every customer; group rows win only for
@@ -38,8 +39,8 @@ export function TierPricingSection({
     refetchQueries: [{ query: ProductDocument, variables: productVariables }],
   })
 
-  const baseline = useMemo(() => toProductTierValues(groupPrices), [groupPrices])
-  const diff = useMemo(() => productTiersDiff((id) => (id ? (groups.find((g) => g.id === id)?.name ?? 'Group') : 'All groups')), [groups])
+  const baseline = useMemo(() => toProductTierValues(groupPrices, currencyCode), [groupPrices, currencyCode])
+  const diff = useMemo(() => productTiersDiff((id) => (id ? (groups.find((g) => g.id === id)?.name ?? 'Group') : 'All groups'), currencyCode), [groups, currencyCode])
   const { form, draft } = useSectionForm({
     id: 'tier-pricing',
     title: 'Tier pricing',
@@ -48,7 +49,7 @@ export function TierPricingSection({
     diff,
     routeKey: `product-tiers:${productId}`,
     submit: async (v) => {
-      await setPrices({ variables: { productId, prices: toProductTierInput(v) } })
+      await setPrices({ variables: { productId, prices: toProductTierInput(v, currencyCode) } })
     },
   })
   const groupOptions = groups.map((g) => ({ value: g.id, label: g.name }))
@@ -86,7 +87,7 @@ export function TierPricingSection({
                   {tiers.state.value.map((row, i) => {
                     const q = Number(row.minQty)
                     const pr = Number(row.price)
-                    const preview = q > 0 && row.price.trim() !== '' && Number.isFinite(pr) ? `${q}+ → ${pr.toFixed(2)} each` : ''
+                    const preview = q > 0 && row.price.trim() !== '' && Number.isFinite(pr) ? `${q}+ → ${minorToText(textToMinor(row.price, currencyCode), currencyCode)} each` : ''
                     return (
                       <div key={i} className={`${cols} rounded-lg border bg-muted/20 px-3 py-2`}>
                         <form.AppField name={`tiers[${i}].customerGroupId`}>
@@ -96,7 +97,7 @@ export function TierPricingSection({
                           {(f) => <f.TextField aria-label={`Min qty, tier ${i + 1}`} type="number" min="0" step="any" inputMode="decimal" className="[&_input]:h-9" />}
                         </form.AppField>
                         <form.AppField name={`tiers[${i}].price`}>
-                          {(f) => <f.TextField aria-label={`Price, tier ${i + 1}`} type="number" min="0" step="0.01" inputMode="decimal" className="[&_input]:h-9" />}
+                          {(f) => <f.TextField aria-label={`Price, tier ${i + 1}`} type="number" min="0" step={moneyStep(currencyCode)} inputMode="decimal" className="[&_input]:h-9" />}
                         </form.AppField>
                         <span className="truncate pt-2.5 text-xs tabular-nums text-muted-foreground">{preview}</span>
                         <Button

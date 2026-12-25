@@ -40,7 +40,8 @@ import { DataTablePagination } from './DataTablePagination'
 import { DataTableToolbar, type DataTableFilter } from './DataTableToolbar'
 import { ColumnControls } from './ColumnControls'
 import { exportTableToCsv } from './exportRows'
-import { getListColumns, getListFilters, getListMassActions, getListRowActions } from './extensions'
+import { getListColumns, getListFilters, getListMassActionEntries, getListRowActionEntries } from './extensions'
+import { guardedColumn, guardedMassAction, guardedRowAction } from './guard-extensions'
 import type { ListUrlState } from './useListUrlState'
 import { ACTIONS_COLUMN_ID, PLUGIN_ACTIONS_COLUMN_ID, rowActionsColumn, type RowAction } from './columns'
 import { useDefaultPageSize, useTablePrefs } from './useTablePrefs'
@@ -155,8 +156,10 @@ export function DataTable<TData extends RowData>({
   // Registered extensions merge in here rather than at each call site, so a plugin reaches a list
   // it cannot import - core's own columns and actions always come first
   const allColumns = useMemo(() => {
-    const extra = getListColumns<TData>(target).map((e) => e.column)
-    const actions = [...(rowActions ?? []), ...getListRowActions<TData>(target)]
+    // A plugin's column and row action render inside this list - each is fenced so one that throws costs a cell or a
+    // menu item, not the list (guard-extensions)
+    const extra = getListColumns<TData>(target).map((e) => guardedColumn(e))
+    const actions = [...(rowActions ?? []), ...getListRowActionEntries<TData>(target).map((e) => guardedRowAction(e.action, e.id))]
     const ownMenu = columns.at(-1)?.id === ACTIONS_COLUMN_ID ? columns[columns.length - 1] : null
     const own = ownMenu ? columns.slice(0, -1) : columns
     // A list with a menu of its own keeps it last, and plugin actions get one beside it under their own id - two
@@ -184,7 +187,7 @@ export function DataTable<TData extends RowData>({
     })
   }, [allColumns, allFilters])
   const allBulkActions = useMemo(
-    () => [...(bulkActions ?? []), ...getListMassActions<TData>(target)],
+    () => [...(bulkActions ?? []), ...getListMassActionEntries<TData>(target).map((e) => guardedMassAction(e.action, e.id))],
     [bulkActions, target],
   )
 

@@ -3,6 +3,7 @@ import type {
 import type { BulkAction } from './BulkActions'
 import type { DataTableFilter } from './DataTableToolbar'
 import type { RowAction } from './columns'
+import { refuseRegistration } from '@/plugins/registration'
 
 // List-extension registry - registered at import time, reaching a list through its free-form
 // `target` so a plugin adds to a list whose component it cannot import - same shape as registerDetailSection
@@ -32,7 +33,7 @@ const massActions: ListMassActionEntry[] = []
 
 function add<T extends AnyEntry>(into: T[], entry: T, kind: string) {
   if (into.some((e) => e.id === entry.id)) {
-    throw new Error(`list-extensions: duplicate ${kind} id "${entry.id}"`)
+    return refuseRegistration(`list-extensions: duplicate ${kind} id "${entry.id}"`)
   }
   into.push(entry)
 }
@@ -66,11 +67,17 @@ export function hasListColumns(target: string): boolean {
 export function getListFilters(target?: string): DataTableFilter[] {
   return forTarget(filters, target).map((e) => e.filter)
 }
+export function getListRowActionEntries<TData extends RowData>(target?: string): ListRowActionEntry<TData>[] {
+  return forTarget(rowActions, target) as ListRowActionEntry<TData>[]
+}
 export function getListRowActions<TData extends RowData>(target?: string): RowAction<TData>[] {
-  return (forTarget(rowActions, target) as ListRowActionEntry<TData>[]).map((e) => e.action)
+  return getListRowActionEntries<TData>(target).map((e) => e.action)
+}
+export function getListMassActionEntries<TData extends RowData>(target?: string): ListMassActionEntry<TData>[] {
+  return forTarget(massActions, target) as ListMassActionEntry<TData>[]
 }
 export function getListMassActions<TData extends RowData>(target?: string): BulkAction<TData>[] {
-  return (forTarget(massActions, target) as ListMassActionEntry<TData>[]).map((e) => e.action)
+  return getListMassActionEntries<TData>(target).map((e) => e.action)
 }
 
 export function __resetListExtensionsForTests() {

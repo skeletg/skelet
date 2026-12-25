@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { centsToDollars, dollarsToCents, parseNumberText } from '@/shared/schemas/fields'
+import { minorToText, moneyStep, parseNumberText, textToMinor } from '@/shared/schemas/fields'
 import { MAX_PRICE_REASON } from '../schemas/setPrice'
 
 // An offer line's unit price, applied when the field is left - like the quantity beside it. A
@@ -11,6 +11,7 @@ import { MAX_PRICE_REASON } from '../schemas/setPrice'
 // Coupons and promotions leave a set price alone unless the box says they apply
 export function LinePrice({
   unitPrice,
+  currency,
   reason,
   promotionsApply,
   override,
@@ -19,6 +20,7 @@ export function LinePrice({
   onReset,
 }: {
   unitPrice: number
+  currency: string
   reason: string | null
   promotionsApply: boolean
   override: boolean
@@ -26,13 +28,13 @@ export function LinePrice({
   onCommit: (cents: number, reason: string, promotionsApply: boolean) => void
   onReset: () => void
 }) {
-  const [value, setValue] = useState(centsToDollars(unitPrice))
+  const [value, setValue] = useState(minorToText(unitPrice, currency))
   const [why, setWhy] = useState(reason ?? '')
   const commit = () => {
     const n = parseNumberText(value)
-    const cents = dollarsToCents(value)
+    const cents = textToMinor(value, currency)
     if (n !== null && n >= 0 && cents !== unitPrice) onCommit(cents, why.trim(), override && promotionsApply)
-    else setValue(centsToDollars(unitPrice))
+    else setValue(minorToText(unitPrice, currency))
   }
   const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') e.currentTarget.blur()
@@ -43,7 +45,7 @@ export function LinePrice({
         <Input
           type="number"
           min={0}
-          step="0.01"
+          step={moneyStep(currency)}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onBlur={commit}

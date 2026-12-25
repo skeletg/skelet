@@ -25,7 +25,7 @@ import { usePermissions } from '@/shared/auth/usePermissions'
 import { filterChannelsByAllowedScopes, localesForAllowedChannel, useConfigScope } from '@/lib/config-scope'
 import { RecordFormPage } from '@/shared/saving/RecordFormPage'
 import { useRecordForm } from '@/shared/saving/useRecordForm'
-import { dollarsToCents } from '@/shared/schemas/fields'
+import { moneyStep, textToMinor } from '@/shared/schemas/fields'
 import { CurrenciesPickerDocument } from '@/features/currencies/Currencies.gql'
 import { ChannelsDocument } from '@/features/channels/Channels.gql'
 import { AttributeControl, emptyAttrState, type AttrState, type AttributeSummary } from './AttributesEditor'
@@ -343,11 +343,11 @@ export function ProductCreate() {
                 id="p-price"
                 label="Default price"
                 type="number"
-                step="0.01"
+                step={moneyStep(values.currencyCode)}
                 min="0"
                 inputMode="decimal"
                 placeholder="19.99"
-                hint={`Entered in major units; stored as integer cents (${dollarsToCents(values.priceDollars)}).`}
+                hint={`Entered in major units; stored in the currency's minor units (${textToMinor(values.priceDollars, values.currencyCode)}).`}
               />
             )}
           </form.AppField>

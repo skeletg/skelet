@@ -30,16 +30,16 @@ export function AdvancedInventoryPricingSection({
   const [updateProduct] = useMutation(UpdateProductDocument, {
     refetchQueries: [ProductsPagedDocument, { query: ProductDocument, variables: productVariables }],
   })
-  const baseline = useMemo(() => toProductAdvancedValues(product), [product])
+  const baseline = useMemo(() => toProductAdvancedValues(product, product.defaultCurrencyCode), [product])
   const { form, draft } = useSectionForm({
     id: 'advanced',
     title: 'Advanced inventory & pricing',
     baseline,
     schema: productAdvancedSchema,
-    diff: productAdvancedDiff,
+    diff: productAdvancedDiff(product.defaultCurrencyCode),
     routeKey: `product-advanced:${product.id}`,
     submit: async (v) => {
-      await updateProduct({ variables: { input: { id: product.id, ...toProductAdvancedInput(baseline, v) } } })
+      await updateProduct({ variables: { input: { id: product.id, ...toProductAdvancedInput(baseline, v, product.defaultCurrencyCode) } } })
     },
   })
   const special = useStore(form.store, (s) => s.values.special)

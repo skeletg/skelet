@@ -3,7 +3,7 @@ import { FormDialog } from '@/components/form/FormDialog'
 import { FormDialogBody } from '@/components/form/FormDialogBody'
 import { useDialogForm } from '@/components/form/useDialogForm'
 import { formatCents } from '@/lib/format'
-import { centsToDollars, dollarsToCents } from '@/shared/schemas/fields'
+import { minorToText, moneyStep, textToMinor } from '@/shared/schemas/fields'
 import { AdminSetCartLinePriceDocument, type CartFieldsFragment } from './Carts.gql'
 import { priceFloor, setPriceSchema, type SetPriceValues } from './schemas/setPrice'
 
@@ -37,12 +37,12 @@ function SetPriceForm({ line, cartId, currency, limits, onClose }: { line: Line;
   const catalog = line.priceOverride ? (line.listUnitPrice ?? null) : line.unitPrice
   const floor = priceFloor(catalog, limits)
   // A line at its catalog price reads as one promotions apply to - a price set on it starts with them off
-  const baseline: SetPriceValues = { price: centsToDollars(line.unitPrice), reason: line.priceReason, promotionsApply: line.priceOverride && line.promotionsApply }
+  const baseline: SetPriceValues = { price: minorToText(line.unitPrice, currency), reason: line.priceReason, promotionsApply: line.priceOverride && line.promotionsApply }
   const dialog = useDialogForm({
     baseline,
     schema: setPriceSchema,
     submit: async (v: SetPriceValues) => {
-      await setPrice({ variables: { cartId, lineId: line.id, unitPrice: dollarsToCents(v.price), reason: v.reason.trim(), promotionsApply: v.promotionsApply } })
+      await setPrice({ variables: { cartId, lineId: line.id, unitPrice: textToMinor(v.price, currency), reason: v.reason.trim(), promotionsApply: v.promotionsApply } })
     },
     onSaved: onClose,
   })
@@ -64,7 +64,7 @@ function SetPriceForm({ line, cartId, currency, limits, onClose }: { line: Line;
             id="sp-price"
             label="Unit price"
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             min="0"
             hint={
               catalog === null

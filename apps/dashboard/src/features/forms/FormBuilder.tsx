@@ -33,6 +33,8 @@ import { slugify } from '@/lib/slug'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 import { LoadError } from '@/shared/errors/LoadError'
 import { NotFound } from '@/shared/errors/NotFound'
+import { useSaveReview } from '@/shared/saving/useSaveReview'
+import { structuralDiff } from '@/shared/saving/structuralDiff'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'outline'> = {
   draft: 'outline',
@@ -264,10 +266,26 @@ function Builder({
     }
   }
 
-  async function onSaveClick() {
+  async function onSaveClick(): Promise<boolean> {
     const nid = await save()
     if (nid && isNew) onCreated(nid)
+    return nid !== null
   }
+
+  const named = (v: typeof draft.values) => ({ ...v, targetSegmentId: segments.find((x) => x.id === v.targetSegmentId)?.name ?? (v.targetSegmentId ? 'A segment' : '') })
+  // The header Save lists what changed before anything is written, like every other detail page
+  const review = useSaveReview({
+    title: 'Signup form',
+    channelId: initial.channelId,
+    diff: () =>
+      // A segment is shown by its name - the id means nothing to the person reviewing
+      structuralDiff('', named(draft.baseline), named(draft.values), {
+        labels: { slug: 'URL key', body: 'Text', collectName: 'Ask for a name', triggerFlow: 'Start flows on signup', targetSegmentId: 'Add to segment', trigger: 'Shown', frequencyDays: 'Show again after (days)' },
+      }),
+    save: onSaveClick,
+    saving,
+    error,
+  })
 
   async function onConfirmDelete() {
     if (!formId) return
@@ -300,7 +318,7 @@ function Builder({
               </Button>
             )}
             {canEdit && (
-              <Button type="button" size="sm" disabled={saving} onClick={onSaveClick}>
+              <Button type="button" size="sm" disabled={saving} onClick={review.request}>
                 {saving ? 'Saving…' : 'Save'}
               </Button>
             )}
@@ -508,6 +526,7 @@ function Builder({
         // Not awaited: the dialog closes at once and a failure shows on the page, as it always has
         onConfirm={() => void onConfirmDelete()}
       />
+      {review.dialog}
     </DetailPageLayout>
   )
 }

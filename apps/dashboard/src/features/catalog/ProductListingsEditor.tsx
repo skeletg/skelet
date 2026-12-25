@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useMutation, useQuery } from '@apollo/client/react'
 import { useStore } from '@tanstack/react-form'
 import { EraserIcon } from 'lucide-react'
@@ -23,6 +23,7 @@ import {
   toProductListingValues,
   clearedStore,
 } from './schemas/product'
+import { moneyStep } from '@/shared/schemas/fields'
 
 // Per-store price and published flag - one staged section over every store in scope. A store with
 // no listing inherits the product's default price and is unpublished; "Clear" stages removing the
@@ -61,6 +62,7 @@ export function ProductListingsEditor({
     refetchQueries: [{ query: ProductDocument, variables: { id: product.id } }],
   })
 
+  const currencyOf = useCallback((id: string) => stores.find((s) => s.id === id)?.currencyCode ?? '', [stores])
   const listingFor = (id: string) => product.listings.find((l) => l.channel.id === id)
   const hasListing = (id: string) => !!listingFor(id)
   const baseline = useMemo(
@@ -68,8 +70,9 @@ export function ProductListingsEditor({
       toProductListingValues(
         stores.map((s) => s.id),
         product.listings,
+        currencyOf,
       ),
-    [stores, product.listings],
+    [stores, product.listings, currencyOf],
   )
   const diff = useMemo(
     () =>
@@ -88,7 +91,7 @@ export function ProductListingsEditor({
     routeKey: `product-listings:${product.id}`,
     enabled: !!channelsQuery.data,
     submit: async (v) => {
-      for (const change of productListingChanges(baseline, v, hasListing)) {
+      for (const change of productListingChanges(baseline, v, hasListing, currencyOf)) {
         if (change.clear) await clearListing({ variables: { productId: product.id, channelId: change.channelId } })
         else await writeListing(change.channelId, { isPublished: change.isPublished, price: change.price })
       }
@@ -147,7 +150,7 @@ export function ProductListingsEditor({
               const row = values[i]
               if (row?.channelId !== store.id) return null
               const existing = listingFor(store.id)
-              const dirty = productListingChanges(baseline, { stores: [row] }, hasListing).length > 0
+              const dirty = productListingChanges(baseline, { stores: [row] }, hasListing, currencyOf).length > 0
               return (
                 <TableRow key={store.id} className={dirty ? 'bg-warning-soft' : undefined}>
                   <TableCell className="font-medium">
@@ -189,7 +192,7 @@ export function ProductListingsEditor({
                             <f.TextField
                               aria-label={`${store.name} price`}
                               type="number"
-                              step="0.01"
+                              step={moneyStep(store.currencyCode)}
                               min="0"
                               inputMode="decimal"
                               disabled={!canManage}

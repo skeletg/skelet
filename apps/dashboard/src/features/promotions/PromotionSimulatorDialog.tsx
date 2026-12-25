@@ -24,7 +24,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { dollarsToCents } from '@/shared/schemas/fields'
+import { moneyStep, textToMinor } from '@/shared/schemas/fields'
+import { useConfigScope } from '@/lib/config-scope'
 import { SimulatePromotionDocument } from './Promotions.gql'
 import { formatCents } from './promoFormat'
 
@@ -41,6 +42,9 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
   const countryOptions = useQuery(CountriesPickerDocument).data?.countries ?? []
   const groupOptions = useQuery(CustomerGroupsDocument).data?.customerGroups ?? []
   const [open, setOpen] = useState(false)
+  // The made-up cart is priced in the channel being looked at - the first channel's currency when none is picked
+  const { selectedChannel, channels } = useConfigScope()
+  const currency = selectedChannel?.currencyCode ?? channels[0]?.currencyCode ?? 'USD'
   const [subtotal, setSubtotal] = useState('100.00')
   const [countryCode, setCountryCode] = useState('')
   const [groupSlug, setGroupSlug] = useState('')
@@ -57,7 +61,7 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
     void run({
       variables: {
         input: {
-          subtotalCents: dollarsToCents(subtotal),
+          subtotalCents: textToMinor(subtotal, currency),
           countryCode: countryCode.trim() || null,
           customerGroupSlug: groupSlug.trim() || null,
           appliedCodes: codes
@@ -69,7 +73,7 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
             .map((l) => ({
               productSku: l.productSku.trim(),
               quantity: Number(l.quantity) || 1,
-              unitPriceCents: dollarsToCents(l.unitPriceCents),
+              unitPriceCents: textToMinor(l.unitPriceCents, currency),
             })),
         },
       },
@@ -91,11 +95,11 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
         <div className="grid gap-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="grid gap-1.5">
-              <Label htmlFor="sim-subtotal">Subtotal $</Label>
+              <Label htmlFor="sim-subtotal">Subtotal ({currency})</Label>
               <Input
                 id="sim-subtotal"
                 type="number"
-                step="0.01"
+                step={moneyStep(currency)}
                 min="0"
                 value={subtotal}
                 onChange={(e) => setSubtotal(e.target.value)}
@@ -174,9 +178,9 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
                 />
                 <Input
                   type="number"
-                  step="0.01"
+                  step={moneyStep(currency)}
                   min="0"
-                  placeholder="unit $"
+                  placeholder={`unit ${currency}`}
                   value={line.unitPriceCents}
                   onChange={(e) =>
                     setLines((prev) =>

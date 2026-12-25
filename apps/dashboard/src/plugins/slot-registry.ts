@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { refuseRegistration } from '@/plugins/registration'
 
 // Generic UI slot registry - a registry per surface (nav, detail sections, list extensions, lexical blocks, CMS blocks) stopped paying at five
 // Zone is free-form, conventionally '<surface>:<target>' so a new surface needs no core change - today `list-header:<target>`,
@@ -15,7 +16,7 @@ const slots: SlotEntry[] = []
 
 export function registerSlot<TCtx = unknown>(entry: SlotEntry<TCtx>) {
   if (slots.some((s) => s.id === entry.id && s.zone === entry.zone)) {
-    throw new Error(`slots: duplicate id "${entry.id}" in zone "${entry.zone}"`)
+    return refuseRegistration(`slots: duplicate id "${entry.id}" in zone "${entry.zone}"`)
   }
   slots.push(entry as SlotEntry)
 }

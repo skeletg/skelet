@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { refuseRegistration } from '@/plugins/registration'
 
 // Detail-page section registry - plugins call registerDetailSection at import time and each
 // entry renders in the matching entity's page via <PluginSections>: at the top of its body, at the
@@ -27,7 +28,7 @@ const sections: DetailSectionEntry[] = []
 
 export function registerDetailSection<TEntity = unknown>(entry: DetailSectionEntry<TEntity>) {
   if (sections.some((s) => s.id === entry.id)) {
-    throw new Error(`detail-sections: duplicate id "${entry.id}"`)
+    return refuseRegistration(`detail-sections: duplicate id "${entry.id}"`)
   }
   sections.push(entry as DetailSectionEntry)
 }

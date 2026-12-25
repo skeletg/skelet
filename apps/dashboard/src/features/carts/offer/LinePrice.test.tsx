@@ -5,7 +5,7 @@ import { LinePrice } from './LinePrice'
 function setup(props: Partial<Parameters<typeof LinePrice>[0]> = {}) {
   const onCommit = vi.fn()
   const onReset = vi.fn()
-  render(<LinePrice unitPrice={1500} reason="" promotionsApply={false} override canReset onCommit={onCommit} onReset={onReset} {...props} />)
+  render(<LinePrice unitPrice={1500} currency="USD" reason="" promotionsApply={false} override canReset onCommit={onCommit} onReset={onReset} {...props} />)
   return { onCommit, onReset }
 }
 

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { dollarsToCents, isNumberText, money } from '@/shared/schemas/fields'
+import { isNumberText, money, textToMinor } from '@/shared/schemas/fields'
 
 // Create-shipment dialog - a partial fulfilment of the order's still-unshipped lines, plus optional
 // carrier, tracking and insured value
@@ -57,12 +57,12 @@ export function toShipmentValues(lines: OrderLine[], remaining: Map<string, numb
   }
 }
 
-export function toShipmentInput(v: ShipmentValues, orderId: string) {
+export function toShipmentInput(v: ShipmentValues, orderId: string, currency: string) {
   return {
     orderId,
     lines: v.lines.filter((l) => l.checked).map((l) => ({ orderLineId: l.id, quantity: Number(l.quantity) })),
     carrier: v.carrier.trim() || null,
     trackingNumber: v.tracking.trim() || null,
-    insuredValueCents: v.insured.trim() ? dollarsToCents(v.insured) : null,
+    insuredValueCents: v.insured.trim() ? textToMinor(v.insured, currency) : null,
   }
 }

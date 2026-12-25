@@ -10,7 +10,6 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
@@ -33,7 +32,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatCents } from '@/lib/format'
 import type { ColumnDef } from '@/components/data-table/tanstack'
 import { ProductPicker, type PickerProduct } from './ProductPickerDialog'
-import { dollarsToCents } from '@/shared/schemas/fields'
+import { minorToText, moneyStep, textToMinor } from '@/shared/schemas/fields'
 import {
   AddProductChildDocument,
   GenerateConfigurableChildrenDocument,
@@ -131,15 +130,15 @@ export function ChildrenSection({
   const body = (
     <>
       {!embedded && (
-        <CardHeader>
+        <div className="px-4">
           <div className="flex items-center justify-between">
             <div className="grid gap-1">
-              <CardTitle className="text-base">Child products</CardTitle>
-              <CardDescription>
+              <h3 className="text-base leading-snug font-medium">Child products</h3>
+              <p className="text-sm text-muted-foreground">
                 {product.configurableOptions.length > 0
                   ? `Children must have values for: ${product.configurableOptions.map((o) => o.name).join(', ')}.`
                   : 'Each child is a full product with its own SKU, price, and attributes.'}
-              </CardDescription>
+              </p>
             </div>
             {canManage && (
               <Button size="sm" onClick={() => setSheetOpen(true)}>
@@ -148,7 +147,7 @@ export function ChildrenSection({
               </Button>
             )}
           </div>
-        </CardHeader>
+        </div>
       )}
 
       {embedded && (
@@ -257,7 +256,7 @@ export function ChildrenSection({
   )
 
   if (embedded) return body
-  return <Card>{body}</Card>
+  return <div className="flex flex-col gap-4 rounded-md border py-4 text-sm">{body}</div>
 }
 
 type OptionWithValues = ConfigurableOption & { values: AttributeValue[] }
@@ -553,10 +552,10 @@ function GenerateVariantsTab({
         optionDisplay: valueNames,
         name,
         sku,
-        priceDollars: (parent.defaultPrice / 100).toFixed(2),
+        priceDollars: minorToText(parent.defaultPrice, parent.defaultCurrencyCode),
       }
     })
-  }, [chosenValues, optionsWithValues, parent.defaultPrice, parent.sku])
+  }, [chosenValues, optionsWithValues, parent.defaultPrice, parent.defaultCurrencyCode, parent.sku])
 
   function patchRow(key: string, patch: Partial<VariantRow>) {
     setOverrides((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }))
@@ -585,7 +584,7 @@ function GenerateVariantsTab({
             attributeValueIds: r.attributeValueIds,
             name: r.name,
             sku: r.sku || null,
-            defaultPrice: dollarsToCents(r.priceDollars),
+            defaultPrice: textToMinor(r.priceDollars, parent.defaultCurrencyCode),
             defaultCurrencyCode: parent.defaultCurrencyCode,
             locale: parent.contentLocale ?? null,
             sortOrder: parent.children.length + idx,
@@ -726,7 +725,7 @@ function GenerateVariantsTab({
                         <Input
                           className="h-7 font-mono text-xs"
                           type="number"
-                          step="0.01"
+                          step={moneyStep(parent.defaultCurrencyCode)}
                           min="0"
                           value={eff.priceDollars}
                           onChange={(e) => patchRow(row.key, { priceDollars: e.target.value })}

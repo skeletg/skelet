@@ -308,7 +308,7 @@ export function ProductDetail() {
                             <span className="text-muted-foreground">
                               {l.isPublished ? 'published' : 'unpublished'}
                               {' · '}
-                              {l.price != null ? `${(l.price / 100).toFixed(2)} ${l.effectiveCurrency}` : `inherits ${l.effectiveCurrency}`}
+                              {l.price != null ? formatCents(l.price, l.effectiveCurrency) : `inherits ${l.effectiveCurrency}`}
                             </span>
                           </li>
                         ))}

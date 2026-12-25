@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SLOW, captureInput, globalScope, meMock, renderPage } from '@/test/page-harness'
 import type { ConfigScopeContextValue } from '@/lib/config-scope'
@@ -139,6 +139,13 @@ describe('FlowBuilder canvas', () => {
     fireEvent.change(await screen.findByLabelText('Flow name', {}, SLOW), { target: { value: 'After an order' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add Wait' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    // Save lists the pending changes first - the name, the step, the line that joins it - and writes nothing yet
+    const apply = await screen.findByRole('button', { name: /^Apply \d+ changes?$/ })
+    const review = screen.getByRole('alertdialog')
+    expect(within(review).getByText('After an order')).toBeDefined()
+    expect(within(review).getByText('Steps · Wait')).toBeDefined()
+    expect(saved).toBeUndefined()
+    fireEvent.click(apply)
 
     expect(await screen.findByText('Saved flow', {}, SLOW)).toBeDefined()
     expect(asked).not.toHaveBeenCalled()

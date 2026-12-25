@@ -9,6 +9,7 @@ import { GraphQLWsLink } from '@apollo/client/link/subscriptions'
 import { createClient as createWsClient } from 'graphql-ws'
 import { getAccessToken, onAdminChange, setAuthStoredState } from '@/shared/auth/auth'
 import { refreshSession } from '@/shared/auth/refresh'
+import { isUnauthError } from '@/lib/auth-errors'
 import { getEffectiveLocale } from '@/lib/locale-store'
 import { getEffectiveChannelId } from '@/lib/channel-store'
 import { devMonitorLink } from '@/lib/dev-monitor'
@@ -55,17 +56,6 @@ const channelLink = new SetContextLink((prevContext) => {
   }
 })
 
-function isUnauthError(error: unknown): boolean {
-  if (!error) return false
-  if (CombinedGraphQLErrors.is(error)) {
-    return error.errors.some((e) =>
-      /unauth|not.?authenticated|invalid.?token|expired|jwt/i.test(e.message),
-    )
-  }
-  const maybeHttp = error as { statusCode?: number; status?: number }
-  return maybeHttp.statusCode === 401 || maybeHttp.status === 401
-}
-
 // Core relays an unreachable suite under one code, so the banner no longer has to guess from a transport failure
 function isSignalsUnavailable(error: unknown): boolean {
   return (
@@ -81,9 +71,11 @@ const errorLink = new ErrorLink(({ error, operation, forward }) => {
   if (!isUnauthError(error)) return
 
   return new Observable<import('@apollo/client').ApolloLink.Result>((observer) => {
-    refreshSession().then((next) => {
-      if (!next) {
-        setAuthStoredState(null)
+    refreshSession().then((renewal) => {
+      if (renewal.status !== 'renewed') {
+        // Signed out only when the server refused the refresh token. A refresh that couldn't be asked - offline, a
+        // 502 - fails this one operation and keeps the session, and whatever the admin had staged with it
+        if (renewal.status === 'rejected') setAuthStoredState(null)
         observer.error(error)
         return
       }

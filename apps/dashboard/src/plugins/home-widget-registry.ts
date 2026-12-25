@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import { refuseRegistration } from '@/plugins/registration'
 
 // A plugin's own section on Home - one the admin arranges, hides and finds in Preferences like a core section, gated on
 // a permission or feature switch of its own. The 'home:widgets' slot still renders below them for a plugin that only
@@ -17,10 +18,10 @@ const widgets: PluginHomeWidget[] = []
 
 export function registerHomeWidget(widget: PluginHomeWidget) {
   if (!widget.id.includes(':')) {
-    throw new Error(`home-widgets: "${widget.id}" needs a "<plugin>:" prefix, so it never takes a core section's place`)
+    return refuseRegistration(`home-widgets: "${widget.id}" needs a "<plugin>:" prefix, so it never takes a core section's place`)
   }
   if (widgets.some((w) => w.id === widget.id)) {
-    throw new Error(`home-widgets: duplicate id "${widget.id}"`)
+    return refuseRegistration(`home-widgets: duplicate id "${widget.id}"`)
   }
   widgets.push(widget)
 }

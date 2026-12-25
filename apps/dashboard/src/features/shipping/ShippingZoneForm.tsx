@@ -45,6 +45,7 @@ import {
   type MethodValues,
   type TableBasis,
 } from './schemas/method'
+import { moneyStep } from '@/shared/schemas/fields'
 import {
   ZONE_LABELS,
   toZoneInput,
@@ -269,12 +270,12 @@ function MethodRow({
   const [updateMethod] = useMutation(UpdateShippingMethodDocument)
   const [deleteMethod] = useMutation(DeleteShippingMethodDocument)
 
-  const baseline = useMemo(() => toMethodValues(method), [method])
+  const baseline = useMemo(() => toMethodValues(method, currency), [method, currency])
   const form = useAppForm({
     defaultValues: baseline,
     validators: { onChange: methodSchema },
     onSubmit: async ({ value }) => {
-      const input = toMethodInput(value)
+      const input = toMethodInput(value, currency)
       if (method) await updateMethod({ variables: { input: { id: method.id, ...input } } })
       else if (zoneId) await createMethod({ variables: { input: { zoneId, ...input } } })
       form.reset(value)
@@ -342,7 +343,7 @@ function MethodRow({
                 label={moneyLabel('Flat price', currency)}
                 type="number"
                 inputMode="decimal"
-                step="0.01"
+                step={moneyStep(currency)}
                 min="0"
                 placeholder="5.00"
               />
@@ -357,7 +358,7 @@ function MethodRow({
                 label={moneyLabel('Free above', currency)}
                 type="number"
                 inputMode="decimal"
-                step="0.01"
+                step={moneyStep(currency)}
                 min="0"
                 placeholder="50.00"
               />
@@ -569,7 +570,7 @@ function RateTiers({
                   id={`${idPrefix}-tier-price-${i}`}
                   type="number"
                   inputMode="decimal"
-                  step="0.01"
+                  step={moneyStep(currency)}
                   min="0"
                   value={t.priceDollars}
                   disabled={t.notOffered}
@@ -647,7 +648,7 @@ function TypeRates({ idPrefix, rates, onChange }: { idPrefix: string; rates: Typ
                   id={`${idPrefix}-price-${i}`}
                   type="number"
                   inputMode="decimal"
-                  step="0.01"
+                  step={moneyStep(currency)}
                   min="0"
                   value={r.priceDollars}
                   onChange={(e) => patch(i, { priceDollars: e.target.value })}

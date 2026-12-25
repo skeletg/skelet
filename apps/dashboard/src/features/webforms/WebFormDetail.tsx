@@ -86,6 +86,8 @@ import {
   type Rule,
 } from './types'
 import { isFieldVisible, visibleFields } from './visibility'
+import { useSaveReview } from '@/shared/saving/useSaveReview'
+import { humanize, structuralDiff } from '@/shared/saving/structuralDiff'
 
 const FIELD_ICONS: Record<FieldType, LucideIcon> = {
   text: TypeIcon,
@@ -315,7 +317,7 @@ export function WebFormDetail() {
     return idx <= 0 ? [] : fields.slice(0, idx)
   }
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setSaveError(null)
     const input = { name: name.trim(), status, fields: stripUids(fields), settings }
     try {
@@ -328,10 +330,26 @@ export function WebFormDetail() {
         await updateForm({ variables: { id: id!, input } })
         draft.saved()
       }
+      return true
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Save failed.')
+      return false
     }
   }
+
+  // Save lists what changed before anything is written, like every other detail page
+  const review = useSaveReview({
+    title: 'Web form',
+    channelId: effectiveChannelId,
+    diff: () =>
+      structuralDiff('', draft.baseline, draft.values, {
+        skip: ['__uid'],
+        nameOf: (f) => (typeof f.label === 'string' && f.label ? f.label : typeof f.type === 'string' ? humanize(f.type) : undefined),
+      }),
+    save,
+    saving: creating || updating,
+    error: saveError,
+  })
 
   if (!isNew && loading && !loaded) {
     return (
@@ -407,7 +425,7 @@ export function WebFormDetail() {
                 <Link to={`/cms/forms/${id}/submissions`}>Submissions</Link>
               </Button>
             )}
-            <Button size="sm" onClick={save} disabled={saving || !name.trim()}>
+            <Button size="sm" onClick={review.request} disabled={saving || !name.trim()}>
               {saving ? 'Saving…' : 'Save'}
             </Button>
           </div>
@@ -513,6 +531,7 @@ export function WebFormDetail() {
         </DetailPageSection>
         <PluginSections target="web-form" entity={loaded ?? null} mode={isNew ? 'create' : 'edit'} sideInBody />
       </DetailPageBody>
+      {review.dialog}
     </DetailPageLayout>
   )
 }

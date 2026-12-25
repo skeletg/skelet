@@ -107,6 +107,8 @@ describe('EmailLibraryDetail languages', () => {
 
     fireEvent.change(subject, { target: { value: 'Danke für Ihre Bestellung' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    // Save lists the pending changes first - applying them is what writes
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply \d+ changes?$/ }))
     await vi.waitFor(
       () =>
         expect(onTranslation).toHaveBeenCalledWith(
@@ -129,6 +131,8 @@ describe('EmailLibraryDetail languages', () => {
     const subject = (await screen.findByLabelText('Subject', {}, SLOW)) as HTMLInputElement
     fireEvent.change(subject, { target: { value: 'Danke' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    // Save lists the pending changes first - applying them is what writes
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply \d+ changes?$/ }))
     await vi.waitFor(() => expect(onTranslation).toHaveBeenCalledWith(expect.objectContaining({ locale: 'de', subject: 'Danke' })), SLOW)
     expect(onEmail).not.toHaveBeenCalled()
   })
@@ -181,6 +185,8 @@ describe('EmailLibraryDetail editing', () => {
     fireEvent.change(onCanvas, { target: { value: 'Big news' } })
     expect(inPanel.value).toBe('Big news')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    // Save lists the pending changes first - applying them is what writes
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply \d+ changes?$/ }))
     await vi.waitFor(
       () =>
         expect(onEmail).toHaveBeenCalledWith(
@@ -196,6 +202,8 @@ describe('EmailLibraryDetail editing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Welcome/ }, SLOW))
     expect(await screen.findByText('Welcome to Your Store')).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    // Save lists the pending changes first - applying them is what writes
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply \d+ changes?$/ }))
     await vi.waitFor(() => expect(onEmail).toHaveBeenCalled(), SLOW)
     const blocks = onEmail.mock.calls[0][0].blocks as Array<{ type: string; text?: string }>
     expect(blocks.map((b) => b.type)).toEqual(['image', 'heading', 'text', 'button', 'store_footer'])
@@ -234,6 +242,8 @@ describe('EmailLibraryDetail editing', () => {
     expect(await screen.findByText('WELCOME10')).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Add Footer' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    // Save lists the pending changes first - applying them is what writes
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply \d+ changes?$/ }))
     await vi.waitFor(() => expect(onEmail).toHaveBeenCalled(), SLOW)
     const saved = onEmail.mock.calls[0][0].blocks as Array<{ type: string; links?: Array<{ label: string }> }>
     expect(saved.map((b) => b.type)).toEqual(['menu', 'coupon', 'store_footer'])

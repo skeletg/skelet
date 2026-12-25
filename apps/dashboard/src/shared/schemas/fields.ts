@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { phoneIssue } from '@/lib/phone'
+import { currencyDecimals, fromMinor, toMinor } from '@/lib/format'
 
 // Field rules every form shares - email, password, numbers typed as text, slugs, URLs, ISO codes and
 // datetime-local text - so a schema says what a field is rather than how it is checked.
@@ -103,8 +104,20 @@ export const numberText = (rule: NumberTextRule = {}, message = numberTextMessag
 export const money = (opts: { optional?: boolean } = {}) =>
   numberText({ ...opts, min: 0 }).describe(`An amount in major currency units written as text, such as "12.50"${orNone(opts.optional)}`)
 
-export const centsToDollars = (cents: number) => (cents / 100).toFixed(2)
-export const dollarsToCents = (v: string) => Math.round((parseNumberText(v) ?? 0) * 100)
+// Between what an admin types and the integer minor units the backend stores, by the currency's own decimals: "500" is
+// 500 in JPY, 50000 in USD and 500000 in BHD. Both take the currency, so no caller can assume two decimals - the pair
+// these replace multiplied by 100 whatever the currency, and a JPY price typed as 500 was stored as 50000
+export const minorToText = (minor: number, currencyCode: string) => fromMinor(minor, currencyCode)
+// Blank or unparseable text is 0 and extra decimals round, as a form's own validation has run before this is asked
+export const textToMinor = (v: string, currencyCode: string) =>
+  Math.round((parseNumberText(v) ?? 0) * 10 ** currencyDecimals(currencyCode))
+// True when the text is an amount the currency can hold exactly - "12.50" in USD, not "12.505", and not "12.50" in JPY
+// The step of a number input for the currency: "0.01" for USD, "1" for JPY, "0.001" for BHD
+export const moneyStep = (currencyCode: string) => {
+  const d = currencyDecimals(currencyCode)
+  return d === 0 ? '1' : (1 / 10 ** d).toFixed(d)
+}
+export const fitsCurrency = (v: string, currencyCode: string) => v.trim() === '' || toMinor(v, currencyCode) !== null
 
 // ---------- Slugs ----------
 

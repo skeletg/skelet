@@ -107,7 +107,8 @@ type View = 'sessions' | 'channels' | 'story' | 'rhythm' | 'list'
 function centsToMoney(v: unknown, currency?: string): string | undefined {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number.parseInt(v, 10) : NaN
   if (!Number.isFinite(n)) return undefined
-  return (n / 100).toLocaleString(undefined, { style: 'currency', currency: currency || 'USD' })
+  // No currency is a plain number, never a guessed "$" - formatCents knows each currency's decimals
+  return formatCents(n, currency ?? '')
 }
 
 type Detail = { primary: string; sub?: string; image?: string }
@@ -299,8 +300,8 @@ function LifecycleBadge({ lifecycle }: { lifecycle: string }) {
 // shared trait segments (Pulse / promotions / Prism targeting)
 function TraitsBody({ t, currency }: { t: NonNullable<ProfileData['traits']>; currency: string }) {
   const recency = t.recencyDays < 0 ? 'never' : `${t.recencyDays}d ago`
-  const money = (t.monetaryCents / 100).toLocaleString(undefined, { style: 'currency', currency: currency || 'USD' })
-  const clv = (t.predictedClvCents / 100).toLocaleString(undefined, { style: 'currency', currency: currency || 'USD' })
+  const money = formatCents(t.monetaryCents, currency)
+  const clv = formatCents(t.predictedClvCents, currency)
   // Churn styling flips at the same thresholds the lifecycle stages use
   const churnColor = t.churnRisk >= 70 ? 'bg-destructive' : t.churnRisk >= 40 ? 'bg-warning' : 'bg-success'
   return (

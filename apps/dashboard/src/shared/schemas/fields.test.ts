@@ -7,8 +7,11 @@ import {
   countryCode,
   currencyCode,
   dateRangeIssues,
-  dollarsToCents,
   email,
+  fitsCurrency,
+  minorToText,
+  moneyStep,
+  textToMinor,
   handleSlug,
   isNumberText,
   isoToLocalInput,
@@ -98,10 +101,24 @@ describe('money', () => {
     expect(money().safeParse('12.50').success).toBe(true)
   })
 
-  it('converts major units to cents', () => {
-    expect(dollarsToCents('12.5')).toBe(1250)
-    expect(dollarsToCents('')).toBe(0)
-    expect(dollarsToCents('abc')).toBe(0)
+  // The pair these replaced multiplied by 100 whatever the currency: 500 yen went in as 50000
+  it('converts typed amounts to the currency\'s own minor units, and back', () => {
+    expect(textToMinor('12.5', 'USD')).toBe(1250)
+    expect(textToMinor('500', 'JPY')).toBe(500)
+    expect(textToMinor('1.250', 'BHD')).toBe(1250)
+    expect(textToMinor('', 'USD')).toBe(0)
+    expect(textToMinor('abc', 'USD')).toBe(0)
+    expect(minorToText(1250, 'USD')).toBe('12.50')
+    expect(minorToText(500, 'JPY')).toBe('500')
+    expect(minorToText(1250, 'BHD')).toBe('1.250')
+  })
+
+  it('steps a money input by the currency\'s smallest unit, and knows what it can hold', () => {
+    expect([moneyStep('USD'), moneyStep('JPY'), moneyStep('BHD')]).toEqual(['0.01', '1', '0.001'])
+    expect(fitsCurrency('12.50', 'USD')).toBe(true)
+    expect(fitsCurrency('12.505', 'USD')).toBe(false)
+    expect(fitsCurrency('12.50', 'JPY')).toBe(false)
+    expect(fitsCurrency('', 'JPY')).toBe(true)
   })
 })
 

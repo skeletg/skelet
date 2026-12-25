@@ -623,6 +623,14 @@ Inside core's own pages a plugin reaches in through registries keyed by a target
   finds it in the library, like core's own. `defaultHidden` leaves it in the library until they
   switch it on.
 
+A registration a registry can't take - an id another plugin already registered, a metadata key
+that isn't one - throws in development and in tests, so you meet it at once. In a production build
+it is logged as `registration refused: …` and skipped, and the first plugin to claim an id keeps
+it: registrations run before anything is on screen, where a throw would leave every admin with a
+blank page. What you add to a list renders inside a boundary of its own, so a column, row action
+or mass action that throws shows an empty cell or drops out of the menu rather than taking the
+list down.
+
 **Storefront.** Routes need no registration - Next's filesystem router is already the glob, so a
 page copied to its real path simply exists. The registry lives in `@skelet/storefront-react/plugins/registry` and covers
 the places a plugin appears INSIDE a core page: `registerAccountNavItem` for the account sidebar,

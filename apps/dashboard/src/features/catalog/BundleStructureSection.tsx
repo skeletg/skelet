@@ -14,7 +14,6 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -509,7 +508,7 @@ function OptionCard({
     onStage({ kind: 'update-selection', id: sel.id, isDefault: on })
   }
   return (
-    <Card className="grid gap-3 p-4">
+    <div className="grid gap-3 rounded-md border p-4 text-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -674,7 +673,7 @@ function OptionCard({
           </Button>
         </div>
       )}
-    </Card>
+    </div>
   )
 }
 

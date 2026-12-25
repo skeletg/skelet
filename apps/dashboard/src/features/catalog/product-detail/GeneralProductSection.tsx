@@ -23,6 +23,7 @@ import {
 import { Section, type ProductCategoryItem, type ProductContentEntry } from './shared'
 import { RecordExtensionsContext } from '@/shared/saving/extensions'
 import { ProductCategoriesPicker } from './ProductCategoriesPicker'
+import { moneyStep } from '@/shared/schemas/fields'
 
 type GeneralProduct = {
   id: string
@@ -72,7 +73,7 @@ export function GeneralProductSection({
     diff: productGeneralDiff(product.defaultCurrencyCode),
     routeKey: `product-general:${product.id}:${locale}`,
     submit: async (v) => {
-      const changes = productGeneralChanges(baseline, v)
+      const changes = productGeneralChanges(baseline, v, product.defaultCurrencyCode)
       // Plugins' staged parts ride this mutation, so they commit with the product's own fields
       const ext = extensions?.take()
       if (changes.update || ext) await updateProduct({ variables: { input: { id: product.id, ...changes.update, extensions: ext?.parts } } })
@@ -116,7 +117,7 @@ export function GeneralProductSection({
                 id="pd-price"
                 label="Default price"
                 type="number"
-                step="0.01"
+                step={moneyStep(product.defaultCurrencyCode)}
                 min="0"
                 inputMode="decimal"
                 hint="Amount only. Scoped store pricing is edited below."

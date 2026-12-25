@@ -8,7 +8,6 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -170,7 +169,7 @@ export function GroupedStructureSection({
           No members yet. Add one to start filling out this group.
         </p>
       ) : (
-        <Card className="overflow-hidden p-0">
+        <div className="overflow-hidden rounded-md border text-sm">
           <Table>
             <TableHeader>
               <TableRow>
@@ -239,7 +238,7 @@ export function GroupedStructureSection({
               })}
             </TableBody>
           </Table>
-        </Card>
+        </div>
       )}
 
       {canManage && (

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ProductAttributeAssignmentInput, ProductKind } from '@/graphql/schema.types'
-import { currencyCode, dollarsToCents, money, optionalAbsoluteUrl } from '@/shared/schemas/fields'
+import { currencyCode, money, optionalAbsoluteUrl, textToMinor } from '@/shared/schemas/fields'
 import { buildAssignment, emptyAttrState, type AttrState, type AttributeSummary } from '../AttributesEditor'
 import type { RichTextValue } from '../LexicalRichTextEditor'
 
@@ -114,7 +114,7 @@ export function toNewProductInput(v: NewProductValues, locale: string) {
     shortDescription: v.shortDescriptionText.trim() ? (v.shortDescription as RichTextValue) : undefined,
     descriptionRichText: v.descriptionText.trim() ? (v.description as RichTextValue) : undefined,
     sku: v.sku.trim(),
-    defaultPrice: dollarsToCents(v.priceDollars),
+    defaultPrice: textToMinor(v.priceDollars, v.currencyCode),
     defaultCurrencyCode: v.currencyCode,
     // Auto-generate (optionally with a template override) OR an explicit path - never both
     urlAuto: v.urlAuto,
