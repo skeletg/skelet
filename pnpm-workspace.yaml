@@ -51,6 +51,9 @@ allowBuilds:
 overrides:
   # near-operation-file-preset 5.2.3 still asks for ^11, and GHSA-7mx3-vvmw-hjmv is fixed only in 12.0.1
   "@graphql-tools/utils@<12.0.1": "^12.0.1"
+  # css-select 6, which svgo 4.1.0 asks for, still wants domutils ^3, and GHSA's two domutils findings are fixed only
+  # in 4.1.0. css-select 7 takes ^4 - drop this once svgo moves to it
+  "css-select>domutils": "^4.1.2"
 
 # Reviewed and accepted: braces has no patched release, and only dev tooling reaches it (glob matching in eslint, the
 # codegen loaders and the CLIs) over patterns written in this repo, never user input

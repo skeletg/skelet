@@ -9,7 +9,7 @@
     "directory": "packages/storefront-astro"
   },
   "homepage": "https://github.com/skeletg/skelet/tree/main/packages/storefront-astro#readme",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "type": "module",
   "files": [
     "dist"
