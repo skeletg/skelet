@@ -3,7 +3,6 @@ import { useMutation } from '@apollo/client/react'
 import { PackagePlusIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -196,7 +195,7 @@ export function KitStructureSection({ product, canManage }: { product: Kit; canM
           No components yet. A kit needs at least one to be sellable.
         </p>
       ) : (
-        <Card className="overflow-hidden p-0">
+        <div className="overflow-hidden rounded-md border text-sm">
           <Table>
             <TableHeader>
               <TableRow>
@@ -265,7 +264,7 @@ export function KitStructureSection({ product, canManage }: { product: Kit; canM
               })}
             </TableBody>
           </Table>
-        </Card>
+        </div>
       )}
 
       {canManage && (
