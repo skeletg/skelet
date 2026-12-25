@@ -9,7 +9,7 @@
     "directory": "packages/storefront-react"
   },
   "homepage": "https://github.com/skeletg/skelet/tree/main/packages/storefront-react#readme",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "type": "module",
   "files": [
     "dist"
