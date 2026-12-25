@@ -19,15 +19,15 @@ catalog:
   "@types/react": ^19.3.0
   "@types/react-dom": ^19.3.0
   "@types/node": ^26
-  next: 16.4.2
-  eslint-config-next: 16.4.2
+  next: 16.4.6
+  eslint-config-next: 16.4.6
   next-intl: ^4.14.9
   graphql: ^16.14.2
   "@graphql-typed-document-node/core": ^3.2.0
   zod: ^4.6.5
   typescript: ~6.0.2
   vitest: ^4.1.11
-  astro: ^7.4.0
+  astro: ^7.5.3
   "@testing-library/jest-dom": ^7.0.1
   "@testing-library/react": ^16.3.3
   jsdom: ^30.1.1
@@ -54,6 +54,13 @@ overrides:
   # css-select 6, which svgo 4.1.0 asks for, still wants domutils ^3, and GHSA's two domutils findings are fixed only
   # in 4.1.0. css-select 7 takes ^4 - drop this once svgo moves to it
   "css-select>domutils": "^4.1.2"
+  # the same svgo and css-select ask for css-what ^7 and ^6, and its three findings are fixed only in 8.1.0
+  "svgo>css-what": "^8.1.0"
+  "css-select>css-what": "^8.1.0"
+  # @sentry/bundler-plugins 10.78 asks for glob ^13 and graphql-config 5 for minimatch ^10; the fixes are in glob 14.0.6
+  # and minimatch 11.0.8 only
+  "@sentry/bundler-plugins>glob": "^14.0.6"
+  "graphql-config>minimatch": "^11.0.8"
 
 # Reviewed and accepted: braces has no patched release, and only dev tooling reaches it (glob matching in eslint, the
 # codegen loaders and the CLIs) over patterns written in this repo, never user input
