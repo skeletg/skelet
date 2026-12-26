@@ -496,6 +496,26 @@ WHERE cp.is_published = TRUE
   AND (sqlc.narg(page_type_id)::uuid IS NULL OR cp.page_type_id = sqlc.narg(page_type_id)::uuid)
   AND (sqlc.narg(parent_id)::uuid IS NULL OR cp.parent_id = sqlc.narg(parent_id)::uuid);
 
+-- name: ListCMSPagesInChannelScope :many
+-- Admin query, drafts included: pages with a listing on the given channel in any state, and pages listed on no
+-- channel at all - a page nobody has assigned yet belongs to every channel's list, or it could not be found from one
+SELECT cp.* FROM cms_pages cp
+WHERE (EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id AND l.channel_id = sqlc.arg(channel_id)::uuid)
+       OR NOT EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id))
+  AND (sqlc.narg(page_type_id)::uuid IS NULL OR cp.page_type_id = sqlc.narg(page_type_id)::uuid)
+  AND (sqlc.narg(parent_id)::uuid IS NULL OR cp.parent_id = sqlc.narg(parent_id)::uuid)
+  AND (sqlc.narg(workflow_state)::text IS NULL OR cp.workflow_state = sqlc.narg(workflow_state)::text)
+ORDER BY cp.position, cp.created_at DESC
+LIMIT $1 OFFSET $2;
+
+-- name: CountCMSPagesInChannelScope :one
+SELECT COUNT(*) FROM cms_pages cp
+WHERE (EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id AND l.channel_id = sqlc.arg(channel_id)::uuid)
+       OR NOT EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id))
+  AND (sqlc.narg(page_type_id)::uuid IS NULL OR cp.page_type_id = sqlc.narg(page_type_id)::uuid)
+  AND (sqlc.narg(parent_id)::uuid IS NULL OR cp.parent_id = sqlc.narg(parent_id)::uuid)
+  AND (sqlc.narg(workflow_state)::text IS NULL OR cp.workflow_state = sqlc.narg(workflow_state)::text);
+
 -- name: GetPublishedCMSPageForChannel :one
 SELECT cp.* FROM cms_pages cp
 JOIN cms_page_channel_listings cpsl ON cpsl.page_id = cp.id

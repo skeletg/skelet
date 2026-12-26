@@ -430,7 +430,8 @@ const (
 type PageListFilter struct {
 	PageTypeID *uuid.UUID
 	ParentID   *uuid.UUID
-	// When set, restricts results to pages with an active listing on that store - storefront paths set it from the active store context, admin paths leave it nil to see everything
+	// When set, restricts results to that channel. With OnlyPublished, as the storefront asks, a page has to be published and its listing there too
+	// Without it, as the admin's list under a channel asks, every page listed there comes back in any state, with the pages listed on no channel
 	// When nil, OnlyPublished still applies to the global cms_pages flag
 	ChannelID     *uuid.UUID
 	OnlyPublished bool

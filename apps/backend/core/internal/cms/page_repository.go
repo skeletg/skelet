@@ -150,16 +150,29 @@ func (r *postgresRepository) ListPages(ctx context.Context, filter PageListFilte
 	if filter.ParentID != nil {
 		parentID = uuid.NullUUID{UUID: *filter.ParentID, Valid: true}
 	}
-	// Storefront paths: when ChannelID is supplied, the join goes against cms_page_channel_listings so only pages with an active listing on
-	// that store come back. cms_pages.is_published is also required (the query enforces it), so OnlyPublished is implicit
+	// A channel narrows the list to its listings. The storefront asks for published pages only, which takes the page and its
+	// listing both published. An admin who asked for drafts gets every page listed there in any state, and the pages listed nowhere
 	if filter.ChannelID != nil {
-		rows, err := r.queries.ListPublishedCMSPagesForChannel(ctx, db.ListPublishedCMSPagesForChannelParams{
-			ChannelID:  *filter.ChannelID,
-			Limit:      limit,
-			Offset:     filter.Offset,
-			PageTypeID: pageTypeID,
-			ParentID:   parentID,
-		})
+		var rows []db.CmsPage
+		var err error
+		if filter.OnlyPublished {
+			rows, err = r.queries.ListPublishedCMSPagesForChannel(ctx, db.ListPublishedCMSPagesForChannelParams{
+				ChannelID:  *filter.ChannelID,
+				Limit:      limit,
+				Offset:     filter.Offset,
+				PageTypeID: pageTypeID,
+				ParentID:   parentID,
+			})
+		} else {
+			rows, err = r.queries.ListCMSPagesInChannelScope(ctx, db.ListCMSPagesInChannelScopeParams{
+				ChannelID:     *filter.ChannelID,
+				Limit:         limit,
+				Offset:        filter.Offset,
+				PageTypeID:    pageTypeID,
+				ParentID:      parentID,
+				WorkflowState: sqlnull.StringNonEmpty(filter.WorkflowState),
+			})
+		}
 		if err != nil {
 			return nil, fmt.Errorf("list pages for store: %w", err)
 		}
@@ -201,9 +214,17 @@ func (r *postgresRepository) CountPages(ctx context.Context, filter PageListFilt
 	pageTypeID, parentID := sqlnull.UUID(filter.PageTypeID), sqlnull.UUID(filter.ParentID)
 	var n int64
 	var err error
-	if filter.ChannelID != nil {
+	switch {
+	case filter.ChannelID != nil && filter.OnlyPublished:
 		n, err = r.queries.CountPublishedCMSPagesForChannel(ctx, db.CountPublishedCMSPagesForChannelParams{ChannelID: *filter.ChannelID, PageTypeID: pageTypeID, ParentID: parentID})
-	} else {
+	case filter.ChannelID != nil:
+		n, err = r.queries.CountCMSPagesInChannelScope(ctx, db.CountCMSPagesInChannelScopeParams{
+			ChannelID:     *filter.ChannelID,
+			PageTypeID:    pageTypeID,
+			ParentID:      parentID,
+			WorkflowState: sqlnull.StringNonEmpty(filter.WorkflowState),
+		})
+	default:
 		n, err = r.queries.CountCMSPages(ctx, db.CountCMSPagesParams{
 			PageTypeID:    pageTypeID,
 			ParentID:      parentID,
