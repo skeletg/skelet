@@ -27,6 +27,10 @@ func (s *stubEngine) BrowseProducts(context.Context, uuid.UUID, string, string, 
 	s.calls++
 	return BrowseResult{Total: s.total}, s.err
 }
+func (s *stubEngine) FacetValues(context.Context, FacetValuesRequest) (FacetValuesResult, error) {
+	s.calls++
+	return FacetValuesResult{HasMore: s.total > 0}, s.err
+}
 func (s *stubEngine) ListSortOptions(context.Context) []SortOption {
 	return []SortOption{{Slug: s.name}}
 }
@@ -286,6 +290,9 @@ func (g *gatedEngine) BrowseProducts(context.Context, uuid.UUID, string, string,
 	g.entered <- struct{}{}
 	<-g.gate
 	return BrowseResult{Total: 1}, nil
+}
+func (g *gatedEngine) FacetValues(context.Context, FacetValuesRequest) (FacetValuesResult, error) {
+	return FacetValuesResult{}, nil
 }
 func (g *gatedEngine) ListSortOptions(context.Context) []SortOption { return nil }
 

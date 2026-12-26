@@ -1,7 +1,7 @@
 "use client";
 
 import { Link, useRouter, usePathname } from "@/app/components/LocaleLink";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -10,6 +10,7 @@ import {
   toggleFilterValue,
   type FacetIndexRules,
 } from "@skelet/storefront-core/filter-path";
+import { facetValuesAction, type FacetScope } from "@skelet/storefront-next/catalog/actions";
 
 export type FacetGroupInput = {
   slug: string;
@@ -25,7 +26,19 @@ export type FacetGroupInput = {
     isIndexable: boolean;
     count: number;
   }[];
+  // The backend cut this list at its per-facet cap - the rest is fetched on demand, and the
+  // search box asks the server instead of filtering what happens to be on the page
+  hasMore?: boolean;
 };
+
+type FacetBucketInput = FacetGroupInput["buckets"][number];
+
+// One page of a facet's values past the cap: (group slug, typed search, offset)
+export type LoadFacetValues = (
+  slug: string,
+  search: string,
+  offset: number,
+) => Promise<{ buckets: FacetBucketInput[]; hasMore: boolean }>;
 
 const RESERVED_QUERY_KEYS = new Set(["q", "page"]);
 
@@ -72,6 +85,7 @@ export function FacetSidebar({
   pathSort,
   facetRules = { combinations: [], minResults: 0 },
   currentQuery = "",
+  scope,
 }: {
   facets: FacetGroupInput[];
   basePath?: string;
@@ -86,6 +100,10 @@ export function FacetSidebar({
   // The page's query string, handed down by the server - useSearchParams here would bail the
   // force-static catch-all out to client rendering, leaving no-JS visitors a blank listing
   currentQuery?: string;
+  // The listing's own query and filter, as its browseProducts call took them. With it a
+  // facet the backend capped can fetch and search the rest of its values; without it the
+  // sidebar only ever shows what the page carried
+  scope?: FacetScope;
 }) {
   const pathname = usePathname();
   const t = useTranslations("listing.facets");
@@ -110,6 +128,13 @@ export function FacetSidebar({
 
   const hasSelection = selected.size > 0;
   const sortForHrefs = pathSort ?? "";
+
+  // Identity of the listing the fetched values were counted over - a filter toggle changes
+  // it, and values fetched for the previous one are dropped rather than shown with stale counts
+  const scopeKey = useMemo(() => JSON.stringify(scope ?? null), [scope]);
+  const loadValues: LoadFacetValues | undefined = scope
+    ? (slug, search, offset) => facetValuesAction({ slug, scope, search, offset })
+    : undefined;
 
   const carriedQs = withoutPagination(current).toString();
 
@@ -311,6 +336,8 @@ export function FacetSidebar({
                     hrefFor={(bucketSlug) => toggleHref(group.slug, bucketSlug)}
                     crawlableFor={(bucketSlug) => targetIndexable(group.slug, bucketSlug)}
                     minResults={facetRules.minResults}
+                    loadValues={loadValues}
+                    scopeKey={scopeKey}
                   />
                 </details>
               );
@@ -325,6 +352,11 @@ export function FacetSidebar({
 // SEO facet pages depend on them), the fold is purely visual
 const VISIBLE_LIMIT = 8;
 const SEARCH_MIN = 13;
+const SEARCH_DEBOUNCE_MS = 250;
+
+// Values fetched past the cap. `fetched` counts what the server returned, duplicates
+// included - it is the next page's offset, which the de-duplicated list's length is not
+type FetchedValues = { key: string; buckets: FacetBucketInput[]; fetched: number; hasMore: boolean };
 
 function FacetValueList({
   group,
@@ -332,6 +364,8 @@ function FacetValueList({
   hrefFor,
   crawlableFor,
   minResults,
+  loadValues,
+  scopeKey = "",
 }: {
   group: FacetGroupInput;
   groupSelected: Set<string>;
@@ -341,21 +375,179 @@ function FacetValueList({
   crawlableFor: (bucketSlug: string) => boolean;
   // Thin targets (fewer results than seo/facets/min_results) also stay buttons
   minResults: number;
+  loadValues?: LoadFacetValues;
+  scopeKey?: string;
 }) {
   const router = useRouter();
   const t = useTranslations("listing.facets");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
+  // `more` extends the unsearched list, `found` answers the typed search. Each remembers the
+  // listing (and search) it belongs to and is ignored once that moves on
+  const [more, setMore] = useState<FetchedValues | null>(null);
+  const [found, setFound] = useState<FetchedValues | null>(null);
+  const [loading, setLoading] = useState(false);
+  const latest = useRef(0);
 
   const q = query.trim().toLowerCase();
-  const searchable = group.buckets.length >= SEARCH_MIN;
+  // The server holds values this page doesn't - search and paging go to it
+  const remote = !!group.hasMore && !!loadValues;
+  const searchable = group.buckets.length >= SEARCH_MIN || remote;
   const foldable = group.buckets.length > VISIBLE_LIMIT;
+
+  const searchKey = `${scopeKey}|${q}`;
+  const extra = more?.key === scopeKey ? more : null;
+  const hits = q && found?.key === searchKey ? found : null;
+
+  useEffect(() => {
+    if (!remote || !q) return;
+    const id = ++latest.current;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      loadValues!(group.slug, q, 0)
+        .then((page) => {
+          if (latest.current !== id) return;
+          setFound({ key: searchKey, buckets: page.buckets, fetched: page.buckets.length, hasMore: page.hasMore });
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (latest.current === id) setLoading(false);
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // loadValues is rebuilt every render and closes over the scope searchKey already tracks
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote, q, searchKey, group.slug]);
+
+  // The page's own list is the cap's worth of values plus any selected one the cap cut, so
+  // its length can overshoot the server's offset by at most the selection. Starting that far
+  // back never skips a value, and whatever comes back twice is dropped by slug
+  async function loadNext() {
+    if (!loadValues || loading) return;
+    const current = q ? hits : extra;
+    const offset = q
+      ? (hits?.fetched ?? 0)
+      : Math.max(0, group.buckets.length - groupSelected.size) + (extra?.fetched ?? 0);
+    const key = q ? searchKey : scopeKey;
+    const id = ++latest.current;
+    setLoading(true);
+    try {
+      const page = await loadValues(group.slug, q, offset);
+      if (latest.current !== id) return;
+      const seen = new Set((current?.buckets ?? []).map((b) => b.slug));
+      const next: FetchedValues = {
+        key,
+        buckets: [...(current?.buckets ?? []), ...page.buckets.filter((b) => !seen.has(b.slug))],
+        fetched: (current?.fetched ?? 0) + page.buckets.length,
+        hasMore: page.hasMore,
+      };
+      if (q) setFound(next);
+      else setMore(next);
+    } catch {
+      // Nothing more to show - the list on screen stays as it is
+    } finally {
+      if (latest.current === id) setLoading(false);
+    }
+  }
+
+  // Rows past the page's own: fetched ones the page doesn't already carry
+  const onPage = new Set(group.buckets.map((b) => b.slug));
+  const tail = ((q ? hits : extra)?.buckets ?? []).filter((b) => !onPage.has(b.slug));
+  const hitSlugs = new Set((hits?.buckets ?? []).map((b) => b.slug));
+  const matches = (b: FacetBucketInput) => b.value.toLowerCase().includes(q) || hitSlugs.has(b.slug);
 
   // A row survives the fold when it's within the limit, selected, or matches the search;
   // while a search is typed the fold is suspended entirely
-  const matchCount = q
-    ? group.buckets.filter((b) => b.value.toLowerCase().includes(q)).length
-    : group.buckets.length;
+  const matchCount = q ? group.buckets.filter(matches).length + tail.length : group.buckets.length;
+  const searching = remote && !!q && !hits;
+  const moreToLoad = remote && (q ? !!hits?.hasMore : expanded && (extra ? extra.hasMore : true));
+
+  const row = (b: FacetBucketInput, hidden: boolean) => {
+    // URL state - and therefore `groupSelected` - keys off the bucket
+    // slug, not the display value
+    const checked = groupSelected.has(b.slug);
+    const href = hrefFor(b.slug);
+    const sharedClass = `flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+      checked
+        ? "bg-foreground/5 font-medium text-foreground"
+        : "text-foreground hover:bg-muted"
+    }`;
+    const inner = (
+      <>
+        {/* Native input stays rendered for screen readers, this is just the visible control */}
+        <span
+          aria-hidden
+          className={`grid size-4 shrink-0 place-items-center rounded border transition-colors ${
+            checked
+              ? "border-foreground bg-foreground text-background"
+              : "border-border bg-transparent"
+          }`}
+        >
+          {checked ? (
+            <svg
+              viewBox="0 0 12 12"
+              className="size-2.5"
+              aria-hidden
+            >
+              <path
+                d="M2.5 6.5l2.5 2.5 4.5-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          ) : null}
+        </span>
+        <input
+          type="checkbox"
+          checked={checked}
+          readOnly
+          tabIndex={-1}
+          className="sr-only"
+          aria-label={b.value}
+        />
+        {/* min-w-0 on the wrapping link is what makes the child's truncate legal */}
+        <span className="min-w-0 flex-1 truncate">
+          {b.value}
+        </span>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+          {b.count}
+        </span>
+      </>
+    );
+    return (
+      <li
+        key={b.slug}
+        className="min-w-0"
+        hidden={hidden}
+      >
+        {crawlableFor(b.slug) && (minResults === 0 || b.count >= minResults) ? (
+          <Link
+            href={href}
+            scroll={false}
+            prefetch={false}
+            title={b.value}
+            className={`min-w-0 ${sharedClass}`}
+          >
+            {inner}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() =>
+              router.push(href, { scroll: false })
+            }
+            title={b.value}
+            className={`min-w-0 ${sharedClass}`}
+          >
+            {inner}
+          </button>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className="grid gap-1 pb-3">
@@ -386,103 +578,40 @@ function FacetValueList({
 
       <ul className="grid gap-0.5">
         {group.buckets.map((b, i) => {
-          // URL state - and therefore `groupSelected` - keys off the bucket
-          // slug, not the display value
           const checked = groupSelected.has(b.slug);
           const hiddenByFold =
             !q && foldable && !expanded && i >= VISIBLE_LIMIT && !checked;
-          const hiddenBySearch = !!q && !b.value.toLowerCase().includes(q);
-          const href = hrefFor(b.slug);
-          const sharedClass = `flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-            checked
-              ? "bg-foreground/5 font-medium text-foreground"
-              : "text-foreground hover:bg-muted"
-          }`;
-          const inner = (
-            <>
-              {/* Native input stays rendered for screen readers, this is just the visible control */}
-              <span
-                aria-hidden
-                className={`grid size-4 shrink-0 place-items-center rounded border transition-colors ${
-                  checked
-                    ? "border-foreground bg-foreground text-background"
-                    : "border-border bg-transparent"
-                }`}
-              >
-                {checked ? (
-                  <svg
-                    viewBox="0 0 12 12"
-                    className="size-2.5"
-                    aria-hidden
-                  >
-                    <path
-                      d="M2.5 6.5l2.5 2.5 4.5-5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                ) : null}
-              </span>
-              <input
-                type="checkbox"
-                checked={checked}
-                readOnly
-                tabIndex={-1}
-                className="sr-only"
-                aria-label={b.value}
-              />
-              {/* min-w-0 on the wrapping link is what makes the child's truncate legal */}
-              <span className="min-w-0 flex-1 truncate">
-                {b.value}
-              </span>
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                {b.count}
-              </span>
-            </>
-          );
-          return (
-            <li
-              key={b.slug}
-              className="min-w-0"
-              hidden={hiddenByFold || hiddenBySearch}
-            >
-              {crawlableFor(b.slug) && (minResults === 0 || b.count >= minResults) ? (
-                <Link
-                  href={href}
-                  scroll={false}
-                  prefetch={false}
-                  title={b.value}
-                  className={`min-w-0 ${sharedClass}`}
-                >
-                  {inner}
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    router.push(href, { scroll: false })
-                  }
-                  title={b.value}
-                  className={`min-w-0 ${sharedClass}`}
-                >
-                  {inner}
-                </button>
-              )}
-            </li>
-          );
+          const hiddenBySearch = !!q && !matches(b);
+          return row(b, hiddenByFold || hiddenBySearch);
         })}
+        {/* Fetched rows are a shopper's own request, so unlike the page's they mount on demand */}
+        {tail.map((b) => row(b, !q && !expanded && !groupSelected.has(b.slug)))}
       </ul>
 
-      {q && matchCount === 0 && (
+      {q && matchCount === 0 && !searching && (
         <p className="px-2 py-1.5 text-xs text-muted-foreground">
           {t("noMatch", { query: query.trim() })}
         </p>
       )}
 
-      {!q && foldable && (
+      {searching && matchCount === 0 && (
+        <p className="px-2 py-1.5 text-xs text-muted-foreground" role="status">
+          {t("searching")}
+        </p>
+      )}
+
+      {moreToLoad && (
+        <button
+          type="button"
+          onClick={loadNext}
+          disabled={loading}
+          className="w-fit rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
+        >
+          {loading ? t("loadingValues") : t("moreValues")}
+        </button>
+      )}
+
+      {!q && (foldable || remote) && (
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
@@ -508,7 +637,8 @@ function FacetValueList({
               )}
             </svg>
           </span>
-          {expanded ? t("showFewer") : t("showAll", { count: group.buckets.length })}
+          {/* A capped list has no honest total to promise, so it offers more rather than all */}
+          {expanded ? t("showFewer") : remote ? t("showMore") : t("showAll", { count: group.buckets.length })}
         </button>
       )}
     </div>

@@ -3,8 +3,10 @@ package config
 // Fields already living as channels-table columns are NOT registered here - the store form owns those
 
 const (
-	BaseCurrencyPath    = "general/store_information/currency_list"
-	DefaultBaseCurrency = "USD"
+	BaseCurrencyPath = "general/store_information/currency_list"
+	// The storefront surface's query-complexity cap - wiring reads it on the request path
+	FrontQueryComplexityPath = "general/security/storefront_query_complexity"
+	DefaultBaseCurrency      = "USD"
 )
 
 func init() {
@@ -48,6 +50,7 @@ func init() {
 
 	Register(Definition{Path: "general/security/admin_single_session", Type: TypeBool, Default: "false", Label: "Log out other admin devices on new login", Description: "Signing in revokes every other admin session for that account. Stops a shared login being used from two places, at the cost of forcing a re-login when someone moves between machines.", Public: false})
 	Register(Definition{Path: "general/security/catalog_query_throttle", Scoping: ScopingChannel, Type: TypeInt, Default: "0", Label: "Catalog query throttle: per-IP soft budget (req/min, 0 = off; slows past budget, refuses past 3x)", Description: "Soft per-IP budget for storefront catalog queries. Past the budget requests are slowed rather than refused; past three times it they are refused outright. 0 disables both.", Public: false})
+	Register(Definition{Path: FrontQueryComplexityPath, Scoping: ScopingGlobal, Type: TypeInt, Default: "300", Label: "Storefront query size limit (fields per query, 300 at least)", Description: "The most fields one storefront API query may ask for; a larger one is refused before it runs. Raise it when a storefront's own queries are refused with COMPLEXITY_LIMIT_EXCEEDED. Values under 300 are ignored, since the bundled storefronts need that much. Takes effect within 15 seconds.", Public: false})
 
 	Register(Definition{Path: "general/urls/auto_redirect_on_change", Scoping: ScopingGlobal, Type: TypeBool, Default: "true", Label: "Create a redirect when a URL changes", Description: "Keeps old links working after a slug edit. Off means the previous URL 404s.", Public: false})
 	Register(Definition{Path: "general/urls/redirect_type", Type: TypeSelect, Default: "301", Label: "Automatic redirect type", Public: false, Options: []Option{

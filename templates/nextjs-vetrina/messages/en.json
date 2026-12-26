@@ -823,6 +823,10 @@
       "noMatch": "Nothing matches “{query}”",
       "showFewer": "Show fewer",
       "showAll": "Show all {count}",
+      "showMore": "Show more",
+      "moreValues": "More values",
+      "loadingValues": "Loading…",
+      "searching": "Searching…",
       "active": "Active filters",
       "removeChip": "Remove {group}: {value}"
     },

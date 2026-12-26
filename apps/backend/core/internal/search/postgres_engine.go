@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -170,6 +171,11 @@ func (e *PostgresEngine) buildFacets(
 	filterable []catalog.Attribute,
 	selected map[uuid.UUID][]uuid.UUID,
 ) []FacetGroup {
+	// The operator's cap, as the index tier applies it, up to what one facet query returns here - asked for with one to spare so a cut list is known to be cut
+	facetMax := min(int(cfgIntOr(ctx, e.cfg, pathBrowseFacetMaxValues, 50)), catalog.FacetCountMaxValues)
+	if facetMax <= 0 {
+		facetMax = 50
+	}
 	out := make([]FacetGroup, 0, len(filterable))
 	for _, a := range filterable {
 		// Count this facet as though its own filter weren't applied - otherwise
@@ -180,7 +186,7 @@ func (e *PostgresEngine) buildFacets(
 				others[attrID] = vals
 			}
 		}
-		buckets, err := e.catalog.FacetCounts(ctx, a.ID, catalog.FacetCountFilter{
+		count := catalog.FacetCountFilter{
 			ChannelID:     channelID,
 			Query:         query,
 			Locale:        locale,
@@ -189,9 +195,28 @@ func (e *PostgresEngine) buildFacets(
 			Kinds:         filter.Kinds,
 			ProductIDs:    filter.ProductIDs,
 			OtherSelected: others,
-		})
+			MaxValues:     int32(facetMax + 1),
+		}
+		buckets, err := e.catalog.FacetCounts(ctx, a.ID, count)
 		if err != nil || len(buckets) == 0 {
 			continue
+		}
+		hasMore := len(buckets) > facetMax
+		if hasMore {
+			buckets = buckets[:facetMax]
+			// A selected value the cap cut goes back in, or it vanishes from its own panel and can't be unticked there
+			var cut []uuid.UUID
+			for _, id := range selected[a.ID] {
+				if !slices.ContainsFunc(buckets, func(b catalog.FacetBucketCount) bool { return b.ValueID == id }) {
+					cut = append(cut, id)
+				}
+			}
+			if len(cut) > 0 {
+				count.OnlyValueIDs, count.MaxValues = cut, int32(len(cut))
+				if picked, err := e.catalog.FacetCounts(ctx, a.ID, count); err == nil {
+					buckets = append(buckets, picked...)
+				}
+			}
 		}
 		g := FacetGroup{
 			Field:            AttributeFieldName(a.Slug) + ".keyword",
@@ -201,6 +226,7 @@ func (e *PostgresEngine) buildFacets(
 			SortOrder:        a.SortOrder,
 			H1Position:       string(a.H1Position),
 			Buckets:          make([]FacetBucket, 0, len(buckets)),
+			HasMore:          hasMore,
 		}
 		for _, b := range buckets {
 			g.Buckets = append(g.Buckets, FacetBucket{

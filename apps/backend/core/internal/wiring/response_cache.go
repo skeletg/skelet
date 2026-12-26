@@ -36,7 +36,7 @@ var frontCacheableOps = map[string]bool{
 	"SitemapCounts": true, "SitemapEntries": true,
 	"PresentmentCurrencies": true,
 	"BlogPostsForSitemap":   true, "CmsPagesForSitemap": true,
-	"BrowseProductsSlim": true, "CompareProducts": true, "StoreProduct": true,
+	"BrowseProductsSlim": true, "BrowseFacetValues": true, "CompareProducts": true, "StoreProduct": true,
 	"FreeShippingThreshold": true, "ChannelLocales": true,
 	"BlogAuthorById": true, "BlogAuthorBySlug": true, "BlogAuthorsIndex": true, "BlogCategoryBySlug": true,
 	"BlogPostsFiltered": true, "BlogTagBySlug": true, "BlogTaxonomyIndex": true,

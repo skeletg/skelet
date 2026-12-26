@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -73,6 +74,8 @@ type FacetGroup struct {
 	// Locale-resolved AttributeContent for the facet panel header - the front resolver fills it, empty when untranslated for the active locale
 	Description string
 	Buckets     []FacetBucket
+	// More values exist than Buckets carries - the cap cut the list
+	HasMore bool
 }
 
 // Product hydration happens at the GraphQL resolver - returning ids keeps this package decoupled from catalog.Service for reads
@@ -113,6 +116,8 @@ func ApplyFacetOverrides(facets []FacetGroup, order map[string]int32, hidden map
 type taggedFilter struct {
 	tag    string
 	clause any
+	// The values an attribute clause matches, as the facet's own aggregation keys them - empty on the scope clauses
+	values []string
 }
 
 // Faceted browse against the product index, always scoped to the active (store, locale, is_published) triple with everything else layered on top Each filterable attribute gets ONE facet aggregation applying every active filter EXCEPT its own, so ticking a color doesn't collapse the size facet - the Algolia-style counts UX Composed with OpenSearch's filter aggregation primitive so the per-facet filter sets stay independent
@@ -155,6 +160,94 @@ func (i *ProductIndexer) BrowseProducts(
 	}
 
 	facetMax := int(cfgIntOr(ctx, i.cfg, pathBrowseFacetMaxValues, 50))
+	sc := i.browseScope(ctx, channelID, locale, query, filter)
+
+	allFilters := append([]any{}, sc.base...)
+	for _, c := range sc.clauses {
+		allFilters = append(allFilters, c.clause)
+	}
+
+	// With a query string the multi_match clause SearchProducts builds goes in must; without one the body is filter-only and OpenSearch returns the configured sort order
+	boolBody := map[string]any{"filter": allFilters}
+	if sc.text != nil {
+		boolBody["must"] = []any{sc.text}
+	}
+
+	// Wrapping in a global agg lets each per-facet filter re-apply the global set minus its own tag - inherit the top-level query instead and a color=X search shrinks the color facet to just X
+	body := map[string]any{
+		"from":             offset,
+		"size":             limit,
+		"_source":          []string{"product_id"},
+		"track_total_hits": true,
+		// Business ranking and merch boosts only mean anything against a scored query -
+		// a filter-only browse has a constant score, so they'd be noise
+		"query": browseScoredQuery(ctx, i.cfg, map[string]any{"bool": boolBody}, query, merchBoosts),
+		"sort":  browseSortClause(sc.oos, buildOSSortClause(browseSortOption(ctx, i.cfg, sortSlug, query))),
+	}
+	if !filter.NoFacets {
+		body["aggs"] = map[string]any{
+			"facets_global": map[string]any{
+				"global": map[string]any{},
+				"aggs":   buildFacetAggregations(sc.filterable, sc.facetBase(), sc.clauses, facetMax+1),
+			},
+		}
+	}
+
+	rawResp, err := i.client.SearchRawRouted(ctx, ProductIndex, i.routing(channelID), body)
+	if err != nil {
+		return BrowseResult{}, err
+	}
+
+	ids := make([]uuid.UUID, 0, len(rawResp.Hits.Hits))
+	seen := make(map[uuid.UUID]struct{}, len(rawResp.Hits.Hits))
+	for _, h := range rawResp.Hits.Hits {
+		var src struct {
+			ProductID uuid.UUID `json:"product_id"`
+		}
+		if err := json.Unmarshal(h.Source, &src); err != nil {
+			continue
+		}
+		// One product can have several docs (one per store/locale) - we already filter to one locale, but the dedupe is cheap and keeps hydration clean
+		if _, ok := seen[src.ProductID]; ok {
+			continue
+		}
+		seen[src.ProductID] = struct{}{}
+		ids = append(ids, src.ProductID)
+	}
+
+	// One more than the cap was asked for, so a facet that fills it is known to have values the page didn't get - FacetValues serves those
+	facets := parseFacetAggregations(sc.filterable, rawResp.Aggregations, facetMax)
+	for fi, fg := range facets {
+		resolveBucketMeta(sc.attrBySlug[fg.Slug], facets[fi].Buckets)
+	}
+
+	return BrowseResult{
+		IDs:    ids,
+		Total:  int64(rawResp.Hits.Total.Value),
+		Facets: facets,
+	}, nil
+}
+
+// What a browse matches before any one facet is counted: the base filter every aggregation shares, the tagged clauses a facet drops its own from, and the text clause when there is a query. BrowseProducts and FacetValues build it the same way, or a facet's values would be counted over a different set than the grid shows
+type browseScope struct {
+	filterable []catalog.Attribute
+	attrBySlug map[string]catalog.Attribute
+	base       []any
+	clauses    []taggedFilter
+	text       any
+	oos        string
+}
+
+// The base filter plus the text clause - captured so the per-facet aggs re-apply the search, otherwise facets would count across the whole store instead of within the result set
+func (s browseScope) facetBase() []any {
+	out := append([]any{}, s.base...)
+	if s.text != nil {
+		out = append(out, s.text)
+	}
+	return out
+}
+
+func (i *ProductIndexer) browseScope(ctx context.Context, channelID uuid.UUID, locale, query string, filter BrowseFilter) browseScope {
 	oos := cfgStringOr(ctx, i.cfg, pathOutOfStockDisplay, oosShow)
 
 	// Filterable=true means the operator marked the attribute suitable for faceted browsing - a lookup failure degrades to hits with no facets
@@ -255,6 +348,7 @@ func (i *ProductIndexer) BrowseProducts(
 			clauses = append(clauses, taggedFilter{
 				tag:    af.Slug,
 				clause: map[string]any{"terms": map[string]any{field: resolved}},
+				values: resolved,
 			})
 			continue
 		}
@@ -263,17 +357,10 @@ func (i *ProductIndexer) BrowseProducts(
 			clause: map[string]any{
 				"terms": map[string]any{AttributeSlugFieldName(af.Slug): af.Values},
 			},
+			values: af.Values,
 		})
 	}
 
-	allFilters := append([]any{}, storeLocaleFilter...)
-	for _, c := range clauses {
-		allFilters = append(allFilters, c.clause)
-	}
-
-	// With a query string, reuse the multi_match clause SearchProducts builds and put it in must; without one the body is filter-only and OpenSearch returns the configured sort order
-	// The search clause is captured into facetBase too, so the per-facet aggs re-apply it - otherwise facets would count across the whole store instead of within the result set
-	boolBody := map[string]any{"filter": allFilters}
 	var facetSearchClause any
 	if query != "" {
 		// Reuses the ListAttributes result from above - the second call this replaced re-fetched every attribute plus every
@@ -289,78 +376,8 @@ func (i *ProductIndexer) BrowseProducts(
 			searchable,
 		)
 		facetSearchClause = buildSearchQuery(query, queryAttrs)
-		boolBody["must"] = []any{facetSearchClause}
 	}
-	facetBase := append([]any{}, storeLocaleFilter...)
-	if facetSearchClause != nil {
-		facetBase = append(facetBase, facetSearchClause)
-	}
-
-	// Wrapping in a global agg lets each per-facet filter re-apply the global set minus its own tag - inherit the top-level query instead and a color=X search shrinks the color facet to just X
-	body := map[string]any{
-		"from":             offset,
-		"size":             limit,
-		"_source":          []string{"product_id"},
-		"track_total_hits": true,
-		// Business ranking and merch boosts only mean anything against a scored query -
-		// a filter-only browse has a constant score, so they'd be noise
-		"query": browseScoredQuery(ctx, i.cfg, map[string]any{"bool": boolBody}, query, merchBoosts),
-		"sort":  browseSortClause(oos, buildOSSortClause(browseSortOption(ctx, i.cfg, sortSlug, query))),
-	}
-	if !filter.NoFacets {
-		body["aggs"] = map[string]any{
-			"facets_global": map[string]any{
-				"global": map[string]any{},
-				"aggs":   buildFacetAggregations(filterable, facetBase, clauses, facetMax),
-			},
-		}
-	}
-
-	rawResp, err := i.client.SearchRawRouted(ctx, ProductIndex, i.routing(channelID), body)
-	if err != nil {
-		return BrowseResult{}, err
-	}
-
-	ids := make([]uuid.UUID, 0, len(rawResp.Hits.Hits))
-	seen := make(map[uuid.UUID]struct{}, len(rawResp.Hits.Hits))
-	for _, h := range rawResp.Hits.Hits {
-		var src struct {
-			ProductID uuid.UUID `json:"product_id"`
-		}
-		if err := json.Unmarshal(h.Source, &src); err != nil {
-			continue
-		}
-		// One product can have several docs (one per store/locale) - we already filter to one locale, but the dedupe is cheap and keeps hydration clean
-		if _, ok := seen[src.ProductID]; ok {
-			continue
-		}
-		seen[src.ProductID] = struct{}{}
-		ids = append(ids, src.ProductID)
-	}
-
-	facets := parseFacetAggregations(filterable, rawResp.Aggregations)
-	// Selectable attrs walk a.Values for the matching display name to pull AttributeValue.slug and is_indexable
-	// Scalar aggregation keys are already the slug, with display value and indexability surfaced from sub-aggs - the attribute-level master switch then gates the per-bucket flag, both must be true
-	for fi, fg := range facets {
-		a := attrBySlug[fg.Slug]
-		if a.InputType.AcceptsValues() {
-			for bi, b := range fg.Buckets {
-				slug, indexable := selectableBucketMeta(a, b.Value)
-				facets[fi].Buckets[bi].Slug = slug
-				facets[fi].Buckets[bi].IsIndexable = a.IsIndexable && indexable
-			}
-		} else {
-			for bi := range fg.Buckets {
-				facets[fi].Buckets[bi].IsIndexable = a.IsIndexable && facets[fi].Buckets[bi].IsIndexable
-			}
-		}
-	}
-
-	return BrowseResult{
-		IDs:    ids,
-		Total:  int64(rawResp.Hits.Total.Value),
-		Facets: facets,
-	}, nil
+	return browseScope{filterable: filterable, attrBySlug: attrBySlug, base: storeLocaleFilter, clauses: clauses, text: facetSearchClause, oos: oos}
 }
 
 // Prepends an is_in_stock-descending tiebreaker in "last" mode so out-of-stock sinks below in-stock while the configured order holds within each group browseSortOption resolves the requested sort, downgrading _score to recency when there is no text query - every doc scores the same on a pure filter browse, so sorting by score would leave the order to the tie-break alone browseScoredQuery layers the same ranking SearchProducts applies, but only when there is a text query to score against
@@ -388,8 +405,52 @@ func browseSortClause(oos string, base []any) []any {
 	}, base...)
 }
 
-// One filter aggregation per filterable attribute, each wrapping the global filters MINUS its own tag so picking a color doesn't shrink the size facet
-// Selectable attrs get a terms agg on attr_<slug>.keyword with slug and indexability resolved Go-side; scalars get one on attrslug_<slug> plus sub-aggs for the display value and the flag
+// The filters one facet is counted under: the base set plus every tagged clause but its own, so picking a color doesn't shrink the color facet
+func facetFilter(slug string, base []any, clauses []taggedFilter) []any {
+	applied := append([]any{}, base...)
+	for _, c := range clauses {
+		if c.tag != slug {
+			applied = append(applied, c.clause)
+		}
+	}
+	return applied
+}
+
+// The terms aggregation over one attribute's values, the size most-carried of them. Selectable attrs aggregate attr_<slug>.keyword with slug and indexability resolved Go-side; scalars aggregate attrslug_<slug> plus sub-aggs for the display value and the flag
+func facetValuesAgg(a catalog.Attribute, size int) map[string]any {
+	if a.InputType.AcceptsValues() {
+		return map[string]any{
+			"terms": map[string]any{
+				"field": AttributeFieldName(a.Slug) + ".keyword",
+				"size":  size,
+			},
+		}
+	}
+	// size=1 keeps the sub-agg cheap - the display string is uniform within a slug bucket by construction, since the indexer writes the same attr_<slug> value alongside the slug
+	return map[string]any{
+		"terms": map[string]any{
+			"field": AttributeSlugFieldName(a.Slug),
+			"size":  size,
+		},
+		"aggs": map[string]any{
+			"display": map[string]any{
+				"terms": map[string]any{
+					"field": AttributeFieldName(a.Slug) + ".keyword",
+					"size":  1,
+				},
+			},
+			"indexable": map[string]any{
+				"terms": map[string]any{
+					"field": AttributeIndexableFieldName(a.Slug),
+					"size":  1,
+				},
+			},
+		},
+	}
+}
+
+// One filter aggregation per filterable attribute, each wrapping the global filters MINUS its own tag. maxValues is search/browse/facet_max_values plus the one that tells a cut list from a whole one
+// A facet with values selected also counts exactly those in a `picked` aggregation: a selected value the cap cut would otherwise vanish from its own panel, leaving a filter the shopper can see working and cannot untick
 func buildFacetAggregations(
 	filterable []catalog.Attribute,
 	storeLocaleFilter []any,
@@ -398,58 +459,79 @@ func buildFacetAggregations(
 ) map[string]any {
 	aggs := make(map[string]any, len(filterable))
 	for _, a := range filterable {
-		applied := append([]any{}, storeLocaleFilter...)
+		sub := map[string]any{"values": facetValuesAgg(a, maxValues)}
 		for _, c := range clauses {
-			if c.tag == a.Slug {
-				continue
-			}
-			applied = append(applied, c.clause)
-		}
-		var valuesAgg map[string]any
-		if a.InputType.AcceptsValues() {
-			valuesAgg = map[string]any{
-				"terms": map[string]any{
-					"field": AttributeFieldName(a.Slug) + ".keyword",
-					"size":  maxValues, // search/browse/facet_max_values; UI clamps further
-				},
-			}
-		} else {
-			// size=1 keeps the sub-agg cheap - the display string is uniform within a slug bucket by construction, since the indexer writes the same attr_<slug> value alongside the slug
-			valuesAgg = map[string]any{
-				"terms": map[string]any{
-					"field": AttributeSlugFieldName(a.Slug),
-					"size":  maxValues,
-				},
-				"aggs": map[string]any{
-					"display": map[string]any{
-						"terms": map[string]any{
-							"field": AttributeFieldName(a.Slug) + ".keyword",
-							"size":  1,
-						},
-					},
-					"indexable": map[string]any{
-						"terms": map[string]any{
-							"field": AttributeIndexableFieldName(a.Slug),
-							"size":  1,
-						},
-					},
-				},
+			if c.tag == a.Slug && len(c.values) > 0 {
+				picked := facetValuesAgg(a, len(c.values))
+				picked["terms"].(map[string]any)["include"] = c.values
+				sub["picked"] = picked
 			}
 		}
 		aggs["facet_"+a.Slug] = map[string]any{
-			"filter": map[string]any{"bool": map[string]any{"filter": applied}},
-			"aggs": map[string]any{
-				"values": valuesAgg,
-			},
+			"filter": map[string]any{"bool": map[string]any{"filter": facetFilter(a.Slug, storeLocaleFilter, clauses)}},
+			"aggs":   sub,
 		}
 	}
 	return aggs
 }
 
-// Walks the per-attribute aggregations inside the facets_global wrapper and assembles one FacetGroup each Selectable bucket keys are display values, with Slug and IsIndexable filled in later by selectableBucketMeta; scalar bucket keys are slugs and both fields are populated here Missing aggregations are silently skipped - a degraded response shouldn't error the page
+type rawFacetBuckets struct {
+	Buckets []struct {
+		Key      any   `json:"key"`
+		DocCount int64 `json:"doc_count"`
+		Display  *struct {
+			Buckets []struct {
+				Key string `json:"key"`
+			} `json:"buckets"`
+		} `json:"display,omitempty"`
+		Indexable *struct {
+			Buckets []struct {
+				Key any `json:"key"`
+			} `json:"buckets"`
+		} `json:"indexable,omitempty"`
+	} `json:"buckets"`
+}
+
+// Selectable bucket keys are display values, with Slug and IsIndexable filled in later by selectableBucketMeta; scalar bucket keys are slugs and both fields are populated here
+func (r rawFacetBuckets) buckets(a catalog.Attribute) []FacetBucket {
+	buckets := make([]FacetBucket, 0, len(r.Buckets))
+	isSelectable := a.InputType.AcceptsValues()
+	for _, b := range r.Buckets {
+		keyStr := bucketKeyToString(b.Key)
+		if strings.TrimSpace(keyStr) == "" {
+			continue
+		}
+		if isSelectable {
+			buckets = append(buckets, FacetBucket{Value: keyStr, Count: b.DocCount})
+			continue
+		}
+		// keyStr is the slug here - take the display sub-bucket's first key as the label, and let bucketKeyToBool handle the boolean, which OpenSearch reports as 1 or "true"
+		display := ""
+		if b.Display != nil && len(b.Display.Buckets) > 0 {
+			display = b.Display.Buckets[0].Key
+		}
+		if display == "" {
+			display = keyStr
+		}
+		indexable := false
+		if b.Indexable != nil && len(b.Indexable.Buckets) > 0 {
+			indexable = bucketKeyToBool(b.Indexable.Buckets[0].Key)
+		}
+		buckets = append(buckets, FacetBucket{
+			Value:       display,
+			Slug:        keyStr,
+			IsIndexable: indexable,
+			Count:       b.DocCount,
+		})
+	}
+	return buckets
+}
+
+// Walks the per-attribute aggregations inside the facets_global wrapper and assembles one FacetGroup each. A group with more than maxValues buckets is cut to it and marked HasMore - zero leaves every bucket - and the selected values the cut dropped are put back after it. Missing aggregations are silently skipped - a degraded response shouldn't error the page
 func parseFacetAggregations(
 	filterable []catalog.Attribute,
 	raw map[string]json.RawMessage,
+	maxValues int,
 ) []FacetGroup {
 	outerBlob, ok := raw["facets_global"]
 	if !ok {
@@ -467,55 +549,23 @@ func parseFacetAggregations(
 			continue
 		}
 		var parsed struct {
-			Values struct {
-				Buckets []struct {
-					Key      any   `json:"key"`
-					DocCount int64 `json:"doc_count"`
-					Display  *struct {
-						Buckets []struct {
-							Key string `json:"key"`
-						} `json:"buckets"`
-					} `json:"display,omitempty"`
-					Indexable *struct {
-						Buckets []struct {
-							Key any `json:"key"`
-						} `json:"buckets"`
-					} `json:"indexable,omitempty"`
-				} `json:"buckets"`
-			} `json:"values"`
+			Values rawFacetBuckets  `json:"values"`
+			Picked *rawFacetBuckets `json:"picked"`
 		}
 		if err := json.Unmarshal(blob, &parsed); err != nil {
 			continue
 		}
-		buckets := make([]FacetBucket, 0, len(parsed.Values.Buckets))
-		isSelectable := a.InputType.AcceptsValues()
-		for _, b := range parsed.Values.Buckets {
-			keyStr := bucketKeyToString(b.Key)
-			if strings.TrimSpace(keyStr) == "" {
-				continue
+		buckets := parsed.Values.buckets(a)
+		hasMore := false
+		if maxValues > 0 && len(buckets) > maxValues {
+			buckets, hasMore = buckets[:maxValues], true
+		}
+		if parsed.Picked != nil {
+			for _, p := range parsed.Picked.buckets(a) {
+				if !slices.ContainsFunc(buckets, func(b FacetBucket) bool { return b.Value == p.Value && b.Slug == p.Slug }) {
+					buckets = append(buckets, p)
+				}
 			}
-			if isSelectable {
-				buckets = append(buckets, FacetBucket{Value: keyStr, Count: b.DocCount})
-				continue
-			}
-			// keyStr is the slug here - take the display sub-bucket's first key as the label, and let bucketKeyToBool handle the boolean, which OpenSearch reports as 1 or "true"
-			display := ""
-			if b.Display != nil && len(b.Display.Buckets) > 0 {
-				display = b.Display.Buckets[0].Key
-			}
-			if display == "" {
-				display = keyStr
-			}
-			indexable := false
-			if b.Indexable != nil && len(b.Indexable.Buckets) > 0 {
-				indexable = bucketKeyToBool(b.Indexable.Buckets[0].Key)
-			}
-			buckets = append(buckets, FacetBucket{
-				Value:       display,
-				Slug:        keyStr,
-				IsIndexable: indexable,
-				Count:       b.DocCount,
-			})
 		}
 		if len(buckets) == 0 {
 			continue
@@ -528,6 +578,7 @@ func parseFacetAggregations(
 			SortOrder:        a.SortOrder,
 			H1Position:       string(a.H1Position),
 			Buckets:          buckets,
+			HasMore:          hasMore,
 		})
 	}
 	return out
@@ -564,6 +615,22 @@ func bucketKeyToBool(key any) bool {
 		return v != 0
 	default:
 		return false
+	}
+}
+
+// Selectable attrs walk a.Values for the matching display name to pull AttributeValue.slug and is_indexable
+// Scalar aggregation keys are already the slug, with display value and indexability surfaced from sub-aggs - the attribute-level master switch then gates the per-bucket flag, both must be true
+func resolveBucketMeta(a catalog.Attribute, buckets []FacetBucket) {
+	if a.InputType.AcceptsValues() {
+		for bi, b := range buckets {
+			slug, indexable := selectableBucketMeta(a, b.Value)
+			buckets[bi].Slug = slug
+			buckets[bi].IsIndexable = a.IsIndexable && indexable
+		}
+		return
+	}
+	for bi := range buckets {
+		buckets[bi].IsIndexable = a.IsIndexable && buckets[bi].IsIndexable
 	}
 }
 

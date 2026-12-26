@@ -26,6 +26,9 @@ type fakeCatalog struct {
 	// the locale each facet count was asked for - it must match the browse call's
 	// or the counts describe a different result set than the grid
 	facetLocales []string
+	// the last facet count asked for, and the rows to answer with - nil answers one bucket
+	lastFacet catalog.FacetCountFilter
+	facetRows []catalog.FacetBucketCount
 }
 
 func (f *fakeCatalog) ListAttributes(context.Context) ([]catalog.Attribute, error) {
@@ -47,6 +50,10 @@ func (f *fakeCatalog) FacetCounts(_ context.Context, target uuid.UUID, flt catal
 	f.seen[target] = flt.OtherSelected
 	f.facetLocales = append(f.facetLocales, flt.Locale)
 	f.facetCategories = append(f.facetCategories, flt.CategoryIDs)
+	f.lastFacet = flt
+	if f.facetRows != nil {
+		return f.facetRows[:min(len(f.facetRows), int(flt.MaxValues))], nil
+	}
 	return []catalog.FacetBucketCount{{ValueID: uuid.New(), Slug: "s", Name: "S", Count: 1}}, nil
 }
 
