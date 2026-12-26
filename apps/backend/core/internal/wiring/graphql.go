@@ -355,8 +355,8 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 	frontSrv.Use(extension.AutomaticPersistedQuery{
 		Cache: cache.NewAPQ(infra.Cache.Client, "apq:front", 24*time.Hour),
 	})
-	// DoS guard: same complexity cap as the admin surface, but the storefront is unauthenticated so this is the *primary* defense against query-bomb DoS - every public POST hits this gate before any resolver runs - 300 is comfortably above the heaviest storefront fetch (PDP with reviews + answers + media + per-question aggregates) and well below an exponential blow-up
-	frontSrv.Use(extension.FixedComplexityLimit(300))
+	// DoS guard: same complexity cap as the admin surface, but the storefront is unauthenticated so this is the *primary* defense against query-bomb DoS - every public POST hits this gate before any resolver runs - 300 is the floor, just above the heaviest storefront fetch (the product page) and well below an exponential blow-up; general/security/storefront_query_complexity raises it for a storefront that asks for more
+	frontSrv.Use(frontComplexityLimit(s.Config))
 	// Query-DEPTH guard - the complexity limit counts 1 per field with no nesting multiplier, so a query that nests the recursive catalog edges (linkedProducts / alsoBought / partOf, which can cycle between products) ~300 levels deep passes the complexity gate yet fans out into thousands of un-batched DB reads at runtime - reject anything deeper than the deepest legitimate storefront fetch (well under 15)
 	frontSrv.AroundOperations(func(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
 		oc := graphql.GetOperationContext(ctx)

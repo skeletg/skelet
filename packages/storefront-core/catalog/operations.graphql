@@ -141,11 +141,11 @@ query Product($id: ID!) {
       id
       url
       altText
-      mimeType
       width
       height
     }
-    # Only what the Open Graph tags read - the Product query sits near the front surface's complexity cap
+    # Only what the Open Graph tags read - the Product query sits near the front surface's complexity cap, which
+    # is also why catalog images carry no mimeType: nothing renders by it, and three copies of the field were the margin
     ogImage {
       url
       altText
@@ -197,7 +197,6 @@ query Product($id: ID!) {
         id
         url
         altText
-        mimeType
         width
         height
       }
@@ -205,7 +204,6 @@ query Product($id: ID!) {
         id
         url
         altText
-        mimeType
         width
         height
       }

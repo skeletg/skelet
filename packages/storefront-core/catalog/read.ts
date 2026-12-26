@@ -38,7 +38,8 @@ export type ProductMedia = {
   id: string;
   url: string;
   altText: string;
-  mimeType: string;
+  // On a card's main image and thumbnail only - the product query leaves it off its galleries to stay under the complexity cap
+  mimeType?: string;
   width: number;
   height: number;
 };
