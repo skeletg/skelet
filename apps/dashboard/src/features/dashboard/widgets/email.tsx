@@ -20,7 +20,7 @@ export function EmailWidget() {
   return (
     <WidgetSection
       title="Email engagement"
-      description={`Opens, clicks and what they earned over the last ${DAYS} days.`}
+      description={`Opens, clicks and what they earned over the last ${DAYS} days`}
       to="/pulse"
       loading={!!effectiveChannelId && loading && !e}
       error={error ?? null}

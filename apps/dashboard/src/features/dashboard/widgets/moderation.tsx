@@ -56,11 +56,11 @@ export function ModerationWidget() {
   return (
     <WidgetSection
       title="Waiting on you"
-      description="Queues that only clear when a person looks at them."
+      description="Queues that only clear when a person looks at them"
       error={error}
     >
       {rows.length === 0 ? (
-        <Empty>No moderation queues for this account.</Empty>
+        <Empty>No moderation queues for this account</Empty>
       ) : (
         <RowList>
           {rows.map((r) => (

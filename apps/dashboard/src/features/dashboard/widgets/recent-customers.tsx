@@ -15,7 +15,7 @@ export function RecentCustomersWidget() {
   return (
     <WidgetSection
       title="Recent customers"
-      description="The newest accounts to register."
+      description="The newest accounts to register"
       to="/customers"
       loading={loading && customers.length === 0}
       error={error ?? null}
@@ -24,7 +24,7 @@ export function RecentCustomersWidget() {
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b text-left text-xs text-muted-foreground">
               <th className="px-3 py-2">Customer</th>
               <th className="px-3 py-2">Group</th>
               <th className="px-3 py-2 text-right">Joined</th>

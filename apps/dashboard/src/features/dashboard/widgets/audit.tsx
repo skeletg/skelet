@@ -28,7 +28,7 @@ export function AuditWidget() {
   return (
     <WidgetSection
       title="Recent admin activity"
-      description="Who changed what, newest first."
+      description="Who changed what, newest first"
       to="/audit-log"
       loading={loading && entries.length === 0}
       error={error ?? null}

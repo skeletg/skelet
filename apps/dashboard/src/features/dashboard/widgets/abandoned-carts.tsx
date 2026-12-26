@@ -27,7 +27,7 @@ export function AbandonedCartsWidget() {
   return (
     <WidgetSection
       title="Abandoned carts"
-      description="Baskets left behind - a recovery email or a nudge still lands."
+      description="Baskets left behind - a recovery email or a nudge still lands"
       to="/carts"
       loading={!!effectiveChannelId && loading && rows.length === 0}
       error={error ?? null}
@@ -43,7 +43,7 @@ export function AbandonedCartsWidget() {
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
+              <tr className="border-b text-left text-xs text-muted-foreground">
                 <th className="px-3 py-2">Customer</th>
                 <th className="px-3 py-2 text-right">Items</th>
                 <th className="px-3 py-2 text-right">Value</th>

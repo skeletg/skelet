@@ -61,7 +61,7 @@ export function WidgetSection({
           <Skeleton className="h-10 w-2/3" />
         </div>
       ) : (
-        <div data-arrive="">{empty ? <Empty>Nothing here right now.</Empty> : children}</div>
+        <div data-arrive="">{empty ? <Empty>Nothing here right now</Empty> : children}</div>
       )}
     </DetailPageSection>
   )
@@ -85,12 +85,12 @@ export function QueueRow({
   return (
     <Link
       to={to}
-      className="flex items-center gap-3 px-3 py-2 transition hover:bg-muted/40"
+      className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/40"
     >
       <span
         className={cn(
           'h-8 w-0.5 shrink-0 rounded-full',
-          count === 0 ? 'bg-transparent' : tone === 'bad' ? 'bg-destructive' : tone === 'warn' ? 'bg-warning' : 'bg-primary/40',
+          count === 0 ? 'bg-transparent' : tone === 'bad' ? 'bg-destructive' : tone === 'warn' ? 'bg-warning' : 'bg-muted-foreground/40',
         )}
       />
       <span className="min-w-0 flex-1">
@@ -99,7 +99,7 @@ export function QueueRow({
       </span>
       <span
         className={cn(
-          'text-lg font-semibold tabular-nums',
+          'text-lg font-medium tabular-nums',
           count === 0 && 'text-muted-foreground/50',
         )}
       >
@@ -116,5 +116,5 @@ export function RowList({ children }: { children: ReactNode }) {
 // Every channel-scoped section says the same thing in GLOBAL scope, in the same words the Carts
 // page uses - an empty chart would read as "no traffic" rather than "no channel picked"
 export function NeedsChannel({ what }: { what: string }) {
-  return <Empty>Pick a channel in the header scope picker to see {what}.</Empty>
+  return <Empty>Pick a channel in the header scope picker to see {what}</Empty>
 }

@@ -15,7 +15,7 @@ export function LowStockWidget() {
   return (
     <WidgetSection
       title="Low stock"
-      description="At or under their threshold, so they need restocking before they stop selling."
+      description="At or under their threshold, so they need restocking before they stop selling"
       to="/inventory/low-stock"
       loading={loading && rows.length === 0}
       error={error ?? null}
@@ -24,7 +24,7 @@ export function LowStockWidget() {
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b text-left text-xs text-muted-foreground">
               <th className="px-3 py-2">Product</th>
               <th className="px-3 py-2">Location</th>
               <th className="px-3 py-2 text-right">On hand</th>

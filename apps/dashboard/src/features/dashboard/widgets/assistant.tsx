@@ -17,7 +17,7 @@ export function AssistantWidget() {
   return (
     <WidgetSection
       title="Shopping assistant"
-      description={`What the storefront assistant cost and sold over the last ${SALES_DAYS} days.`}
+      description={`What the storefront assistant cost and sold over the last ${SALES_DAYS} days`}
       to="/agentic"
       toLabel="Overview"
       loading={!!effectiveChannelId && loading && !r}

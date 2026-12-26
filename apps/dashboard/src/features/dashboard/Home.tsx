@@ -24,6 +24,7 @@ import {
   homeWidgets,
   visibleWidgets,
 } from '@/features/dashboard/widgets/registry'
+import { SALES_DAYS } from '@/features/dashboard/widgets/sales'
 
 // The dashboard is a stack of sections the admin arranges. This file owns the shell and the arrangement only - every section lives in its
 // own file under widgets/ and fetches its own data, so a section that is switched off is never mounted and costs nothing
@@ -46,8 +47,6 @@ export function Home() {
   const ordered = applyLayout(available, layout)
   const ids = ordered.map((w) => w.id)
 
-  const greeting = me?.firstName ? `Welcome back, ${me.firstName}` : 'Welcome back'
-
   return (
     <DetailPageLayout>
       <DetailPageHeader
@@ -56,8 +55,8 @@ export function Home() {
         meta={
           <span className="text-xs text-muted-foreground">
             {customizing
-              ? 'Reorder sections and switch on the ones you want - your arrangement follows you to any device.'
-              : `${greeting} - here's what's happening across your store.`}
+              ? 'Reorder sections and switch on the ones you want - your arrangement follows you to any device'
+              : `Sales and queues across your store, last ${SALES_DAYS} days`}
           </span>
         }
         actions={

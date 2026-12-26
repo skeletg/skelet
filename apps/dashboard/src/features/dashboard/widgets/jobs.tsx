@@ -30,8 +30,8 @@ export function JobsWidget() {
       title="Scheduled jobs"
       description={
         failing.length > 0
-          ? `${failing.length} ${failing.length === 1 ? 'job' : 'jobs'} failed on its last run.`
-          : 'Everything is running on schedule.'
+          ? `${failing.length} ${failing.length === 1 ? 'job' : 'jobs'} failed on its last run`
+          : 'Everything is running on schedule'
       }
       to="/scheduled-jobs"
       loading={loading && jobs.length === 0}
@@ -45,7 +45,7 @@ export function JobsWidget() {
             <Link
               key={job.id}
               to={`/scheduled-jobs/${job.id}`}
-              className="flex items-center gap-3 px-3 py-2 transition hover:bg-muted/40"
+              className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/40"
             >
               <span className={cn('h-8 w-0.5 shrink-0 rounded-full', bad ? 'bg-destructive' : 'bg-primary/40')} />
               <span className="min-w-0 flex-1">

@@ -25,7 +25,7 @@ export function Tile({
 }) {
   const body = (
     <>
-      <p className="flex items-center justify-between gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+      <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         {label}
         {to ? <ArrowRightIcon className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden /> : null}
       </p>
@@ -33,7 +33,7 @@ export function Tile({
         <Skeleton className="mt-1 h-8 w-24" />
       ) : (
         <p
-          className={cn('mt-1 text-2xl font-semibold tabular-nums', tone === 'warn' && 'text-warning')}
+          className={cn('mt-1 text-2xl font-medium tabular-nums', tone === 'warn' && 'text-warning')}
           data-arrive={loading === false ? '' : undefined}
         >
           {value}
@@ -55,7 +55,7 @@ export function Tile({
 export function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="rounded border">
-      <div className="border-b px-3 py-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+      <div className="border-b px-3 py-2 text-xs text-muted-foreground">
         {title}
       </div>
       <div className="p-3">{children}</div>

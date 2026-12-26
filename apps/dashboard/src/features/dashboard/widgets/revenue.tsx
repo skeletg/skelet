@@ -46,17 +46,11 @@ export function RevenueWidget() {
           <Tile label="Refunds" value={money(summary?.refundedAmount)} sub={`${summary?.refundCount ?? 0} refunded`} />
         </div>
         {points.length === 0 ? (
-          <Empty>No sales in this window.</Empty>
+          <Empty>No sales in this window</Empty>
         ) : (
           <div className="h-56 rounded border p-3">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
-                <defs>
-                  <linearGradient id="home-rev" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={CHART_ACCENT} stopOpacity={0.35} />
-                    <stop offset="100%" stopColor={CHART_ACCENT} stopOpacity={0} />
-                  </linearGradient>
-                </defs>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={20} />
                 <YAxis
@@ -65,7 +59,7 @@ export function RevenueWidget() {
                   tickFormatter={(v: number) => formatCents(v, currency)}
                 />
                 <Tooltip content={<ChartTooltipContent />} formatter={(v) => formatCents(Number(v), currency)} />
-                <Area type="monotone" dataKey="revenue" name="Revenue" stroke={CHART_ACCENT} strokeWidth={2} fill="url(#home-rev)" />
+                <Area type="monotone" dataKey="revenue" name="Revenue" stroke={CHART_ACCENT} strokeWidth={2} fill={CHART_ACCENT} fillOpacity={0.08} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

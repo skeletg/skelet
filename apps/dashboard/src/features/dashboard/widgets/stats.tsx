@@ -14,6 +14,8 @@ import { Tile, WidgetSection } from './primitives'
 
 // The at-a-glance row. Money comes from the server-side sales report rather than a client-side
 // reduce over every order, so the figures come from one aggregate and the page doesn't pull the order table
+const MONEY_TILES = new Set(['revenue', 'aov', 'margin', 'refunds'])
+
 export function StatsWidget() {
   const { has } = usePermissions()
   const { effectiveChannelId } = useConfigScope()
@@ -79,7 +81,7 @@ export function StatsWidget() {
   return (
     <WidgetSection
       title="At a glance"
-      description={`Money figures cover the last ${SALES_DAYS} days.`}
+      description={tiles.some((t) => MONEY_TILES.has(t.id)) ? `Money figures cover the last ${SALES_DAYS} days` : undefined}
       error={sales.error}
       empty={tiles.length === 0}
     >
