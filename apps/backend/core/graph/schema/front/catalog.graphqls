@@ -436,6 +436,16 @@ extend type Query {
     offset: Int
   ): BrowseProductsResult!
 
+  # The values of ONE facet, under the same `query` and `filter` a browseProducts call took. browseProducts caps each facet at search/browse/facet_max_values and marks a cut one with `hasMore`; this pages through the rest (`limit` defaults to 50 and is capped at 200, ordered by count like the facet itself) and, with `search`, returns only the values whose name contains it - what a filter's own search box asks as the shopper types. Counts mean what they mean on the facet: the products that would match with that value added. An unknown, private, non-filterable or page-hidden `slug` answers with no values rather than an error.
+  browseFacetValues(
+    slug: String!
+    query: String
+    filter: BrowseProductsFilter
+    search: String
+    limit: Int
+    offset: Int
+  ): BrowseFacetValues!
+
   # Sort options exposed to the storefront for browse pages. Operator curates the list (label, OS field, direction) in the dashboard; the storefront renders a dropdown driven directly by this query. Order matters - first entry is the default when no `sort` is passed to `browseProducts`.
   productSortOptions: [ProductSortOption!]!
 }
@@ -488,6 +498,15 @@ type BrowseFacet {
   # Where to place this attribute's value in the page H1 when an indexable filter is active. BEFORE → value comes before the entity name ("Olive / Apparel"). AFTER → ("Apparel / Olive"). Storefront default when this field is missing or unknown is BEFORE.
   h1Position: BrowseFacetH1Position!
   buckets:    [BrowseFacetBucket!]!
+  # True when this facet has more values than `buckets` carries - the per-facet cap cut the list. Fetch the rest, or search them, with browseFacetValues.
+  hasMore:    Boolean!
+}
+
+# One page of a single facet's values.
+type BrowseFacetValues {
+  buckets: [BrowseFacetBucket!]!
+  # True when another page follows this one at offset + buckets.length.
+  hasMore: Boolean!
 }
 
 enum BrowseFacetH1Position {

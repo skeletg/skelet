@@ -217,6 +217,7 @@ export async function ProductListShell({
     description: f.description,
     defaultCollapsed: f.defaultCollapsed,
     buckets: f.buckets,
+    hasMore: f.hasMore,
   }));
 
   const filterLabel = describeFilters(attributes, data.facets);
@@ -280,6 +281,7 @@ export async function ProductListShell({
           pathFilters={pathFilters}
           pathSort={sortSlug}
           currentQuery={toQueryString(searchParams)}
+          scope={{ query: varsFor(0).query, filter: varsFor(0).filter }}
           facetRules={await (async () => {
             const seo = await getSeoConfig();
             return { combinations: seo.facetCombinations, minResults: seo.minFacetResults };

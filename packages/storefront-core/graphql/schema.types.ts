@@ -328,6 +328,7 @@ export type BrowseFacet = {
   defaultCollapsed: Scalars['Boolean']['output'];
   description: Scalars['String']['output'];
   h1Position: BrowseFacetH1Position;
+  hasMore: Scalars['Boolean']['output'];
   name: Scalars['String']['output'];
   slug: Scalars['String']['output'];
   sortOrder: Scalars['Int']['output'];
@@ -345,6 +346,12 @@ export type BrowseFacetBucket = {
 export type BrowseFacetH1Position =
   | 'AFTER'
   | 'BEFORE';
+
+export type BrowseFacetValues = {
+  __typename?: 'BrowseFacetValues';
+  buckets: Array<BrowseFacetBucket>;
+  hasMore: Scalars['Boolean']['output'];
+};
 
 export type BrowseProductsFilter = {
   attributes?: InputMaybe<Array<AttributeFilterInput>>;
@@ -2217,6 +2224,7 @@ export type Query = {
   blogPosts: BlogPostList;
   blogTag?: Maybe<BlogTag>;
   blogTags: Array<BlogTag>;
+  browseFacetValues: BrowseFacetValues;
   browseProducts: BrowseProductsResult;
   cart?: Maybe<Cart>;
   cartEstimate: CartEstimate;
@@ -2333,6 +2341,16 @@ export type QueryBlogPostsArgs = {
 export type QueryBlogTagArgs = {
   id?: InputMaybe<Scalars['ID']['input']>;
   slug?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryBrowseFacetValuesArgs = {
+  filter?: InputMaybe<BrowseProductsFilter>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  query?: InputMaybe<Scalars['String']['input']>;
+  search?: InputMaybe<Scalars['String']['input']>;
+  slug: Scalars['String']['input'];
 };
 
 

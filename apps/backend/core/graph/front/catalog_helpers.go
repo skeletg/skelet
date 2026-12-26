@@ -5,6 +5,7 @@ import (
 
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
 )
 
@@ -1277,6 +1279,144 @@ func (r *Resolver) categoryListingIDs(ctx context.Context, channelID, id uuid.UU
 		return nil
 	}
 	return ids
+}
+
+// The storefront's filter input as the search layer takes it - shared by browseProducts and browseFacetValues, which must scope to the same products or a facet's values are counted over a different listing than the one on screen
+func (r *Resolver) browseFilterFromInput(ctx context.Context, channelID uuid.UUID, filter *model1.BrowseProductsFilter) search.BrowseFilter {
+	indexerFilter := search.BrowseFilter{}
+	if filter == nil {
+		return indexerFilter
+	}
+	if filter.CategoryID != nil {
+		if id, err := uuid.Parse(*filter.CategoryID); err == nil {
+			indexerFilter.CategoryID = &id
+			indexerFilter.CategoryIDs = r.categoryListingIDs(ctx, channelID, id)
+		}
+	}
+	if filter.CollectionID != nil {
+		if id, err := uuid.Parse(*filter.CollectionID); err == nil {
+			indexerFilter.CollectionID = &id
+		}
+	}
+	if filter.PriceMinCents != nil {
+		v := int64(*filter.PriceMinCents)
+		indexerFilter.PriceMinCents = &v
+	}
+	if filter.PriceMaxCents != nil {
+		v := int64(*filter.PriceMaxCents)
+		indexerFilter.PriceMaxCents = &v
+	}
+	for _, a := range filter.Attributes {
+		if a == nil || a.Slug == "" || len(a.Values) == 0 {
+			continue
+		}
+		indexerFilter.AttributeIn = append(indexerFilter.AttributeIn, search.AttributeIn{
+			Slug:   a.Slug,
+			Values: a.Values,
+		})
+	}
+	// Private attributes aren't probeable through filters - the native engines gate this themselves, but an external engine tier answers before their gate, so enforce at the seam
+	if len(indexerFilter.AttributeIn) > 0 {
+		private, known := r.privateAttributeSlugs(ctx)
+		kept := indexerFilter.AttributeIn[:0]
+		for _, af := range indexerFilter.AttributeIn {
+			if known && !private[af.Slug] {
+				kept = append(kept, af)
+			}
+		}
+		indexerFilter.AttributeIn = kept
+	}
+	// Incoming value slugs may be this channel's own URL vocabulary, so translate back to global slugs before the search layer resolves them to display names
+	if len(indexerFilter.AttributeIn) > 0 {
+		indexerFilter.AttributeIn = r.resolveChannelFilterSlugs(ctx, channelID, indexerFilter.AttributeIn)
+	}
+	if len(filter.Kinds) > 0 {
+		kinds := make([]string, len(filter.Kinds))
+		for i, k := range filter.Kinds {
+			kinds[i] = string(k)
+		}
+		indexerFilter.Kinds = kinds
+	}
+	return indexerFilter
+}
+
+// Facet buckets as the storefront reads them: the locale's name and description, and this channel's own slug where it has one
+func facetBucketsToGQL(attrSlug string, in []search.FacetBucket, descs facetDescriptionMaps) []*model1.BrowseFacetBucket {
+	buckets := make([]*model1.BrowseFacetBucket, 0, len(in))
+	for _, b := range in {
+		desc := ""
+		if m, ok := descs.valueDescByAttrAndDisplay[attrSlug]; ok {
+			desc = m[b.Value]
+		}
+		display := b.Value
+		if m, ok := descs.valueNameByAttrAndDisplay[attrSlug]; ok {
+			if n := m[b.Value]; n != "" {
+				display = n
+			}
+		}
+		slug := b.Slug
+		if m, ok := descs.valueSlugByAttrAndDisplay[attrSlug]; ok {
+			if s := m[b.Value]; s != "" {
+				slug = s
+			}
+		}
+		buckets = append(buckets, &model1.BrowseFacetBucket{
+			Value:       display,
+			Slug:        slug,
+			IsIndexable: b.IsIndexable,
+			Description: desc,
+			Count:       int32(b.Count),
+		})
+	}
+	return buckets
+}
+
+// One facet's values past the listing's cap. Gated like the facet itself - a private attribute, or one the category or collection page hides, has no values to offer - and soft-failing like browse: an engine error is an empty page the cache won't keep
+func (r *Resolver) browseFacetValues(ctx context.Context, slug string, query *string, filter *model1.BrowseProductsFilter, valueSearch *string, limit, offset *int32) (*model1.BrowseFacetValues, error) {
+	if err := r.checkCatalogRate(ctx); err != nil {
+		return nil, err
+	}
+	empty := &model1.BrowseFacetValues{Buckets: []*model1.BrowseFacetBucket{}}
+	storeID := channelIDFromContext(ctx)
+	if storeID == nil || r.ProductSearch == nil || slug == "" {
+		return empty, nil
+	}
+	if private, known := r.privateAttributeSlugs(ctx); !known || private[slug] {
+		return empty, nil
+	}
+	locale := r.activeLocale(ctx)
+	indexerFilter := r.browseFilterFromInput(ctx, *storeID, filter)
+
+	var overrides []catalog.FacetOverride
+	if indexerFilter.CategoryID != nil {
+		overrides, _ = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
+	} else if indexerFilter.CollectionID != nil {
+		overrides, _ = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
+	}
+	for _, o := range overrides {
+		if o.Hidden && o.AttributeSlug == slug {
+			return empty, nil
+		}
+	}
+
+	// The words browseProducts searched with, synonyms included, or the counts describe another result set
+	words := ptr.Deref(query)
+	if r.SearchMerchSvc != nil && words != "" {
+		words = r.SearchMerchSvc.ExpandQuery(ctx, *storeID, words)
+	}
+	res, err := r.ProductSearch.FacetValues(ctx, search.FacetValuesRequest{
+		ChannelID: *storeID, Locale: locale, Query: words, Filter: indexerFilter, Slug: slug,
+		Search: ptr.Deref(valueSearch), Limit: int(ptr.Deref(limit)), Offset: int(ptr.Deref(offset)),
+	})
+	if err != nil {
+		if !errors.Is(err, search.ErrFallbackSaturated) {
+			log.Printf("[search:error] facet values failed on every tier for store %s: %v", *storeID, err)
+		}
+		graphqlx.MarkUncacheable(ctx)
+		return empty, nil
+	}
+	descs := r.loadFacetDescriptions(ctx, locale, storeID, []search.FacetGroup{{Slug: slug, Buckets: res.Buckets}})
+	return &model1.BrowseFacetValues{Buckets: facetBucketsToGQL(slug, res.Buckets, descs), HasMore: res.HasMore}, nil
 }
 
 // browse lists products through search by meaning where it's wired, the engine alone where it isn't

@@ -7,6 +7,9 @@ import {
   BrowseProductsDocument,
   BrowseProductsSlimDocument,
   type BrowseProductsSlimQuery,
+  BrowseFacetValuesDocument,
+  type BrowseFacetValuesQuery,
+  type BrowseFacetValuesQueryVariables,
   ProductRecommendationsDocument,
   ProductKitContentsDocument,
   type ProductKitContentsQuery,
@@ -608,6 +611,28 @@ export async function browseProductsSlim(
   vars: BrowseProductsQueryVariables,
 ): Promise<BrowseProductsSlimResponse> {
   return browseProductsSlimByKey(stableStringify(normalizeBrowseVars(vars)));
+}
+
+export type BrowseFacetValuesPage = BrowseFacetValuesQuery["browseFacetValues"];
+
+// One facet's values past the cap the listing's own facets stop at, or those matching a typed
+// search. Cached and busted like the listing it belongs to, and empty on a search outage - the
+// sidebar then simply has nothing more to show
+export async function browseFacetValues(vars: BrowseFacetValuesQueryVariables): Promise<BrowseFacetValuesPage> {
+  try {
+    const cacheOpts = await surfaceCacheOpts(CATALOG_SURFACE, {
+      tags: ["catalog:browse", "catalog:all"],
+    });
+    const { slug, search, ...browse } = vars;
+    const res = await gqlFetch(
+      BrowseFacetValuesDocument,
+      { ...normalizeBrowseVars(browse), slug, ...(search ? { search } : {}) },
+      cacheOpts,
+    );
+    return res.data.browseFacetValues;
+  } catch {
+    return { buckets: [], hasMore: false };
+  }
 }
 
 export type ProductSortOption = ProductSortOptionsQuery["productSortOptions"][number];

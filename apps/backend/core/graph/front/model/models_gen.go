@@ -149,6 +149,7 @@ type BrowseFacet struct {
 	SortOrder        int32                 `json:"sortOrder"`
 	H1Position       BrowseFacetH1Position `json:"h1Position"`
 	Buckets          []*BrowseFacetBucket  `json:"buckets"`
+	HasMore          bool                  `json:"hasMore"`
 }
 
 type BrowseFacetBucket struct {
@@ -157,6 +158,11 @@ type BrowseFacetBucket struct {
 	Slug        string `json:"slug"`
 	IsIndexable bool   `json:"isIndexable"`
 	Count       int32  `json:"count"`
+}
+
+type BrowseFacetValues struct {
+	Buckets []*BrowseFacetBucket `json:"buckets"`
+	HasMore bool                 `json:"hasMore"`
 }
 
 type BrowseProductsFilter struct {

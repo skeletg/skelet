@@ -826,59 +826,7 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 		off = int(*offset)
 	}
 
-	indexerFilter := search.BrowseFilter{}
-	if filter != nil {
-		if filter.CategoryID != nil {
-			if id, err := uuid.Parse(*filter.CategoryID); err == nil {
-				indexerFilter.CategoryID = &id
-				indexerFilter.CategoryIDs = r.categoryListingIDs(ctx, *storeID, id)
-			}
-		}
-		if filter.CollectionID != nil {
-			if id, err := uuid.Parse(*filter.CollectionID); err == nil {
-				indexerFilter.CollectionID = &id
-			}
-		}
-		if filter.PriceMinCents != nil {
-			v := int64(*filter.PriceMinCents)
-			indexerFilter.PriceMinCents = &v
-		}
-		if filter.PriceMaxCents != nil {
-			v := int64(*filter.PriceMaxCents)
-			indexerFilter.PriceMaxCents = &v
-		}
-		for _, a := range filter.Attributes {
-			if a == nil || a.Slug == "" || len(a.Values) == 0 {
-				continue
-			}
-			indexerFilter.AttributeIn = append(indexerFilter.AttributeIn, search.AttributeIn{
-				Slug:   a.Slug,
-				Values: a.Values,
-			})
-		}
-		// Private attributes aren't probeable through filters - the native engines gate this themselves, but an external engine tier answers before their gate, so enforce at the seam
-		if len(indexerFilter.AttributeIn) > 0 {
-			private, known := r.privateAttributeSlugs(ctx)
-			kept := indexerFilter.AttributeIn[:0]
-			for _, af := range indexerFilter.AttributeIn {
-				if known && !private[af.Slug] {
-					kept = append(kept, af)
-				}
-			}
-			indexerFilter.AttributeIn = kept
-		}
-		// Incoming value slugs may be this channel's own URL vocabulary, so translate back to global slugs before the search layer resolves them to display names
-		if len(indexerFilter.AttributeIn) > 0 {
-			indexerFilter.AttributeIn = r.resolveChannelFilterSlugs(ctx, *storeID, indexerFilter.AttributeIn)
-		}
-		if len(filter.Kinds) > 0 {
-			kinds := make([]string, len(filter.Kinds))
-			for i, k := range filter.Kinds {
-				kinds[i] = string(k)
-			}
-			indexerFilter.Kinds = kinds
-		}
-	}
+	indexerFilter := r.browseFilterFromInput(ctx, *storeID, filter)
 
 	sortSlug := ""
 	if sort != nil {
@@ -974,32 +922,7 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 
 	facets := make([]*model1.BrowseFacet, 0, len(res.Facets))
 	for _, fg := range res.Facets {
-		buckets := make([]*model1.BrowseFacetBucket, 0, len(fg.Buckets))
-		for _, b := range fg.Buckets {
-			desc := ""
-			if m, ok := descs.valueDescByAttrAndDisplay[fg.Slug]; ok {
-				desc = m[b.Value]
-			}
-			display := b.Value
-			if m, ok := descs.valueNameByAttrAndDisplay[fg.Slug]; ok {
-				if n := m[b.Value]; n != "" {
-					display = n
-				}
-			}
-			slug := b.Slug
-			if m, ok := descs.valueSlugByAttrAndDisplay[fg.Slug]; ok {
-				if s := m[b.Value]; s != "" {
-					slug = s
-				}
-			}
-			buckets = append(buckets, &model1.BrowseFacetBucket{
-				Value:       display,
-				Slug:        slug,
-				IsIndexable: b.IsIndexable,
-				Description: desc,
-				Count:       int32(b.Count),
-			})
-		}
+		buckets := facetBucketsToGQL(fg.Slug, fg.Buckets, descs)
 		name := fg.Name
 		if n := descs.attrNameBySlug[fg.Slug]; n != "" {
 			name = n
@@ -1012,6 +935,7 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 			H1Position:       facetH1PositionToGQL(fg.H1Position),
 			Description:      descs.attrDescBySlug[fg.Slug],
 			Buckets:          buckets,
+			HasMore:          fg.HasMore,
 		})
 	}
 
@@ -1022,6 +946,10 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 		ByMeaningOnly: res.Rescued,
 		AiOverview:    res.Meaning && off == 0 && sortSlug == "" && unfiltered(filter) && r.overviewOffered(ctx),
 	}, nil
+}
+
+func (r *queryResolver) BrowseFacetValues(ctx context.Context, slug string, query *string, filter *model1.BrowseProductsFilter, search *string, limit *int32, offset *int32) (*model1.BrowseFacetValues, error) {
+	return r.browseFacetValues(ctx, slug, query, filter, search, limit, offset)
 }
 
 // The returned order is the dropdown order and the first entry is the default - falls back to hardcoded defaults when the search service isn't wired, like the other search resolvers

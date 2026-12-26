@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -99,6 +100,34 @@ func TestFacetCountsKeepsTheBiggestBuckets(t *testing.T) {
 			t.Errorf("bucket %d = %s with %d products, want %d - truncated by position rather than popularity",
 				n, row.Slug, row.ProductCount, want[n])
 		}
+	}
+
+	// The page after it carries on in the same order - what a filter's "more values" asks for, so a gap or a repeat here is a value the shopper never sees or sees twice
+	page := func(search string, offset int32) []int64 {
+		t.Helper()
+		got, err := db.New(txn).BrowseFacetCountsFallback(ctx, db.BrowseFacetCountsFallbackParams{
+			TargetAttributeID: attrID, ChannelID: channelID, Kinds: []string{}, OtherValueIds: []uuid.UUID{},
+			MaxValues: maxValues, ValueSearch: search, ValueOffset: offset,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := make([]int64, len(got))
+		for n, row := range got {
+			counts[n] = row.ProductCount
+		}
+		return counts
+	}
+	if got := page("", maxValues); !slices.Equal(got, []int64{8, 7, 6, 5}) {
+		t.Errorf("second page = %v, want [8 7 6 5]", got)
+	}
+	// A typed search narrows the VALUES by name, whatever the case, and leaves their counts alone: V1, V10, V11 and V12 contain "v1"
+	if got := page("v1", 0); !slices.Equal(got, []int64{12, 11, 10, 1}) {
+		t.Errorf(`values matching "v1" = %v, want [12 11 10 1]`, got)
+	}
+	// LIKE wildcards in what the shopper typed are literal - "%" must not match every value
+	if got := page("%", 0); len(got) != 0 {
+		t.Errorf(`values matching "%%" = %v, want none`, got)
 	}
 }
 

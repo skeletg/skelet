@@ -261,6 +261,7 @@ type ComplexityRoot struct {
 		DefaultCollapsed func(childComplexity int) int
 		Description      func(childComplexity int) int
 		H1Position       func(childComplexity int) int
+		HasMore          func(childComplexity int) int
 		Name             func(childComplexity int) int
 		Slug             func(childComplexity int) int
 		SortOrder        func(childComplexity int) int
@@ -272,6 +273,11 @@ type ComplexityRoot struct {
 		IsIndexable func(childComplexity int) int
 		Slug        func(childComplexity int) int
 		Value       func(childComplexity int) int
+	}
+
+	BrowseFacetValues struct {
+		Buckets func(childComplexity int) int
+		HasMore func(childComplexity int) int
 	}
 
 	BrowseProductsResult struct {
@@ -1410,6 +1416,7 @@ type ComplexityRoot struct {
 		BlogPosts             func(childComplexity int, filter *model.BlogPostFilter, limit *int32, offset *int32) int
 		BlogTag               func(childComplexity int, slug *string, id *string) int
 		BlogTags              func(childComplexity int) int
+		BrowseFacetValues     func(childComplexity int, slug string, query *string, filter *model1.BrowseProductsFilter, search *string, limit *int32, offset *int32) int
 		BrowseProducts        func(childComplexity int, query *string, filter *model1.BrowseProductsFilter, sort *string, limit *int32, offset *int32) int
 		Cart                  func(childComplexity int, id string) int
 		CartEstimate          func(childComplexity int, cartID string, countryCode string, regionCode *string) int
@@ -1899,6 +1906,7 @@ type QueryResolver interface {
 	Category(ctx context.Context, id string) (*model.Category, error)
 	SearchProducts(ctx context.Context, query string, limit *int32, offset *int32) (*model1.ProductSearchResult, error)
 	BrowseProducts(ctx context.Context, query *string, filter *model1.BrowseProductsFilter, sort *string, limit *int32, offset *int32) (*model1.BrowseProductsResult, error)
+	BrowseFacetValues(ctx context.Context, slug string, query *string, filter *model1.BrowseProductsFilter, search *string, limit *int32, offset *int32) (*model1.BrowseFacetValues, error)
 	ProductSortOptions(ctx context.Context) ([]*model1.ProductSortOption, error)
 	CurrentChannel(ctx context.Context) (*model.Channel, error)
 	CmsPage(ctx context.Context, slug *string, id *string, urlPath *string) (*model.CMSPage, error)
@@ -2837,6 +2845,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BrowseFacet.H1Position(childComplexity), true
+	case "BrowseFacet.hasMore":
+		if e.ComplexityRoot.BrowseFacet.HasMore == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BrowseFacet.HasMore(childComplexity), true
 	case "BrowseFacet.name":
 		if e.ComplexityRoot.BrowseFacet.Name == nil {
 			break
@@ -2886,6 +2900,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BrowseFacetBucket.Value(childComplexity), true
+
+	case "BrowseFacetValues.buckets":
+		if e.ComplexityRoot.BrowseFacetValues.Buckets == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BrowseFacetValues.Buckets(childComplexity), true
+	case "BrowseFacetValues.hasMore":
+		if e.ComplexityRoot.BrowseFacetValues.HasMore == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BrowseFacetValues.HasMore(childComplexity), true
 
 	case "BrowseProductsResult.aiOverview":
 		if e.ComplexityRoot.BrowseProductsResult.AiOverview == nil {
@@ -8409,6 +8436,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.BlogTags(childComplexity), true
+	case "Query.browseFacetValues":
+		if e.ComplexityRoot.Query.BrowseFacetValues == nil {
+			break
+		}
+
+		args, err := ec.field_Query_browseFacetValues_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.BrowseFacetValues(childComplexity, args["slug"].(string), args["query"].(*string), args["filter"].(*model1.BrowseProductsFilter), args["search"].(*string), args["limit"].(*int32), args["offset"].(*int32)), true
 	case "Query.browseProducts":
 		if e.ComplexityRoot.Query.BrowseProducts == nil {
 			break
@@ -11184,6 +11222,16 @@ extend type Query {
     offset: Int
   ): BrowseProductsResult!
 
+  # The values of ONE facet, under the same ` + "`" + `query` + "`" + ` and ` + "`" + `filter` + "`" + ` a browseProducts call took. browseProducts caps each facet at search/browse/facet_max_values and marks a cut one with ` + "`" + `hasMore` + "`" + `; this pages through the rest (` + "`" + `limit` + "`" + ` defaults to 50 and is capped at 200, ordered by count like the facet itself) and, with ` + "`" + `search` + "`" + `, returns only the values whose name contains it - what a filter's own search box asks as the shopper types. Counts mean what they mean on the facet: the products that would match with that value added. An unknown, private, non-filterable or page-hidden ` + "`" + `slug` + "`" + ` answers with no values rather than an error.
+  browseFacetValues(
+    slug: String!
+    query: String
+    filter: BrowseProductsFilter
+    search: String
+    limit: Int
+    offset: Int
+  ): BrowseFacetValues!
+
   # Sort options exposed to the storefront for browse pages. Operator curates the list (label, OS field, direction) in the dashboard; the storefront renders a dropdown driven directly by this query. Order matters - first entry is the default when no ` + "`" + `sort` + "`" + ` is passed to ` + "`" + `browseProducts` + "`" + `.
   productSortOptions: [ProductSortOption!]!
 }
@@ -11236,6 +11284,15 @@ type BrowseFacet {
   # Where to place this attribute's value in the page H1 when an indexable filter is active. BEFORE → value comes before the entity name ("Olive / Apparel"). AFTER → ("Apparel / Olive"). Storefront default when this field is missing or unknown is BEFORE.
   h1Position: BrowseFacetH1Position!
   buckets:    [BrowseFacetBucket!]!
+  # True when this facet has more values than ` + "`" + `buckets` + "`" + ` carries - the per-facet cap cut the list. Fetch the rest, or search them, with browseFacetValues.
+  hasMore:    Boolean!
+}
+
+# One page of a single facet's values.
+type BrowseFacetValues {
+  buckets: [BrowseFacetBucket!]!
+  # True when another page follows this one at offset + buckets.length.
+  hasMore: Boolean!
 }
 
 enum BrowseFacetH1Position {
@@ -13144,6 +13201,8 @@ func (ec *executionContext) childFields_BrowseFacet(ctx context.Context, field g
 		return ec.fieldContext_BrowseFacet_h1Position(ctx, field)
 	case "buckets":
 		return ec.fieldContext_BrowseFacet_buckets(ctx, field)
+	case "hasMore":
+		return ec.fieldContext_BrowseFacet_hasMore(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type BrowseFacet", field.Name)
 }
@@ -13162,6 +13221,16 @@ func (ec *executionContext) childFields_BrowseFacetBucket(ctx context.Context, f
 		return ec.fieldContext_BrowseFacetBucket_count(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type BrowseFacetBucket", field.Name)
+}
+
+func (ec *executionContext) childFields_BrowseFacetValues(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "buckets":
+		return ec.fieldContext_BrowseFacetValues_buckets(ctx, field)
+	case "hasMore":
+		return ec.fieldContext_BrowseFacetValues_hasMore(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BrowseFacetValues", field.Name)
 }
 
 func (ec *executionContext) childFields_BrowseProductsResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -17463,6 +17532,60 @@ func (ec *executionContext) field_Query_blogTag_args(ctx context.Context, rawArg
 		return nil, err
 	}
 	args["id"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_browseFacetValues_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "slug",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["slug"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "filter",
+		func(ctx context.Context, v any) (*model1.BrowseProductsFilter, error) {
+			return ec.unmarshalOBrowseProductsFilter2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐBrowseProductsFilter(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["filter"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "search",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["search"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg5
 	return args, nil
 }
 
@@ -21794,6 +21917,29 @@ func (ec *executionContext) fieldContext_BrowseFacet_buckets(_ context.Context, 
 	return fc, nil
 }
 
+func (ec *executionContext) _BrowseFacet_hasMore(ctx context.Context, field graphql.CollectedField, obj *model1.BrowseFacet) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BrowseFacet_hasMore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasMore, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BrowseFacet_hasMore(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BrowseFacet", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _BrowseFacetBucket_value(ctx context.Context, field graphql.CollectedField, obj *model1.BrowseFacetBucket) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -21907,6 +22053,61 @@ func (ec *executionContext) _BrowseFacetBucket_count(ctx context.Context, field 
 }
 func (ec *executionContext) fieldContext_BrowseFacetBucket_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("BrowseFacetBucket", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _BrowseFacetValues_buckets(ctx context.Context, field graphql.CollectedField, obj *model1.BrowseFacetValues) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BrowseFacetValues_buckets(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Buckets, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model1.BrowseFacetBucket) graphql.Marshaler {
+			return ec.marshalNBrowseFacetBucket2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐBrowseFacetBucketᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BrowseFacetValues_buckets(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BrowseFacetValues",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BrowseFacetBucket(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _BrowseFacetValues_hasMore(ctx context.Context, field graphql.CollectedField, obj *model1.BrowseFacetValues) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BrowseFacetValues_hasMore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasMore, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BrowseFacetValues_hasMore(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BrowseFacetValues", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _BrowseProductsResult_items(ctx context.Context, field graphql.CollectedField, obj *model1.BrowseProductsResult) (ret graphql.Marshaler) {
@@ -44786,6 +44987,50 @@ func (ec *executionContext) fieldContext_Query_browseProducts(ctx context.Contex
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_browseFacetValues(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_browseFacetValues(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().BrowseFacetValues(ctx, fc.Args["slug"].(string), fc.Args["query"].(*string), fc.Args["filter"].(*model1.BrowseProductsFilter), fc.Args["search"].(*string), fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.BrowseFacetValues) graphql.Marshaler {
+			return ec.marshalNBrowseFacetValues2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐBrowseFacetValues(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_browseFacetValues(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BrowseFacetValues(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_browseFacetValues_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_productSortOptions(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -53566,6 +53811,11 @@ func (ec *executionContext) _BrowseFacet(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "hasMore":
+			out.Values[i] = ec._BrowseFacet_hasMore(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -53621,6 +53871,49 @@ func (ec *executionContext) _BrowseFacetBucket(ctx context.Context, sel ast.Sele
 			}
 		case "count":
 			out.Values[i] = ec._BrowseFacetBucket_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var browseFacetValuesImplementors = []string{"BrowseFacetValues"}
+
+func (ec *executionContext) _BrowseFacetValues(ctx context.Context, sel ast.SelectionSet, obj *model1.BrowseFacetValues) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, browseFacetValuesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BrowseFacetValues")
+		case "buckets":
+			out.Values[i] = ec._BrowseFacetValues_buckets(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "hasMore":
+			out.Values[i] = ec._BrowseFacetValues_hasMore(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -63846,6 +64139,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "browseFacetValues":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_browseFacetValues(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "productSortOptions":
 			field := field
 
@@ -67817,6 +68132,20 @@ func (ec *executionContext) unmarshalNBrowseFacetH1Position2githubᚗcomᚋskele
 
 func (ec *executionContext) marshalNBrowseFacetH1Position2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐBrowseFacetH1Position(ctx context.Context, sel ast.SelectionSet, v model1.BrowseFacetH1Position) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNBrowseFacetValues2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐBrowseFacetValues(ctx context.Context, sel ast.SelectionSet, v model1.BrowseFacetValues) graphql.Marshaler {
+	return ec._BrowseFacetValues(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNBrowseFacetValues2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐBrowseFacetValues(ctx context.Context, sel ast.SelectionSet, v *model1.BrowseFacetValues) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BrowseFacetValues(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNBrowseProductsResult2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐBrowseProductsResult(ctx context.Context, sel ast.SelectionSet, v model1.BrowseProductsResult) graphql.Marshaler {

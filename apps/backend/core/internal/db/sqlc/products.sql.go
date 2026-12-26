@@ -21,36 +21,36 @@ WITH base AS (
     SELECT p.id
     FROM catalog_products p
     JOIN catalog_product_channel_listings l
-      ON l.product_id = p.id AND l.channel_id = $4
+      ON l.product_id = p.id AND l.channel_id = $7
     WHERE l.is_published = TRUE
-      AND (cardinality($5::text[]) = 0
-           OR p.kind::text = ANY($5::text[]))
-      AND (COALESCE(cardinality($6::uuid[]), 0) = 0
-           OR p.id = ANY($6::uuid[]))
+      AND (cardinality($8::text[]) = 0
+           OR p.kind::text = ANY($8::text[]))
+      AND (COALESCE(cardinality($9::uuid[]), 0) = 0
+           OR p.id = ANY($9::uuid[]))
       -- Character-for-character the predicate BrowseProductsFallback applies - a
       -- facet counted over a wider set than the grid shows is a count that lies
-      AND ($7::text = '' OR p.id IN (
+      AND ($10::text = '' OR p.id IN (
             SELECT mc.product_id
               FROM catalog_product_content mc
-             WHERE $7::text <> ''
-               AND mc.locale = $8::text
-               AND (mc.search_tsv @@ websearch_to_tsquery('simple', $7::text)
-                    OR mc.name ILIKE '%' || escape_like($7::text) || '%')
+             WHERE $10::text <> ''
+               AND mc.locale = $11::text
+               AND (mc.search_tsv @@ websearch_to_tsquery('simple', $10::text)
+                    OR mc.name ILIKE '%' || escape_like($10::text) || '%')
             UNION
             SELECT mp.id
               FROM catalog_products mp
-             WHERE $7::text <> ''
-               AND mp.sku ILIKE '%' || escape_like($7::text) || '%'))
-      AND (NOT $9::boolean OR EXISTS (
+             WHERE $10::text <> ''
+               AND mp.sku ILIKE '%' || escape_like($10::text) || '%'))
+      AND (NOT $12::boolean OR EXISTS (
             SELECT 1 FROM catalog_product_categories pc
-            WHERE pc.product_id = p.id AND pc.category_id = ANY($10::uuid[])))
-      AND (NOT $11::boolean OR EXISTS (
+            WHERE pc.product_id = p.id AND pc.category_id = ANY($13::uuid[])))
+      AND (NOT $14::boolean OR EXISTS (
             SELECT 1 FROM catalog_collection_products cp
-            WHERE cp.product_id = p.id AND cp.collection_id = $12))
+            WHERE cp.product_id = p.id AND cp.collection_id = $15))
 ), constrained AS (
     SELECT av.product_id
     FROM catalog_product_attribute_values av
-    WHERE av.attribute_value_id = ANY($13::uuid[])
+    WHERE av.attribute_value_id = ANY($16::uuid[])
     GROUP BY av.product_id
     HAVING count(DISTINCT av.attribute_id) = $2::int
 )
@@ -61,14 +61,23 @@ JOIN catalog_attribute_values v ON v.id = av.attribute_value_id
 WHERE av.attribute_id = $1
   AND ($2::int = 0
        OR av.product_id IN (SELECT product_id FROM constrained))
+  -- Exactly these values when given - how a selected value the cap cut is counted back into its panel
+  AND (COALESCE(cardinality($3::uuid[]), 0) = 0
+       OR v.id = ANY($3::uuid[]))
+  -- What a shopper typed into the filter's own search box - narrows the values, never the products they are counted over
+  AND ($4::text = ''
+       OR v.name ILIKE '%' || escape_like($4::text) || '%')
 GROUP BY v.id, v.slug, v.name, v.is_indexable, v.sort_order
 ORDER BY product_count DESC, v.sort_order, v.name
-LIMIT $3
+LIMIT $6 OFFSET $5
 `
 
 type BrowseFacetCountsFallbackParams struct {
 	TargetAttributeID uuid.UUID   `json:"target_attribute_id"`
 	OtherAttrCount    int32       `json:"other_attr_count"`
+	OnlyValueIds      []uuid.UUID `json:"only_value_ids"`
+	ValueSearch       string      `json:"value_search"`
+	ValueOffset       int32       `json:"value_offset"`
 	MaxValues         int32       `json:"max_values"`
 	ChannelID         uuid.UUID   `json:"channel_id"`
 	Kinds             []string    `json:"kinds"`
@@ -97,6 +106,9 @@ func (q *Queries) BrowseFacetCountsFallback(ctx context.Context, arg BrowseFacet
 	rows, err := q.db.QueryContext(ctx, browseFacetCountsFallback,
 		arg.TargetAttributeID,
 		arg.OtherAttrCount,
+		pq.Array(arg.OnlyValueIds),
+		arg.ValueSearch,
+		arg.ValueOffset,
 		arg.MaxValues,
 		arg.ChannelID,
 		pq.Array(arg.Kinds),

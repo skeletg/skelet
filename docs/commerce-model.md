@@ -314,6 +314,17 @@ at once, and a remote search engine receives it as `categoryIds`, which
 supersedes `categoryId`. `Category.products` stays the category's own
 products, and the category CSV carries the flag as `is_anchor`.
 
+**Filter values**: a listing's `facets` carry at most **Max filter values per
+facet** (`search/browse/facet_max_values`, 50) values each, the most-carried
+first, so a brand filter over a large catalog can't swell every page. A facet
+the cap cut has `hasMore` set, and the values a shopper has selected are
+always in it, cap or not. The rest come from
+`browseFacetValues(slug, query, filter, search, limit, offset)`, called with
+the listing's own `query` and `filter` so the counts match the grid: it pages
+through the values 50 at a time (200 at most) and, with `search`, returns only
+those whose name contains it. The Postgres tier answers for dropdown,
+multiselect and swatch attributes only, as it does for the facets themselves.
+
 **Events** (`internal/events/`): `Publish` (async, background goroutine,
 errors logged, panics recovered) · `PublishSync` (blocking, first error
 aborts chain). `-ing` events = pre-commit sync (can abort/enrich).

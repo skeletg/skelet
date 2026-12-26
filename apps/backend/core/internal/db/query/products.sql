@@ -513,10 +513,16 @@ JOIN catalog_attribute_values v ON v.id = av.attribute_value_id
 WHERE av.attribute_id = sqlc.arg(target_attribute_id)
   AND (sqlc.arg(other_attr_count)::int = 0
        OR av.product_id IN (SELECT product_id FROM constrained))
+  -- Exactly these values when given - how a selected value the cap cut is counted back into its panel
+  AND (COALESCE(cardinality(sqlc.arg(only_value_ids)::uuid[]), 0) = 0
+       OR v.id = ANY(sqlc.arg(only_value_ids)::uuid[]))
+  -- What a shopper typed into the filter's own search box - narrows the values, never the products they are counted over
+  AND (sqlc.arg(value_search)::text = ''
+       OR v.name ILIKE '%' || escape_like(sqlc.arg(value_search)::text) || '%')
 GROUP BY v.id, v.slug, v.name, v.is_indexable, v.sort_order
 -- Count first, THEN sort_order as the tie-break - ordering by sort_order alone made max_values truncate by position instead of popularity: on a 141-value attribute that kept a 193-product bucket and dropped a 901-product one, while the index - a terms agg, so count-ordered - kept the big one - same ordering as the index now, which is also what a shopper wants at the top of a filter panel
 ORDER BY product_count DESC, v.sort_order, v.name
-LIMIT sqlc.arg(max_values);
+LIMIT sqlc.arg(max_values) OFFSET sqlc.arg(value_offset);
 
 -- name: ListProductsPagedAdmin :many
 -- Server-side page for the admin product list - the unpaginated `products` query hydrates the full graph for every row: measured at 101k products that was a 152MB response taking 20s, and the tab then froze normalising it into the Apollo cache

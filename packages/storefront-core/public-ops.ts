@@ -38,6 +38,7 @@ export const PUBLIC_OPS: ReadonlySet<string> = new Set([
   "BlogPostsForSitemap",
   "CmsPagesForSitemap",
   "BrowseProductsSlim",
+  "BrowseFacetValues",
   "CompareProducts",
   "StoreProduct",
   "FreeShippingThreshold",

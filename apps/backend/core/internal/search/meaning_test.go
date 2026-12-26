@@ -101,6 +101,9 @@ func (f *fakeEngine) BrowseProducts(_ context.Context, _ uuid.UUID, _, query str
 func (f *fakeEngine) SearchProducts(context.Context, string, uuid.UUID, string, int, int, map[uuid.UUID]float64) ([]ProductHit, int64, error) {
 	return nil, 0, nil
 }
+func (f *fakeEngine) FacetValues(context.Context, FacetValuesRequest) (FacetValuesResult, error) {
+	return FacetValuesResult{}, nil
+}
 func (f *fakeEngine) ListSortOptions(context.Context) []SortOption { return defaultSortOptions }
 func (f *fakeEngine) Name() string                                 { return "fake" }
 

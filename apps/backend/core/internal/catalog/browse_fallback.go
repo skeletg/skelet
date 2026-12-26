@@ -18,8 +18,11 @@ const (
 	searchFallbackDefaultLimit = 20
 	searchFallbackMaxLimit     = 100
 	facetCountDefaultValues    = 50
-	facetCountMaxValues        = 200
+	facetCountMaxValues        = FacetCountMaxValues + 1
 )
+
+// The most values one facet read returns on this tier. The query accepts one more, which is how a caller learns the list went on
+const FacetCountMaxValues = 200
 
 type BrowseFallbackFilter struct { // the subset of the index's browse contract Postgres can answer - relevance scoring is deliberately absent, this keeps the store shoppable when OpenSearch is down rather than replacing it
 	ChannelID     uuid.UUID
@@ -145,12 +148,22 @@ type FacetCountFilter struct {
 	ProductIDs    []uuid.UUID
 	OtherSelected map[uuid.UUID][]uuid.UUID // attribute id -> selected value ids, EXCLUDING the counted attribute - the CALLER does that exclusion, so the semantics are explicit at the call site and unit-testable
 	MaxValues     int32
+	// Narrows the values to those whose name contains it - the products they are counted over stay the same
+	ValueSearch string
+	Offset      int32
+	// Counts exactly these values of the attribute and no others
+	OnlyValueIDs []uuid.UUID
 }
 
 // One query per facet - at the scale this tier targets that is cheaper than it sounds (a full GROUP BY over the EAV join measures well under a millisecond), and it keeps the multi-select exclusion expressible without building SQL per request
 func (s *productService) FacetCounts(ctx context.Context, targetAttributeID uuid.UUID, f FacetCountFilter) ([]FacetBucketCount, error) {
-	if f.MaxValues <= 0 || f.MaxValues > facetCountMaxValues {
+	if f.MaxValues <= 0 {
 		f.MaxValues = facetCountDefaultValues
+	} else if f.MaxValues > facetCountMaxValues {
+		f.MaxValues = facetCountMaxValues
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
 	}
 	var otherValues []uuid.UUID
 	otherAttrs := 0
@@ -169,6 +182,9 @@ func (s *productService) FacetCounts(ctx context.Context, targetAttributeID uuid
 		OtherValueIds:     otherValues,
 		OtherAttrCount:    int32(otherAttrs),
 		MaxValues:         f.MaxValues,
+		ValueSearch:       strings.TrimSpace(f.ValueSearch),
+		ValueOffset:       f.Offset,
+		OnlyValueIds:      f.OnlyValueIDs,
 		ChannelID:         f.ChannelID,
 		Kinds:             f.Kinds,
 		Search:            strings.TrimSpace(f.Query),
@@ -180,6 +196,9 @@ func (s *productService) FacetCounts(ctx context.Context, targetAttributeID uuid
 	}
 	if params.ProductIds == nil {
 		params.ProductIds = []uuid.UUID{}
+	}
+	if params.OnlyValueIds == nil {
+		params.OnlyValueIds = []uuid.UUID{}
 	}
 	params.FilterCategory, params.CategoryIds = len(f.CategoryIDs) > 0, f.CategoryIDs
 	if f.CollectionID != nil {
