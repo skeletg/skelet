@@ -32,11 +32,12 @@ func TestCountPagesMatchesTheListForEveryFilter(t *testing.T) {
 	locale := "pc" + sfx[:6]
 	exec(`INSERT INTO locales (code, name) VALUES ($1, $1)`, locale)
 	channel := one(`INSERT INTO channels (slug, name, currency_code) VALUES ($1, $1, 'USD') RETURNING id`, "pc-"+sfx)
+	otherChannel := one(`INSERT INTO channels (slug, name, currency_code) VALUES ($1, $1, 'USD') RETURNING id`, "pc-other-"+sfx)
 	pageType := one(`INSERT INTO cms_page_types (slug) VALUES ($1) RETURNING id`, "pc-"+sfx)
 	t.Cleanup(func() {
 		_, _ = conn.Exec(`DELETE FROM cms_pages WHERE page_type_id = $1`, pageType)
 		_, _ = conn.Exec(`DELETE FROM cms_page_types WHERE id = $1`, pageType)
-		_, _ = conn.Exec(`DELETE FROM channels WHERE id = $1`, channel)
+		_, _ = conn.Exec(`DELETE FROM channels WHERE id = ANY($1)`, []uuid.UUID{channel, otherChannel})
 		_, _ = conn.Exec(`DELETE FROM locales WHERE code = $1`, locale)
 	})
 	page := func(name string, published bool, workflow string, parent *uuid.UUID) uuid.UUID {
@@ -47,7 +48,10 @@ func TestCountPagesMatchesTheListForEveryFilter(t *testing.T) {
 	live := page("live", true, "published", nil)
 	page("review", false, "in_review", nil)
 	child := page("child", true, "published", &live)
+	// a draft that belongs to another channel only, which this channel's list must leave out
+	elsewhere := page("elsewhere", false, "draft", nil)
 	exec(`INSERT INTO cms_page_channel_listings (page_id, channel_id, is_published) VALUES ($1, $3, TRUE), ($2, $3, FALSE)`, live, child, channel)
+	exec(`INSERT INTO cms_page_channel_listings (page_id, channel_id, is_published) VALUES ($1, $2, FALSE)`, elsewhere, otherChannel)
 	for id, text := range map[uuid.UUID]string{live: "alpha zebra", child: "beta zebra"} {
 		exec(`INSERT INTO cms_page_content (page_id, locale, title, search_vector) VALUES ($1, $2, $3, to_tsvector('simple', $3))`, id, locale, text)
 	}
@@ -63,12 +67,16 @@ func TestCountPagesMatchesTheListForEveryFilter(t *testing.T) {
 		filter PageListFilter
 		want   int64
 	}{
-		{"every state", own(PageListFilter{}), 3},
+		{"every state", own(PageListFilter{}), 4},
 		{"published", own(PageListFilter{OnlyPublished: true}), 2},
 		{"one workflow state", own(PageListFilter{WorkflowState: &inReview}), 1},
 		{"under a parent", own(PageListFilter{ParentID: &live}), 1},
-		{"on a store", PageListFilter{ChannelID: &channel}, 1},
-		{"on a store, by type", own(PageListFilter{ChannelID: &channel}), 1},
+		{"published on a store", PageListFilter{ChannelID: &channel, OnlyPublished: true}, 1},
+		{"published on a store, by type", own(PageListFilter{ChannelID: &channel, OnlyPublished: true}), 1},
+		// the admin's list under a channel: the page live there, the one listed there unpublished, and the draft no channel has yet
+		{"on a store, drafts too", own(PageListFilter{ChannelID: &channel}), 3},
+		{"on a store, one workflow state", own(PageListFilter{ChannelID: &channel, WorkflowState: &inReview}), 1},
+		{"on a store, under a parent", own(PageListFilter{ChannelID: &channel, ParentID: &live}), 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

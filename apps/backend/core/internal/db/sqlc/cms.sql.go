@@ -365,6 +365,34 @@ func (q *Queries) CountCMSPagesByType(ctx context.Context, pageTypeID uuid.UUID)
 	return count, err
 }
 
+const countCMSPagesInChannelScope = `-- name: CountCMSPagesInChannelScope :one
+SELECT COUNT(*) FROM cms_pages cp
+WHERE (EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id AND l.channel_id = $1::uuid)
+       OR NOT EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id))
+  AND ($2::uuid IS NULL OR cp.page_type_id = $2::uuid)
+  AND ($3::uuid IS NULL OR cp.parent_id = $3::uuid)
+  AND ($4::text IS NULL OR cp.workflow_state = $4::text)
+`
+
+type CountCMSPagesInChannelScopeParams struct {
+	ChannelID     uuid.UUID      `json:"channel_id"`
+	PageTypeID    uuid.NullUUID  `json:"page_type_id"`
+	ParentID      uuid.NullUUID  `json:"parent_id"`
+	WorkflowState sql.NullString `json:"workflow_state"`
+}
+
+func (q *Queries) CountCMSPagesInChannelScope(ctx context.Context, arg CountCMSPagesInChannelScopeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCMSPagesInChannelScope,
+		arg.ChannelID,
+		arg.PageTypeID,
+		arg.ParentID,
+		arg.WorkflowState,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countCMSPagesSearch = `-- name: CountCMSPagesSearch :one
 SELECT COUNT(*) FROM cms_pages cp
 JOIN cms_page_content c ON c.page_id = cp.id AND c.locale = $1::text
@@ -2610,6 +2638,83 @@ SELECT id, page_type_id, parent_id, slug, url_path, position, is_published, seo_
 
 func (q *Queries) ListCMSPagesByType(ctx context.Context, pageTypeID uuid.UUID) ([]CmsPage, error) {
 	rows, err := q.db.QueryContext(ctx, listCMSPagesByType, pageTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CmsPage{}
+	for rows.Next() {
+		var i CmsPage
+		if err := rows.Scan(
+			&i.ID,
+			&i.PageTypeID,
+			&i.ParentID,
+			&i.Slug,
+			&i.UrlPath,
+			&i.Position,
+			&i.IsPublished,
+			&i.SeoNoindex,
+			&i.PublishedAt,
+			&i.Data,
+			&i.Metadata,
+			&i.PrivateMetadata,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ScheduledAt,
+			&i.BasePath,
+			&i.ExperimentKey,
+			pq.Array(&i.Tags),
+			&i.WorkflowState,
+			&i.AssignedTo,
+			&i.SubmittedBy,
+			&i.SubmittedAt,
+			&i.ApprovedBy,
+			&i.ApprovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCMSPagesInChannelScope = `-- name: ListCMSPagesInChannelScope :many
+SELECT cp.id, cp.page_type_id, cp.parent_id, cp.slug, cp.url_path, cp.position, cp.is_published, cp.seo_noindex, cp.published_at, cp.data, cp.metadata, cp.private_metadata, cp.created_at, cp.updated_at, cp.scheduled_at, cp.base_path, cp.experiment_key, cp.tags, cp.workflow_state, cp.assigned_to, cp.submitted_by, cp.submitted_at, cp.approved_by, cp.approved_at FROM cms_pages cp
+WHERE (EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id AND l.channel_id = $3::uuid)
+       OR NOT EXISTS (SELECT 1 FROM cms_page_channel_listings l WHERE l.page_id = cp.id))
+  AND ($4::uuid IS NULL OR cp.page_type_id = $4::uuid)
+  AND ($5::uuid IS NULL OR cp.parent_id = $5::uuid)
+  AND ($6::text IS NULL OR cp.workflow_state = $6::text)
+ORDER BY cp.position, cp.created_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListCMSPagesInChannelScopeParams struct {
+	Limit         int32          `json:"limit"`
+	Offset        int32          `json:"offset"`
+	ChannelID     uuid.UUID      `json:"channel_id"`
+	PageTypeID    uuid.NullUUID  `json:"page_type_id"`
+	ParentID      uuid.NullUUID  `json:"parent_id"`
+	WorkflowState sql.NullString `json:"workflow_state"`
+}
+
+// Admin query, drafts included: pages with a listing on the given channel in any state, and pages listed on no
+// channel at all - a page nobody has assigned yet belongs to every channel's list, or it could not be found from one
+func (q *Queries) ListCMSPagesInChannelScope(ctx context.Context, arg ListCMSPagesInChannelScopeParams) ([]CmsPage, error) {
+	rows, err := q.db.QueryContext(ctx, listCMSPagesInChannelScope,
+		arg.Limit,
+		arg.Offset,
+		arg.ChannelID,
+		arg.PageTypeID,
+		arg.ParentID,
+		arg.WorkflowState,
+	)
 	if err != nil {
 		return nil, err
 	}
