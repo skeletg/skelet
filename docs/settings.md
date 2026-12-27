@@ -25,13 +25,17 @@ the API takes, and what stays stable if a label is reworded.
 
 ## Scope, and how a value resolves
 
-A setting resolves over three levels, most specific winning:
+A setting resolves over two levels, the more specific winning:
 
 ```
-default  (no channel, no locale)   ← the base value
-  └─ channel                       ← overrides the base for one channel
-       └─ channel + locale         ← overrides it for one language on that channel
+default  (no channel)   ← the base value
+  └─ channel            ← overrides the base for one channel
 ```
+
+There is no locale level. A setting reads the same in every language a channel sells in, and
+a write that names a locale is refused. Shopper-facing wording that differs by language is
+translated on the thing it names - see [channels.md](channels.md#checkout-wording-per-locale)
+for the checkout's.
 
 Nothing set at a level means it falls through to the level above, and past the base level it
 falls back to the **default** shipped in code - which is the *Default* column in the
@@ -42,7 +46,7 @@ Not every setting is overridable. The **Scope** column says which:
 - `global` - settable only at the base level. Things that must be true install-wide. If the
   admin won't let you change a setting while a channel is selected, this is why: switch the
   header to Global scope, and understand you are changing it everywhere.
-- `channel` - overridable per channel, and per locale within a channel.
+- `channel` - overridable per channel.
 
 A setting that doesn't declare its own scoping inherits from its group, then its section,
 then defaults to `global`. The reference resolves that inheritance for you, so the column is
