@@ -35,8 +35,9 @@ func toOrderModel(o order.Order) *model.Order {
 	for i, l := range o.Lines {
 		lines[i] = toOrderLineModel(l)
 	}
-	events := make([]*model.OrderEvent, len(o.Events))
-	for i, e := range o.Events {
+	shown := order.ShopperEvents(o.Events) // the timeline is the operators' log - the buyer reads the entries that are theirs, in words written for them
+	events := make([]*model.OrderEvent, len(shown))
+	for i, e := range shown {
 		events[i] = toOrderEventModel(e)
 	}
 	m := &model.Order{

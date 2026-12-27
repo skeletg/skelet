@@ -12020,6 +12020,8 @@ type OrderAddress {
   phone:       String
 }
 
+# One entry of the order's timeline that is the buyer's to read. The full timeline is the operators' log and stays in the dashboard: a hold and its reason, a risk score, a payment gateway's errors and workflow stages never appear here.
+# type is one of order_placed, order_cancelled, fulfillment_created, return_requested, return_approved, return_rejected, return_received, return_refunded, credit_memo_issued, or order_<status> for a status change (order_confirmed, order_fulfilled, ...). Translate it by type; message is the same thing as a plain English sentence, for a client with no wording of its own.
 type OrderEvent {
   id:        ID!
   type:      String!

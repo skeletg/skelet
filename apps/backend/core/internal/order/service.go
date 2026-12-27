@@ -982,8 +982,8 @@ func (s *Service) UpdateStatusWithTracking(ctx context.Context, orderID uuid.UUI
 		return Order{}, errInvalidTransition(order.Status, newStatus)
 	}
 	return s.updateStatusWithEvent(
-		ctx, order, newStatus, "order_status_changed",
-		fmt.Sprintf("Status changed to %s", newStatus),
+		ctx, order, newStatus, eventStatusChanged,
+		statusChangedMessage(newStatus),
 		carrier, trackingNumber,
 	)
 }
