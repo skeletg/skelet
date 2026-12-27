@@ -65,6 +65,17 @@ WHERE  customer_id = $1
         OR checkout_fields <> '{}'::jsonb
         OR pickup_contact IS NOT NULL);
 
+-- name: DeleteCompanyReviewsOfAuthor :execrows
+-- The customer's company reviews, and the ones a guest wrote under the erased address on the customer's channel -
+-- the match the guest-order scrub uses, so the review an order proves goes when that order's address does. Deleted,
+-- not scrubbed: what is left of a review without its author is an opinion nobody stands behind, and the channel's
+-- rating is counted from the rows. author_email is stored trimmed and lower-cased, so it is compared as it is.
+-- Aspect ratings go with their review
+DELETE FROM company_reviews
+WHERE  customer_id = sqlc.arg(customer_id)::uuid
+   OR  (customer_id IS NULL AND channel_id = sqlc.arg(channel_id)::uuid
+        AND sqlc.arg(email)::text <> '' AND author_email = sqlc.arg(email)::text);
+
 -- name: DeleteCustomerBackInStockRequests :execrows
 -- Keyed by email as well as customer_id (guests subscribe too), and only on the customer's channel - the same
 -- address on another store belongs to a separate account

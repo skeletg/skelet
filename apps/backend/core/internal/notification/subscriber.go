@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
@@ -28,6 +29,7 @@ func (n *Notifier) Register(bus *events.Bus) {
 	}
 	bus.Subscribe(order.EventReturnRequested, n.onReturnRequested)
 	bus.Subscribe(review.EventSubmitted, n.onReviewSubmitted)
+	bus.Subscribe(companyreview.EventSubmitted, n.onCompanyReviewSubmitted)
 	bus.Subscribe(webform.EventFormSubmitted, n.onWebFormSubmitted)
 	bus.Subscribe(inventory.EventStockLow, n.onStockLow)
 	bus.Subscribe(inventory.EventStockOut, n.onStockOut)
@@ -96,6 +98,32 @@ func (n *Notifier) onReviewSubmitted(ctx context.Context, e events.Event) error 
 		EntityID:           ev.ReviewID.String(),
 		ActionURL:          "/reviews/" + ev.ReviewID.String(),
 		DedupeKey:          "review_pending:" + ev.ReviewID.String(),
+	})
+}
+
+// A company review waits for moderation when it is first written and again each time its author changes it - the
+// revision in the key makes each of those its own inbox item, while a redelivery of one event stays one item
+func (n *Notifier) onCompanyReviewSubmitted(ctx context.Context, e events.Event) error {
+	ev, ok := e.(*companyreview.Submitted)
+	if !ok || ev.Status != companyreview.StatusPending {
+		return nil
+	}
+	body := "A buyer's review of the company needs approval before it goes live."
+	if ev.Revision > 1 {
+		body = "A buyer changed their review of the company - it needs approval again before it goes live."
+	}
+	ch := ev.ChannelID
+	return n.svc.Create(ctx, Input{
+		Category:           CategoryReview,
+		Severity:           SeverityWarning,
+		Title:              "Company review awaiting moderation",
+		Body:               body,
+		RequiredPermission: PermReviews,
+		ChannelID:          &ch,
+		EntityType:         "company_review",
+		EntityID:           ev.ReviewID.String(),
+		ActionURL:          "/reviews/company/" + ev.ReviewID.String(),
+		DedupeKey:          fmt.Sprintf("company_review_pending:%s:%d", ev.ReviewID, ev.Revision),
 	})
 }
 

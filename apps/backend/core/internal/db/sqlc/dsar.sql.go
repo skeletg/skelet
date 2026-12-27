@@ -54,6 +54,41 @@ func (q *Queries) DSARCarts(ctx context.Context, customerID uuid.NullUUID) (json
 	return doc, err
 }
 
+const dSARCompanyReviews = `-- name: DSARCompanyReviews :one
+SELECT COALESCE(jsonb_agg(jsonb_build_object(
+         'id', r.id, 'subject', r.subject, 'orderNumber', o.number, 'rating', r.rating,
+         'aspectRatings', (SELECT COALESCE(jsonb_agg(jsonb_build_object('aspect', COALESCE(l.label, dl.label, ''), 'rating', ar.rating)
+                                                     ORDER BY a.sort_order, a.id), '[]'::jsonb)
+                           FROM   company_review_aspect_ratings ar
+                           JOIN   company_review_aspects a ON a.id = ar.aspect_id
+                           LEFT JOIN company_review_aspect_labels l  ON l.aspect_id = a.id AND l.locale = lower(r.locale)
+                           LEFT JOIN company_review_aspect_labels dl ON dl.aspect_id = a.id AND dl.locale = lower(c.default_locale)
+                           WHERE  ar.review_id = r.id),
+         'comment', r.comment, 'locale', r.locale, 'status', r.status, 'authorName', r.author_name,
+         'reply', r.reply, 'submittedAt', r.submitted_at) ORDER BY r.submitted_at, r.id), '[]')::jsonb AS doc
+FROM   company_reviews r
+JOIN   channels c ON c.id = r.channel_id
+LEFT JOIN orders o ON o.id = r.order_id
+WHERE  r.customer_id = $1::uuid
+   OR  (r.customer_id IS NULL AND r.channel_id = $2::uuid
+        AND $3::text <> '' AND r.author_email = $3::text)
+`
+
+type DSARCompanyReviewsParams struct {
+	CustomerID uuid.UUID `json:"customer_id"`
+	ChannelID  uuid.UUID `json:"channel_id"`
+	Email      string    `json:"email"`
+}
+
+// What the subject said about the company: as a customer, or as a guest under their address on their channel. An
+// aspect is named in the review's language when it has a label there, else in the channel's default
+func (q *Queries) DSARCompanyReviews(ctx context.Context, arg DSARCompanyReviewsParams) (json.RawMessage, error) {
+	row := q.db.QueryRowContext(ctx, dSARCompanyReviews, arg.CustomerID, arg.ChannelID, arg.Email)
+	var doc json.RawMessage
+	err := row.Scan(&doc)
+	return doc, err
+}
+
 const dSARDownloadGrants = `-- name: DSARDownloadGrants :one
 SELECT COALESCE(jsonb_agg(jsonb_build_object(
          'id', g.id, 'orderId', g.order_id, 'productId', g.product_id, 'title', g.title, 'email', g.email,

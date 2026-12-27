@@ -152,6 +152,84 @@ func section(t *testing.T, bundle customer.DataExport, key string) []map[string]
 	return rows
 }
 
+// Requirement 10.1: what the subject said about the company is in the bundle - as a customer, and as a guest under
+// their address once it is proven theirs - with the rating, each aspect by name, the comment, its language, where it
+// stands and the order it was about. Nobody else's is
+func TestTheBundleCarriesTheSubjectsCompanyReviews(t *testing.T) {
+	r := newRig(t)
+	conn, ch, c, ctx := r.conn, r.ch, r.c, context.Background()
+	one := func(q string, args ...any) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		if err := conn.QueryRow(q, args...).Scan(&id); err != nil {
+			t.Fatalf("seed: %v\n%s", err, q)
+		}
+		return id
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(q, args...); err != nil {
+			t.Fatalf("seed: %v\n%s", err, q)
+		}
+	}
+	var defaultLocale string
+	if err := conn.QueryRow(`SELECT lower(default_locale) FROM channels WHERE id = $1`, ch).Scan(&defaultLocale); err != nil {
+		t.Fatal(err)
+	}
+	const order = `INSERT INTO orders (channel_id, currency_code, customer_id, email, number) SELECT id, currency_code, $2, $3, $4 FROM channels WHERE id = $1 RETURNING id`
+	sfx := uuid.NewString()[:8]
+	own := one(order, ch, c.ID, c.Email, "DSAR-OWN-"+sfx)
+	asGuest := one(order, ch, nil, strings.ToUpper(c.Email), "DSAR-GUEST-"+sfx)
+	strangers := one(order, ch, nil, "x"+c.Email, "DSAR-OTHER-"+sfx)
+	t.Cleanup(func() {
+		_, _ = conn.Exec(`DELETE FROM orders WHERE id = ANY($1)`, []uuid.UUID{own, asGuest, strangers})
+	})
+
+	const review = `INSERT INTO company_reviews (channel_id, subject, customer_id, order_id, author_email, author_name, rating, comment, locale, status, reply, submitted_at)
+		VALUES ($1, 'order', $2, $3, $4, 'Ana K.', $5, $6, $7, $8, $9, now() + make_interval(secs => $10)) RETURNING id`
+	mine := one(review, ch, c.ID, own, nil, 4, "Arrived early", defaultLocale, "approved", "Thank you", 1)
+	guest := one(review, ch, nil, asGuest, strings.ToLower(c.Email), 2, "Box was crushed", defaultLocale, "pending", nil, 2)
+	one(review, ch, nil, strangers, "x"+strings.ToLower(c.Email), 1, "Not theirs", defaultLocale, "approved", nil, 3)
+	delivery := one(`INSERT INTO company_review_aspects (channel_id, sort_order) VALUES ($1, 1) RETURNING id`, ch)
+	service := one(`INSERT INTO company_review_aspects (channel_id, sort_order) VALUES ($1, 0) RETURNING id`, ch)
+	exec(`INSERT INTO company_review_aspect_labels (aspect_id, locale, label) VALUES ($1, $3, 'Delivery'), ($2, $3, 'Service')`, delivery, service, defaultLocale)
+	exec(`INSERT INTO company_review_aspect_ratings (review_id, aspect_id, rating) VALUES ($1, $2, 5), ($1, $3, 3)`, mine, delivery, service)
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM company_reviews WHERE channel_id = $1`, ch) })
+
+	// Unverified, the account exports what it wrote signed in and nothing a guest left under the address
+	self, err := r.b.BuildSelfServe(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := section(t, self, "companyReviews"); len(got) != 1 || got[0]["id"] != mine.String() {
+		t.Fatalf("an unverified account's company reviews = %v, want only the one written signed in", got)
+	}
+
+	bundle, err := r.b.Build(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := section(t, bundle, "companyReviews")
+	if len(got) != 2 || got[0]["id"] != mine.String() || got[1]["id"] != guest.String() {
+		t.Fatalf("company reviews = %v, want the customer's and the guest one under their address, oldest first", got)
+	}
+	first := got[0]
+	if first["rating"] != float64(4) || first["comment"] != "Arrived early" || first["locale"] != defaultLocale || first["status"] != "approved" ||
+		first["orderNumber"] != "DSAR-OWN-"+sfx || first["subject"] != "order" || first["reply"] != "Thank you" || first["authorName"] != "Ana K." || first["submittedAt"] == nil {
+		t.Errorf("the customer's review = %v", first)
+	}
+	if aspects := fmt.Sprint(first["aspectRatings"]); aspects != "[map[aspect:Service rating:3] map[aspect:Delivery rating:5]]" {
+		t.Errorf("its aspect ratings = %s, want Service 3 then Delivery 5, in form order", aspects)
+	}
+	if second := got[1]; second["rating"] != float64(2) || second["status"] != "pending" || second["orderNumber"] != "DSAR-GUEST-"+sfx || fmt.Sprint(second["aspectRatings"]) != "[]" || second["reply"] != nil {
+		t.Errorf("the guest review = %v", second)
+	}
+	blob, _ := json.Marshal(got)
+	if strings.Contains(string(blob), "Not theirs") || strings.Contains(strings.ToLower(string(blob)), strings.ToLower(c.Email)) {
+		t.Errorf("the section carries a stranger's review or an address: %s", blob)
+	}
+}
+
 // Signing in doesn't prove the address, so a stranger's registration under it must not export what a guest left there
 func TestAnUnverifiedAddressExportsNoGuestRows(t *testing.T) {
 	r := newRig(t)

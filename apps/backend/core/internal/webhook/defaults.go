@@ -7,6 +7,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
 	"github.com/skeletg/skelet/apps/backend/core/internal/download"
@@ -354,6 +355,28 @@ func init() {
 		Kind:        KindAsync,
 		Name:        "Review Rejected",
 		Description: "Fires after a review is rejected in moderation.",
+	})
+
+	// Company reviews - what a buyer says about the company rather than about a product. They have events of their own,
+	// so an integration listening to review.* hears nothing new until it subscribes to these
+	RegisterEvent(EventDefinition{
+		Type: companyreview.EventSubmitted,
+		Kind: KindAsync,
+		Name: "Company Review Submitted",
+		Description: "Fires after a buyer writes a review of the company, and again each time they change it - a change sends it back to moderation with a higher Revision. " +
+			"Payload: ReviewID, ChannelID, Subject (order or company), Status, Rating, Locale, Revision, and OrderID with OrderNumber - both null when the review has no order.",
+	})
+	RegisterEvent(EventDefinition{
+		Type:        companyreview.EventApproved,
+		Kind:        KindAsync,
+		Name:        "Company Review Approved",
+		Description: "Fires after a company review is approved and becomes publicly visible. Same payload as company_review.submitted.",
+	})
+	RegisterEvent(EventDefinition{
+		Type:        companyreview.EventRejected,
+		Kind:        KindAsync,
+		Name:        "Company Review Rejected",
+		Description: "Fires after a company review is rejected in moderation. Same payload as company_review.submitted.",
 	})
 
 	// Catalog structure - categories, collections, and per-store product listings

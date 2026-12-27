@@ -39,6 +39,32 @@ func (q *Queries) AnonymizeCustomerRow(ctx context.Context, arg AnonymizeCustome
 	return err
 }
 
+const deleteCompanyReviewsOfAuthor = `-- name: DeleteCompanyReviewsOfAuthor :execrows
+DELETE FROM company_reviews
+WHERE  customer_id = $1::uuid
+   OR  (customer_id IS NULL AND channel_id = $2::uuid
+        AND $3::text <> '' AND author_email = $3::text)
+`
+
+type DeleteCompanyReviewsOfAuthorParams struct {
+	CustomerID uuid.UUID `json:"customer_id"`
+	ChannelID  uuid.UUID `json:"channel_id"`
+	Email      string    `json:"email"`
+}
+
+// The customer's company reviews, and the ones a guest wrote under the erased address on the customer's channel -
+// the match the guest-order scrub uses, so the review an order proves goes when that order's address does. Deleted,
+// not scrubbed: what is left of a review without its author is an opinion nobody stands behind, and the channel's
+// rating is counted from the rows. author_email is stored trimmed and lower-cased, so it is compared as it is.
+// Aspect ratings go with their review
+func (q *Queries) DeleteCompanyReviewsOfAuthor(ctx context.Context, arg DeleteCompanyReviewsOfAuthorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCompanyReviewsOfAuthor, arg.CustomerID, arg.ChannelID, arg.Email)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteCustomerAddresses = `-- name: DeleteCustomerAddresses :exec
 DELETE FROM addresses WHERE customer_id = $1
 `
