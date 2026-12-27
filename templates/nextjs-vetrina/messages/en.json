@@ -1490,5 +1490,61 @@
       "invalid": "Your message is too long - shorten it and send it again.",
       "failed": "Something went wrong - please try again."
     }
+  },
+  "companyReviews": {
+    "block": {
+      "count": "{count, plural, one {# review} other {# reviews}}",
+      "none": "No reviews yet.",
+      "starsLabel": "Rated {rating} out of 5",
+      "starCount": "{stars, plural, one {# star} other {# stars}}: {count}",
+      "byAspect": "Rated in detail",
+      "verified": "Verified buyer",
+      "customer": "Customer",
+      "writtenIn": "Written in {language}",
+      "reply": "Reply from the store",
+      "showMore": "Show more reviews",
+      "loading": "Loading…",
+      "write": "Write a review",
+      "signIn": "Sign in to write a review",
+      "unavailable": "We couldn't open the form just now. Please try again."
+    },
+    "panel": {
+      "orderTitle": "Review this order",
+      "orderIntro": "How did order {number} go? Your review helps other buyers.",
+      "companyTitle": "Review us",
+      "companyIntro": "Tell other buyers what ordering from us is like."
+    },
+    "form": {
+      "overall": "Overall rating",
+      "aspects": "Rate in detail",
+      "required": "required",
+      "stars": "{count, plural, one {# star} other {# stars}}",
+      "comment": "Your comment",
+      "commentPlaceholder": "What went well, and what could be better?",
+      "characters": "{count} of {max} characters",
+      "submit": "Submit review",
+      "update": "Update review",
+      "submitting": "Saving…",
+      "saved": "Thank you. Your review is waiting for approval.",
+      "statePending": "Your review is waiting for approval. Saving changes keeps it in the queue.",
+      "stateApproved": "Your review is published. Saving changes sends it back for approval before it shows again.",
+      "stateRejected": "Your review wasn't published. You can change it and submit it again.",
+      "earlierTitle": "Your earlier review",
+      "earlierNote": "You wrote this before we changed how reviews are collected. It stays as it is, and you can write a new one below.",
+      "earlierOrder": "About order {number}",
+      "rated": "{rating} out of 5",
+      "reply": "Our reply"
+    },
+    "errors": {
+      "disabled": "Reviews aren't being collected right now.",
+      "signInRequired": "Sign in, or open your order, to write a review.",
+      "purchaseRequired": "You can write a review once an order of yours has been delivered.",
+      "orderNotEligible": "This order can't be reviewed.",
+      "ratingRequired": "Choose a rating from 1 to 5 stars.",
+      "aspectRequired": "Rate everything marked as required.",
+      "formChanged": "This form has changed. Reload the page and try again.",
+      "tooLong": "Your comment is too long. Keep it to {max} characters.",
+      "failed": "We couldn't save your review. Please try again."
+    }
   }
 }

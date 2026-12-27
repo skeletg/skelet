@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
+import { COMPANY_REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/company-reviews/codes";
 import { REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/reviews/codes";
 
 type Messages = { [key: string]: string | Messages };
@@ -39,6 +40,20 @@ describe("messages", () => {
   it.each(["en", "de"] as const)("has %s words for every review refusal", (locale) => {
     const errors = at(locale === "en" ? en : de, "forms.errors");
     expect(REVIEW_CODE_MESSAGE_KEYS.filter((key) => typeof errors[key] !== "string")).toEqual([]);
+  });
+
+  // A company review's refusal is worded in the browser from its code, so a code with no words in a shipped language
+  // would print its key under the form
+  it.each(["en", "de"] as const)("has %s words for every company-review refusal", (locale) => {
+    const errors = at(locale === "en" ? en : de, "companyReviews.errors");
+    expect(COMPANY_REVIEW_CODE_MESSAGE_KEYS.length).toBeGreaterThan(0);
+    expect(COMPANY_REVIEW_CODE_MESSAGE_KEYS.filter((key) => typeof errors[key] !== "string")).toEqual([]);
+  });
+
+  // Company reviews are written and read in the shopper's own language: nothing in them falls back to English
+  it("says every companyReviews message in German", () => {
+    expect(keys(at(en, "companyReviews")).length).toBeGreaterThan(0);
+    expect(keys(at(de, "companyReviews")).sort()).toEqual(keys(at(en, "companyReviews")).sort());
   });
 
   // Reviews are read by shoppers in their own language end to end - the section and the form

@@ -14,6 +14,7 @@ import { gqlFetch, isBackendFailure } from "@skelet/storefront-next/graphql";
 import { MyOrderDocument } from "@skelet/storefront-core/checkout/operations.gql";
 import { ReorderButton } from "@/app/[channel]/[locale]/account/orders/ReorderButton";
 import { ReturnRequestForm, type ReturnableItem } from "@/app/[channel]/[locale]/account/orders/ReturnRequestForm";
+import { OrderReviewPanel } from "@/app/components/company-reviews/OrderReviewPanel";
 import { Slots } from "@/app/plugins/Slots";
 
 export async function generateMetadata({
@@ -133,6 +134,8 @@ export default async function OrderDetailPage({
                 </div>
               </section>
             ) : null}
+
+            <OrderReviewPanel locale={locale} orderId={order.id} orderNumber={order.number} />
           </>
         }
       />
