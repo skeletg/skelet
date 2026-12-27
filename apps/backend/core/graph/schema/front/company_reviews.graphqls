@@ -1,0 +1,138 @@
+# Company reviews - storefront surface. What buyers say about the company on this channel, as opposed to about a
+# product. A channel collects them about each order or about the company as a whole (its reviews/company/subject
+# setting), and shows nothing while reviews/company/enabled is off.
+
+enum CompanyReviewSubject {
+  # One review per order.
+  ORDER
+  # One review per author.
+  COMPANY
+}
+
+enum CompanyReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+# Something the channel asks buyers to rate beside the overall rating, such as delivery.
+type CompanyReviewAspect {
+  id:         ID!
+  # In the locale asked for, else that locale's language, else the channel's default.
+  label:      String!
+  isRequired: Boolean!
+}
+
+type CompanyReviewAspectAverage {
+  aspect:  CompanyReviewAspect!
+  # null while no approved review has rated it - never 0.
+  average: Float
+  count:   Int!
+}
+
+type CompanyReviewAspectRating {
+  aspect: CompanyReviewAspect!
+  rating: Int!
+}
+
+type CompanyReviewSummary {
+  # false while the channel collects no company reviews: the numbers below are then all empty.
+  enabled:      Boolean!
+  subject:      CompanyReviewSubject!
+  # Approved reviews on this channel, in every language.
+  count:        Int!
+  # null with no approved review - never 0.
+  average:      Float
+  # Five counts: how many reviews gave 1, 2, 3, 4 and 5 stars.
+  distribution: [Int!]!
+  # Each aspect the channel asks about, in form order.
+  aspects:      [CompanyReviewAspectAverage!]!
+}
+
+type PublicCompanyReview {
+  id:            ID!
+  rating:        Int!
+  comment:       String!
+  # The language it was written in: the locale of the page its author wrote it on.
+  locale:        String!
+  # "First L.", and "" when the author gave no name - the storefront words that itself.
+  authorName:    String!
+  # The author had a fulfilled order on this channel when they wrote it.
+  verifiedBuyer: Boolean!
+  # What it says about the aspects the channel still asks about.
+  aspectRatings: [CompanyReviewAspectRating!]!
+  # The company's answer.
+  reply:         String
+  repliedAt:     Time
+  submittedAt:   Time!
+}
+
+type CompanyReviewPage {
+  items: [PublicCompanyReview!]!
+  # Every approved review on this channel - what companyReviewSummary.count says.
+  total: Int!
+}
+
+# The caller's own review, in whatever state moderation left it.
+type MyCompanyReview {
+  id:            ID!
+  subject:       CompanyReviewSubject!
+  status:        CompanyReviewStatus!
+  # false for a review written under the subject the channel no longer uses: it is shown, and the form starts empty.
+  editable:      Boolean!
+  rating:        Int!
+  comment:       String!
+  locale:        String!
+  aspectRatings: [CompanyReviewAspectRating!]!
+  # The order it is about, or the order a guest proved. null for a customer's review of the company.
+  orderNumber:   String
+  reply:         String
+  submittedAt:   Time!
+}
+
+type CompanyReviewForm {
+  canWrite: Boolean!
+  # Why not, as a code the storefront words in the page's language: COMPANY_REVIEWS_DISABLED,
+  # COMPANY_REVIEW_SIGN_IN_REQUIRED, COMPANY_REVIEW_PURCHASE_REQUIRED or COMPANY_REVIEW_ORDER_NOT_ELIGIBLE. null when canWrite.
+  refusal:  String
+  subject:  CompanyReviewSubject!
+  # What the form asks beside the overall rating, labelled for the locale asked.
+  aspects:  [CompanyReviewAspect!]!
+  existing: MyCompanyReview
+}
+
+input CompanyReviewAspectRatingInput {
+  aspectId: ID!
+  rating:   Int!
+}
+
+input SubmitCompanyReviewInput {
+  # The order under review, or the order a guest proves. A signed-in customer reviewing the company names none.
+  orderId:       ID
+  # With orderId, the guest order page's credential. Ignored for a signed-in customer.
+  guestEmail:    String
+  # 1 to 5.
+  rating:        Int!
+  # Up to 5000 characters.
+  comment:       String
+  aspectRatings: [CompanyReviewAspectRatingInput!]
+  # The locale of the page the form is on. Stored as the review's language when it is one of the channel's;
+  # otherwise the request's locale is.
+  locale:        String
+}
+
+extend type Query {
+  # The channel's rating. Public and cacheable.
+  companyReviewSummary: CompanyReviewSummary!
+  # The channel's approved reviews, newest first, at most 50 a page. Public and cacheable.
+  companyReviews(limit: Int = 10, offset: Int = 0): CompanyReviewPage!
+  # Whether the caller may write a review here and now, what the form asks, and their review to fill it with.
+  # The caller is the signed-in customer, or a guest holding an order's id and email.
+  companyReviewForm(orderId: ID, guestEmail: String, locale: String): CompanyReviewForm!
+}
+
+extend type Mutation {
+  # Writes the caller's review, or replaces it. It is stored as pending; sending back exactly what it already says
+  # changes nothing. Refusals carry a COMPANY_REVIEW_* code.
+  submitCompanyReview(input: SubmitCompanyReviewInput!): MyCompanyReview!
+}

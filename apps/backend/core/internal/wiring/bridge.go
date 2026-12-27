@@ -2,6 +2,7 @@ package wiring
 
 import (
 	"database/sql"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/sso"
 
 	"github.com/redis/go-redis/v9"
@@ -125,39 +126,40 @@ type Svcs struct {
 	RemoteProvider      *remoteprovider.Service
 	RemoteInvoker       *remoteprovider.Invoker
 
-	Tax          *tax.Service
-	Shipping     *shipping.Service
-	Promotion    *promotion.Service
-	SegmentReads *SegmentLookup
-	Sales        *sales.Service
-	AIUsage      *aiusage.Service
-	URLRewrite   *urlrewrite.Service
-	Inventory    *inventory.Service
-	Giftcard     *giftcard.Service
-	StoreCredit  *storecredit.Service
-	Loyalty      *loyalty.Service
-	Referral     *referral.Service
-	Download     *download.Service
-	Subscription *subscription.Service
-	Address      *address.Service
-	SearchMerch  *searchmerch.Service
-	QnA          *qna.Service
-	Wishlist     *wishlist.Service
-	AI           *ai.Service
-	Review       *review.Service
-	Form         *signupform.Service
-	WebForm      *webform.Service
-	Delivery     *delivery.Service
-	CheckoutText *checkouttext.Service
-	Menu         *menu.Service
-	Chat         *ai.History
-	Action       *adminaction.Service
-	DataJob      *datajob.Service
-	Payment      *payment.Service
-	PaymentVault *paymentvault.Service
-	NotifHub     *notification.Hub
-	Notification *notification.Service
-	AdminPrefs   *adminprefs.Service
+	Tax           *tax.Service
+	Shipping      *shipping.Service
+	Promotion     *promotion.Service
+	SegmentReads  *SegmentLookup
+	Sales         *sales.Service
+	AIUsage       *aiusage.Service
+	URLRewrite    *urlrewrite.Service
+	Inventory     *inventory.Service
+	Giftcard      *giftcard.Service
+	StoreCredit   *storecredit.Service
+	Loyalty       *loyalty.Service
+	Referral      *referral.Service
+	Download      *download.Service
+	Subscription  *subscription.Service
+	Address       *address.Service
+	SearchMerch   *searchmerch.Service
+	QnA           *qna.Service
+	Wishlist      *wishlist.Service
+	AI            *ai.Service
+	Review        *review.Service
+	CompanyReview *companyreview.Service
+	Form          *signupform.Service
+	WebForm       *webform.Service
+	Delivery      *delivery.Service
+	CheckoutText  *checkouttext.Service
+	Menu          *menu.Service
+	Chat          *ai.History
+	Action        *adminaction.Service
+	DataJob       *datajob.Service
+	Payment       *payment.Service
+	PaymentVault  *paymentvault.Service
+	NotifHub      *notification.Hub
+	Notification  *notification.Service
+	AdminPrefs    *adminprefs.Service
 
 	SignalsEnabled SignalsEnabled
 	SignalsClient  *signalsclient.Client

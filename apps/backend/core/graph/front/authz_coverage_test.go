@@ -39,6 +39,7 @@ var publicMutations = map[string]string{
 	// Guest contribution is the feature - the service decides whether an anonymous author is allowed, and both land moderated rather than published
 	"SubmitProductReview":   "guests allowed only while reviews/policy/require_authentication is off - enforced in SubmitReview",
 	"SubmitProductQuestion": "guest questions are a feature, name required, queued for moderation",
+	"SubmitCompanyReview":   "a guest reviews by proving an order - its id and its email, the guest order page's own credential - and a caller who is nobody is refused in companyreview.Submit",
 
 	// Reads gateway truth for one order and captures only that order's own authorized amount - the unguessable uuidv7 is what a guest receipt already leans on
 	"FinalizeOrderPayment": "no session by design, and it cannot be aimed at another account",

@@ -22,6 +22,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/country"
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
@@ -117,6 +118,7 @@ type Resolver struct {
 	MediaLibrarySvc   *medialibrary.Service
 	MenuSvc           *menu.Service
 	ReviewSvc         *review.Service
+	CompanyReviewSvc  *companyreview.Service
 	TaxSvc            *tax.Service
 	ShippingSvc       *shipping.Service
 	PaymentSvc        *payment.Service

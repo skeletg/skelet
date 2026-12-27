@@ -2020,6 +2020,101 @@ export type CollectionCover = {
   width: Scalars['Int']['output'];
 };
 
+export type CompanyReview = {
+  __typename?: 'CompanyReview';
+  aspectRatings: Array<CompanyReviewAspectRating>;
+  authorName: Scalars['String']['output'];
+  channelId: Scalars['ID']['output'];
+  comment: Scalars['String']['output'];
+  customerId?: Maybe<Scalars['ID']['output']>;
+  id: Scalars['ID']['output'];
+  locale: Scalars['String']['output'];
+  moderatedAt?: Maybe<Scalars['Time']['output']>;
+  moderatedBy?: Maybe<Scalars['ID']['output']>;
+  moderatedByIntegration?: Maybe<Scalars['ID']['output']>;
+  moderationNote: Scalars['String']['output'];
+  orderId?: Maybe<Scalars['ID']['output']>;
+  orderNumber?: Maybe<Scalars['String']['output']>;
+  rating: Scalars['Int']['output'];
+  repliedAt?: Maybe<Scalars['Time']['output']>;
+  repliedBy?: Maybe<Scalars['ID']['output']>;
+  repliedByIntegration?: Maybe<Scalars['ID']['output']>;
+  reply?: Maybe<Scalars['String']['output']>;
+  revision: Scalars['Int']['output'];
+  status: CompanyReviewStatus;
+  subject: CompanyReviewSubject;
+  submittedAt: Scalars['Time']['output'];
+  updatedAt: Scalars['Time']['output'];
+  verifiedBuyer: Scalars['Boolean']['output'];
+};
+
+export type CompanyReviewAspect = {
+  __typename?: 'CompanyReviewAspect';
+  channelId: Scalars['ID']['output'];
+  id: Scalars['ID']['output'];
+  isRequired: Scalars['Boolean']['output'];
+  label: Scalars['String']['output'];
+  labels: Array<CompanyReviewAspectLabel>;
+  ratingCount: Scalars['Int']['output'];
+  retiredAt?: Maybe<Scalars['Time']['output']>;
+  sortOrder: Scalars['Int']['output'];
+};
+
+export type CompanyReviewAspectInput = {
+  id?: InputMaybe<Scalars['ID']['input']>;
+  isRequired: Scalars['Boolean']['input'];
+  labels: Array<CompanyReviewAspectLabelInput>;
+  retired: Scalars['Boolean']['input'];
+};
+
+export type CompanyReviewAspectLabel = {
+  __typename?: 'CompanyReviewAspectLabel';
+  label: Scalars['String']['output'];
+  locale: Scalars['String']['output'];
+};
+
+export type CompanyReviewAspectLabelInput = {
+  label: Scalars['String']['input'];
+  locale: Scalars['String']['input'];
+};
+
+export type CompanyReviewAspectRating = {
+  __typename?: 'CompanyReviewAspectRating';
+  aspect: CompanyReviewAspect;
+  rating: Scalars['Int']['output'];
+};
+
+export type CompanyReviewCounts = {
+  __typename?: 'CompanyReviewCounts';
+  approved: Scalars['Int']['output'];
+  pending: Scalars['Int']['output'];
+  rejected: Scalars['Int']['output'];
+  total: Scalars['Int']['output'];
+};
+
+export type CompanyReviewFilter = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
+  locale?: InputMaybe<Scalars['String']['input']>;
+  rating?: InputMaybe<Scalars['Int']['input']>;
+  status?: InputMaybe<CompanyReviewStatus>;
+};
+
+export type CompanyReviewListPage = {
+  __typename?: 'CompanyReviewListPage';
+  counts: CompanyReviewCounts;
+  items: Array<CompanyReview>;
+  totalCount: Scalars['Int']['output'];
+};
+
+export type CompanyReviewStatus =
+  | 'APPROVED'
+  | 'PENDING'
+  | 'REJECTED';
+
+export type CompanyReviewSubject =
+  | 'COMPANY'
+  | 'ORDER';
+
 export type ConfigGroup = {
   __typename?: 'ConfigGroup';
   fields: Array<ConfigValue>;
@@ -4397,6 +4492,7 @@ export type Mutation = {
   anonymizeCustomer: Scalars['Boolean']['output'];
   answerProductQuestion: AdminProductQuestion;
   approveCMSPage: CmsPage;
+  approveCompanyReview: CompanyReview;
   approveReturn: OrderReturn;
   approveReview: Review;
   archiveBlogPost: BlogPost;
@@ -4628,6 +4724,7 @@ export type Mutation = {
   refundPayment: Order;
   regenerateIntegrationToken: RegenerateIntegrationTokenPayload;
   rejectCMSPage: CmsPage;
+  rejectCompanyReview: CompanyReview;
   rejectProductQuestion: AdminProductQuestion;
   rejectReturn: OrderReturn;
   rejectReview: Review;
@@ -4647,6 +4744,7 @@ export type Mutation = {
   reorderMenuItems: Menu;
   reorderProductMedia: Array<ProductMedia>;
   reorderPromotionRules: Scalars['Boolean']['output'];
+  replyToCompanyReview: CompanyReview;
   replyToReview: Review;
   requestAdminPasswordReset: Scalars['Boolean']['output'];
   requestBoardAccess: Scalars['Boolean']['output'];
@@ -4676,6 +4774,7 @@ export type Mutation = {
   saveBoard: Board;
   saveBoardDraft: Scalars['Time']['output'];
   saveChatConversation: Scalars['ID']['output'];
+  saveCompanyReviewAspects: Array<CompanyReviewAspect>;
   saveDeliveryOptionTranslations: Array<CheckoutTextTranslation>;
   saveDeliveryPoints: Array<DeliveryPointAdmin>;
   saveEmailBlock: EmailBlockSnippet;
@@ -5155,6 +5254,12 @@ export type MutationAnswerProductQuestionArgs = {
 
 export type MutationApproveCmsPageArgs = {
   id: Scalars['ID']['input'];
+};
+
+
+export type MutationApproveCompanyReviewArgs = {
+  id: Scalars['ID']['input'];
+  note?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -6400,6 +6505,12 @@ export type MutationRejectCmsPageArgs = {
 };
 
 
+export type MutationRejectCompanyReviewArgs = {
+  id: Scalars['ID']['input'];
+  note?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type MutationRejectProductQuestionArgs = {
   id: Scalars['ID']['input'];
 };
@@ -6504,6 +6615,12 @@ export type MutationReorderProductMediaArgs = {
 
 export type MutationReorderPromotionRulesArgs = {
   ruleIds: Array<Scalars['ID']['input']>;
+};
+
+
+export type MutationReplyToCompanyReviewArgs = {
+  id: Scalars['ID']['input'];
+  reply: Scalars['String']['input'];
 };
 
 
@@ -6669,6 +6786,12 @@ export type MutationSaveChatConversationArgs = {
   id?: InputMaybe<Scalars['ID']['input']>;
   messages: Array<SignalsChatMessage>;
   title?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type MutationSaveCompanyReviewAspectsArgs = {
+  aspects: Array<CompanyReviewAspectInput>;
+  channelId: Scalars['ID']['input'];
 };
 
 
@@ -8885,6 +9008,9 @@ export type Query = {
   cmsTags: Array<CmsTag>;
   collection: Collection;
   collections: Array<Collection>;
+  companyReview: CompanyReview;
+  companyReviewAspects: Array<CompanyReviewAspect>;
+  companyReviews: CompanyReviewListPage;
   config: Array<ConfigValue>;
   configSections: Array<ConfigSection>;
   configValue: ConfigValue;
@@ -9380,6 +9506,23 @@ export type QueryCmsSnippetArgs = {
 
 export type QueryCollectionArgs = {
   id: Scalars['ID']['input'];
+};
+
+
+export type QueryCompanyReviewArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryCompanyReviewAspectsArgs = {
+  channelId: Scalars['ID']['input'];
+};
+
+
+export type QueryCompanyReviewsArgs = {
+  filter?: InputMaybe<CompanyReviewFilter>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
 };
 
 

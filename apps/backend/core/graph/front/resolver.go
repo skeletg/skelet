@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/country"
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
@@ -98,8 +99,9 @@ type Resolver struct {
 	SegmentSvc           CustomerSegments
 	ShippingSvc          *shipping.Service
 	PaymentSvc           *payment.Service
-	ReviewSvc            *review.Service       // storefront-readable on the PDP AND writable via submit
-	MediaLibrarySvc      *medialibrary.Service // backs review photo + video uploads through the same presign/confirm pair the admin uses for product media
+	ReviewSvc            *review.Service        // storefront-readable on the PDP AND writable via submit
+	CompanyReviewSvc     *companyreview.Service // what buyers say about the company on a channel - its block, its form and the write
+	MediaLibrarySvc      *medialibrary.Service  // backs review photo + video uploads through the same presign/confirm pair the admin uses for product media
 	WebFormSvc           *webform.Service
 	DeliverySvc          *delivery.Service     // delivery options, groups and requirements - nil leaves checkout on the implicit defaults
 	CheckoutTextSvc      *checkouttext.Service // the merchant's delivery and payment wording in the request's locale - nil shows the untranslated names
