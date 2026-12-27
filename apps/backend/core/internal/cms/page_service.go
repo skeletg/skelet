@@ -41,6 +41,7 @@ type pageStore interface {
 	ListPagesSearch(ctx context.Context, filter PageListFilter, locale, query string) ([]Page, error)
 	CountPages(ctx context.Context, filter PageListFilter) (int64, error)
 	CountPagesSearch(ctx context.Context, filter PageListFilter, locale, query string) (int64, error)
+	ListPublishedPagesWithBlock(ctx context.Context, channelID *uuid.UUID, blockType string) ([]BlockPage, error)
 	ListRevisions(ctx context.Context, pageID uuid.UUID, locale string, limit int32) ([]PageRevision, error)
 	PageInAncestry(ctx context.Context, pageID, candidate uuid.UUID, maxDepth int32) (bool, int32, error)
 	PageSlugExists(ctx context.Context, slug string) (bool, error)

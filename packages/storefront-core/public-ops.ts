@@ -50,6 +50,8 @@ export const PUBLIC_OPS: ReadonlySet<string> = new Set([
   "BlogPostsFiltered",
   "BlogTagBySlug",
   "BlogTaxonomyIndex",
+  "CompanyReviewSummary",
+  "CompanyReviews",
   // PaymentMethods is not here - it reads the cart, and a signed-in shopper's cart refuses a request without their token
 ])
 

@@ -5,13 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/internal/blockkit"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/menu"
@@ -32,6 +36,10 @@ type PathResolver interface { // gives an entity its canonical storefront paths
 	CanonicalPaths(ctx context.Context, entityType urlrewrite.EntityType, entityID uuid.UUID) []string
 }
 
+type BlockPages interface { // finds the pages a storefront shows a block on - a channel's, or every channel's when nil
+	PublishedPagesWithBlock(ctx context.Context, channelID *uuid.UUID, blockType string) ([]cms.BlockPage, error)
+}
+
 type ConfigReader interface { // reads the per-surface mode and per-trigger toggles, and reports setting changes
 	GetString(ctx context.Context, path string, scope config.Scope) (string, error)
 	GetBool(ctx context.Context, path string, scope config.Scope) (bool, error)
@@ -45,6 +53,9 @@ const (
 	tagCollections    = "catalog:collections"
 	tagPublicSettings = "config:public"
 	settingsSurface   = "config"
+
+	// Every setting of the reviews/company group - see companyreview/config.go
+	companyReviewSettings = "reviews/company/"
 )
 
 func productTag(id uuid.UUID) string    { return "product:" + id.String() }
@@ -58,12 +69,13 @@ type reactor struct {
 	queue Rebuilder
 	paths PathResolver
 	cfg   ConfigReader
+	pages BlockPages
 }
 
 // Subscribes every reaction and returns the batcher their purges gather in, which the caller flushes on shutdown, and
 // the invalidator a plugin asks through when its own data on a record changes
-func Register(bus *events.Bus, purger Purger, queue Rebuilder, paths PathResolver, cfg ConfigReader) (*Batcher, Invalidator) {
-	r := reactor{batch: NewBatcher(purger, batchWindow), purge: purger, queue: queue, paths: paths, cfg: cfg}
+func Register(bus *events.Bus, purger Purger, queue Rebuilder, paths PathResolver, cfg ConfigReader, pages BlockPages) (*Batcher, Invalidator) {
+	r := reactor{batch: NewBatcher(purger, batchWindow), purge: purger, queue: queue, paths: paths, cfg: cfg, pages: pages}
 
 	// Tags alone only reach the storefront's Data Cache - the rendered HTML is keyed by PATH, so a purge without one leaves the page served from the route cache until its timer runs out - every entity reaction below sends its canonical URLs for that reason
 	on(bus, cms.EventPagePublished, func(ctx context.Context, e *cms.PagePublished) error {
@@ -167,10 +179,33 @@ func Register(bus *events.Bus, purger Purger, queue Rebuilder, paths PathResolve
 		})
 	}
 
+	// A channel's company rating and reviews show wherever a page holds the block, so everything that changes what they
+	// say purges that channel's tag and those pages: a decision, an answer, a published review edited or erased, and
+	// the aspects asked about
+	on(bus, companyreview.EventApproved, func(ctx context.Context, e *companyreview.Approved) error {
+		return r.companyReviews(ctx, &e.ChannelID, "company review approved")
+	})
+	on(bus, companyreview.EventRejected, func(ctx context.Context, e *companyreview.Rejected) error {
+		return r.companyReviews(ctx, &e.ChannelID, "company review rejected")
+	})
+	on(bus, companyreview.EventChanged, func(ctx context.Context, e *companyreview.Changed) error {
+		return r.companyReviews(ctx, &e.ChannelID, "company review changed")
+	})
+	on(bus, companyreview.EventAspectsChanged, func(ctx context.Context, e *companyreview.AspectsChanged) error {
+		return r.companyReviews(ctx, &e.ChannelID, "company review aspects changed")
+	})
+
 	// The storefront caches every public setting under one tag, and a save fires no domain event
-	cfg.OnChange(func(_ context.Context, def config.Definition) {
+	cfg.OnChange(func(ctx context.Context, def config.Definition) {
 		if def.Public {
 			r.batch.Purge(settingsSurface, []string{tagPublicSettings}, nil, "setting changed: "+def.Path)
+		}
+		// Turning company reviews on or off, or changing their subject, changes what the block shows. A save says
+		// which setting and not which channel it was for, so this one reaches every channel's
+		if strings.HasPrefix(def.Path, companyReviewSettings) {
+			if err := r.companyReviews(ctx, nil, "setting changed: "+def.Path); err != nil {
+				slog.Warn("cacheinvalidate: company review pages", "setting", def.Path, "err", err)
+			}
 		}
 	})
 	return r.batch, Invalidator{r: r}
@@ -208,6 +243,34 @@ func (r reactor) cmsPage(ctx context.Context, pageID uuid.UUID, reason string, e
 		}
 	}
 	r.batch.Purge(cms.CacheSurface, []string{cmsPageTag(pageID), tagCMSAll}, paths, reason)
+}
+
+// Purges what a storefront caches of company reviews: the channel's tag and the pages its block is on, or the whole
+// surface's tag and every channel's such pages when channelID is nil. The tag goes out even when the pages can't be
+// read - the data is then fresh on the next render, and the error says the pages were left to their timer
+func (r reactor) companyReviews(ctx context.Context, channelID *uuid.UUID, reason string) error {
+	tag := companyreview.CacheAllTag
+	if channelID != nil {
+		tag = companyreview.CacheTag(*channelID)
+	}
+	pages, err := r.pages.PublishedPagesWithBlock(ctx, channelID, blockkit.TypeCompanyReviews)
+	var paths []string
+	for _, p := range pages {
+		found := r.paths.CanonicalPaths(ctx, urlrewrite.EntityTypeCMSPage, p.ID)
+		if p.IsHomepage {
+			found = append(found, "/") // served at the root, with no rewrite row to resolve
+		}
+		for _, path := range found {
+			if !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
+		}
+	}
+	r.batch.Purge(companyreview.CacheSurface, []string{tag}, paths, reason)
+	if err != nil {
+		return fmt.Errorf("cacheinvalidate: pages holding the company reviews block: %w", err)
+	}
+	return nil
 }
 
 func (r reactor) grids(reason string) {

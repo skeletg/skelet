@@ -3065,6 +3065,72 @@ func (q *Queries) ListPublishedCMSPagesForChannel(ctx context.Context, arg ListP
 	return items, nil
 }
 
+const listPublishedPagesWithBlock = `-- name: ListPublishedPagesWithBlock :many
+WITH RECURSIVE holding AS (
+    SELECT s.slug FROM cms_snippets s
+    WHERE jsonb_path_exists(s.blocks, '$.** ? (@.type == $type)', jsonb_build_object('type', $2::text))
+    UNION
+    SELECT s.slug FROM cms_snippets s
+    JOIN holding h ON jsonb_path_exists(s.blocks, '$.** ? (@.type == "ref" && @.props.slug == $slug)', jsonb_build_object('slug', h.slug))
+), bodies AS (
+    SELECT page_id, body FROM cms_page_content WHERE body IS NOT NULL
+    UNION ALL
+    SELECT page_id, body FROM cms_page_variant_content WHERE body IS NOT NULL
+)
+SELECT cp.id, bool_or(cpsl.is_homepage)::boolean AS is_homepage
+FROM cms_pages cp
+JOIN cms_page_channel_listings cpsl ON cpsl.page_id = cp.id
+WHERE cp.is_published
+  AND cpsl.is_published
+  AND ($1::uuid IS NULL OR cpsl.channel_id = $1::uuid)
+  AND EXISTS (
+      SELECT 1 FROM bodies b
+      WHERE b.page_id = cp.id
+        AND (jsonb_path_exists(b.body, '$.** ? (@.type == $type)', jsonb_build_object('type', $2::text))
+             OR EXISTS (SELECT 1 FROM holding h
+                        WHERE jsonb_path_exists(b.body, '$.** ? (@.type == "ref" && @.props.slug == $slug)', jsonb_build_object('slug', h.slug))))
+  )
+GROUP BY cp.id
+ORDER BY cp.id
+`
+
+type ListPublishedPagesWithBlockParams struct {
+	ChannelID uuid.NullUUID `json:"channel_id"`
+	BlockType string        `json:"block_type"`
+}
+
+type ListPublishedPagesWithBlockRow struct {
+	ID         uuid.UUID `json:"id"`
+	IsHomepage bool      `json:"is_homepage"`
+}
+
+// The pages a storefront shows a block of this type on: listed and published on the channel (on any channel when none
+// is given), with the block anywhere in a body - any locale's, an experiment variant's, nested in a section, or inside
+// a snippet the body refers to, since a ref block is replaced by its snippet's blocks before the storefront sees it.
+// A snippet inside a snippet counts too; UNION, not UNION ALL, is what ends a cycle of them.
+func (q *Queries) ListPublishedPagesWithBlock(ctx context.Context, arg ListPublishedPagesWithBlockParams) ([]ListPublishedPagesWithBlockRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPublishedPagesWithBlock, arg.ChannelID, arg.BlockType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublishedPagesWithBlockRow{}
+	for rows.Next() {
+		var i ListPublishedPagesWithBlockRow
+		if err := rows.Scan(&i.ID, &i.IsHomepage); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneCMSPageRevisions = `-- name: PruneCMSPageRevisions :exec
 DELETE FROM cms_page_revisions AS rev
 WHERE rev.page_id = $1 AND rev.locale = $2

@@ -259,6 +259,7 @@ const DYNAMIC_LABELS: Record<string, string> = {
   collection_grid: "Collection grid",
   category_grid: "Category grid",
   blog_grid: "Blog grid",
+  company_reviews: "Company reviews",
 };
 
 function EmptyState() {
