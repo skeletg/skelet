@@ -1,4 +1,92 @@
 {
+  "forms": {
+    "errors": {
+      "deliveryUnavailable": "Einige Artikel können mit den Lieferoptionen dieses Shops nicht hierhin geliefert werden.",
+      "shippingMethodRequired": "Wählen Sie eine Lieferoption.",
+      "deliveryPointRequired": "Wählen Sie, wohin die Lieferung gehen soll.",
+      "checkoutAddressRequired": "Geben Sie eine Lieferadresse an.",
+      "checkoutBillingRequired": "Geben Sie eine Rechnungsadresse an.",
+      "checkoutEmailRequired": "Geben Sie Ihre E-Mail-Adresse ein.",
+      "phoneRequired": "Geben Sie eine Telefonnummer ein.",
+      "checkoutPickupContactRequired": "Geben Sie an, wer die Bestellung abholt.",
+      "paymentMethodRequired": "Wählen Sie eine Zahlungsart."
+    }
+  },
+  "account": {
+    "subscriptions": {
+      "status": {
+        "active": "Aktiv",
+        "paused": "Pausiert",
+        "canceled": "Gekündigt",
+        "expired": "Abgelaufen"
+      }
+    }
+  },
+  "order": {
+    "status": {
+      "pending": "Ausstehend",
+      "confirmed": "Bestätigt",
+      "on_hold": "Angehalten",
+      "processing": "In Bearbeitung",
+      "partially_fulfilled": "Teilweise abgeschlossen",
+      "fulfilled": "Abgeschlossen",
+      "cancelled": "Storniert"
+    },
+    "paymentStatus": {
+      "unpaid": "Unbezahlt",
+      "authorized": "Autorisiert",
+      "paid": "Bezahlt",
+      "refunded": "Erstattet",
+      "voided": "Storniert"
+    },
+    "returnStatus": {
+      "requested": "Angefragt",
+      "approved": "Genehmigt",
+      "rejected": "Abgelehnt",
+      "received": "Eingegangen",
+      "refunded": "Erstattet"
+    },
+    "events": {
+      "order_placed": "Bestellung aufgegeben",
+      "order_pending": "Bestellung eingegangen",
+      "order_confirmed": "Bestellung bestätigt",
+      "order_processing": "Bestellung wird vorbereitet",
+      "order_partially_fulfilled": "Bestellung teilweise abgeschlossen",
+      "order_fulfilled": "Bestellung abgeschlossen",
+      "order_on_hold": "Bestellung angehalten",
+      "order_cancelled": "Bestellung storniert",
+      "fulfillment_created": "Sendung erstellt",
+      "return_requested": "Rücksendung angefragt",
+      "return_approved": "Rücksendung genehmigt",
+      "return_rejected": "Rücksendung abgelehnt",
+      "return_received": "Rücksendung eingegangen",
+      "return_refunded": "Rücksendung erstattet",
+      "credit_memo_issued": "Erstattung veranlasst"
+    }
+  },
+  "checkout": {
+    "requirements": {
+      "label": {
+        "delivery_option": "Lieferung",
+        "collector": "Abholende Person",
+        "email": "E-Mail",
+        "phone": "Telefon",
+        "shipping_address": "Lieferadresse",
+        "billing_address": "Rechnungsadresse",
+        "payment": "Zahlung"
+      },
+      "point": {
+        "store_pickup": "Filiale",
+        "parcel_locker": "Abholstation"
+      },
+      "undeliverable": "{item} kann mit den Lieferoptionen dieses Shops nicht geliefert werden.",
+      "carrier": {
+        "builtin": "Shop-Versand",
+        "pickup": "Abholung im Geschäft"
+      },
+      "pickupMethod": "Abholung in der Filiale"
+    }
+  },
   "stores": {
     "title": "Filialen",
     "intro": "Finden Sie eine Filiale oder suchen Sie ein Produkt, um die Verfügbarkeit vor Ihrem Besuch zu prüfen.",

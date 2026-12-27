@@ -7,7 +7,7 @@
 // crawlers see exactly one URL per product; other orders come from a post-hydration action
 
 import { useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { Link } from "@/app/components/LocaleLink";
 
@@ -405,6 +405,7 @@ function ReviewCard({
   basePath: string;
   canVote: boolean;
 }) {
+  const locale = useLocale();
   const t = useTranslations("product.reviews");
   const tc = useTranslations("common");
   const overall = review.overallRating ?? null;
@@ -428,7 +429,7 @@ function ReviewCard({
               dateTime={review.submittedAt}
               className="text-xs text-muted-foreground"
             >
-              {new Date(review.submittedAt).toLocaleDateString(undefined, {
+              {new Date(review.submittedAt).toLocaleDateString(locale, {
                 year: "numeric",
                 month: "long",
                 day: "numeric",

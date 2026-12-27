@@ -12,7 +12,7 @@ import {
   FormSuccess,
   inputClass,
 } from "@/app/components/account/AccountUI";
-import { StatusChip, humanizeStatus } from "@/app/components/account/StatusChip";
+import { StatusChip, StatusText } from "@/app/components/account/StatusChip";
 import { SubmitButton } from "@/app/components/account/SubmitButton";
 import { formatPrice } from "@skelet/storefront-core/format";
 import { getCurrentCustomer } from "@skelet/storefront-next/customer/read";
@@ -111,20 +111,20 @@ export default async function SubscriptionsPage({
                   <div className="min-w-0">
                     <p className="font-semibold">{s.title}</p>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      {formatPrice(s.price, s.currencyCode)}{" "}
+                      {formatPrice(s.price, s.currencyCode, locale)}{" "}
                       {t("every", {
                         count: s.intervalCount,
                         unit: s.intervalUnit.toLowerCase(),
                       })}
                       {active
                         ? ` · ${t("nextBilling", {
-                            date: new Date(s.nextBillingAt).toLocaleDateString(),
+                            date: new Date(s.nextBillingAt).toLocaleDateString(locale),
                           })}`
                         : null}
                     </p>
                   </div>
                   <StatusChip tone={active ? "positive" : "muted"}>
-                    {humanizeStatus(s.status)}
+                    <StatusText kind="subscription" status={s.status} />
                   </StatusChip>
                 </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { Link } from "@/app/components/LocaleLink";
 import { clearOfferCheckout } from "@/app/components/offer/LeaveOfferCheckout";
@@ -33,6 +33,7 @@ export function CartSidebar({
   freeShipThreshold?: number;
 }) {
   const { isOpen, open: openCart, close: closeCart } = useCartUI();
+  const locale = useLocale();
   const t = useTranslations("cart.drawer");
   const tc = useTranslations("common");
   const { cart, count, pendingRemovals, removeLine, lineNotices, cartNotice } =
@@ -69,7 +70,7 @@ export function CartSidebar({
             </p>
           ) : null}
           <p className="mt-1 text-xs text-muted-foreground">
-            {formatPrice(line.unitPrice, currency)} each
+            {formatPrice(line.unitPrice, currency, locale)} each
           </p>
           {line.components.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
@@ -86,7 +87,7 @@ export function CartSidebar({
           <CartLineOptionsList options={line.options} />
         </div>
         <div className="text-right text-sm font-medium tabular-nums">
-          {formatPrice(line.totalPrice, currency)}
+          {formatPrice(line.totalPrice, currency, locale)}
         </div>
       </div>
 
@@ -206,7 +207,7 @@ export function CartSidebar({
                         {r.name}
                       </span>
                       <span className="text-sm tabular-nums text-muted-foreground">
-                        {formatPrice(r.priceCents, currency)}
+                        {formatPrice(r.priceCents, currency, locale)}
                       </span>
                     </Link>
                   </li>
@@ -229,7 +230,7 @@ export function CartSidebar({
                 {t("subtotal")}
               </span>
               <span className="text-lg font-semibold tabular-nums">
-                {formatPrice(cart.subtotal, currency)}
+                {formatPrice(cart.subtotal, currency, locale)}
                 <ApproxPrice cents={cart.subtotal} />
               </span>
             </div>

@@ -6,7 +6,7 @@
 // specs, etc.), so it has to live one level up
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { Drawer } from "@/app/components/Drawer";
 import { displayName } from "@skelet/storefront-core/display";
@@ -374,6 +374,7 @@ function VariantRow({
   onPick: () => void;
   rowRef?: RefObject<HTMLButtonElement | null>;
 }) {
+  const locale = useLocale();
   const tc = useTranslations("common");
   const out = !v.inStock;
   return (
@@ -416,7 +417,7 @@ function VariantRow({
         </span>
       </span>
       <span className="shrink-0 font-semibold tabular-nums">
-        {formatPrice(v.price ?? v.defaultPrice, v.defaultCurrencyCode)}
+        {formatPrice(v.price ?? v.defaultPrice, v.defaultCurrencyCode, locale)}
       </span>
     </button>
   );

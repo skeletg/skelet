@@ -538,7 +538,7 @@ export type CartEstimate = {
   cheapestShippingCents: number;
   taxCents: number;
   estimatedTotalCents: number;
-  shippingOptions: { carrierName: string; name: string; priceCents: number }[];
+  shippingOptions: { carrierSlug: string; carrierName: string; code: string; name: string; priceCents: number }[];
 };
 
 export async function cartEstimateAction(

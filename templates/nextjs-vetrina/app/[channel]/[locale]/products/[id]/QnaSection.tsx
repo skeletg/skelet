@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { getProductQuestions } from "@skelet/storefront-next/qna/actions";
 import { formatDate } from "@skelet/storefront-core/format";
@@ -8,9 +8,10 @@ import { AskQuestionForm } from "./AskQuestionForm";
 // rest. The Q/A letters are plates, not text prefixes - ink for the shopper's question,
 // signal orange for the store's answer, so the pair reads at a glance
 export async function QnaSection({ productId }: { productId: string }) {
-  const [questions, t] = await Promise.all([
+  const [questions, t, locale] = await Promise.all([
     getProductQuestions(productId),
     getTranslations("product.qna"),
+    getLocale(),
   ]);
 
   return (
@@ -59,7 +60,7 @@ export async function QnaSection({ productId }: { productId: string }) {
                       {q.question}
                     </p>
                     <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
-                      {q.authorName || t("anonymous")} · {formatDate(q.createdAt)}
+                      {q.authorName || t("anonymous")} · {formatDate(q.createdAt, locale)}
                     </p>
                   </div>
                 </div>
@@ -77,7 +78,7 @@ export async function QnaSection({ productId }: { productId: string }) {
                     </p>
                     <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
                       {t("storeTeam")}
-                      {q.answeredAt && <> · {formatDate(q.answeredAt)}</>}
+                      {q.answeredAt && <> · {formatDate(q.answeredAt, locale)}</>}
                     </p>
                   </div>
                 </div>

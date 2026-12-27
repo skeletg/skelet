@@ -1,4 +1,4 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { formatPrice, type CurrencyInfo } from "@skelet/storefront-core/format";
 import type { CartLineOption } from "@skelet/storefront-core/cart/types";
@@ -15,6 +15,7 @@ export function CartLineOptionsList({
   currency?: string | CurrencyInfo;
   className?: string;
 }) {
+  const locale = useLocale();
   const t = useTranslations("common");
   if (options.length === 0) return null;
   return (
@@ -43,7 +44,7 @@ export function CartLineOptionsList({
           )}
           {currency != null &&
             o.priceDelta !== 0 &&
-            ` (${o.priceDelta > 0 ? "+" : ""}${formatPrice(o.priceDelta, currency)})`}
+            ` (${o.priceDelta > 0 ? "+" : ""}${formatPrice(o.priceDelta, currency, locale)})`}
         </li>
       ))}
     </ul>

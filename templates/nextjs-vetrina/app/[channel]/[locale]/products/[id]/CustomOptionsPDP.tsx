@@ -3,7 +3,7 @@
 import { StoreAvailability } from "@/app/components/stores/StoreAvailability";
 
 import { useActionState, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { addConfiguredToCart } from "@skelet/storefront-next/cart/actions";
 import { displayName } from "@skelet/storefront-core/display";
@@ -38,6 +38,7 @@ import {
 
 export function CustomOptionsPDP({ product }: { product: ProductDetail }) {
   const [addState, formAction] = useActionState(addConfiguredToCart, null);
+  const locale = useLocale();
   const t = useTranslations("product.pdp");
   const tp = useTranslations("product");
   const opts = useConfiguredOptions(
@@ -63,13 +64,14 @@ export function CustomOptionsPDP({ product }: { product: ProductDetail }) {
 
       <PdpBuyBox>
         <p className="text-2xl font-bold tracking-tight">
-          {formatPrice(opts.configuredTotal, product.defaultCurrencyCode)}
+          {formatPrice(opts.configuredTotal, product.defaultCurrencyCode, locale)}
           <ApproxPrice cents={opts.configuredTotal} className="text-base font-normal text-muted-foreground" />
           {product.onSale && product.compareAtPrice != null && (
             <span className="ml-2 align-middle text-base font-normal text-muted-foreground line-through">
               {formatPrice(
                 product.compareAtPrice + opts.optionsDelta,
                 product.defaultCurrencyCode,
+                locale,
               )}
             </span>
           )}
@@ -77,8 +79,8 @@ export function CustomOptionsPDP({ product }: { product: ProductDetail }) {
         {opts.optionsDelta !== 0 ? (
           <p className="mt-1 text-xs text-muted-foreground">
             {t("basePlusOptions", {
-              base: formatPrice(effectiveBase, product.defaultCurrencyCode),
-              options: formatPrice(opts.optionsDelta, product.defaultCurrencyCode),
+              base: formatPrice(effectiveBase, product.defaultCurrencyCode, locale),
+              options: formatPrice(opts.optionsDelta, product.defaultCurrencyCode, locale),
             })}
           </p>
         ) : null}
@@ -96,6 +98,7 @@ export function CustomOptionsPDP({ product }: { product: ProductDetail }) {
                   {formatPrice(
                     opts.configuredTotal * (opts.forcedQty ?? 0),
                     product.defaultCurrencyCode,
+                    locale,
                   )}
                 </span>
               ),
@@ -158,7 +161,7 @@ export function CustomOptionsPDP({ product }: { product: ProductDetail }) {
             disabled={!product.inStock}
           />
           <AddToCartButton
-            stickyPrice={formatPrice(opts.configuredTotal, product.defaultCurrencyCode)}
+            stickyPrice={formatPrice(opts.configuredTotal, product.defaultCurrencyCode, locale)}
             disabled={!product.inStock || opts.uploading}
             blocked={opts.missingRequired.length > 0 || opts.forcedQtyConflict || opts.rulePriceUnavailable}
             onBlockedClick={() => {

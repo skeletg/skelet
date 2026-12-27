@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronDownIcon, InfoIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import type { AssistantDetail } from "@skelet/storefront-core/assistant/types";
 import { displayName } from "@skelet/storefront-core/display";
@@ -16,6 +16,7 @@ import { priceView } from "@/app/lib/product-price";
 export function ProductSpotlight({ detail }: { detail: AssistantDetail }) {
   const { product, specs, notes } = detail;
   const explained = notes.summary !== "" || notes.highlights.length > 0 || notes.goodFor.length > 0 || notes.keepInMind.length > 0;
+  const locale = useLocale();
   const t = useTranslations("assistant.detail");
   const tc = useTranslations("product.card");
   const common = useTranslations("common");
@@ -53,9 +54,9 @@ export function ProductSpotlight({ detail }: { detail: AssistantDetail }) {
             {pricedBySelection ? (
               <span className="text-sm font-semibold text-muted-foreground">{tc("seeOptions")}</span>
             ) : (
-              <span className="text-base font-semibold tabular-nums">{formatPrice(sellPrice, product.defaultCurrencyCode)}</span>
+              <span className="text-base font-semibold tabular-nums">{formatPrice(sellPrice, product.defaultCurrencyCode, locale)}</span>
             )}
-            {compareAt ? <span className="text-xs text-muted-foreground line-through">{formatPrice(compareAt, product.defaultCurrencyCode)}</span> : null}
+            {compareAt ? <span className="text-xs text-muted-foreground line-through">{formatPrice(compareAt, product.defaultCurrencyCode, locale)}</span> : null}
             {savePct >= 5 ? (
               <span className="rounded-sm bg-signal-fill px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-white">{tc("save", { percent: savePct })}</span>
             ) : null}

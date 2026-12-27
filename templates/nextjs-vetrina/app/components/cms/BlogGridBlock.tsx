@@ -1,5 +1,5 @@
 import { Link } from "@/app/components/LocaleLink";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { NewspaperIcon } from "lucide-react";
 
 import type { Block } from "./blocks";
@@ -13,9 +13,10 @@ import { renderJsonText } from "@skelet/storefront-core/json-text";
 export async function BlogGridBlock({ block }: { block: Block }) {
   const heading = readString(block.props, "heading");
   const limit = readNumber(block.props, "limit") ?? 3;
-  const [{ posts }, t] = await Promise.all([
+  const [{ posts }, t, locale] = await Promise.all([
     listBlogPosts({ limit }),
     getTranslations("home"),
+    getLocale(),
   ]);
 
   if (posts.length === 0) return null;
@@ -47,7 +48,7 @@ export async function BlogGridBlock({ block }: { block: Block }) {
               <p className="mt-4 text-xs text-muted-foreground">
                 {p.publishedAt && (
                   <time dateTime={p.publishedAt}>
-                    {formatDate(p.publishedAt)}
+                    {formatDate(p.publishedAt, locale)}
                   </time>
                 )}
                 {p.author && (

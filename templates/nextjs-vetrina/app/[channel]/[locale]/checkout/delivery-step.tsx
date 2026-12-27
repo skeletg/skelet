@@ -2,7 +2,7 @@
 
 import { CheckoutCartFields, useCheckoutHref } from "@/app/components/offer/CheckoutCartContext";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 
 import { Field, FieldErrors, FormErrors } from "@/app/components/account/AccountUI";
@@ -34,6 +34,7 @@ import { formatPrice } from "@skelet/storefront-core/format";
 import { useActionForm } from "@skelet/storefront-react/forms/use-action-form";
 
 import { ChoiceCard, CountrySelect } from "./fields";
+import { useCheckoutWording } from "./wording";
 
 // All delivery forms share a pending guard so a group change cannot race a point or split change.
 const DeliveryPending = createContext<(id: string, pending: boolean) => void>(() => {});
@@ -100,7 +101,9 @@ export function DeliveryStep({
   notice: boolean;
   currency: Currency;
 }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.delivery");
+  const wording = useCheckoutWording();
   const checkoutHref = useCheckoutHref();
   const [pendingForms, setPendingForms] = useState<Set<string>>(() => new Set());
   const reportPending = useCallback((id: string, pending: boolean) => {
@@ -132,7 +135,7 @@ export function DeliveryStep({
           <>
             {undeliverable.map((r) => (
               <p key={r.label} role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
-                {r.message}
+                {wording.message(r)}
               </p>
             ))}
             {checkout.digitalLineIds.length > 0 ? (
@@ -157,11 +160,11 @@ export function DeliveryStep({
             {groups.some((g) => g.selection) ? (
               <p className="flex justify-between gap-3 text-sm font-medium">
                 <span>{t("deliveryTotal")}</span>
-                <span>{formatPrice(groups.reduce((sum, g) => sum + (g.selection?.priceCents ?? 0), 0), currency)}</span>
+                <span>{formatPrice(groups.reduce((sum, g) => sum + (g.selection?.priceCents ?? 0), 0), currency, locale)}</span>
               </p>
             ) : null}
             {thresholds.show && thresholds.freeShippingCents > 0 ? (
-              <p className="text-xs text-muted-foreground">{t("thresholdHint", { amount: formatPrice(thresholds.freeShippingCents, currency) })}</p>
+              <p className="text-xs text-muted-foreground">{t("thresholdHint", { amount: formatPrice(thresholds.freeShippingCents, currency, locale) })}</p>
             ) : null}
           </>
         ) : null}
@@ -323,7 +326,7 @@ function GroupCard({
         ? asked
             .filter((r) => r.type === "point")
             .map((r) => (
-              <PointForm key={sel.optionId + sel.methodCode} groupKey={group.key} requirement={r} result={points} search={search} selected={sel.point ?? null} />
+              <PointForm key={sel.optionId + sel.methodCode} groupKey={group.key} kind={sel.kind} requirement={r} result={points} search={search} selected={sel.point ?? null} />
             ))
         : null}
 
@@ -335,7 +338,9 @@ function GroupCard({
 // Every option and carrier method the group can take, cheapest first - picking one saves it at once, so what it asks
 // next opens straight below
 function ChoicesForm({ group, arrivals, currency }: { group: DeliveryGroup; arrivals: Record<string, string>; currency: Currency }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.delivery");
+  const wording = useCheckoutWording();
   const ref = useRef<HTMLFormElement>(null);
   const sel = group.selection;
   const initial = sel ? choiceKey(sel) : "";
@@ -364,9 +369,9 @@ function ChoicesForm({ group, arrivals, currency }: { group: DeliveryGroup; arri
                   name={fields.selection.name}
                   value={key}
                   defaultChecked={initial === key}
-                  aside={c.priceCents === 0 ? t("free") : formatPrice(c.priceCents, currency)}
+                  aside={c.priceCents === 0 ? t("free") : formatPrice(c.priceCents, currency, locale)}
                 >
-                  {choiceLabel(c, group.choices).map((part, i) =>
+                  {choiceLabel({ ...c, carrierName: wording.carrierName(c), methodName: wording.methodName(c) }, group.choices).map((part, i) =>
                     i === 0 ? (
                       <span key={i} className="font-medium">
                         {part}
@@ -403,10 +408,10 @@ function ChoicesForm({ group, arrivals, currency }: { group: DeliveryGroup; arri
   );
 }
 
-function BlockHeading({ requirement }: { requirement: Requirement }) {
+function BlockHeading({ requirement, label }: { requirement: Requirement; label: string }) {
   return (
     <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-      {requirement.label}
+      {label}
       {requirement.status === "SATISFIED" ? <span className="ml-2 normal-case tracking-normal text-emerald-700">✓</span> : null}
     </h4>
   );
@@ -415,18 +420,22 @@ function BlockHeading({ requirement }: { requirement: Requirement }) {
 // The stores or PO boxes the chosen delivery can go to - saved on pick, re-read from its source by the backend
 function PointForm({
   groupKey,
+  kind,
   requirement,
   result,
   search,
   selected,
 }: {
   groupKey: string;
+  // The chosen delivery's kind - what its points are called goes by it
+  kind: string;
   requirement: Requirement;
   result: DeliveryPointsResult;
   search: string;
   selected: DeliveryPoint | null;
 }) {
   const t = useTranslations("checkout.delivery");
+  const label = useCheckoutWording().label(requirement, kind);
   const ref = useRef<HTMLFormElement>(null);
   const { form, fields, formAction, onSubmit, pending } = useActionForm(saveDeliveryPointAction, deliveryPointSchema, {
     defaultValue: { groupKey, pointId: selected?.id ?? "" },
@@ -450,11 +459,11 @@ function PointForm({
       <form ref={ref} id={form.id} onSubmit={onSubmit} action={formAction} noValidate className="grid gap-2">
         <CheckoutCartFields />
         <input type="hidden" name={fields.groupKey.name} value={groupKey} />
-        <BlockHeading requirement={requirement} />
+        <BlockHeading requirement={requirement} label={label} />
         <FormErrors errors={form.errors} />
         {points.length > 0 ? (
           <fieldset className="grid gap-2 sm:grid-cols-2" onChange={() => ref.current?.requestSubmit()} disabled={pending}>
-            <legend className="sr-only">{requirement.label}</legend>
+            <legend className="sr-only">{label}</legend>
             {points.map((p) => (
               <ChoiceCard key={p.id} name={fields.pointId.name} value={p.id} defaultChecked={selected?.id === p.id}>
                 <span className="font-medium">{p.name}</span>
@@ -475,6 +484,7 @@ function PointForm({
 
 // More than one package - each leaves from its own warehouse or store and is priced on its own, the total is their sum
 function Shipments({ group, currency }: { group: DeliveryGroup; currency: Currency }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.delivery");
   return (
     <div className="grid gap-1 border-t border-border pt-3 text-xs text-muted-foreground">
@@ -487,7 +497,7 @@ function Shipments({ group, currency }: { group: DeliveryGroup; currency: Curren
               {s.originName ? ` · ${t("from", { origin: s.originName })}` : ""} · {t("items", { count: s.lineIds.length })}
             </span>
             {s.priceCents != null ? (
-              <span className="tabular-nums">{s.priceCents === 0 ? t("free") : formatPrice(s.priceCents, currency)}</span>
+              <span className="tabular-nums">{s.priceCents === 0 ? t("free") : formatPrice(s.priceCents, currency, locale)}</span>
             ) : null}
           </li>
         ))}
@@ -498,12 +508,13 @@ function Shipments({ group, currency }: { group: DeliveryGroup; currency: Curren
 
 // Below the store's minimum, a goal rather than a refusal at the last step - how much more, and the way back to the cart
 function MinimumOrder({ thresholds, currency }: { thresholds: Thresholds; currency: Currency }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.delivery");
   const remaining = thresholds.minOrderCents - thresholds.subtotalCents;
   const pct = Math.max(0, Math.min(100, Math.round((thresholds.subtotalCents / thresholds.minOrderCents) * 100)));
   return (
     <div className="rounded-lg border border-border p-4 text-sm">
-      <p className="font-semibold">{t("minimumTitle", { amount: formatPrice(thresholds.minOrderCents, currency) })}</p>
+      <p className="font-semibold">{t("minimumTitle", { amount: formatPrice(thresholds.minOrderCents, currency, locale) })}</p>
       <div
         className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-border"
         role="progressbar"
@@ -516,7 +527,7 @@ function MinimumOrder({ thresholds, currency }: { thresholds: Thresholds; curren
       </div>
       <p className="mt-2 text-muted-foreground">
         {t.rich("minimumRemaining", {
-          amount: () => <span className="font-medium text-foreground">{formatPrice(remaining, currency)}</span>,
+          amount: () => <span className="font-medium text-foreground">{formatPrice(remaining, currency, locale)}</span>,
         })}
       </p>
       <Link href="/cart" className="mt-2 inline-block text-xs underline underline-offset-2">

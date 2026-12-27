@@ -4,6 +4,7 @@
 // Contract: ARCHITECTURE.md Messages whose postId doesn't match are dropped, so two open previews can't bleed
 
 import { useEffect, useState } from "react";
+import { useLocale } from "next-intl";
 
 import { displayName } from "@skelet/storefront-core/display";
 import { formatDate } from "@skelet/storefront-core/format";
@@ -47,6 +48,7 @@ type Props = {
 const MESSAGE_TYPE = "skelet:blog-preview:update";
 
 export function PreviewClient({ initialPost, postId }: Props) {
+  const locale = useLocale();
   const [post, setPost] = useState<PreviewPost | null>(initialPost);
 
   useEffect(() => {
@@ -111,7 +113,7 @@ export function PreviewClient({ initialPost, postId }: Props) {
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {post.publishedAt && (
               <time dateTime={post.publishedAt}>
-                {formatDate(post.publishedAt)}
+                {formatDate(post.publishedAt, locale)}
               </time>
             )}
             {post.author && (

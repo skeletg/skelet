@@ -1,7 +1,7 @@
 import { Link } from "@/app/components/LocaleLink";
 import { useTranslations } from "next-intl";
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { localizedAlternates } from "@skelet/storefront-next/locale/alternates";
 
 import { BlogPostList } from "@/app/components/BlogPostList";
@@ -137,9 +137,10 @@ async function RecentPosts() {
 }
 
 async function SearchResults({ query }: { query: string }) {
-  const [{ items, totalCount }, t] = await Promise.all([
+  const [{ items, totalCount }, t, locale] = await Promise.all([
     searchBlogPosts(query, { limit: 30 }),
     getTranslations("blog"),
+    getLocale(),
   ]);
   if (totalCount === 0) {
     return (
@@ -160,7 +161,7 @@ async function SearchResults({ query }: { query: string }) {
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {p.publishedAt && (
                   <time dateTime={p.publishedAt}>
-                    {formatDate(p.publishedAt)}
+                    {formatDate(p.publishedAt, locale)}
                   </time>
                 )}
                 {p.authorName && (

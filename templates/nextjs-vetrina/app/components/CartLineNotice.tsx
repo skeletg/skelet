@@ -1,4 +1,4 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { formatPrice, type CurrencyInfo } from "@skelet/storefront-core/format";
 import type { CartLine } from "@skelet/storefront-core/cart/types";
@@ -10,6 +10,7 @@ export function CartLineNotice({
   line: CartLine;
   currency: string | CurrencyInfo;
 }) {
+  const locale = useLocale();
   const t = useTranslations("cart");
   const stockShort =
     line.availableQuantity != null && line.availableQuantity < line.quantity;
@@ -33,7 +34,7 @@ export function CartLineNotice({
       )}
       {(yourPrice || priceFor !== null) && (
         <p className="text-xs text-muted-foreground">
-          {yourPrice ? t("yourPrice", { regular: formatPrice(line.listUnitPrice as number, currency) }) : t("yourPriceOnly")}
+          {yourPrice ? t("yourPrice", { regular: formatPrice(line.listUnitPrice as number, currency, locale) }) : t("yourPriceOnly")}
           {priceFor !== null ? ` ${t("priceFor", { count: priceFor })}` : ""}
         </p>
       )}
@@ -41,8 +42,8 @@ export function CartLineNotice({
       {priceChanged && (
         <p className="text-xs text-amber-700">
           {t("priceUpdated", {
-            from: formatPrice(line.unitPrice, currency),
-            to: formatPrice(line.currentUnitPrice as number, currency),
+            from: formatPrice(line.unitPrice, currency, locale),
+            to: formatPrice(line.currentUnitPrice as number, currency, locale),
           })}
         </p>
       )}

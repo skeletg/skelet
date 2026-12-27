@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { useTranslations } from "next-intl";
-import { getTranslations } from "next-intl/server";
+import { useLocale, useTranslations } from "next-intl";
+import { getLocale, getTranslations } from "next-intl/server";
 import { getSiteUrl } from "@skelet/storefront-next/channel/site";
 import { Link } from "@/app/components/LocaleLink";
 import {
@@ -66,11 +66,12 @@ export default async function Home() {
 }
 
 async function HardcodedHome() {
-  const [brand, { posts }, { categories, collections }, t] = await Promise.all([
+  const [brand, { posts }, { categories, collections }, t, locale] = await Promise.all([
     getStoreName(),
     listBlogPosts({ limit: 3 }),
     loadHeader(),
     getTranslations("home"),
+    getLocale(),
   ]);
   const products = await listRailProducts(categories.map((c) => c.id));
   const deals = products.filter(
@@ -230,7 +231,7 @@ async function HardcodedHome() {
                   <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
                     {p.publishedAt && (
                       <time dateTime={p.publishedAt}>
-                        {formatDate(p.publishedAt)}
+                        {formatDate(p.publishedAt, locale)}
                       </time>
                     )}
                     {p.author && (
@@ -260,6 +261,7 @@ function Hero({
   categories: HeaderCategory[];
   product: Awaited<ReturnType<typeof listRailProducts>>[number] | null;
 }) {
+  const locale = useLocale();
   const t = useTranslations("home.hero");
   return (
     <section className="border-b border-border bg-background">
@@ -329,7 +331,7 @@ function Hero({
                 </span>
               </span>
               <span className="shrink-0 font-mono text-base font-semibold tabular-nums">
-                {formatPrice(product.price ?? product.defaultPrice, product.defaultCurrencyCode)}
+                {formatPrice(product.price ?? product.defaultPrice, product.defaultCurrencyCode, locale)}
               </span>
             </span>
           </Link>

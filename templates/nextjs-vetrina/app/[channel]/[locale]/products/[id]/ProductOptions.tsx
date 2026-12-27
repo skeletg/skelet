@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChangeEvent } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { useErrorText } from "@/app/components/account/AccountUI";
 
@@ -46,6 +46,7 @@ export function OptionControl({
   fileDisabled?: boolean;
   fileDisabledHint?: string;
 }) {
+  const locale = useLocale();
   const requiredMark = option.isRequired ? (
     <span className="ml-1 text-red-500">*</span>
   ) : (
@@ -112,9 +113,9 @@ export function OptionControl({
     >
       {option.title}
       {requiredMark}
-      {priceLabel(option.priceValue, option.priceType, currency) ? (
+      {priceLabel(option.priceValue, option.priceType, currency, locale) ? (
         <span className="ml-2 normal-case text-muted-foreground">
-          {priceLabel(option.priceValue, option.priceType, currency)}
+          {priceLabel(option.priceValue, option.priceType, currency, locale)}
         </span>
       ) : null}
     </label>
@@ -175,9 +176,10 @@ function FileControl({
   disabled?: boolean;
   disabledHint?: string;
 }) {
+  const locale = useLocale();
   const t = useTranslations("product.options");
   const errorText = useErrorText();
-  const price = priceLabel(option.priceValue, option.priceType, currency);
+  const price = priceLabel(option.priceValue, option.priceType, currency, locale);
   const constraints: string[] = [];
   if (option.fileExtensions) constraints.push(option.fileExtensions);
   if (option.maxFileBytes != null)
@@ -232,8 +234,9 @@ function FileControl({
 }
 
 function ValueRow({ value, currency, multi, optionId, checked, onToggle, invalid = false }: ValueProps) {
+  const locale = useLocale();
   const t = useTranslations("product.options");
-  const price = priceLabel(value.priceValue, value.priceType, currency);
+  const price = priceLabel(value.priceValue, value.priceType, currency, locale);
   return (
     <li>
       <label className={`${optionCardClass(checked, invalid)} cursor-pointer`}>
@@ -302,7 +305,8 @@ type ValueProps = {
 
 // A choice shown as its picture - a choice without one gets a plain square so the grid stays even
 function ValueTile({ value, currency, multi, optionId, checked, onToggle, invalid = false }: ValueProps) {
-  const price = priceLabel(value.priceValue, value.priceType, currency);
+  const locale = useLocale();
+  const price = priceLabel(value.priceValue, value.priceType, currency, locale);
   return (
     <li>
       <label className={`${optionCardClass(checked, invalid)} h-full cursor-pointer flex-col items-stretch gap-2 p-2`}>

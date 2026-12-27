@@ -10,7 +10,7 @@ import {
   useState,
   ViewTransition,
 } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { addConfiguredToCart, addSimpleToCart } from "@skelet/storefront-next/cart/actions";
 import { displayName } from "@skelet/storefront-core/display";
@@ -80,6 +80,7 @@ export function ConfigurablePDP({
   variantOwnUrl?: boolean;
 }) {
   const [addState, formAction] = useActionState(addSimpleToCart, null);
+  const locale = useLocale();
   const t = useTranslations("product.pdp");
   const tp = useTranslations("product");
   const tc = useTranslations("common");
@@ -256,7 +257,7 @@ export function ConfigurablePDP({
         >
           <div>
             <p className="text-2xl font-bold tracking-tight">
-              {formatPrice(displayPrice, displayCurrency)}
+              {formatPrice(displayPrice, displayCurrency, locale)}
             </p>
 
             <StockBadge
@@ -350,10 +351,10 @@ export function ConfigurablePDP({
               )}
               {opts.optionsDelta !== 0 && (
                 <p className="text-xs text-muted-foreground">
-                  {formatPrice(optBasePrice, displayCurrency)} base{" + "}
-                  {formatPrice(opts.optionsDelta, displayCurrency)} options{" = "}
+                  {formatPrice(optBasePrice, displayCurrency, locale)} base{" + "}
+                  {formatPrice(opts.optionsDelta, displayCurrency, locale)} options{" = "}
                   <span className="font-medium text-foreground">
-                    {formatPrice(opts.configuredTotal, displayCurrency)}
+                    {formatPrice(opts.configuredTotal, displayCurrency, locale)}
                   </span>
                 </p>
               )}
@@ -385,7 +386,7 @@ export function ConfigurablePDP({
                 disabled={configuredDisabled}
               />
               <AddToCartButton
-                stickyPrice={formatPrice(displayPrice, displayCurrency)}
+                stickyPrice={formatPrice(displayPrice, displayCurrency, locale)}
                 disabled={outOfStock || opts.uploading}
                 blocked={
                   !matched ||

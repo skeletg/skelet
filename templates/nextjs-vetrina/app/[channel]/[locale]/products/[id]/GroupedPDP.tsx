@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useActionState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/app/components/LocaleLink";
 
 import { addGroupedToCart } from "@skelet/storefront-next/cart/actions";
@@ -41,6 +41,7 @@ const FORM_ID = "grouped-add-form";
 
 export function GroupedPDP({ product }: { product: ProductDetail }) {
   const [addState, formAction] = useActionState(addGroupedToCart, null);
+  const locale = useLocale();
   const t = useTranslations("product.pdp");
   const tp = useTranslations("product");
   const members = useMemo(
@@ -135,11 +136,11 @@ export function GroupedPDP({ product }: { product: ProductDetail }) {
         {memberPrices.length > 0 ? (
           <>
             <p className="text-2xl font-bold tracking-tight">
-              {formatPrice(minPrice, product.defaultCurrencyCode)}
+              {formatPrice(minPrice, product.defaultCurrencyCode, locale)}
               {maxPrice !== minPrice && (
                 <>
                   {" - "}
-                  {formatPrice(maxPrice, product.defaultCurrencyCode)}
+                  {formatPrice(maxPrice, product.defaultCurrencyCode, locale)}
                 </>
               )}
             </p>
@@ -149,7 +150,7 @@ export function GroupedPDP({ product }: { product: ProductDetail }) {
           </>
         ) : (
           <p className="text-2xl font-bold tracking-tight">
-            {formatPrice(product.defaultPrice, product.defaultCurrencyCode)}
+            {formatPrice(product.defaultPrice, product.defaultCurrencyCode, locale)}
           </p>
         )}
 
@@ -285,6 +286,7 @@ function GroupedRow({
 }) {
   const p = member.member;
   const hasOptions = p.options.length > 0;
+  const locale = useLocale();
   const t = useTranslations("product.pdp");
   const tc = useTranslations("common");
   const opts = useConfiguredOptions(
@@ -346,7 +348,7 @@ function GroupedRow({
             {displayName(p.name, p.sku)}
           </Link>
           <p className="text-xs text-muted-foreground">
-            {formatPrice(opts.configuredTotal, p.defaultCurrencyCode)}
+            {formatPrice(opts.configuredTotal, p.defaultCurrencyCode, locale)}
             {opts.optionsDelta !== 0 ? t("configured") : ""} ·{" "}
             {p.inStock ? tc("inStock") : tc("outOfStock")}
           </p>

@@ -1,7 +1,7 @@
 // SIMPLE PDP shell - server-rendered, since a plain product has nothing to pick before the add
 
 import { StoreAvailability } from "@/app/components/stores/StoreAvailability";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { formatPrice } from "@skelet/storefront-next/cart/read";
 import type { ProductDetail } from "@skelet/storefront-next/catalog/read";
@@ -28,7 +28,7 @@ export async function SimplePDP({
   heading: string;
   signalsEnabled: boolean;
 }) {
-  const tp = await getTranslations("product");
+  const [tp, locale] = await Promise.all([getTranslations("product"), getLocale()]);
   const price = product.price ?? product.defaultPrice;
 
   return (
@@ -38,7 +38,7 @@ export async function SimplePDP({
       <PromoDisplays displays={product.promotionalDisplays} />
 
       <PdpBuyBox>
-        <PriceLine product={product} price={price} saleLabel={tp("sale")} />
+        <PriceLine product={product} price={price} locale={locale} saleLabel={tp("sale")} />
         {product.subscriptionTerms && product.subscriptionTerms.trialDays > 0 ? (
           <p className="mt-1 text-sm text-muted-foreground">
             {product.subscriptionTerms.trialDays}-day free trial, then recurring billing.
@@ -59,7 +59,7 @@ export async function SimplePDP({
                       min: t.minQty,
                       price: () => (
                         <span className="font-semibold">
-                          {formatPrice(t.price, product.defaultCurrencyCode)}
+                          {formatPrice(t.price, product.defaultCurrencyCode, locale)}
                         </span>
                       ),
                     })}
@@ -90,7 +90,7 @@ export async function SimplePDP({
             product={product}
             size="md"
             mobileSticky
-            stickyPrice={formatPrice(price, product.defaultCurrencyCode)}
+            stickyPrice={formatPrice(price, product.defaultCurrencyCode, locale)}
           />
           <ExperimentGate experiment={PDP_LAYOUT_EXPERIMENT} value="prominent_cta">
             <p className="mt-2 text-center text-xs text-muted-foreground">
@@ -123,20 +123,22 @@ export async function SimplePDP({
 function PriceLine({
   product,
   price,
+  locale,
   saleLabel,
 }: {
   product: ProductDetail;
   price: number;
+  locale: string;
   saleLabel: string;
 }) {
   const terms = product.subscriptionTerms;
   return (
     <p className="font-mono text-3xl font-bold tracking-tight tabular-nums">
-      {formatPrice(price, product.defaultCurrencyCode)}
+      {formatPrice(price, product.defaultCurrencyCode, locale)}
       <ApproxPrice cents={price} className="text-base font-normal text-muted-foreground" />
       {product.compareAtPrice && product.compareAtPrice > price ? (
         <span className="ml-2 align-middle text-lg font-normal text-muted-foreground line-through">
-          {formatPrice(product.compareAtPrice, product.defaultCurrencyCode)}
+          {formatPrice(product.compareAtPrice, product.defaultCurrencyCode, locale)}
         </span>
       ) : null}
       {product.onSale ? (

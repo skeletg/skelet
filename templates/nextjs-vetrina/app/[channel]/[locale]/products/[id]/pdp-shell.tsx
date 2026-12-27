@@ -2,7 +2,7 @@
 // no state and only calls useTranslations, so the server-rendered simple PDP and the client shells both import it
 
 import type { ComponentProps, ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import type { ProductDetail } from "@skelet/storefront-next/catalog/read";
 import { displayName } from "@skelet/storefront-core/display";
@@ -210,6 +210,7 @@ export function RuleAdjustments({
   unavailable: boolean;
   currency: string;
 }) {
+  const locale = useLocale();
   const t = useTranslations("product.pdp");
   if (adjustments.length === 0 && !unavailable) return null;
   return (
@@ -219,7 +220,7 @@ export function RuleAdjustments({
           {a.label || t("ruleAdjustment")}:{" "}
           <span className="font-medium text-foreground">
             {a.amount > 0 ? "+" : ""}
-            {formatPrice(a.amount, currency)}
+            {formatPrice(a.amount, currency, locale)}
           </span>
         </p>
       ))}

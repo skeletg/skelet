@@ -6,15 +6,19 @@ export function roundHalfAwayFromZero(n: number): number {
   return n < 0 ? -Math.round(-n) : Math.round(n);
 }
 
-export function formatDate(iso: string | null | undefined): string {
+// The locale is the page's, and has no default on purpose: one that fell back to "en" printed English dates and
+// prices on every other language's pages without anything failing
+export function formatDate(iso: string | null | undefined, locale: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const options = { year: "numeric", month: "long", day: "numeric" } as const;
+  try {
+    return d.toLocaleDateString(locale, options);
+  } catch {
+    // A tag Intl doesn't know throws a RangeError - a date in English beats a failed page
+    return d.toLocaleDateString("en", options);
+  }
 }
 
 // Currency input for formatPrice's explicit form. All fields except `code` are optional
@@ -53,7 +57,7 @@ export function priceCurrency(code: string, configured: CurrencyInfo | null | un
 export function formatPrice(
   amountMinor: number,
   currency: string | CurrencyInfo,
-  locale = "en",
+  locale: string,
 ): string {
   const code = (typeof currency === "string" ? currency : currency.code) || "USD";
   const decimals = currencyDecimals(currency);

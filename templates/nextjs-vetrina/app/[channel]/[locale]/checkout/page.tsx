@@ -37,6 +37,7 @@ import { OrderSummary } from "./order-summary";
 import { hostedGateways } from "./payable";
 import { PaymentStep } from "./payment-step";
 import { oneLine, StepCard } from "./summary";
+import { checkoutWording, type CheckoutWording } from "./wording";
 
 export async function generateMetadata({
   params,
@@ -63,6 +64,12 @@ export default async function CheckoutPage({
   const tc = await getTranslations({ locale, namespace: "common" });
   const to = await getTranslations({ locale, namespace: "offer" });
   const format = await getFormatter({ locale });
+  // Every namespace, for the wording looked up by a code the backend sent - the one untyped lookup, vetted by has()
+  const tAll = await getTranslations({ locale });
+  const wording = checkoutWording((key, values) => {
+    const k = key as Parameters<typeof tAll>[0];
+    return tAll.has(k) ? tAll(k, values) : null;
+  });
 
   const [customer, cart, channel, countries, countrySettings, guestAllowed, settings, freeShipThreshold, phoneSettings] =
     await Promise.all([
@@ -171,7 +178,7 @@ export default async function CheckoutPage({
         <details className="glass mt-4 rounded-xl text-sm md:hidden">
           <summary className="flex cursor-pointer items-center justify-between gap-3 p-4 font-medium">
             <span>{t("showSummary")}</span>
-            <span className="tabular-nums">{formatPrice(shownTotal, currency)}</span>
+            <span className="tabular-nums">{formatPrice(shownTotal, currency, locale)}</span>
           </summary>
           <div className="border-t border-border p-4">
             <OrderSummary cart={cart} checkout={checkout} currency={currency} locale={locale} />
@@ -235,7 +242,7 @@ export default async function CheckoutPage({
                 editHref={deliveryLocked ? undefined : edit("delivery")}
                 summary={
                   <>
-                    <DeliverySummary checkout={checkout} currency={currency} free={t("delivery.free")} />
+                    <DeliverySummary checkout={checkout} currency={currency} locale={locale} wording={wording} free={t("delivery.free")} />
                     {deliveryLocked ? <span className="block text-xs">{to("lockedStep")}</span> : null}
                   </>
                 }
@@ -317,10 +324,14 @@ export default async function CheckoutPage({
 function DeliverySummary({
   checkout,
   currency,
+  locale,
+  wording,
   free,
 }: {
   checkout: CheckoutState;
   currency: string | { code: string; symbol?: string; symbolPosition?: string };
+  locale: string;
+  wording: CheckoutWording;
   free: string;
 }) {
   // Named the way its card was - the option, then the carrier or method when the option offered several
@@ -328,7 +339,7 @@ function DeliverySummary({
     if (!g.selection) return [];
     const sel = g.selection;
     const choice = g.choices.find((c) => choiceKey(c) === choiceKey(sel));
-    return [{ sel, label: choice ? choiceLabel(choice, g.choices).join(" · ") : sel.optionName }];
+    return [{ sel, label: choice ? choiceLabel({ ...choice, carrierName: wording.carrierName(choice), methodName: wording.methodName(choice) }, g.choices).join(" · ") : sel.optionName }];
   });
   if (chosen.length === 0) return null;
   return (
@@ -337,7 +348,7 @@ function DeliverySummary({
         <span key={sel.optionId + sel.methodCode + (sel.point?.id ?? "")} className="block">
           {label}
           {sel.point ? ` - ${sel.point.name}` : ""}
-          <span> · {sel.priceCents === 0 ? free : formatPrice(sel.priceCents, currency)}</span>
+          <span> · {sel.priceCents === 0 ? free : formatPrice(sel.priceCents, currency, locale)}</span>
         </span>
       ))}
       {checkout.destination ? (

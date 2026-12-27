@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { PackageIcon, TruckIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import type { OrderSummaryFieldsFragment } from "@skelet/storefront-core/checkout/operations.gql";
 import { displayName } from "@skelet/storefront-core/display";
@@ -8,12 +8,14 @@ import { formatPrice } from "@skelet/storefront-core/format";
 import {
   PaymentChip,
   StatusChip,
-  humanizeStatus,
+  StatusText,
 } from "./account/StatusChip";
 import { formatPhone } from "@skelet/storefront-core/forms/phone";
 import { Slots } from "@/app/plugins/Slots";
 
-type OrderEvent = { id: string; message: string; createdAt: string };
+// type is the event's stable kind - order_placed, order_confirmed, fulfillment_created - and message the backend's
+// English sentence for it
+type OrderEvent = { id: string; type?: string; message: string; createdAt: string };
 
 export type OrderDetailOrder = OrderSummaryFieldsFragment & {
   events?: OrderEvent[];
@@ -33,8 +35,15 @@ export function OrderDetailView({
   // Checkout placed the order but its payment wanted an action the storefront can't run
   paymentIncomplete?: boolean;
 }) {
+  const locale = useLocale();
   const t = useTranslations("order");
   const tc = useTranslations("common");
+  const te = useTranslations("order.events");
+  // Said in the page's language by the event's kind; a kind the theme has no wording for keeps the backend's sentence
+  const eventText = (ev: OrderEvent) => {
+    const key = (ev.type ?? "") as Parameters<typeof te>[0];
+    return ev.type && te.has(key) ? te(key) : ev.message;
+  };
   const tendered = order.giftCardAmount + order.storeCreditAmount;
   return (
     <>
@@ -47,10 +56,10 @@ export function OrderDetailView({
             {order.number}
           </h1>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-            <StatusChip>{humanizeStatus(order.status)}</StatusChip>
+            <StatusChip><StatusText kind="order" status={order.status} /></StatusChip>
             <PaymentChip status={order.paymentStatus} />
             <span className="text-muted-foreground">
-              {t("placed", { date: new Date(order.createdAt).toLocaleDateString() })}
+              {t("placed", { date: new Date(order.createdAt).toLocaleDateString(locale) })}
             </span>
           </div>
         </div>
@@ -125,7 +134,7 @@ export function OrderDetailView({
                 <p className="text-sm font-semibold">{name}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {showSku ? `${line.sku} · ` : ""}
-                  {formatPrice(line.unitPrice, order.currencyCode)} ×{" "}
+                  {formatPrice(line.unitPrice, order.currencyCode, locale)} ×{" "}
                   {line.quantity}
                 </p>
                 {line.components.length > 0 && (
@@ -161,14 +170,14 @@ export function OrderDetailView({
                           </span>
                         )}
                         {o.priceDelta !== 0 &&
-                          ` (${o.priceDelta > 0 ? "+" : ""}${formatPrice(o.priceDelta, order.currencyCode)})`}
+                          ` (${o.priceDelta > 0 ? "+" : ""}${formatPrice(o.priceDelta, order.currencyCode, locale)})`}
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
               <span className="text-sm font-semibold tabular-nums">
-                {formatPrice(line.totalPrice, order.currencyCode)}
+                {formatPrice(line.totalPrice, order.currencyCode, locale)}
               </span>
             </li>
             );
@@ -177,38 +186,38 @@ export function OrderDetailView({
 
         <dl className="mt-4 space-y-1 border-t border-border pt-4 text-sm">
           <Row label={t("subtotal")}>
-            {formatPrice(order.subtotal, order.currencyCode)}
+            {formatPrice(order.subtotal, order.currencyCode, locale)}
           </Row>
           {order.discountAmount > 0 ? (
             <Row label={t("discount")} className="text-emerald-700">
-              −{formatPrice(order.discountAmount, order.currencyCode)}
+              −{formatPrice(order.discountAmount, order.currencyCode, locale)}
             </Row>
           ) : null}
           <Row label={t("shipping")}>
-            {formatPrice(order.shippingAmount, order.currencyCode)}
+            {formatPrice(order.shippingAmount, order.currencyCode, locale)}
           </Row>
           {(order.fees ?? []).map((fee) => (
             <Row key={fee.key} label={fee.label}>
-              {formatPrice(fee.amount, order.currencyCode)}
+              {formatPrice(fee.amount, order.currencyCode, locale)}
             </Row>
           ))}
           {/* Tax already inside the prices isn't one more amount to add, so it's said under the total instead */}
           {order.taxIncluded ? null : (
             <Row label={t("tax")}>
-              {formatPrice(order.taxAmount, order.currencyCode)}
+              {formatPrice(order.taxAmount, order.currencyCode, locale)}
             </Row>
           )}
         </dl>
         <p className="mt-3 flex items-baseline justify-between border-t border-border pt-3 text-lg font-bold">
           <span>{t("total")}</span>
           <span className="tabular-nums">
-            {formatPrice(order.total, order.currencyCode)}
+            {formatPrice(order.total, order.currencyCode, locale)}
           </span>
         </p>
         {order.taxIncluded && order.taxAmount > 0 ? (
           <p className="mt-1 flex justify-between text-xs text-muted-foreground">
             <span>{t("taxIncluded")}</span>
-            <span className="tabular-nums">{formatPrice(order.taxAmount, order.currencyCode)}</span>
+            <span className="tabular-nums">{formatPrice(order.taxAmount, order.currencyCode, locale)}</span>
           </p>
         ) : null}
 
@@ -219,18 +228,18 @@ export function OrderDetailView({
           <dl className="mt-3 space-y-1 border-t border-border pt-3 text-sm">
             {order.giftCardAmount > 0 && (
               <Row label={t("paidGiftCard")} className="text-emerald-700">
-                −{formatPrice(order.giftCardAmount, order.currencyCode)}
+                −{formatPrice(order.giftCardAmount, order.currencyCode, locale)}
               </Row>
             )}
             {order.storeCreditAmount > 0 && (
               <Row label={t("paidStoreCredit")} className="text-emerald-700">
-                −{formatPrice(order.storeCreditAmount, order.currencyCode)}
+                −{formatPrice(order.storeCreditAmount, order.currencyCode, locale)}
               </Row>
             )}
             <div className="flex justify-between gap-4 pt-1 font-semibold">
               <dt>{t("amountDue")}</dt>
               <dd className="tabular-nums">
-                {formatPrice(order.amountDue, order.currencyCode)}
+                {formatPrice(order.amountDue, order.currencyCode, locale)}
               </dd>
             </div>
           </dl>
@@ -272,12 +281,12 @@ export function OrderDetailView({
                   aria-hidden="true"
                   className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
                 />
-                <span className="flex-1">{ev.message}</span>
+                <span className="flex-1">{eventText(ev)}</span>
                 <time
                   dateTime={ev.createdAt}
                   className="shrink-0 text-xs text-muted-foreground"
                 >
-                  {new Date(ev.createdAt).toLocaleDateString()}
+                  {new Date(ev.createdAt).toLocaleDateString(locale)}
                 </time>
               </li>
             ))}
