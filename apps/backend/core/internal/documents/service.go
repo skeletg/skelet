@@ -163,7 +163,12 @@ func (s *Service) Seller(ctx context.Context, ch channel.Channel, billingCountry
 
 // Input is what the document prints, gathered from the order's channel, its currency and the buyer's country
 func (s *Service) Input(ctx context.Context, kind Kind, o order.Order, memo *order.CreditMemo) (Input, error) {
-	in := Input{Kind: kind, Order: o, Memo: memo, Decimals: money.ISODecimals(o.CurrencyCode), TaxInclusive: o.TaxInclusive}
+	in := Input{Kind: kind, Order: o, Memo: memo, Decimals: money.ISODecimals(o.CurrencyCode), TaxInclusive: o.TaxInclusive, Locale: o.Locale}
+	if in.Locale == "" && s.lookups.Channels != nil { // an order placed without a language prints in its channel's
+		if ch, err := s.lookups.Channels.GetByID(ctx, o.ChannelID); err == nil {
+			in.Locale = ch.DefaultLocale
+		}
+	}
 	if s.lookups.Currencies != nil {
 		if cur, err := s.lookups.Currencies.GetByCode(ctx, o.CurrencyCode); err == nil {
 			in.Decimals = int(cur.Decimals)

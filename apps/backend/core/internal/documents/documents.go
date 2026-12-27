@@ -63,11 +63,14 @@ type Input struct {
 	TaxInclusive bool
 	Footer       string // the channel's closing text for this kind of document
 	Note         string // the buyer's country's note, printed on a business purchase's invoices and credit memos
+	// The language the headings and labels print in - the order's own, so the buyer reads their invoice in the language they bought in. One core has no wording for prints in English
+	Locale string
 }
 
 type doc struct {
 	pdf *fpdf.Fpdf
 	in  Input
+	w   words
 }
 
 // Render produces the PDF bytes for one order document
@@ -81,7 +84,7 @@ func Render(in Input) ([]byte, error) {
 	pdf.AddUTF8FontFromBytes(family, "I", fontItalic)
 	pdf.SetMargins(18, 16, 18)
 	pdf.AddPage()
-	d := doc{pdf: pdf, in: in}
+	d := doc{pdf: pdf, in: in, w: wordsFor(in.Locale)}
 
 	d.letterhead()
 	d.addresses()
@@ -106,7 +109,11 @@ func Render(in Input) ([]byte, error) {
 }
 
 func (d doc) money(minor int64) string {
-	return d.in.Order.CurrencyCode + " " + money.Format(minor, d.in.Decimals)
+	amount := money.Format(minor, d.in.Decimals)
+	if d.w.decimalComma {
+		amount = strings.Replace(amount, ".", ",", 1)
+	}
+	return d.in.Order.CurrencyCode + " " + amount
 }
 
 func quantity(q float64) string {
@@ -149,13 +156,13 @@ func (d doc) letterhead() {
 	pdf.Ln(4)
 
 	pdf.SetFont(family, "B", 13)
-	d.cell(0, 7, map[Kind]string{KindInvoice: "INVOICE", KindPackingSlip: "PACKING SLIP", KindCreditMemo: "CREDIT MEMO"}[d.in.Kind], "", 1, "L", false)
+	d.cell(0, 7, d.w.titles[d.in.Kind], "", 1, "L", false)
 	pdf.SetFont(family, "", 9)
 	if m := d.in.Memo; d.in.Kind == KindCreditMemo {
-		d.cell(0, 5, fmt.Sprintf("%s   -   %s", m.Number, m.CreatedAt.Format("2 Jan 2006")), "", 1, "L", false)
+		d.cell(0, 5, fmt.Sprintf("%s   -   %s", m.Number, m.CreatedAt.Format(d.w.date)), "", 1, "L", false)
 	}
-	d.cell(0, 5, fmt.Sprintf("Order %s   -   %s", o.Number, o.CreatedAt.Format("2 Jan 2006")), "", 1, "L", false)
-	d.cell(0, 5, fmt.Sprintf("Generated %s", time.Now().UTC().Format("2 Jan 2006 15:04 MST")), "", 1, "L", false)
+	d.cell(0, 5, fmt.Sprintf(d.w.order+"   -   %s", o.Number, o.CreatedAt.Format(d.w.date)), "", 1, "L", false)
+	d.cell(0, 5, fmt.Sprintf(d.w.generated, time.Now().UTC().Format(d.w.dateTime)), "", 1, "L", false)
 	pdf.Ln(3)
 }
 
@@ -184,14 +191,14 @@ func addressLines(label string, a order.OrderAddress) []string {
 // The slip ships the parcel, so it carries only SHIP TO
 func (d doc) addresses() {
 	pdf, o := d.pdf, d.in.Order
-	billTo := addressLines("BILL TO", o.BillingAddress)
+	billTo := addressLines(d.w.billTo, o.BillingAddress)
 	for _, id := range o.BusinessIDs {
 		billTo = append(billTo, id.Label+": "+id.Value)
 	}
 	if o.PONumber != "" {
-		billTo = append(billTo, "PO number: "+o.PONumber)
+		billTo = append(billTo, d.w.poNumber+": "+o.PONumber)
 	}
-	columns := [][]string{billTo, addressLines("SHIP TO", o.ShippingAddress)}
+	columns := [][]string{billTo, addressLines(d.w.shipTo, o.ShippingAddress)}
 	if d.in.Kind == KindPackingSlip {
 		columns = columns[1:]
 	}
@@ -224,15 +231,15 @@ func (d doc) tableHeader(priced bool) {
 	d.pdf.SetFont(family, "B", 8)
 	d.pdf.SetFillColor(243, 243, 243)
 	if !priced {
-		d.cell(36, 6, "SKU", "B", 0, "L", true)
-		d.cell(118, 6, "Item", "B", 0, "L", true)
-		d.cell(20, 6, "Qty", "B", 1, "R", true)
+		d.cell(36, 6, d.w.sku, "B", 0, "L", true)
+		d.cell(118, 6, d.w.item, "B", 0, "L", true)
+		d.cell(20, 6, d.w.qty, "B", 1, "R", true)
 	} else {
-		d.cell(30, 6, "SKU", "B", 0, "L", true)
-		d.cell(76, 6, "Item", "B", 0, "L", true)
-		d.cell(16, 6, "Qty", "B", 0, "R", true)
-		d.cell(26, 6, "Unit", "B", 0, "R", true)
-		d.cell(26, 6, "Total", "B", 1, "R", true)
+		d.cell(30, 6, d.w.sku, "B", 0, "L", true)
+		d.cell(76, 6, d.w.item, "B", 0, "L", true)
+		d.cell(16, 6, d.w.qty, "B", 0, "R", true)
+		d.cell(26, 6, d.w.unit, "B", 0, "R", true)
+		d.cell(26, 6, d.w.total, "B", 1, "R", true)
 	}
 	d.pdf.SetFont(family, "", 9)
 }
@@ -264,7 +271,7 @@ func (d doc) orderLines() {
 				v = opt.TextValue
 			}
 			if v == "" && opt.FileURL != "" {
-				v = "uploaded file: " + opt.FileURL
+				v = d.w.uploadedFile + ": " + opt.FileURL
 			}
 			if v == "" {
 				continue
@@ -293,7 +300,7 @@ func (d doc) memoLines() {
 	}
 	if len(d.in.Memo.Lines) == 0 {
 		d.pdf.SetTextColor(120, 120, 120)
-		d.cell(0, 6, "No items credited - this memo is an adjustment only.", "B", 1, "L", false)
+		d.cell(0, 6, d.w.nothingCredited, "B", 1, "L", false)
 		d.pdf.SetTextColor(0, 0, 0)
 	}
 	d.pdf.Ln(3)
@@ -313,58 +320,58 @@ func (d doc) totalRow(label string, minor int64, bold bool) {
 // Gift cards and store credit pay part of the total rather than lowering it - tax was charged on the full price - so they come after it
 func (d doc) orderTotals() {
 	o := d.in.Order
-	d.totalRow("Subtotal", o.SubtotalAmount, false)
+	d.totalRow(d.w.subtotal, o.SubtotalAmount, false)
 	if o.DiscountAmount > 0 {
-		d.totalRow("Discount", -o.DiscountAmount, false)
+		d.totalRow(d.w.discount, -o.DiscountAmount, false)
 	}
-	d.totalRow("Shipping", o.ShippingAmount, false)
+	d.totalRow(d.w.shipping, o.ShippingAmount, false)
 	for _, f := range o.Fees {
 		d.totalRow(f.Label, f.AmountCents, false)
 	}
 	if !d.in.TaxInclusive {
-		d.totalRow("Tax", o.TaxAmount, false)
+		d.totalRow(d.w.tax, o.TaxAmount, false)
 	}
-	d.totalRow("Total", o.TotalAmount, true)
+	d.totalRow(d.w.grandTotal, o.TotalAmount, true)
 	if d.in.TaxInclusive {
-		d.totalRow("Includes tax", o.TaxAmount, false)
+		d.totalRow(d.w.includesTax, o.TaxAmount, false)
 	}
 	if o.GiftCardAmount > 0 || o.StoreCreditAmount > 0 {
 		if o.GiftCardAmount > 0 {
-			d.totalRow("Gift card", -o.GiftCardAmount, false)
+			d.totalRow(d.w.giftCard, -o.GiftCardAmount, false)
 		}
 		if o.StoreCreditAmount > 0 {
-			d.totalRow("Store credit", -o.StoreCreditAmount, false)
+			d.totalRow(d.w.storeCredit, -o.StoreCreditAmount, false)
 		}
-		d.totalRow("Amount due", o.AmountDue(), true)
+		d.totalRow(d.w.amountDue, o.AmountDue(), true)
 	}
 }
 
 // A credit memo closes out with its own arithmetic - the order's totals belong on the invoice, not here
 func (d doc) memoTotals() {
 	m := d.in.Memo
-	d.totalRow("Items", m.LinesTotalCents, false)
+	d.totalRow(d.w.items, m.LinesTotalCents, false)
 	if m.ShippingRefundCents > 0 {
-		d.totalRow("Shipping", m.ShippingRefundCents, false)
+		d.totalRow(d.w.shipping, m.ShippingRefundCents, false)
 	}
 	if m.FeesRefundCents > 0 {
-		d.totalRow("Fees", m.FeesRefundCents, false)
+		d.totalRow(d.w.fees, m.FeesRefundCents, false)
 	}
 	if m.AdjustmentRefundCents > 0 {
-		d.totalRow("Adjustment", m.AdjustmentRefundCents, false)
+		d.totalRow(d.w.adjustment, m.AdjustmentRefundCents, false)
 	}
 	if m.AdjustmentFeeCents > 0 {
-		d.totalRow("Fee", -m.AdjustmentFeeCents, false)
+		d.totalRow(d.w.fee, -m.AdjustmentFeeCents, false)
 	}
-	d.totalRow("Refunded", m.TotalCents, true)
+	d.totalRow(d.w.refunded, m.TotalCents, true)
 
-	where := "refunded to the original payment method"
+	where := d.w.toPayment
 	switch {
 	case m.RefundTarget == order.RefundTargetGiftCard:
-		where = "issued as a gift card"
+		where = d.w.asGiftCard
 	case m.Offline:
-		where = "refunded outside the payment gateway"
+		where = d.w.offline
 	}
-	note := fmt.Sprintf("Credit memo %s - %s.", m.Number, where)
+	note := fmt.Sprintf(d.w.memoNote, m.Number, where)
 	if m.Reason != "" {
 		note += " " + m.Reason
 	}
