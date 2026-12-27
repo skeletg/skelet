@@ -684,7 +684,7 @@ type ModerationVerdict struct {
 // Parsed=false on an unparseable response, and the caller leaves the review as-is
 func (s *Service) ModerateReview(ctx context.Context, title, body string, categories []ReviewCategoryOption, tags []ModerationTagOption) (ModerationVerdict, error) {
 	var b strings.Builder
-	b.WriteString("You are a review-moderation assistant for an e-commerce store. ")
+	b.WriteString("You are a review-moderation assistant for an e-commerce store. The review can be in any language; judge it in its own. ")
 	if len(tags) > 0 {
 		b.WriteString("Flag any moderation concerns that apply by returning their slugs in a \"tags\" array " +
 			"(return an empty array if the review is a clean, genuine product opinion with no concerns):\n")
@@ -749,25 +749,54 @@ func slugAllowed(slug string, slugAt func(int) string, n int) bool {
 	return false
 }
 
-// A balanced 2-3 sentence "what customers say" summary from a product's reviews - the joined input is truncated as a cost guard
-func (s *Service) SummarizeReviews(ctx context.Context, productName string, reviews []string) (string, error) {
+// A balanced 2-3 sentence "what customers say" summary from a product's reviews, written in the language of locale whatever languages the reviews are in - the page it is shown on is in that language - with "" leaving the language to the model - the joined input is truncated as a cost guard
+func (s *Service) SummarizeReviews(ctx context.Context, productName, locale string, reviews []string) (string, error) {
 	if len(reviews) == 0 {
 		return "", fmt.Errorf("ai: no reviews to summarize")
 	}
 	system := "You summarize customer reviews for an e-commerce product page. Write a balanced, neutral 2-3 sentence " +
 		"\"what customers say\" summary covering common praise AND common complaints. Use ONLY information present in the " +
 		"reviews - invent nothing, cite no numbers you can't see. Plain text, no markdown, no preamble."
-	user := fmt.Sprintf("Product: %s\n\nReviews:\n%s", productName, truncate(strings.Join(reviews, "\n---\n"), 8000))
-	return s.complete(ctx, s.providerConfig(ctx).model, system, []contentBlock{textBlock(user)}, 250)
+	if locale = strings.TrimSpace(locale); locale != "" {
+		system += fmt.Sprintf(" The reviews can be in several languages. Write the summary in the language of the BCP 47 tag %q, whatever languages the reviews are in.", locale)
+	}
+	var user strings.Builder
+	if productName = strings.TrimSpace(productName); productName != "" {
+		fmt.Fprintf(&user, "Product: %s\n\n", productName)
+	}
+	fmt.Fprintf(&user, "Reviews:\n%s", truncate(strings.Join(reviews, "\n---\n"), 8000))
+	return s.complete(ctx, s.providerConfig(ctx).model, system, []contentBlock{textBlock(user.String())}, 250)
 }
 
-// Drafts a short, professional merchant reply to a review - a suggestion the merchant edits before posting
-func (s *Service) DraftReviewReply(ctx context.Context, productName, title, body string, rating int) (string, error) {
+// What a reply is drafted to - the review's own words, the product it is about and the language it was written in
+type ReviewReplyInput struct {
+	// The reviewed product's name, "" when unknown
+	ProductName string
+	// The BCP 47 tag the review was written under, "" when unknown
+	Locale string
+	Title  string
+	Body   string
+	// 1-5, 0 when the review carries no rating
+	Rating int
+}
+
+// Drafts a short, professional merchant reply to a review, in the review's language - a suggestion the merchant edits before posting
+func (s *Service) DraftReviewReply(ctx context.Context, in ReviewReplyInput) (string, error) {
 	system := "You draft a brief, professional, on-brand reply from the store to a customer review. Thank the customer, " +
 		"acknowledge specifics they raised, and be helpful. Do NOT make promises (refunds, discounts) or invent policies. " +
-		"2-4 sentences, plain text, no preamble, no signature placeholder."
-	user := fmt.Sprintf("Product: %s\nRating: %d/5\nReview title: %s\nReview: %s", productName, rating, title, truncate(body, maxBodyChars))
-	return s.complete(ctx, s.providerConfig(ctx).model, system, []contentBlock{textBlock(user)}, 300)
+		"2-4 sentences, plain text, no preamble, no signature placeholder. Reply in the language the review is written in."
+	var user strings.Builder
+	if name := strings.TrimSpace(in.ProductName); name != "" {
+		fmt.Fprintf(&user, "Product: %s\n", name)
+	}
+	if locale := strings.TrimSpace(in.Locale); locale != "" {
+		fmt.Fprintf(&user, "The customer wrote it on the storefront's %q pages (a BCP 47 tag) - reply in that language unless the review itself is plainly in another.\n", locale)
+	}
+	if in.Rating > 0 {
+		fmt.Fprintf(&user, "Rating: %d/5\n", in.Rating)
+	}
+	fmt.Fprintf(&user, "Review title: %s\nReview: %s", in.Title, truncate(in.Body, maxBodyChars))
+	return s.complete(ctx, s.providerConfig(ctx).model, system, []contentBlock{textBlock(user.String())}, 300)
 }
 
 // ---- helpers ----

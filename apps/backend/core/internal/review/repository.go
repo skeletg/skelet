@@ -312,22 +312,31 @@ func (r *postgresRepository) ListQuestionContent(ctx context.Context, questionID
 	return out, nil
 }
 
-func (r *postgresRepository) ListQuestionContentByIDs(ctx context.Context, ids []uuid.UUID, locale string) (map[uuid.UUID]QuestionContent, error) {
-	if len(ids) == 0 {
-		return map[uuid.UUID]QuestionContent{}, nil
+// Every wording the questions have in any of the given locales - the service picks one per question down its fallback order
+func (r *postgresRepository) ListQuestionContentInLocales(ctx context.Context, ids []uuid.UUID, locales []string) (map[uuid.UUID][]QuestionContent, error) {
+	if len(ids) == 0 || len(locales) == 0 {
+		return map[uuid.UUID][]QuestionContent{}, nil
 	}
-	rows, err := r.queries.ListReviewQuestionContentByIDs(ctx, db.ListReviewQuestionContentByIDsParams{
+	rows, err := r.queries.ListReviewQuestionContentInLocales(ctx, db.ListReviewQuestionContentInLocalesParams{
 		QuestionIds: ids,
-		Locale:      locale,
+		Locales:     locales,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list question content by ids: %w", err)
 	}
-	out := make(map[uuid.UUID]QuestionContent, len(rows))
+	out := make(map[uuid.UUID][]QuestionContent, len(ids))
 	for _, c := range rows {
-		out[c.QuestionID] = toQuestionContent(c)
+		out[c.QuestionID] = append(out[c.QuestionID], toQuestionContent(c))
 	}
 	return out, nil
+}
+
+func (r *postgresRepository) DeleteQuestionContent(ctx context.Context, questionID uuid.UUID, locale string) (bool, error) {
+	n, err := r.queries.DeleteReviewQuestionContent(ctx, db.DeleteReviewQuestionContentParams{QuestionID: questionID, Locale: locale})
+	if err != nil {
+		return false, fmt.Errorf("delete question content: %w", err)
+	}
+	return n > 0, nil
 }
 
 // --- Assignments ---
@@ -404,11 +413,15 @@ func (r *postgresRepository) CreateReview(ctx context.Context, in Review) (Revie
 	return toReview(row), nil
 }
 
-func (r *postgresRepository) UpdateReviewHeader(ctx context.Context, id uuid.UUID, title, body string) (Review, error) {
+// Rewrites what a customer resubmits of their own review - in carries the new words, language, purchase flag and the status moderation restarts from
+func (r *postgresRepository) UpdateReviewHeader(ctx context.Context, id uuid.UUID, in Review) (Review, error) {
 	row, err := r.queries.UpdateReview(ctx, db.UpdateReviewParams{
-		ID:    id,
-		Title: title,
-		Body:  body,
+		ID:                 id,
+		Title:              in.Title,
+		Body:               in.Body,
+		Locale:             in.Locale,
+		IsVerifiedPurchase: in.IsVerifiedPurchase,
+		Status:             string(in.Status),
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -430,6 +443,7 @@ func (r *postgresRepository) GetReview(ctx context.Context, id uuid.UUID) (Revie
 	return toReview(row), nil
 }
 
+// A customer's own review of a product - ErrNotFound when they wrote none
 func (r *postgresRepository) GetReviewByCustomerAndProduct(ctx context.Context, customerID, productID uuid.UUID) (Review, error) {
 	row, err := r.queries.GetReviewByCustomerAndProduct(ctx, db.GetReviewByCustomerAndProductParams{
 		CustomerID: uuid.NullUUID{UUID: customerID, Valid: true},
@@ -444,17 +458,28 @@ func (r *postgresRepository) GetReviewByCustomerAndProduct(ctx context.Context, 
 	return toReview(row), nil
 }
 
-func (r *postgresRepository) ListApprovedForProduct(ctx context.Context, productID uuid.UUID, channelID *uuid.UUID, limit, offset int32) ([]Review, int64, error) {
+func sortArg(s Sort) string {
+	switch s {
+	case SortOldest, SortHighest, SortLowest:
+		return string(s)
+	}
+	return string(SortNewest)
+}
+
+// A page of the approved reviews of a product, with the total the same filters match
+func (r *postgresRepository) ListApproved(ctx context.Context, productID uuid.UUID, channelID *uuid.UUID, opts ListOptions) ([]Review, int64, error) {
 	rows, err := r.queries.ListApprovedReviewsForProduct(ctx, db.ListApprovedReviewsForProductParams{
 		ProductID: productID,
 		ChannelID: sqlnull.UUID(channelID),
-		Lim:       limit,
-		Off:       offset,
+		MediaOnly: opts.MediaOnly,
+		Sort:      sortArg(opts.Sort),
+		Lim:       opts.Limit,
+		Off:       opts.Offset,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list approved reviews: %w", err)
 	}
-	count, err := r.queries.CountApprovedReviewsForProduct(ctx, db.CountApprovedReviewsForProductParams{ProductID: productID, ChannelID: sqlnull.UUID(channelID)})
+	count, err := r.queries.CountApprovedReviewsForProduct(ctx, db.CountApprovedReviewsForProductParams{ProductID: productID, ChannelID: sqlnull.UUID(channelID), MediaOnly: opts.MediaOnly})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count approved reviews: %w", err)
 	}
@@ -465,8 +490,8 @@ func (r *postgresRepository) ListApprovedForProduct(ctx context.Context, product
 	return out, count, nil
 }
 
-// ListApprovedForProductIDs returns the top-N approved reviews for each of productIDs in a single windowed query, grouped by product id - The generated row carries the same columns as db.Review (the window's rn is filtered out in the SELECT), so it maps through the same toReview
-func (r *postgresRepository) ListApprovedForProductIDs(ctx context.Context, productIDs []uuid.UUID, channelID *uuid.UUID, limit, offset int32) (map[uuid.UUID][]Review, error) {
+// ListApprovedForProductIDs returns the same page of approved reviews for each of productIDs in a single windowed query, grouped by product id - The generated row carries the same columns as db.Review (the window's rn is filtered out in the SELECT), so it maps through the same toReview
+func (r *postgresRepository) ListApprovedForProductIDs(ctx context.Context, productIDs []uuid.UUID, channelID *uuid.UUID, opts ListOptions) (map[uuid.UUID][]Review, error) {
 	out := make(map[uuid.UUID][]Review, len(productIDs))
 	if len(productIDs) == 0 {
 		return out, nil
@@ -474,8 +499,10 @@ func (r *postgresRepository) ListApprovedForProductIDs(ctx context.Context, prod
 	rows, err := r.queries.ListApprovedReviewsForProductIDs(ctx, db.ListApprovedReviewsForProductIDsParams{
 		ProductIds: productIDs,
 		ChannelID:  sqlnull.UUID(channelID),
-		RowOffset:  offset,
-		RowLimit:   limit,
+		MediaOnly:  opts.MediaOnly,
+		Sort:       sortArg(opts.Sort),
+		RowOffset:  opts.Offset,
+		RowLimit:   opts.Limit,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list approved reviews by product ids: %w", err)
@@ -527,6 +554,7 @@ func (r *postgresRepository) ListForModeration(ctx context.Context, filter ListR
 		ProductID:     productID,
 		ChannelIds:    filter.ChannelIDs,
 		CategorySlugs: filter.CategorySlugs,
+		Locale:        sqlnull.StringValueNonEmpty(filter.Locale),
 		Limit:         limit,
 		Offset:        offset,
 	})
@@ -538,6 +566,7 @@ func (r *postgresRepository) ListForModeration(ctx context.Context, filter ListR
 		ProductID:     productID,
 		ChannelIds:    filter.ChannelIDs,
 		CategorySlugs: filter.CategorySlugs,
+		Locale:        sqlnull.StringValueNonEmpty(filter.Locale),
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count reviews for moderation: %w", err)
@@ -629,7 +658,8 @@ func (r *postgresRepository) SetReviewCategories(ctx context.Context, id uuid.UU
 	return toReview(row), nil
 }
 
-func (r *postgresRepository) SetMerchantReply(ctx context.Context, id uuid.UUID, body string, adminID uuid.UUID) (Review, error) {
+// by is whoever wrote the reply - an integration token has no admin row, so its reply is kept with no author rather than refused by the admin foreign key
+func (r *postgresRepository) SetMerchantReply(ctx context.Context, id uuid.UUID, body string, by auth.Actor) (Review, error) {
 	var (
 		row db.Review
 		err error
@@ -638,7 +668,7 @@ func (r *postgresRepository) SetMerchantReply(ctx context.Context, id uuid.UUID,
 		row, err = r.queries.ClearReviewMerchantReply(ctx, id)
 	} else {
 		row, err = r.queries.SetReviewMerchantReply(ctx, db.SetReviewMerchantReplyParams{
-			ID: id, Reply: body, AdminID: uuid.NullUUID{UUID: adminID, Valid: true},
+			ID: id, Reply: body, AdminID: by.AdminID(),
 		})
 	}
 	if err != nil {
@@ -650,8 +680,9 @@ func (r *postgresRepository) SetMerchantReply(ctx context.Context, id uuid.UUID,
 	return toReview(row), nil
 }
 
-func (r *postgresRepository) GetProductSummary(ctx context.Context, productID, channelID uuid.UUID) (ProductReviewSummary, bool, error) {
-	row, err := r.queries.GetProductReviewSummary(ctx, db.GetProductReviewSummaryParams{ProductID: productID, ChannelID: channelID})
+// The summary in the first of locales that has one - the caller lists the locale and then what it falls back to
+func (r *postgresRepository) GetProductSummary(ctx context.Context, productID, channelID uuid.UUID, locales []string) (ProductReviewSummary, bool, error) {
+	row, err := r.queries.GetProductReviewSummary(ctx, db.GetProductReviewSummaryParams{ProductID: productID, ChannelID: channelID, Locales: locales})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ProductReviewSummary{}, false, nil
@@ -660,6 +691,7 @@ func (r *postgresRepository) GetProductSummary(ctx context.Context, productID, c
 	}
 	return ProductReviewSummary{
 		ProductID:   row.ProductID,
+		Locale:      row.Locale,
 		Summary:     row.Summary,
 		ReviewCount: int(row.ReviewCount),
 		IsStale:     row.IsStale,
@@ -668,25 +700,42 @@ func (r *postgresRepository) GetProductSummary(ctx context.Context, productID, c
 	}, true, nil
 }
 
-func (r *postgresRepository) UpsertProductSummary(ctx context.Context, productID, channelID uuid.UUID, summary string, reviewCount int) error {
+func (r *postgresRepository) UpsertProductSummary(ctx context.Context, key SummaryKey, summary string, reviewCount int) error {
 	if err := r.queries.UpsertProductReviewSummary(ctx, db.UpsertProductReviewSummaryParams{
-		ProductID: productID, ChannelID: channelID, Summary: summary, ReviewCount: int32(reviewCount),
+		ProductID: key.ProductID, ChannelID: key.ChannelID, Locale: key.Locale, Summary: summary, ReviewCount: int32(reviewCount),
 	}); err != nil {
 		return fmt.Errorf("upsert product summary: %w", err)
 	}
 	return nil
 }
 
-func (r *postgresRepository) MarkSummaryStale(ctx context.Context, productID, channelID uuid.UUID) error {
-	if err := r.queries.MarkProductReviewSummaryStale(ctx, db.MarkProductReviewSummaryStaleParams{ProductID: productID, ChannelID: channelID}); err != nil {
+// Marks the product's summary on a channel for another pass in each of locales, adding the rows that don't exist yet - with none given, only the summaries already there
+func (r *postgresRepository) MarkSummaryStale(ctx context.Context, productID, channelID uuid.UUID, locales []string) error {
+	var err error
+	if len(locales) == 0 {
+		err = r.queries.MarkExistingProductReviewSummariesStale(ctx, db.MarkExistingProductReviewSummariesStaleParams{ProductID: productID, ChannelID: channelID})
+	} else {
+		err = r.queries.MarkProductReviewSummariesStale(ctx, db.MarkProductReviewSummariesStaleParams{ProductID: productID, ChannelID: channelID, Locales: locales})
+	}
+	if err != nil {
 		return fmt.Errorf("mark summary stale: %w", err)
 	}
 	return nil
 }
 
-func (r *postgresRepository) MarkSummaryFresh(ctx context.Context, productID, channelID uuid.UUID) error {
-	if err := r.queries.MarkProductReviewSummaryFresh(ctx, db.MarkProductReviewSummaryFreshParams{ProductID: productID, ChannelID: channelID}); err != nil {
-		return fmt.Errorf("mark summary fresh: %w", err)
+// Empties a summary the product no longer has the reviews for, and stops the job coming back to it
+func (r *postgresRepository) ClearProductSummary(ctx context.Context, key SummaryKey, reviewCount int) error {
+	if err := r.queries.ClearProductReviewSummary(ctx, db.ClearProductReviewSummaryParams{
+		ProductID: key.ProductID, ChannelID: key.ChannelID, Locale: key.Locale, ReviewCount: int32(reviewCount),
+	}); err != nil {
+		return fmt.Errorf("clear product summary: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepository) DeleteProductSummary(ctx context.Context, key SummaryKey) error {
+	if err := r.queries.DeleteProductReviewSummary(ctx, db.DeleteProductReviewSummaryParams{ProductID: key.ProductID, ChannelID: key.ChannelID, Locale: key.Locale}); err != nil {
+		return fmt.Errorf("delete product summary: %w", err)
 	}
 	return nil
 }
@@ -698,7 +747,7 @@ func (r *postgresRepository) ListStaleSummaryIDs(ctx context.Context, limit int3
 	}
 	out := make([]SummaryKey, len(rows))
 	for i, row := range rows {
-		out[i] = SummaryKey{ProductID: row.ProductID, ChannelID: row.ChannelID}
+		out[i] = SummaryKey{ProductID: row.ProductID, ChannelID: row.ChannelID, Locale: row.Locale}
 	}
 	return out, nil
 }
@@ -847,20 +896,7 @@ func (r *postgresRepository) GetAggregates(ctx context.Context, productID uuid.U
 	if err != nil {
 		return Aggregates{}, fmt.Errorf("aggregate per-question: %w", err)
 	}
-	agg := Aggregates{
-		Count: int(overall.ReviewCount),
-	}
-	if overall.ReviewCount > 0 {
-		v := overall.OverallAverage
-		agg.OverallAverage = &v
-	}
-	agg.Distribution = [5]int{
-		int(overall.Bucket1),
-		int(overall.Bucket2),
-		int(overall.Bucket3),
-		int(overall.Bucket4),
-		int(overall.Bucket5),
-	}
+	agg := overallAggregates(overall.ReviewCount, overall.RatedCount, overall.OverallAverage, [5]int32{overall.Bucket1, overall.Bucket2, overall.Bucket3, overall.Bucket4, overall.Bucket5})
 	agg.PerQuestion = make([]QuestionAverage, len(perQ))
 	for i, row := range perQ {
 		agg.PerQuestion[i] = QuestionAverage{
@@ -870,6 +906,18 @@ func (r *postgresRepository) GetAggregates(ctx context.Context, productID uuid.U
 		}
 	}
 	return agg, nil
+}
+
+// The count is every approved review, the average only exists once one of them is rated
+func overallAggregates(reviews, rated int32, average float64, buckets [5]int32) Aggregates {
+	agg := Aggregates{Count: int(reviews)}
+	if rated > 0 {
+		agg.OverallAverage = &average
+	}
+	for i, b := range buckets {
+		agg.Distribution[i] = int(b)
+	}
+	return agg
 }
 
 func (r *postgresRepository) GetAggregatesByProductIDs(ctx context.Context, productIDs []uuid.UUID, channelID *uuid.UUID) (map[uuid.UUID]Aggregates, error) {
@@ -903,21 +951,7 @@ func (r *postgresRepository) GetOverallAggregatesByProductIDs(ctx context.Contex
 	}
 	out := make(map[uuid.UUID]Aggregates, len(overall))
 	for _, row := range overall {
-		agg := Aggregates{
-			Count: int(row.ReviewCount),
-		}
-		if row.ReviewCount > 0 {
-			v := row.OverallAverage
-			agg.OverallAverage = &v
-		}
-		agg.Distribution = [5]int{
-			int(row.Bucket1),
-			int(row.Bucket2),
-			int(row.Bucket3),
-			int(row.Bucket4),
-			int(row.Bucket5),
-		}
-		out[row.ProductID] = agg
+		out[row.ProductID] = overallAggregates(row.ReviewCount, row.RatedCount, row.OverallAverage, [5]int32{row.Bucket1, row.Bucket2, row.Bucket3, row.Bucket4, row.Bucket5})
 	}
 	return out, nil
 }
@@ -1022,7 +1056,7 @@ func (r *postgresRepository) GetMyVotesByReviewIDs(ctx context.Context, voter Vo
 func (r *postgresRepository) HasCustomerPurchased(ctx context.Context, customerID, productID uuid.UUID) (bool, error) {
 	ok, err := r.queries.HasCustomerPurchasedProduct(ctx, db.HasCustomerPurchasedProductParams{
 		CustomerID: uuid.NullUUID{UUID: customerID, Valid: true},
-		ID:         productID,
+		ProductID:  productID,
 	})
 	if err != nil {
 		return false, fmt.Errorf("has customer purchased: %w", err)

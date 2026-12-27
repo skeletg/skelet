@@ -68,6 +68,38 @@ func (l CustomerStoreLookup) GetByID(ctx context.Context, id uuid.UUID) (custome
 	}, nil
 }
 
+// ReviewChannelLocales tells the review service which languages a channel sells in, its default first - a product's "what customers say" summary is written once per language
+type ReviewChannelLocales struct {
+	channels *channel.Service
+}
+
+func (p ReviewChannelLocales) ChannelLocales(ctx context.Context, channelID uuid.UUID) ([]string, error) {
+	sv, err := p.channels.GetByID(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	codes := []string{sv.DefaultLocale}
+	for _, l := range sv.Locales {
+		if l.IsActive {
+			codes = append(codes, l.Code)
+		}
+	}
+	return codes, nil
+}
+
+// ReviewProductNamer names a product in a locale for a review prompt, "" when it has no name there or in the default locale
+type ReviewProductNamer struct {
+	catalog *catalog.Service
+}
+
+func (n ReviewProductNamer) ProductName(ctx context.Context, productID uuid.UUID, locale string) string {
+	content, err := n.catalog.LoadProductsContent(ctx, []uuid.UUID{productID}, locale)
+	if err != nil {
+		return ""
+	}
+	return content[productID].Name
+}
+
 // CatalogDefaultLocaleProvider supplies the catalog's system-wide canonical locale: the DEFAULT channel's default_locale, deliberately NOT the active request channel's - it anchors write-side invariants (ErrLocaleMustBeDefault decides which content row is canonical) so it must be one globally stable value, not whatever channel the admin's header points at - "en" is the last resort when no default channel is flagged, and GetDefault is Valkey-cached so the per-fallback lookup is cheap
 type CatalogDefaultLocaleProvider struct {
 	channels *channel.Service

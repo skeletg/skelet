@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -24,6 +24,21 @@ type DefaultLocaleProvider interface {
 	DefaultLocale(ctx context.Context) (string, error)
 }
 
+// The slim view of locale.Service a translation write needs - nil skips the pre-check
+type LocaleValidator interface {
+	EnsureExists(ctx context.Context, code string) error
+}
+
+// The languages a channel sells in, its default first - what a product's summaries are written in
+type ChannelLocaleProvider interface {
+	ChannelLocales(ctx context.Context, channelID uuid.UUID) ([]string, error)
+}
+
+// Names a product for a prompt, "" when it can't - a summary reads better when the model knows what the reviews are about
+type ProductNamer interface {
+	ProductName(ctx context.Context, productID uuid.UUID, locale string) string
+}
+
 // Wraps multi-row operations in transactions, so a submit writes header, answers and media atomically, and emits events - optional deps attach through SetX so main.go wiring stays linear
 type Service struct {
 	repo *postgresRepository
@@ -38,6 +53,12 @@ type Service struct {
 	ai *ai.Service
 	// remoteAggs sources aggregates from an external platform when wired (remote.go)
 	remoteAggs RemoteAggregateSource
+	// locales optional - nil accepts any locale code on a translation
+	locales LocaleValidator
+	// channelLocales optional - nil keeps summaries to the locales that already have one
+	channelLocales ChannelLocaleProvider
+	// products optional - nil leaves a summary prompt without the product's name
+	products ProductNamer
 }
 
 func NewService(repo *postgresRepository, txMgr *txrunner.Manager) *Service {
@@ -63,6 +84,12 @@ func (s *Service) SetDefaultLocaleProvider(p DefaultLocaleProvider) {
 func (s *Service) SetAIService(a *ai.Service) {
 	s.ai = a
 }
+
+func (s *Service) SetLocaleValidator(v LocaleValidator) { s.locales = v }
+
+func (s *Service) SetChannelLocaleProvider(p ChannelLocaleProvider) { s.channelLocales = p }
+
+func (s *Service) SetProductNamer(p ProductNamer) { s.products = p }
 
 // minReviewsForSummary - below this a product gets no AI summary (too few opinions, not worth the cost)
 const minReviewsForSummary = 3
@@ -114,19 +141,28 @@ func (s *Service) ResolveVoter(ctx context.Context, customerID *uuid.UUID, rawAn
 	return Voter{AnonToken: &tok}, nil
 }
 
-// ReadPolicy reads every knob from config, falling back to strict defaults on any error
+// ReadPolicy reads every knob for the request's channel, falling back to strict defaults on any error
 func (s *Service) ReadPolicy(ctx context.Context) Policy {
+	return s.policyFor(ctx, storeScope(ctx))
+}
+
+// The knobs are set per channel, a channel without its own value taking the store-wide one - nil reads the store-wide value
+func (s *Service) policyFor(ctx context.Context, channelID *uuid.UUID) Policy {
 	p := Policy{RequireAuthentication: true, RequireVerifiedPurchase: true, RequireAuthenticationToVote: true}
 	if s.cfg == nil {
 		return p
 	}
-	if v, err := s.cfg.GetBool(ctx, pathRequireAuthentication, config.DefaultScope); err == nil {
+	scope := config.DefaultScope
+	if channelID != nil {
+		scope = config.Scope{Kind: config.ScopeChannel, ChannelID: channelID}
+	}
+	if v, err := s.cfg.GetBool(ctx, pathRequireAuthentication, scope); err == nil {
 		p.RequireAuthentication = v
 	}
-	if v, err := s.cfg.GetBool(ctx, pathRequireVerifiedPurchase, config.DefaultScope); err == nil {
+	if v, err := s.cfg.GetBool(ctx, pathRequireVerifiedPurchase, scope); err == nil {
 		p.RequireVerifiedPurchase = v
 	}
-	if v, err := s.cfg.GetBool(ctx, pathRequireAuthenticationToVote, config.DefaultScope); err == nil {
+	if v, err := s.cfg.GetBool(ctx, pathRequireAuthenticationToVote, scope); err == nil {
 		p.RequireAuthenticationToVote = v
 	}
 	return p
@@ -288,16 +324,54 @@ func (s *Service) DeleteQuestion(ctx context.Context, id uuid.UUID) error {
 	return s.repo.DeleteQuestion(ctx, id)
 }
 
+// A translation is stored under the locale's canonical code, which must be one the install has - a code in another case would never be read back, and one that doesn't exist would never be asked for
 func (s *Service) UpsertQuestionContent(ctx context.Context, in QuestionContentInput) (QuestionContent, error) {
-	in.Locale = strings.TrimSpace(in.Locale)
+	in.Locale = normalizeLocale(in.Locale)
 	if in.Locale == "" {
-		return QuestionContent{}, fmt.Errorf("review: locale required")
+		return QuestionContent{}, ErrLocaleRequired
 	}
-	if strings.TrimSpace(in.Label) == "" {
+	in.Label = strings.TrimSpace(in.Label)
+	if in.Label == "" {
 		return QuestionContent{}, fmt.Errorf("review: label required")
+	}
+	if s.locales != nil {
+		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
+			return QuestionContent{}, err
+		}
 	}
 	return s.repo.UpsertQuestionContent(ctx, in)
 }
+
+// Removes one locale's wording of a question, which then reads in whatever that locale falls back to - false when there was none
+// The last wording stays: without one the question would show its slug to shoppers
+func (s *Service) DeleteQuestionContent(ctx context.Context, questionID uuid.UUID, locale string) (bool, error) {
+	locale = normalizeLocale(locale)
+	if locale == "" {
+		return false, ErrLocaleRequired
+	}
+	all, err := s.repo.ListQuestionContent(ctx, questionID)
+	if err != nil {
+		return false, err
+	}
+	has := slices.ContainsFunc(all, func(c QuestionContent) bool { return normalizeLocale(c.Locale) == locale })
+	if !has {
+		return false, nil
+	}
+	if len(all) == 1 {
+		return false, ErrLastTranslation
+	}
+	// A row written before locales were stored canonically may carry another case
+	for _, c := range all {
+		if normalizeLocale(c.Locale) == locale {
+			if _, err := s.repo.DeleteQuestionContent(ctx, questionID, c.Locale); err != nil {
+				return false, err
+			}
+		}
+	}
+	return true, nil
+}
+
+func normalizeLocale(code string) string { return strings.ToLower(strings.TrimSpace(code)) }
 
 // --- Assignments ---
 
@@ -318,13 +392,37 @@ func (s *Service) ListAssignedQuestions(ctx context.Context, productTypeID uuid.
 	return questions, nil
 }
 
-// Loads the assigned questions and hydrates each with its localized label and help_text, falling back to the global default locale when the requested one has no row
-// A question with no content row in either falls back to its slug, so the storefront never renders a blank prompt
+// Loads the assigned questions and hydrates each with its label and help_text in the locale, down the fallback order of localeChain
+// A question worded in none of them falls back to its slug, so the storefront never renders a blank prompt
 func (s *Service) ListAssignedQuestionsLocalized(ctx context.Context, productTypeID uuid.UUID, locale string) ([]Question, error) {
 	questions, err := s.repo.ListAssignedQuestions(ctx, productTypeID)
 	if err != nil {
 		return nil, err
 	}
+	return s.LocalizeQuestions(ctx, questions, locale)
+}
+
+// Where a locale's wording is looked for, in order: the locale itself, its language ("de" for "de-at"), the request channel's default, then the install's - the same ladder the rest of a storefront page reads its content down
+func (s *Service) localeChain(ctx context.Context, locale string) []string {
+	var chain []string
+	add := func(code string) {
+		if code = normalizeLocale(code); code != "" && !slices.Contains(chain, code) {
+			chain = append(chain, code)
+		}
+	}
+	add(locale)
+	if language, _, regional := strings.Cut(normalizeLocale(locale), "-"); regional {
+		add(language)
+	}
+	if sv, ok := channel.FromContext(ctx); ok && sv != nil {
+		add(sv.DefaultLocale)
+	}
+	add(s.resolveDefaultLocale(ctx))
+	return chain
+}
+
+// Sets Content on each question to its wording in the first locale of the chain that has one
+func (s *Service) LocalizeQuestions(ctx context.Context, questions []Question, locale string) ([]Question, error) {
 	if len(questions) == 0 {
 		return questions, nil
 	}
@@ -332,33 +430,17 @@ func (s *Service) ListAssignedQuestionsLocalized(ctx context.Context, productTyp
 	for i, q := range questions {
 		ids[i] = q.ID
 	}
-	contents, err := s.repo.ListQuestionContentByIDs(ctx, ids, locale)
+	chain := s.localeChain(ctx, locale)
+	contents, err := s.repo.ListQuestionContentInLocales(ctx, ids, chain)
 	if err != nil {
 		return nil, err
 	}
-	if def := s.resolveDefaultLocale(ctx); def != "" && def != locale {
-		var missing []uuid.UUID
-		for _, q := range questions {
-			if _, ok := contents[q.ID]; !ok {
-				missing = append(missing, q.ID)
-			}
-		}
-		if len(missing) > 0 {
-			fb, err := s.repo.ListQuestionContentByIDs(ctx, missing, def)
-			if err != nil {
-				return nil, err
-			}
-			maps.Copy(contents, fb)
-		}
-	}
 	for i := range questions {
-		if c, ok := contents[questions[i].ID]; ok {
-			cc := c
-			questions[i].Content = &cc
-		} else {
+		questions[i].Content = pickContent(contents[questions[i].ID], chain)
+		if questions[i].Content == nil {
 			questions[i].Content = &QuestionContent{
 				QuestionID: questions[i].ID,
-				Locale:     locale,
+				Locale:     normalizeLocale(locale),
 				Label:      questions[i].Slug, // fallback so prompts are never blank
 			}
 		}
@@ -366,11 +448,23 @@ func (s *Service) ListAssignedQuestionsLocalized(ctx context.Context, productTyp
 	return questions, nil
 }
 
+func pickContent(have []QuestionContent, chain []string) *QuestionContent {
+	for _, code := range chain {
+		for i := range have {
+			if normalizeLocale(have[i].Locale) == code {
+				return &have[i]
+			}
+		}
+	}
+	return nil
+}
+
 // --- Reviews ---
 
-// Creates or replaces a review in one transaction, flushing header, answers and media together With a CustomerID it's authenticated and replaces on resubmit through the unique partial index, and verified-purchase is computed and persisted regardless of policy, so a later toggle has a correct discriminator Without one it's a guest, allowed only when require_authentication is false - never verified, and with no stable identity, so resubmits are new rows
+// Creates or replaces a review in one transaction, flushing header, answers and media together
+// With a CustomerID it's authenticated and replaces on resubmit through the unique partial index, and verified-purchase is computed and persisted regardless of policy, so a later toggle has a correct discriminator Without one it's a guest, allowed only when require_authentication is false - never verified, and with no stable identity, so resubmits are new rows
 func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in SubmitReviewInput) (Review, error) {
-	policy := s.ReadPolicy(ctx)
+	policy := s.policyFor(ctx, &in.ChannelID)
 	isGuest := in.CustomerID == nil
 
 	if isGuest {
@@ -387,6 +481,10 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	// Server-side length backstop against the bypass-the-form path - trim again so direct callers are covered, not just the resolver edge
 	in.Title = strings.TrimSpace(in.Title)
 	in.Body = strings.TrimSpace(in.Body)
+	in.Locale = strings.TrimSpace(in.Locale)
+	for i := range in.Answers {
+		in.Answers[i].TextValue = strings.TrimSpace(in.Answers[i].TextValue)
+	}
 	if err := validateFieldLengths(in); err != nil {
 		return Review{}, err
 	}
@@ -404,7 +502,7 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 		}
 	}
 
-	// Validate answers against the product type's assigned questions - unknown IDs are rejected so a customer can't answer questions not on this product type
+	// Validate answers against the questions this review is asked - unknown IDs are rejected so a customer can't answer questions not on the form
 	assigned, err := s.repo.ListAssignedQuestions(ctx, productTypeID)
 	if err != nil {
 		return Review{}, err
@@ -428,11 +526,11 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 			}
 		case InputTypeYesNo:
 			if a.BoolValue == nil {
-				return Review{}, fmt.Errorf("review: yes/no question %s missing answer", q.Slug)
+				return Review{}, fmt.Errorf("%w: %s", ErrAnswerMissing, q.Slug)
 			}
 		case InputTypeFreeText:
-			if strings.TrimSpace(a.TextValue) == "" {
-				return Review{}, fmt.Errorf("review: free-text question %s missing answer", q.Slug)
+			if a.TextValue == "" {
+				return Review{}, fmt.Errorf("%w: %s", ErrAnswerMissing, q.Slug)
 			}
 		}
 	}
@@ -467,6 +565,8 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	}
 
 	var out Review
+	// A rewrite takes a published review off the storefront until it is moderated again, which changes what the summary was written from
+	var wasPublished bool
 	err = s.tx.InTransaction(ctx, func(t *sql.Tx) error {
 		repo := s.repo.WithTx(t)
 		var rev Review
@@ -489,11 +589,18 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 				return err
 			}
 		} else {
-			// Replace-on-resubmit - reset the header back to pending for re-moderation and wipe the old answers and media, so the new submission is the only state
+			// Replace-on-resubmit - the header takes the new words, the language they are now in and the status the hook settled on, moderation starts over, and the old answers and media are wiped so the new submission is the only state
 			existing, lookupErr := repo.GetReviewByCustomerAndProduct(ctx, *in.CustomerID, in.ProductID)
 			switch {
 			case lookupErr == nil:
-				rev, err = repo.UpdateReviewHeader(ctx, existing.ID, in.Title, in.Body)
+				wasPublished = existing.Status == StatusApproved
+				rev, err = repo.UpdateReviewHeader(ctx, existing.ID, Review{
+					Title:              in.Title,
+					Body:               in.Body,
+					Locale:             in.Locale,
+					IsVerifiedPurchase: purchased,
+					Status:             proposedStatus,
+				})
 				if err != nil {
 					return err
 				}
@@ -543,6 +650,9 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	if err != nil {
 		return Review{}, err
 	}
+	if wasPublished || out.Status == StatusApproved {
+		_ = s.MarkSummaryStale(ctx, out.ProductID, out.ChannelID)
+	}
 	if s.bus != nil {
 		s.bus.Publish(ctx, &Submitted{
 			ReviewID:   out.ID,
@@ -584,6 +694,39 @@ func (s *Service) GetReviewByCustomerAndProduct(ctx context.Context, customerID,
 	return s.repo.GetReviewByCustomerAndProduct(ctx, customerID, productID)
 }
 
+// A customer's own review with its answers and media, whatever its status - what the edit form starts from
+func (s *Service) GetCustomerReviewWithDetails(ctx context.Context, customerID, productID uuid.UUID) (Review, error) {
+	rev, err := s.repo.GetReviewByCustomerAndProduct(ctx, customerID, productID)
+	if err != nil {
+		return Review{}, err
+	}
+	rows, _, err := s.hydrate(ctx, []Review{rev}, 1)
+	if err != nil {
+		return Review{}, err
+	}
+	return rows[0], nil
+}
+
+// A review as the request's storefront may show it: approved, and on the request's channel - anything else is ErrNotFound, so an id from another channel or still in moderation reads as one that doesn't exist
+func (s *Service) GetPublishedReview(ctx context.Context, id uuid.UUID) (Review, error) {
+	rev, err := s.GetReviewWithDetails(ctx, id)
+	if err != nil {
+		return Review{}, err
+	}
+	if !publishedHere(ctx, rev) {
+		return Review{}, ErrNotFound
+	}
+	return rev, nil
+}
+
+func publishedHere(ctx context.Context, rev Review) bool {
+	if rev.Status != StatusApproved {
+		return false
+	}
+	ch := storeScope(ctx)
+	return ch == nil || *ch == rev.ChannelID
+}
+
 // Every published read is scoped to the request's store, since a review belongs to one channel - without one (admin tooling) they span channels
 func storeScope(ctx context.Context) *uuid.UUID {
 	if sv, ok := channel.FromContext(ctx); ok && sv != nil {
@@ -593,23 +736,23 @@ func storeScope(ctx context.Context) *uuid.UUID {
 	return nil
 }
 
-// ListReviewsForProduct returns a product's approved reviews, hydrated with answers + media (no N+1)
-func (s *Service) ListReviewsForProduct(ctx context.Context, productID uuid.UUID, limit, offset int32) ([]Review, int64, error) {
-	return s.listReviewsForProduct(ctx, productID, storeScope(ctx), limit, offset)
+// ListReviewsForProduct returns a page of a product's approved reviews, hydrated with answers + media (no N+1)
+func (s *Service) ListReviewsForProduct(ctx context.Context, productID uuid.UUID, opts ListOptions) ([]Review, int64, error) {
+	return s.listApproved(ctx, productID, storeScope(ctx), opts)
 }
 
-func (s *Service) listReviewsForProduct(ctx context.Context, productID uuid.UUID, channelID *uuid.UUID, limit, offset int32) ([]Review, int64, error) {
-	rows, total, err := s.repo.ListApprovedForProduct(ctx, productID, channelID, limit, offset)
+func (s *Service) listApproved(ctx context.Context, productID uuid.UUID, channelID *uuid.UUID, opts ListOptions) ([]Review, int64, error) {
+	rows, total, err := s.repo.ListApproved(ctx, productID, channelID, opts)
 	if err != nil {
 		return nil, 0, err
 	}
 	return s.hydrate(ctx, rows, total)
 }
 
-// The batched form - top-N approved reviews for many products in one windowed query, hydrated in a round-trip each, for the storefront DataLoader
+// The batched form - the same page of approved reviews for many products in one windowed query, hydrated in a round-trip each, for the storefront DataLoader
 // No per-product totals, since single-product paging uses ListReviewsForProduct
-func (s *Service) ListReviewsForProductIDs(ctx context.Context, productIDs []uuid.UUID, limit, offset int32) (map[uuid.UUID][]Review, error) {
-	byProduct, err := s.repo.ListApprovedForProductIDs(ctx, productIDs, storeScope(ctx), limit, offset)
+func (s *Service) ListReviewsForProductIDs(ctx context.Context, productIDs []uuid.UUID, opts ListOptions) (map[uuid.UUID][]Review, error) {
+	byProduct, err := s.repo.ListApprovedForProductIDs(ctx, productIDs, storeScope(ctx), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -642,6 +785,7 @@ func (s *Service) ListReviewsForProductIDs(ctx context.Context, productIDs []uui
 }
 
 func (s *Service) ListReviewsForModeration(ctx context.Context, filter ListReviewsFilter, limit, offset int32) ([]Review, int64, error) {
+	filter.Locale = normalizeLocale(filter.Locale) // a review's locale is stored as the channel spells it, lowercase
 	rows, total, err := s.repo.ListForModeration(ctx, filter, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -742,7 +886,7 @@ func (s *Service) ClassifyReview(ctx context.Context, reviewID uuid.UUID) (Revie
 	for i, t := range tags {
 		tagOpts[i] = ai.ModerationTagOption{Slug: t.Slug, Name: t.Name, Description: t.Description}
 	}
-	verdict, err := s.ai.ModerateReview(ctx, rev.Title, reviewBodyText(rev), opts, tagOpts)
+	verdict, err := s.ai.ModerateReview(ctx, rev.Title, ReviewBodyText(rev), opts, tagOpts)
 	if err != nil {
 		return Review{}, err
 	}
@@ -758,12 +902,13 @@ func (s *Service) ClassifyReview(ctx context.Context, reviewID uuid.UUID) (Revie
 }
 
 // SetMerchantReply stores the merchant's reply (empty body clears it), shown on the storefront
-func (s *Service) SetMerchantReply(ctx context.Context, reviewID uuid.UUID, body string, adminID uuid.UUID) (Review, error) {
-	return s.repo.SetMerchantReply(ctx, reviewID, body, adminID)
+func (s *Service) SetMerchantReply(ctx context.Context, reviewID uuid.UUID, body string, by auth.Actor) (Review, error) {
+	return s.repo.SetMerchantReply(ctx, reviewID, body, by)
 }
 
-// GetProductSummary returns the request store's cached AI summary ("" when none or without a store) - Pure read, no AI call
-func (s *Service) GetProductSummary(ctx context.Context, productID uuid.UUID) (string, error) {
+// GetProductSummary returns the request store's cached AI summary in the locale, or in its language when the locale has none ("" when there is neither, or without a store) - Pure read, no AI call
+// It never falls further: a summary in another language than the page would read as a mistake, where none reads as nothing
+func (s *Service) GetProductSummary(ctx context.Context, productID uuid.UUID, locale string) (string, error) {
 	// AI_ENABLED=false hides even cached summaries - no "AI summary" branding on an AI-free deploy
 	if s.ai != nil && !s.ai.Enabled() {
 		return "", nil
@@ -772,33 +917,81 @@ func (s *Service) GetProductSummary(ctx context.Context, productID uuid.UUID) (s
 	if ch == nil {
 		return "", nil
 	}
-	sum, ok, err := s.repo.GetProductSummary(ctx, productID, *ch)
+	locales := []string{normalizeLocale(locale)}
+	if language, _, regional := strings.Cut(locales[0], "-"); regional {
+		locales = append(locales, language)
+	}
+	if locales[0] == "" {
+		return "", nil
+	}
+	sum, ok, err := s.repo.GetProductSummary(ctx, productID, *ch, locales)
 	if err != nil || !ok {
 		return "", err
 	}
 	return sum.Summary, nil
 }
 
+// Marks a product's summaries on a channel for another pass, one per language the channel sells in
 func (s *Service) MarkSummaryStale(ctx context.Context, productID, channelID uuid.UUID) error {
-	return s.repo.MarkSummaryStale(ctx, productID, channelID)
+	return s.repo.MarkSummaryStale(ctx, productID, channelID, s.localesOf(ctx, channelID))
+}
+
+// nil when they can't be named, which callers read as "the locales that already have a summary"
+func (s *Service) localesOf(ctx context.Context, channelID uuid.UUID) []string {
+	if s.channelLocales == nil {
+		return nil
+	}
+	codes, err := s.channelLocales.ChannelLocales(ctx, channelID)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(codes))
+	for _, c := range codes {
+		if c = normalizeLocale(c); c != "" && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (s *Service) ReviewChannels(ctx context.Context, productID uuid.UUID) ([]uuid.UUID, error) {
 	return s.repo.ListReviewChannels(ctx, productID)
 }
 
-// Under minReviewsForSummary approved reviews it gets no summary, marked fresh so the job stops rescanning
-func (s *Service) GenerateProductSummary(ctx context.Context, productID, channelID uuid.UUID, productName string) (string, error) {
+// Writes the product's summary on a channel in every language it sells in, returning how many were written - what the dashboard's "regenerate" runs
+func (s *Service) GenerateProductSummaries(ctx context.Context, productID, channelID uuid.UUID) (int, error) {
+	if !s.aiReady(ctx) {
+		return 0, ai.ErrNotConfigured
+	}
+	n := 0
+	for _, locale := range s.localesOf(ctx, channelID) {
+		summary, err := s.GenerateProductSummary(ctx, SummaryKey{ProductID: productID, ChannelID: channelID, Locale: locale})
+		if err != nil {
+			return n, err
+		}
+		if summary != "" {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// Writes one summary in the key's language from the channel's approved reviews, whatever languages those are in
+// Under minReviewsForSummary approved reviews there is nothing to summarize: the text is cleared, so the storefront stops quoting reviews that are no longer there, and the row is left fresh so the job stops rescanning
+func (s *Service) GenerateProductSummary(ctx context.Context, key SummaryKey) (string, error) {
 	if !s.aiReady(ctx) {
 		return "", ai.ErrNotConfigured
 	}
-	rows, _, err := s.listReviewsForProduct(ctx, productID, &channelID, 50, 0)
+	key.Locale = normalizeLocale(key.Locale)
+	if key.ProductID == uuid.Nil || key.Locale == "" {
+		return "", nil
+	}
+	rows, _, err := s.listApproved(ctx, key.ProductID, &key.ChannelID, ListOptions{Limit: 50})
 	if err != nil {
 		return "", err
 	}
 	if len(rows) < minReviewsForSummary {
-		_ = s.repo.MarkSummaryFresh(ctx, productID, channelID)
-		return "", nil
+		return "", s.repo.ClearProductSummary(ctx, key, len(rows))
 	}
 	texts := make([]string, 0, len(rows))
 	for _, rv := range rows {
@@ -806,17 +999,25 @@ func (s *Service) GenerateProductSummary(ctx context.Context, productID, channel
 			texts = append(texts, t)
 		}
 	}
-	summary, err := s.ai.SummarizeReviews(ctx, productName, texts)
+	if len(texts) == 0 {
+		return "", s.repo.ClearProductSummary(ctx, key, len(rows))
+	}
+	name := ""
+	if s.products != nil {
+		name = s.products.ProductName(ctx, key.ProductID, key.Locale)
+	}
+	summary, err := s.ai.SummarizeReviews(ctx, name, key.Locale, texts)
 	if err != nil {
 		return "", err
 	}
-	if err := s.repo.UpsertProductSummary(ctx, productID, channelID, summary, len(rows)); err != nil {
+	if err := s.repo.UpsertProductSummary(ctx, key, summary, len(rows)); err != nil {
 		return "", err
 	}
 	return summary, nil
 }
 
 // Regenerates up to `batch` stale summaries for the scheduler job - no-op when AI is unavailable, and best-effort per product
+// A summary in a language the channel stopped selling in is dropped instead of rewritten
 func (s *Service) RefreshDueSummaries(ctx context.Context, batch int32) (int, error) {
 	if !s.aiReady(ctx) {
 		return 0, nil
@@ -825,10 +1026,22 @@ func (s *Service) RefreshDueSummaries(ctx context.Context, batch int32) (int, er
 	if err != nil {
 		return 0, err
 	}
+	sold := map[uuid.UUID][]string{}
 	n := 0
 	for _, k := range keys {
-		if _, err := s.GenerateProductSummary(ctx, k.ProductID, k.ChannelID, ""); err != nil {
-			log.Printf("[review] refresh summary %s on %s: %v", k.ProductID, k.ChannelID, err)
+		locales, seen := sold[k.ChannelID]
+		if !seen {
+			locales = s.localesOf(ctx, k.ChannelID)
+			sold[k.ChannelID] = locales
+		}
+		if locales != nil && !slices.Contains(locales, normalizeLocale(k.Locale)) {
+			if err := s.repo.DeleteProductSummary(ctx, k); err != nil {
+				log.Printf("[review] drop summary %s on %s in %s: %v", k.ProductID, k.ChannelID, k.Locale, err)
+			}
+			continue
+		}
+		if _, err := s.GenerateProductSummary(ctx, k); err != nil {
+			log.Printf("[review] refresh summary %s on %s in %s: %v", k.ProductID, k.ChannelID, k.Locale, err)
 			continue
 		}
 		n++
@@ -838,10 +1051,11 @@ func (s *Service) RefreshDueSummaries(ctx context.Context, batch int32) (int, er
 
 // A review's full text - title, body and free-text answers
 func reviewText(rv Review) string {
-	return strings.TrimSpace(rv.Title + " " + reviewBodyText(rv))
+	return strings.TrimSpace(rv.Title + " " + ReviewBodyText(rv))
 }
 
-func reviewBodyText(rv Review) string {
+// What the customer wrote beyond the title: the body and every free-text answer or comment - what a prompt about the review should read
+func ReviewBodyText(rv Review) string {
 	parts := []string{rv.Body}
 	for _, a := range rv.Answers {
 		if strings.TrimSpace(a.TextValue) != "" {
@@ -858,6 +1072,7 @@ func reviewBodyText(rv Review) string {
 
 // VoteReview records or clears a vote - value 1 (helpful), -1 (not), 0 (clear) voter carries exactly one identity; anonymous is rejected
 // when the policy locks voting to signed-in - Returns the new totals so the caller skips a follow-up read
+// Only a review the request's storefront shows can be voted on: one still in moderation, rejected, or on another channel is ErrNotFound, as if it weren't there
 func (s *Service) VoteReview(ctx context.Context, voter Voter, reviewID uuid.UUID, value int16) (VoteCounts, error) {
 	if value < -1 || value > 1 {
 		return VoteCounts{}, ErrInvalidVote
@@ -867,6 +1082,13 @@ func (s *Service) VoteReview(ctx context.Context, voter Voter, reviewID uuid.UUI
 	}
 	if voter.IsAnonymous() && s.ReadPolicy(ctx).RequireAuthenticationToVote {
 		return VoteCounts{}, ErrVoteAuthRequired
+	}
+	rev, err := s.repo.GetReview(ctx, reviewID)
+	if err != nil {
+		return VoteCounts{}, err
+	}
+	if !publishedHere(ctx, rev) {
+		return VoteCounts{}, ErrNotFound
 	}
 	if value == 0 {
 		if err := s.repo.DeleteVote(ctx, reviewID, voter); err != nil {

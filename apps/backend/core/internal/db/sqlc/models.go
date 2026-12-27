@@ -2266,6 +2266,7 @@ type ProductReviewSummary struct {
 	GeneratedAt sql.NullTime `json:"generated_at"`
 	UpdatedAt   time.Time    `json:"updated_at"`
 	ChannelID   uuid.UUID    `json:"channel_id"`
+	Locale      string       `json:"locale"`
 }
 
 type ProductType struct {

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -108,6 +109,24 @@ func (r *mutationResolver) UpsertReviewQuestionContent(ctx context.Context, inpu
 	return reviewQuestionToModel(full, r.activeLocale(ctx)), nil
 }
 
+func (r *mutationResolver) DeleteReviewQuestionContent(ctx context.Context, questionID string, locale string) (*model.ReviewQuestion, error) {
+	if err := auth.RequirePermission(ctx, r.AdminSvc, "reviews.manage"); err != nil {
+		return nil, err
+	}
+	qid, err := parseID(questionID, "question")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.ReviewSvc.DeleteQuestionContent(ctx, qid, locale); err != nil {
+		return nil, err
+	}
+	full, err := r.ReviewSvc.GetQuestion(ctx, qid)
+	if err != nil {
+		return nil, err
+	}
+	return reviewQuestionToModel(full, r.activeLocale(ctx)), nil
+}
+
 func (r *mutationResolver) AssignReviewQuestion(ctx context.Context, input model.AssignReviewQuestionInput) (bool, error) {
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "reviews.manage"); err != nil {
 		return false, err
@@ -186,11 +205,11 @@ func (r *mutationResolver) ReplyToReview(ctx context.Context, id string, body st
 	if err != nil {
 		return nil, errInvalidID("review id", nil)
 	}
-	var adminID uuid.UUID
-	if claims, ok := auth.AdminFromContext(ctx); ok {
-		adminID = claims.AdminID
+	by, err := auth.RequireActor(ctx) // an integration token replies too, with no admin recorded as the author
+	if err != nil {
+		return nil, err
 	}
-	if _, err := r.ReviewSvc.SetMerchantReply(ctx, uid, body, adminID); err != nil {
+	if _, err := r.ReviewSvc.SetMerchantReply(ctx, uid, body, by); err != nil {
 		return nil, err
 	}
 	full, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
@@ -216,7 +235,7 @@ func (r *mutationResolver) DraftReviewReply(ctx context.Context, id string) (str
 	if err != nil {
 		return "", err
 	}
-	return r.AISvc.DraftReviewReply(ctx, "", rev.Title, rev.Body, avgReviewRating(rev))
+	return r.AISvc.DraftReviewReply(ctx, r.reviewReplyInput(ctx, rev))
 }
 
 func (r *mutationResolver) GenerateProductReviewSummary(ctx context.Context, productID string) (string, error) {
@@ -472,22 +491,29 @@ func (r *queryResolver) ReviewQuestionsForProduct(ctx context.Context, productID
 	return out, nil
 }
 
-// An admin with no reviews.view scope at all gets an empty page
+// Covers the channel asked for, else the dashboard's selected one, else every channel the admin reads reviews in - one with no reviews.view scope at all gets an empty page
 func (r *queryResolver) Reviews(ctx context.Context, filter *model.ReviewFilter, limit *int32, offset *int32) (*model.ReviewListPage, error) {
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "reviews.view"); err != nil {
 		return nil, err
 	}
-	perm, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "reviews.view")
+	var channelArg *string
+	if filter != nil {
+		channelArg = filter.ChannelID
+	}
+	channels, none, err := r.reviewChannelScope(ctx, channelArg)
 	if err != nil {
 		return nil, err
 	}
+	if none {
+		return &model.ReviewListPage{Items: []*model.Review{}}, nil
+	}
 	lim := int32(50)
 	if limit != nil {
-		lim = *limit
+		lim = min(max(*limit, 1), 200)
 	}
 	off := int32(0)
 	if offset != nil {
-		off = *offset
+		off = max(*offset, 0)
 	}
 	repoFilter := review.ListReviewsFilter{}
 	if filter != nil {
@@ -506,9 +532,12 @@ func (r *queryResolver) Reviews(ctx context.Context, filter *model.ReviewFilter,
 		if len(filter.CategorySlugs) > 0 {
 			repoFilter.CategorySlugs = filter.CategorySlugs
 		}
+		if filter.Locale != nil {
+			repoFilter.Locale = strings.TrimSpace(*filter.Locale)
+		}
 	}
 	// Scoped IN THE QUERY rather than post-filtered, so limit/offset paginate correctly and totalCount matches what the admin can act on with no per-page gaps
-	repoFilter.ChannelIDs = perm.IDs() // nil for bypass admins means no channel filter, a non-nil but empty slice matches nothing
+	repoFilter.ChannelIDs = channels // nil means every channel
 	rows, total, err := r.ReviewSvc.ListReviewsForModeration(ctx, repoFilter, lim, off)
 	if err != nil {
 		return nil, err
@@ -556,13 +585,16 @@ func (r *queryResolver) Review(ctx context.Context, id string) (*model.Review, e
 }
 
 // Same channel scope as the reviews list, so the hub tiles match the table the admin can actually page through
-func (r *queryResolver) ReviewCounts(ctx context.Context, productID *string) (*model.ReviewCounts, error) {
+func (r *queryResolver) ReviewCounts(ctx context.Context, productID *string, channelID *string) (*model.ReviewCounts, error) {
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "reviews.view"); err != nil {
 		return nil, err
 	}
-	perm, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "reviews.view")
+	channels, none, err := r.reviewChannelScope(ctx, channelID)
 	if err != nil {
 		return nil, err
+	}
+	if none {
+		return &model.ReviewCounts{}, nil
 	}
 	var pid *uuid.UUID
 	if productID != nil && *productID != "" {
@@ -572,7 +604,7 @@ func (r *queryResolver) ReviewCounts(ctx context.Context, productID *string) (*m
 		}
 		pid = &parsed
 	}
-	counts, err := r.ReviewSvc.CountReviewsByStatus(ctx, perm.IDs(), pid)
+	counts, err := r.ReviewSvc.CountReviewsByStatus(ctx, channels, pid)
 	if err != nil {
 		return nil, err
 	}
@@ -636,7 +668,7 @@ func (r *queryResolver) ReviewInsights(ctx context.Context, channelID *string, s
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "reviews.view"); err != nil {
 		return nil, err
 	}
-	perm, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "reviews.view")
+	channels, none, err := r.reviewChannelScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
@@ -650,21 +682,12 @@ func (r *queryResolver) ReviewInsights(ctx context.Context, channelID *string, s
 	}
 	f := review.Filter{Start: start, End: end}
 	switch {
-	case channelID != nil && *channelID != "":
-		cid, err := uuid.Parse(*channelID)
-		if err != nil {
-			return nil, errInvalidID("channel id", nil)
-		}
-		if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "reviews.view", cid, nil); err != nil {
-			return nil, err
-		}
-		f.ChannelIDs = []uuid.UUID{cid}
+	case none:
+		f.ChannelIDs = []uuid.UUID{} // reads reviews nowhere - an empty set matches nothing
+	case channels == nil:
+		f.AllChannels = true
 	default:
-		if ids := perm.IDs(); ids == nil { // nil means bypass admin, so no channel filter at all
-			f.AllChannels = true
-		} else {
-			f.ChannelIDs = ids
-		}
+		f.ChannelIDs = channels
 	}
 	b := "day"
 	if bucket != nil {

@@ -39,11 +39,13 @@ type Deps struct {
 	PluginLoaders []sdk.DataLoaderRegistration
 }
 
-// The review list is paginated, so two products asked for at the same (limit, offset) batch into one windowed query while another page of the same product is a distinct key - sort/withMediaOnly are deliberately NOT part of it, the resolver applies them in memory after the fetch just as the single-product path does
+// The review list is paginated, so two products asked for at the same page batch into one windowed query while another page of the same product is a distinct key - the order and the media filter are part of the page, since both are applied before it is cut
 type ReviewsKey struct {
 	ProductID uuid.UUID
 	Limit     int32
 	Offset    int32
+	Sort      review.Sort
+	MediaOnly bool
 }
 
 type ProductOptionsKey struct {
@@ -66,7 +68,6 @@ type Loaders struct {
 	ChildIDs             *dataloader.Loader[uuid.UUID, []uuid.UUID] // every variant id, published or not
 	BundleMemberships    *dataloader.Loader[uuid.UUID, []catalog.BundleSelectionLink]
 	GroupedMemberships   *dataloader.Loader[uuid.UUID, []catalog.GroupedMemberLink]
-	ReviewQuestion       *dataloader.Loader[uuid.UUID, review.Question]
 	PromotionConditions  *dataloader.Loader[uuid.UUID, []promotion.Condition]
 	PromotionRuleContent *dataloader.Loader[uuid.UUID, promotion.RuleContent]
 	MediaAsset           *dataloader.Loader[uuid.UUID, medialibrary.Asset]
@@ -148,11 +149,6 @@ func New(d Deps) *Loaders {
 			dataloader.WithWait[uuid.UUID, []catalog.GroupedMemberLink](loaderWait),
 			dataloader.WithCache[uuid.UUID, []catalog.GroupedMemberLink](dataloader.NewCache[uuid.UUID, []catalog.GroupedMemberLink]()),
 		),
-		ReviewQuestion: dataloader.NewBatchedLoader(
-			reviewQuestionBatchFn(d.Review),
-			dataloader.WithWait[uuid.UUID, review.Question](loaderWait),
-			dataloader.WithCache[uuid.UUID, review.Question](dataloader.NewCache[uuid.UUID, review.Question]()),
-		),
 		PromotionConditions: dataloader.NewBatchedLoader(
 			promotionConditionsBatchFn(d.Promotion),
 			dataloader.WithWait[uuid.UUID, []promotion.Condition](loaderWait),
@@ -218,23 +214,25 @@ func customerBatchFn(svc *customer.Service) dataloader.BatchFunc[uuid.UUID, cust
 	}
 }
 
-// Keys group by their (limit, offset) page and each distinct page becomes one windowed query over every product id asking for it - a configurable's children all requesting the same args is one query for the lot
+// Keys group by their page - limit, offset, order and media filter - and each distinct page becomes one windowed query over every product id asking for it - a configurable's children all requesting the same args is one query for the lot
 func productReviewsBatchFn(svc *review.Service) dataloader.BatchFunc[ReviewsKey, []review.Review] {
 	return func(ctx context.Context, keys []ReviewsKey) []*dataloader.Result[[]review.Review] {
 		out := make([]*dataloader.Result[[]review.Review], len(keys))
 
-		type page struct{ limit, offset int32 }
+		type page = review.ListOptions
+		pageOf := func(k ReviewsKey) page {
+			return page{Limit: k.Limit, Offset: k.Offset, Sort: k.Sort, MediaOnly: k.MediaOnly}
+		}
 		groups := make(map[page][]uuid.UUID)
 		for _, k := range keys {
-			p := page{k.Limit, k.Offset}
-			groups[p] = append(groups[p], k.ProductID)
+			groups[pageOf(k)] = append(groups[pageOf(k)], k.ProductID)
 		}
 
 		// Each page group resolves once, into a per-(page,product) map
 		results := make(map[page]map[uuid.UUID][]review.Review, len(groups))
 		errs := make(map[page]error, len(groups))
 		for p, ids := range groups {
-			byProduct, err := svc.ListReviewsForProductIDs(ctx, ids, p.limit, p.offset)
+			byProduct, err := svc.ListReviewsForProductIDs(ctx, ids, p)
 			if err != nil {
 				errs[p] = err
 				continue
@@ -243,7 +241,7 @@ func productReviewsBatchFn(svc *review.Service) dataloader.BatchFunc[ReviewsKey,
 		}
 
 		for i, k := range keys {
-			p := page{k.Limit, k.Offset}
+			p := pageOf(k)
 			if err := errs[p]; err != nil {
 				out[i] = &dataloader.Result[[]review.Review]{Error: err}
 				continue
@@ -453,27 +451,6 @@ func productListingsBatchFn(svc ListingReader) dataloader.BatchFunc[uuid.UUID, [
 		}
 		for i, key := range keys {
 			out[i] = &dataloader.Result[[]catalog.ProductChannelListing]{Data: byID[key]}
-		}
-		return out
-	}
-}
-
-func reviewQuestionBatchFn(svc *review.Service) dataloader.BatchFunc[uuid.UUID, review.Question] { // errors on a missing id - answers reference questions through a NOT NULL FK, so a missing row is probably a deleted question still referenced by a stale answer
-	return func(ctx context.Context, keys []uuid.UUID) []*dataloader.Result[review.Question] {
-		out := make([]*dataloader.Result[review.Question], len(keys))
-		byID, err := svc.GetQuestionsByIDs(ctx, keys)
-		if err != nil {
-			for i := range keys {
-				out[i] = &dataloader.Result[review.Question]{Error: err}
-			}
-			return out
-		}
-		for i, key := range keys {
-			if q, ok := byID[key]; ok {
-				out[i] = &dataloader.Result[review.Question]{Data: q}
-				continue
-			}
-			out[i] = &dataloader.Result[review.Question]{Error: review.ErrQuestionNotFound}
 		}
 		return out
 	}

@@ -37,25 +37,26 @@ func TestAStorefrontReadsOnlyItsOwnChannelsReviews(t *testing.T) {
 	svc := NewService(NewRepository(db.New(conn), txrunner.New(conn)), txrunner.New(conn))
 	onB := channel.WithChannel(ctx, &channel.Channel{ID: b})
 
-	rows, total, err := svc.ListReviewsForProduct(onB, productID, 10, 0)
+	page := ListOptions{Limit: 10}
+	rows, total, err := svc.ListReviewsForProduct(onB, productID, page)
 	if err != nil || total != 1 || len(rows) != 1 || rows[0].Title != "on B" {
 		t.Fatalf("channel B read %d/%d reviews %+v, %v - want only its own", len(rows), total, rows, err)
 	}
-	batch, err := svc.ListReviewsForProductIDs(onB, []uuid.UUID{productID}, 10, 0)
+	batch, err := svc.ListReviewsForProductIDs(onB, []uuid.UUID{productID}, page)
 	if err != nil || len(batch[productID]) != 1 {
 		t.Fatalf("batched read on B = %v, %v", batch, err)
 	}
-	if rows, _, _ := svc.ListReviewsForProduct(ctx, productID, 10, 0); len(rows) != 2 {
+	if rows, _, _ := svc.ListReviewsForProduct(ctx, productID, page); len(rows) != 2 {
 		t.Fatalf("storeless admin read = %d, want every channel's", len(rows))
 	}
 
-	if err := svc.repo.UpsertProductSummary(ctx, productID, a, "A's summary", 3); err != nil {
+	if err := svc.repo.UpsertProductSummary(ctx, SummaryKey{ProductID: productID, ChannelID: a, Locale: "en"}, "A's summary", 3); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := svc.GetProductSummary(onB, productID); got != "" {
+	if got, _ := svc.GetProductSummary(onB, productID, "en"); got != "" {
 		t.Fatalf("channel B served channel A's summary %q", got)
 	}
-	if got, _ := svc.GetProductSummary(channel.WithChannel(ctx, &channel.Channel{ID: a}), productID); got != "A's summary" {
+	if got, _ := svc.GetProductSummary(channel.WithChannel(ctx, &channel.Channel{ID: a}), productID, "en"); got != "A's summary" {
 		t.Fatalf("channel A summary = %q", got)
 	}
 }

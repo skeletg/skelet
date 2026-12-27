@@ -22,6 +22,9 @@ func init() {
 	apperr.RegisterSentinel(ErrInvalidVoter, "REVIEW_INVALID_VOTER", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrInvalidVoterToken, "REVIEW_INVALID_VOTER_TOKEN", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrFieldTooLong, "REVIEW_FIELD_TOO_LONG", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrAnswerMissing, "REVIEW_ANSWER_MISSING", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrLocaleRequired, "REVIEW_LOCALE_REQUIRED", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrLastTranslation, "REVIEW_QUESTION_LAST_TRANSLATION", apperr.ClassValidation)
 
 	// policy denials, not validation - the storefront branches on these to prompt sign-in or hide the form
 	apperr.RegisterSentinel(ErrNotPurchased, "REVIEW_NOT_PURCHASED", apperr.ClassForbidden)

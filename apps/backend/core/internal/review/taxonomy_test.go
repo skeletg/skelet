@@ -195,12 +195,12 @@ func TestReviewTextGathersTitleBodyAndFreeTextAnswers(t *testing.T) { // the AI 
 
 func TestReviewBodyTextExcludesTheTitle(t *testing.T) { // the body text feeds the summary separately from the title, so folding the title in would double it
 	rv := Review{Title: "Great jacket", Body: "Warm.", Answers: []Answer{{TextValue: "True to size"}}}
-	got := reviewBodyText(rv)
+	got := ReviewBodyText(rv)
 	if strings.Contains(got, "Great jacket") {
-		t.Errorf("reviewBodyText = %q, want the title excluded", got)
+		t.Errorf("ReviewBodyText = %q, want the title excluded", got)
 	}
 	if !strings.Contains(got, "Warm.") || !strings.Contains(got, "True to size") {
-		t.Errorf("reviewBodyText = %q, want the body and the answer", got)
+		t.Errorf("ReviewBodyText = %q, want the body and the answer", got)
 	}
 }
 
@@ -213,8 +213,8 @@ func TestReviewTextOnAnEmptyReview(t *testing.T) { // a rating-only review has n
 		if got := reviewText(rv); got != "" {
 			t.Errorf("%s: reviewText = %q, want empty", name, got)
 		}
-		if got := reviewBodyText(rv); got != "" {
-			t.Errorf("%s: reviewBodyText = %q, want empty", name, got)
+		if got := ReviewBodyText(rv); got != "" {
+			t.Errorf("%s: ReviewBodyText = %q, want empty", name, got)
 		}
 	}
 }

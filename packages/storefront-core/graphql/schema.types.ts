@@ -1792,6 +1792,13 @@ export type OrderStatus =
   | 'PENDING'
   | 'PROCESSING';
 
+export type OwnReview = {
+  __typename?: 'OwnReview';
+  mediaAssetIds: Array<Scalars['ID']['output']>;
+  review: Review;
+  status: ReviewStatus;
+};
+
 export type PaymentMethodOption = {
   __typename?: 'PaymentMethodOption';
   displayName: Scalars['String']['output'];
@@ -1893,6 +1900,7 @@ export type Product = {
   metaKeywords?: Maybe<Scalars['String']['output']>;
   metaTitle?: Maybe<Scalars['String']['output']>;
   minOrderQty?: Maybe<Scalars['Float']['output']>;
+  myReview?: Maybe<OwnReview>;
   name?: Maybe<Scalars['String']['output']>;
   ogImage?: Maybe<ProductMedia>;
   onSale: Scalars['Boolean']['output'];
@@ -1906,6 +1914,7 @@ export type Product = {
   quantityDecimals: Scalars['Int']['output'];
   quantityStep: Scalars['Float']['output'];
   reviewAggregates: ReviewAggregates;
+  reviewPage: ReviewPage;
   reviewQuestions: Array<ReviewQuestion>;
   reviewSummary?: Maybe<Scalars['String']['output']>;
   reviews: Array<Review>;
@@ -1933,6 +1942,14 @@ export type ProductInStockArgs = {
 
 export type ProductLinkedProductsArgs = {
   kind: ProductLinkKind;
+};
+
+
+export type ProductReviewPageArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  sort?: InputMaybe<ReviewSort>;
+  withMediaOnly?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
 
@@ -2655,11 +2672,15 @@ export type ReturnableLine = {
 export type Review = {
   __typename?: 'Review';
   answers: Array<ReviewAnswer>;
+  authorName?: Maybe<Scalars['String']['output']>;
   body: Scalars['String']['output'];
+  /** @deprecated Falls back to the English words "Customer" and "Guest". Read authorName and isGuest, and word the fallback in the page's language. */
   customerDisplayName: Scalars['String']['output'];
   helpfulCount: Scalars['Int']['output'];
   id: Scalars['ID']['output'];
+  isGuest: Scalars['Boolean']['output'];
   isVerifiedPurchase: Scalars['Boolean']['output'];
+  locale: Scalars['String']['output'];
   media: Array<ReviewMedia>;
   merchantReply: Scalars['String']['output'];
   merchantReplyAt?: Maybe<Scalars['Time']['output']>;
@@ -2722,6 +2743,12 @@ export type ReviewMediaUpload = {
   uploadUrl: Scalars['String']['output'];
 };
 
+export type ReviewPage = {
+  __typename?: 'ReviewPage';
+  items: Array<Review>;
+  total: Scalars['Int']['output'];
+};
+
 export type ReviewQuestion = {
   __typename?: 'ReviewQuestion';
   allowComment: Scalars['Boolean']['output'];
@@ -2751,6 +2778,11 @@ export type ReviewSort =
   | 'LOWEST'
   | 'NEWEST'
   | 'OLDEST';
+
+export type ReviewStatus =
+  | 'APPROVED'
+  | 'PENDING'
+  | 'REJECTED';
 
 export type ReviewVotingPolicy = {
   __typename?: 'ReviewVotingPolicy';

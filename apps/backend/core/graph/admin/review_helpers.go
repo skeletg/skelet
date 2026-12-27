@@ -3,11 +3,14 @@ package admin
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
 	"github.com/skeletg/skelet/apps/backend/core/internal/review"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
@@ -148,11 +151,16 @@ func reviewQuestionToModel(q review.Question, locale string) *model.ReviewQuesti
 			out.AllContent[i] = reviewQuestionContentToModel(cc)
 		}
 	}
-	// Content wants an exact locale hit, then the first AllContent entry, then a slug-labeled stub so admin readers never meet a nil pointer
-	for i := range q.AllContent {
-		if q.AllContent[i].Locale == locale {
-			out.Content = reviewQuestionContentToModel(q.AllContent[i])
-			break
+	// Content wants an exact locale hit, then the locale's language ("de" for "de-at"), then the first AllContent entry, then a slug-labeled stub so admin readers never meet a nil pointer
+	want := []string{strings.ToLower(strings.TrimSpace(locale))}
+	if language, _, regional := strings.Cut(want[0], "-"); regional {
+		want = append(want, language)
+	}
+	for _, code := range want {
+		for i := range q.AllContent {
+			if out.Content == nil && strings.EqualFold(q.AllContent[i].Locale, code) {
+				out.Content = reviewQuestionContentToModel(q.AllContent[i])
+			}
 		}
 	}
 	if out.Content == nil && len(q.AllContent) > 0 {
@@ -346,7 +354,8 @@ func (r *mutationResolver) requireReviewModerate(ctx context.Context, id string)
 	return auth.RequireChannelPermission(ctx, r.AdminSvc, "reviews.moderate", rev.ChannelID, nil)
 }
 
-// Summaries are per channel, so this regenerates one for each channel the admin moderates
+// Summaries are per channel and per language, so this regenerates every language's for each channel the admin moderates
+// The text handed back is the selected channel's, or the first channel's when none is selected, in the request's language or else that channel's default
 func (r *mutationResolver) generateReviewSummaries(ctx context.Context, productID uuid.UUID) (string, error) {
 	permitted, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "reviews.moderate")
 	if err != nil {
@@ -356,22 +365,54 @@ func (r *mutationResolver) generateReviewSummaries(ctx context.Context, productI
 	if err != nil {
 		return "", err
 	}
-	var ambient *uuid.UUID
+	shown := uuid.Nil
 	if sv, ok := channel.FromContext(ctx); ok && sv != nil {
-		ambient = &sv.ID
+		shown = sv.ID
 	}
-	out := ""
 	for _, ch := range channels {
 		if !permitted.Allows(ch) {
 			continue
 		}
-		sum, err := r.ReviewSvc.GenerateProductSummary(ctx, productID, ch, "")
-		if err != nil {
+		if _, err := r.ReviewSvc.GenerateProductSummaries(ctx, productID, ch); err != nil {
 			return "", err
 		}
-		if (ambient != nil && *ambient == ch) || out == "" {
-			out = sum
+		if shown == uuid.Nil {
+			shown = ch
 		}
 	}
-	return out, nil
+	if shown == uuid.Nil || !permitted.Allows(shown) {
+		return "", nil
+	}
+	sv, err := r.ChannelSvc.GetByID(ctx, shown)
+	if err != nil {
+		return "", nil
+	}
+	onChannel := channel.WithChannel(ctx, &sv)
+	for _, lang := range []string{locale.FromContext(ctx), sv.DefaultLocale} {
+		if sum, err := r.ReviewSvc.GetProductSummary(onChannel, productID, lang); err == nil && sum != "" {
+			return sum, nil
+		}
+	}
+	return "", nil
+}
+
+// The channels a review list or tally covers: the one asked for, else the dashboard's selected one, else every channel the caller reads reviews in - nil for all of them, none when they read them nowhere
+func (r *queryResolver) reviewChannelScope(ctx context.Context, channelID *string) (channels []uuid.UUID, none bool, err error) {
+	return r.readableChannels(ctx, "reviews.view", channelID)
+}
+
+// What the reply drafter is told about a review - its product by name, in the review's language where the product has one
+func (r *mutationResolver) reviewReplyInput(ctx context.Context, rev review.Review) ai.ReviewReplyInput {
+	in := ai.ReviewReplyInput{
+		Locale: rev.Locale,
+		Title:  rev.Title,
+		Body:   review.ReviewBodyText(rev),
+		Rating: avgReviewRating(rev),
+	}
+	if r.CatalogSvc != nil {
+		if content, err := r.CatalogSvc.LoadProductsContent(ctx, []uuid.UUID{rev.ProductID}, rev.Locale); err == nil {
+			in.ProductName = content[rev.ProductID].Name
+		}
+	}
+	return in
 }

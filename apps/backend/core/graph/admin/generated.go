@@ -3007,6 +3007,7 @@ type ComplexityRoot struct {
 		DeleteReviewCategory              func(childComplexity int, id string) int
 		DeleteReviewModerationTag         func(childComplexity int, id string) int
 		DeleteReviewQuestion              func(childComplexity int, id string) int
+		DeleteReviewQuestionContent       func(childComplexity int, questionID string, locale string) int
 		DeleteRole                        func(childComplexity int, id string) int
 		DeleteScheduledJob                func(childComplexity int, id string) int
 		DeleteSearchBoost                 func(childComplexity int, channelID string, id string) int
@@ -4265,7 +4266,7 @@ type ComplexityRoot struct {
 		Review                       func(childComplexity int, id string) int
 		ReviewCategories             func(childComplexity int) int
 		ReviewCategory               func(childComplexity int, id string) int
-		ReviewCounts                 func(childComplexity int, productID *string) int
+		ReviewCounts                 func(childComplexity int, productID *string, channelID *string) int
 		ReviewInsights               func(childComplexity int, channelID *string, startDate *time.Time, endDate *time.Time, bucket *string) int
 		ReviewModerationTags         func(childComplexity int) int
 		ReviewQuestion               func(childComplexity int, id string) int
@@ -5957,6 +5958,7 @@ type MutationResolver interface {
 	UpdateReviewQuestion(ctx context.Context, input model.UpdateReviewQuestionInput) (*model.ReviewQuestion, error)
 	DeleteReviewQuestion(ctx context.Context, id string) (bool, error)
 	UpsertReviewQuestionContent(ctx context.Context, input model.UpsertReviewQuestionContentInput) (*model.ReviewQuestion, error)
+	DeleteReviewQuestionContent(ctx context.Context, questionID string, locale string) (*model.ReviewQuestion, error)
 	AssignReviewQuestion(ctx context.Context, input model.AssignReviewQuestionInput) (bool, error)
 	UnassignReviewQuestion(ctx context.Context, productTypeID string, questionID string) (bool, error)
 	ApproveReview(ctx context.Context, id string, note *string) (*model.Review, error)
@@ -6305,7 +6307,7 @@ type QueryResolver interface {
 	ReviewQuestionsForProduct(ctx context.Context, productID string) ([]*model.ReviewQuestion, error)
 	Reviews(ctx context.Context, filter *model.ReviewFilter, limit *int32, offset *int32) (*model.ReviewListPage, error)
 	Review(ctx context.Context, id string) (*model.Review, error)
-	ReviewCounts(ctx context.Context, productID *string) (*model.ReviewCounts, error)
+	ReviewCounts(ctx context.Context, productID *string, channelID *string) (*model.ReviewCounts, error)
 	ReviewCategories(ctx context.Context) ([]*model.ReviewCategory, error)
 	ReviewCategory(ctx context.Context, id string) (*model.ReviewCategory, error)
 	ReviewModerationTags(ctx context.Context) ([]*model.ReviewModerationTag, error)
@@ -20372,6 +20374,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteReviewQuestion(childComplexity, args["id"].(string)), true
+	case "Mutation.deleteReviewQuestionContent":
+		if e.ComplexityRoot.Mutation.DeleteReviewQuestionContent == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteReviewQuestionContent_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteReviewQuestionContent(childComplexity, args["questionId"].(string), args["locale"].(string)), true
 	case "Mutation.deleteRole":
 		if e.ComplexityRoot.Mutation.DeleteRole == nil {
 			break
@@ -29157,7 +29170,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.ReviewCounts(childComplexity, args["productId"].(*string)), true
+		return e.ComplexityRoot.Query.ReviewCounts(childComplexity, args["productId"].(*string), args["channelId"].(*string)), true
 	case "Query.reviewInsights":
 		if e.ComplexityRoot.Query.ReviewInsights == nil {
 			break
@@ -42750,6 +42763,7 @@ type Review {
   guestName:           String!
   guestEmail:          String!
   channelId:         ID!
+  # The storefront language the customer wrote it under (BCP 47, as the channel spells it). An edit moves it to the language of the edit.
   locale:              String!
   title:               String!
   body:                String!
@@ -42867,6 +42881,10 @@ input ReviewFilter {
   productId:     ID
   # Filter to reviews in any of these categories (by slug).
   categorySlugs: [String!]
+  # One channel. Omitted, the list covers the dashboard's selected channel, or every channel the caller can read when none is selected.
+  channelId:     ID
+  # Reviews written in this language (the review's locale code).
+  locale:        String
 }
 
 input CreateReviewQuestionInput {
@@ -42947,9 +42965,10 @@ extend type Query {
     offset: Int = 0
   ): ReviewListPage!
   review(id: ID!): Review!
-  # Per-status tallies for the hub tiles, channel-scoped to the caller.
+  # Per-status tallies for the hub tiles, over the same channels the reviews list covers:
+  # channelId, else the dashboard's selected channel, else every channel the caller can read.
   # productId optionally narrows to one product.
-  reviewCounts(productId: ID): ReviewCounts!
+  reviewCounts(productId: ID, channelId: ID): ReviewCounts!
 
   # Category library (operator-managed).
   reviewCategories:        [ReviewCategory!]!
@@ -42957,7 +42976,7 @@ extend type Query {
   # Moderation-tag library (operator-managed).
   reviewModerationTags:    [ReviewModerationTag!]!
   # Issue analytics over a window (date-ranged + channel-scoped) with prior-
-  # window deltas. Defaults: last 30 days, "day" bucket, the caller's channels.
+  # window deltas. Defaults: last 30 days, "day" bucket, and the channels the reviews list covers.
   reviewInsights(
     channelId: ID
     startDate: Time
@@ -42971,6 +42990,8 @@ extend type Mutation {
   updateReviewQuestion(input: UpdateReviewQuestionInput!): ReviewQuestion!
   deleteReviewQuestion(id: ID!): Boolean!
   upsertReviewQuestionContent(input: UpsertReviewQuestionContentInput!): ReviewQuestion!
+  # Removes one locale's wording of a question, which then reads in whatever that locale falls back to.
+  deleteReviewQuestionContent(questionId: ID!, locale: String!): ReviewQuestion!
 
   assignReviewQuestion(input: AssignReviewQuestionInput!):   Boolean!
   unassignReviewQuestion(productTypeId: ID!, questionId: ID!): Boolean!
@@ -42984,7 +43005,8 @@ extend type Mutation {
   replyToReview(id: ID!, body: String!): Review!
   # Draft a merchant reply with AI (returns the suggestion; does NOT persist).
   draftReviewReply(id: ID!): String!
-  # (Re)generate + cache the product's AI "what customers say" summary; returns the text.
+  # (Re)generate + cache the product's AI "what customers say" summary, once per language each of its channels sells in.
+  # Returns the text for the selected channel in the request's language, or its default.
   generateProductReviewSummary(productId: ID!): String!
 
   # Review categories (gated reviews.manage).
@@ -58474,6 +58496,28 @@ func (ec *executionContext) field_Mutation_deleteReviewModerationTag_args(ctx co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_deleteReviewQuestionContent_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "questionId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["questionId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "locale",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["locale"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_deleteReviewQuestion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -68257,6 +68301,14 @@ func (ec *executionContext) field_Query_reviewCounts_args(ctx context.Context, r
 		return nil, err
 	}
 	args["productId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "channelId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["channelId"] = arg1
 	return args, nil
 }
 
@@ -133956,6 +134008,50 @@ func (ec *executionContext) fieldContext_Mutation_upsertReviewQuestionContent(ct
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_deleteReviewQuestionContent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteReviewQuestionContent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteReviewQuestionContent(ctx, fc.Args["questionId"].(string), fc.Args["locale"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ReviewQuestion) graphql.Marshaler {
+			return ec.marshalNReviewQuestion2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReviewQuestion(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteReviewQuestionContent(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReviewQuestion(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteReviewQuestionContent_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_assignReviewQuestion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -159788,7 +159884,7 @@ func (ec *executionContext) _Query_reviewCounts(ctx context.Context, field graph
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().ReviewCounts(ctx, fc.Args["productId"].(*string))
+			return ec.Resolvers.Query().ReviewCounts(ctx, fc.Args["productId"].(*string), fc.Args["channelId"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.ReviewCounts) graphql.Marshaler {
@@ -190711,7 +190807,7 @@ func (ec *executionContext) unmarshalInputReviewFilter(ctx context.Context, obj 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"status", "productId", "categorySlugs"}
+	fieldsInOrder := [...]string{"status", "productId", "categorySlugs", "channelId", "locale"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -190739,6 +190835,20 @@ func (ec *executionContext) unmarshalInputReviewFilter(ctx context.Context, obj 
 				return it, err
 			}
 			it.CategorySlugs = data
+		case "channelId":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("channelId"))
+			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ChannelID = data
+		case "locale":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("locale"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Locale = data
 		}
 	}
 	return it, nil
@@ -220141,6 +220251,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "upsertReviewQuestionContent":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_upsertReviewQuestionContent(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteReviewQuestionContent":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteReviewQuestionContent(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

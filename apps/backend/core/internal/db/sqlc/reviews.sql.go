@@ -21,15 +21,15 @@ WITH per_review AS (
         r.id,
         AVG(a.rating_value)::FLOAT AS review_avg
     FROM reviews r
-    JOIN review_answers a ON a.review_id = r.id
+    LEFT JOIN review_answers a ON a.review_id = r.id AND a.rating_value IS NOT NULL
     WHERE r.product_id = $1
       AND r.status = 'approved'
-      AND a.rating_value IS NOT NULL
       AND ($2::uuid IS NULL OR r.channel_id = $2::uuid)
     GROUP BY r.id
 )
 SELECT
     COUNT(*)::INT AS review_count,
+    COUNT(review_avg)::INT AS rated_count,
     COALESCE(AVG(review_avg)::FLOAT, 0)::FLOAT AS overall_average,
     COUNT(*) FILTER (WHERE review_avg <  1.5)::INT AS bucket_1,
     COUNT(*) FILTER (WHERE review_avg >= 1.5 AND review_avg < 2.5)::INT AS bucket_2,
@@ -46,6 +46,7 @@ type AggregateOverallRatingParams struct {
 
 type AggregateOverallRatingRow struct {
 	ReviewCount    int32   `json:"review_count"`
+	RatedCount     int32   `json:"rated_count"`
 	OverallAverage float64 `json:"overall_average"`
 	Bucket1        int32   `json:"bucket_1"`
 	Bucket2        int32   `json:"bucket_2"`
@@ -60,6 +61,7 @@ func (q *Queries) AggregateOverallRating(ctx context.Context, arg AggregateOvera
 	var i AggregateOverallRatingRow
 	err := row.Scan(
 		&i.ReviewCount,
+		&i.RatedCount,
 		&i.OverallAverage,
 		&i.Bucket1,
 		&i.Bucket2,
@@ -77,16 +79,16 @@ WITH per_review AS (
         r.id,
         AVG(a.rating_value)::FLOAT AS review_avg
     FROM reviews r
-    JOIN review_answers a ON a.review_id = r.id
+    LEFT JOIN review_answers a ON a.review_id = r.id AND a.rating_value IS NOT NULL
     WHERE r.product_id = ANY($1::uuid[])
       AND r.status = 'approved'
-      AND a.rating_value IS NOT NULL
       AND ($2::uuid IS NULL OR r.channel_id = $2::uuid)
     GROUP BY r.product_id, r.id
 )
 SELECT
     product_id,
     COUNT(*)::INT AS review_count,
+    COUNT(review_avg)::INT AS rated_count,
     COALESCE(AVG(review_avg)::FLOAT, 0)::FLOAT AS overall_average,
     COUNT(*) FILTER (WHERE review_avg <  1.5)::INT AS bucket_1,
     COUNT(*) FILTER (WHERE review_avg >= 1.5 AND review_avg < 2.5)::INT AS bucket_2,
@@ -105,6 +107,7 @@ type AggregateOverallRatingsByProductIDsParams struct {
 type AggregateOverallRatingsByProductIDsRow struct {
 	ProductID      uuid.UUID `json:"product_id"`
 	ReviewCount    int32     `json:"review_count"`
+	RatedCount     int32     `json:"rated_count"`
 	OverallAverage float64   `json:"overall_average"`
 	Bucket1        int32     `json:"bucket_1"`
 	Bucket2        int32     `json:"bucket_2"`
@@ -126,6 +129,7 @@ func (q *Queries) AggregateOverallRatingsByProductIDs(ctx context.Context, arg A
 		if err := rows.Scan(
 			&i.ProductID,
 			&i.ReviewCount,
+			&i.RatedCount,
 			&i.OverallAverage,
 			&i.Bucket1,
 			&i.Bucket2,
@@ -175,7 +179,8 @@ type AggregateReviewRatingsRow struct {
 }
 
 // ==================== Aggregates ====================
-// AggregateReviewRatings returns one row per (product, question) with the mean rating and count over approved reviews - the storefront per-question average + overall count are computed from this set
+// A review's own rating is the mean of its rating answers. The count is every approved review, with or without one, so it matches the list under it; the average and the five buckets only ever cover the rated ones
+// AggregateReviewRatings returns one row per (product, question) with the mean rating and count over approved reviews
 func (q *Queries) AggregateReviewRatings(ctx context.Context, arg AggregateReviewRatingsParams) ([]AggregateReviewRatingsRow, error) {
 	rows, err := q.db.QueryContext(ctx, aggregateReviewRatings, arg.ProductID, arg.ChannelID)
 	if err != nil {
@@ -321,6 +326,30 @@ func (q *Queries) AssignReviewQuestion(ctx context.Context, arg AssignReviewQues
 	return err
 }
 
+const clearProductReviewSummary = `-- name: ClearProductReviewSummary :exec
+UPDATE product_review_summaries
+SET summary = '', review_count = $1, is_stale = FALSE, updated_at = NOW()
+WHERE product_id = $2 AND channel_id = $3 AND locale = $4
+`
+
+type ClearProductReviewSummaryParams struct {
+	ReviewCount int32     `json:"review_count"`
+	ProductID   uuid.UUID `json:"product_id"`
+	ChannelID   uuid.UUID `json:"channel_id"`
+	Locale      string    `json:"locale"`
+}
+
+// Too few reviews left to summarize: the text goes, so the storefront stops quoting reviews that are no longer shown
+func (q *Queries) ClearProductReviewSummary(ctx context.Context, arg ClearProductReviewSummaryParams) error {
+	_, err := q.db.ExecContext(ctx, clearProductReviewSummary,
+		arg.ReviewCount,
+		arg.ProductID,
+		arg.ChannelID,
+		arg.Locale,
+	)
+	return err
+}
+
 const clearReviewMerchantReply = `-- name: ClearReviewMerchantReply :one
 UPDATE reviews
 SET merchant_reply    = '',
@@ -364,16 +393,21 @@ func (q *Queries) ClearReviewMerchantReply(ctx context.Context, id uuid.UUID) (R
 
 const countApprovedReviewsForProduct = `-- name: CountApprovedReviewsForProduct :one
 SELECT COUNT(*) FROM reviews r
-WHERE r.product_id = $1 AND r.status = 'approved' AND ($2::uuid IS NULL OR r.channel_id = $2::uuid)
+WHERE r.product_id = $1 AND r.status = 'approved'
+  AND ($2::uuid IS NULL OR r.channel_id = $2::uuid)
+  AND (NOT $3::boolean OR EXISTS (
+        SELECT 1 FROM review_media m JOIN media_assets ma ON ma.id = m.asset_id AND ma.visibility = 'public'
+        WHERE m.review_id = r.id))
 `
 
 type CountApprovedReviewsForProductParams struct {
 	ProductID uuid.UUID     `json:"product_id"`
 	ChannelID uuid.NullUUID `json:"channel_id"`
+	MediaOnly bool          `json:"media_only"`
 }
 
 func (q *Queries) CountApprovedReviewsForProduct(ctx context.Context, arg CountApprovedReviewsForProductParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countApprovedReviewsForProduct, arg.ProductID, arg.ChannelID)
+	row := q.db.QueryRowContext(ctx, countApprovedReviewsForProduct, arg.ProductID, arg.ChannelID, arg.MediaOnly)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -434,13 +468,16 @@ AND ($3::uuid[] IS NULL
      OR channel_id = ANY($3::uuid[]))
 AND ($4::text[] IS NULL
      OR jsonb_exists_any(category_slugs, $4::text[]))
+AND ($5::text IS NULL
+     OR locale = $5::text)
 `
 
 type CountReviewsForModerationParams struct {
-	StatusFilter  []string      `json:"status_filter"`
-	ProductID     uuid.NullUUID `json:"product_id"`
-	ChannelIds    []uuid.UUID   `json:"channel_ids"`
-	CategorySlugs []string      `json:"category_slugs"`
+	StatusFilter  []string       `json:"status_filter"`
+	ProductID     uuid.NullUUID  `json:"product_id"`
+	ChannelIds    []uuid.UUID    `json:"channel_ids"`
+	CategorySlugs []string       `json:"category_slugs"`
+	Locale        sql.NullString `json:"locale"`
 }
 
 func (q *Queries) CountReviewsForModeration(ctx context.Context, arg CountReviewsForModerationParams) (int64, error) {
@@ -449,6 +486,7 @@ func (q *Queries) CountReviewsForModeration(ctx context.Context, arg CountReview
 		arg.ProductID,
 		pq.Array(arg.ChannelIds),
 		pq.Array(arg.CategorySlugs),
+		arg.Locale,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -462,15 +500,16 @@ INSERT INTO reviews (
     title, body, is_verified_purchase, status,
     guest_name, guest_email
 ) VALUES (
-    $1, $10::uuid, $2, $3,
-    $4, $5, $6, $7,
-    $8, $9
+    $1, $2::uuid, $3, $4,
+    $5, $6, $7, $8,
+    $9, $10
 )
 RETURNING id, product_id, customer_id, channel_id, locale, title, body, is_verified_purchase, status, submitted_at, moderated_at, moderated_by, moderator_note, guest_name, guest_email, moderation_label, moderation_reason, moderation_checked_at, merchant_reply, merchant_reply_at, merchant_reply_by, moderation_tags, category_slugs, moderated_by_integration_id
 `
 
 type CreateReviewParams struct {
 	ProductID          uuid.UUID     `json:"product_id"`
+	CustomerID         uuid.NullUUID `json:"customer_id"`
 	ChannelID          uuid.UUID     `json:"channel_id"`
 	Locale             string        `json:"locale"`
 	Title              string        `json:"title"`
@@ -479,7 +518,6 @@ type CreateReviewParams struct {
 	Status             string        `json:"status"`
 	GuestName          string        `json:"guest_name"`
 	GuestEmail         string        `json:"guest_email"`
-	CustomerID         uuid.NullUUID `json:"customer_id"`
 }
 
 // ==================== Reviews ====================
@@ -487,6 +525,7 @@ type CreateReviewParams struct {
 func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Review, error) {
 	row := q.db.QueryRowContext(ctx, createReview,
 		arg.ProductID,
+		arg.CustomerID,
 		arg.ChannelID,
 		arg.Locale,
 		arg.Title,
@@ -495,7 +534,6 @@ func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Rev
 		arg.Status,
 		arg.GuestName,
 		arg.GuestEmail,
-		arg.CustomerID,
 	)
 	var i Review
 	err := row.Scan(
@@ -566,6 +604,22 @@ func (q *Queries) CreateReviewQuestion(ctx context.Context, arg CreateReviewQues
 	return i, err
 }
 
+const deleteProductReviewSummary = `-- name: DeleteProductReviewSummary :exec
+DELETE FROM product_review_summaries
+WHERE product_id = $1 AND channel_id = $2 AND locale = $3
+`
+
+type DeleteProductReviewSummaryParams struct {
+	ProductID uuid.UUID `json:"product_id"`
+	ChannelID uuid.UUID `json:"channel_id"`
+	Locale    string    `json:"locale"`
+}
+
+func (q *Queries) DeleteProductReviewSummary(ctx context.Context, arg DeleteProductReviewSummaryParams) error {
+	_, err := q.db.ExecContext(ctx, deleteProductReviewSummary, arg.ProductID, arg.ChannelID, arg.Locale)
+	return err
+}
+
 const deleteReviewAnswersForReview = `-- name: DeleteReviewAnswersForReview :exec
 DELETE FROM review_answers WHERE review_id = $1
 `
@@ -591,6 +645,23 @@ DELETE FROM review_questions WHERE id = $1
 func (q *Queries) DeleteReviewQuestion(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, deleteReviewQuestion, id)
 	return err
+}
+
+const deleteReviewQuestionContent = `-- name: DeleteReviewQuestionContent :execrows
+DELETE FROM review_question_content WHERE question_id = $1 AND locale = $2
+`
+
+type DeleteReviewQuestionContentParams struct {
+	QuestionID uuid.UUID `json:"question_id"`
+	Locale     string    `json:"locale"`
+}
+
+func (q *Queries) DeleteReviewQuestionContent(ctx context.Context, arg DeleteReviewQuestionContentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteReviewQuestionContent, arg.QuestionID, arg.Locale)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteReviewVoteByAnon = `-- name: DeleteReviewVoteByAnon :execrows
@@ -712,17 +783,23 @@ func (q *Queries) GetMyReviewVotesByCustomer(ctx context.Context, arg GetMyRevie
 
 const getProductReviewSummary = `-- name: GetProductReviewSummary :one
 
-SELECT product_id, summary, review_count, is_stale, generated_at, updated_at, channel_id FROM product_review_summaries WHERE product_id = $1 AND channel_id = $2
+SELECT product_id, summary, review_count, is_stale, generated_at, updated_at, channel_id, locale FROM product_review_summaries
+WHERE product_id = $1 AND channel_id = $2 AND locale = ANY($3::text[])
+ORDER BY array_position($3::text[], locale)
+LIMIT 1
 `
 
 type GetProductReviewSummaryParams struct {
 	ProductID uuid.UUID `json:"product_id"`
 	ChannelID uuid.UUID `json:"channel_id"`
+	Locales   []string  `json:"locales"`
 }
 
 // ==================== Product review summaries (AI "what customers say") ====================
+// One per product, channel and locale: the text is written in a language, so a channel selling in several keeps several
+// The summary in the first of the given locales that has a row - the caller passes the locale and then its language
 func (q *Queries) GetProductReviewSummary(ctx context.Context, arg GetProductReviewSummaryParams) (ProductReviewSummary, error) {
-	row := q.db.QueryRowContext(ctx, getProductReviewSummary, arg.ProductID, arg.ChannelID)
+	row := q.db.QueryRowContext(ctx, getProductReviewSummary, arg.ProductID, arg.ChannelID, pq.Array(arg.Locales))
 	var i ProductReviewSummary
 	err := row.Scan(
 		&i.ProductID,
@@ -732,6 +809,7 @@ func (q *Queries) GetProductReviewSummary(ctx context.Context, arg GetProductRev
 		&i.GeneratedAt,
 		&i.UpdatedAt,
 		&i.ChannelID,
+		&i.Locale,
 	)
 	return i, err
 }
@@ -898,20 +976,29 @@ SELECT EXISTS (
     FROM order_lines ol
     JOIN orders o ON o.id = ol.order_id
     WHERE o.customer_id = $1
-      AND o.status IN ('confirmed', 'fulfilled')
-      AND ol.product_sku = (SELECT sku FROM catalog_products p WHERE p.id = $2)
+      AND o.status IN ('confirmed', 'processing', 'partially_fulfilled', 'fulfilled')
+      AND ol.removed_at IS NULL
+      AND ol.product_sku IN (
+          SELECT p.sku FROM catalog_products p WHERE p.id = $2::uuid
+          UNION ALL
+          SELECT c.sku FROM catalog_product_children pc JOIN catalog_products c ON c.id = pc.child_id
+          WHERE pc.parent_id = $2::uuid
+          UNION ALL
+          SELECT m.sku FROM catalog_product_grouped_members gm JOIN catalog_products m ON m.id = gm.member_id
+          WHERE gm.parent_id = $2::uuid)
 ) AS purchased
 `
 
 type HasCustomerPurchasedProductParams struct {
 	CustomerID uuid.NullUUID `json:"customer_id"`
-	ID         uuid.UUID     `json:"id"`
+	ProductID  uuid.UUID     `json:"product_id"`
 }
 
 // ==================== Verified-purchase check ====================
-// HasCustomerPurchasedProduct: returns 1 row if the customer has at least one confirmed/fulfilled order line for the product's SKU, 0 rows otherwise - used at review submission to set is_verified_purchase and to gate the customerCanReview eligibility resolver
+// Whether the customer has an order for the product that was confirmed and not cancelled since - an order stays one through processing and a partial shipment, so both count
+// The line carries the SKU that was bought: a configurable's page is reviewed by whoever bought one of its variants, and a grouped product's by whoever bought a member. A line taken off the order afterwards doesn't count
 func (q *Queries) HasCustomerPurchasedProduct(ctx context.Context, arg HasCustomerPurchasedProductParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasCustomerPurchasedProduct, arg.CustomerID, arg.ID)
+	row := q.db.QueryRowContext(ctx, hasCustomerPurchasedProduct, arg.CustomerID, arg.ProductID)
 	var purchased bool
 	err := row.Scan(&purchased)
 	return purchased, err
@@ -948,23 +1035,39 @@ func (q *Queries) InsertReviewMedia(ctx context.Context, arg InsertReviewMediaPa
 
 const listApprovedReviewsForProduct = `-- name: ListApprovedReviewsForProduct :many
 SELECT r.id, r.product_id, r.customer_id, r.channel_id, r.locale, r.title, r.body, r.is_verified_purchase, r.status, r.submitted_at, r.moderated_at, r.moderated_by, r.moderator_note, r.guest_name, r.guest_email, r.moderation_label, r.moderation_reason, r.moderation_checked_at, r.merchant_reply, r.merchant_reply_at, r.merchant_reply_by, r.moderation_tags, r.category_slugs, r.moderated_by_integration_id FROM reviews r
-WHERE r.product_id = $1 AND r.status = 'approved' AND ($2::uuid IS NULL OR r.channel_id = $2::uuid)
-ORDER BY r.submitted_at DESC
-LIMIT $4 OFFSET $3
+LEFT JOIN LATERAL (
+    SELECT AVG(a.rating_value)::FLOAT AS rating FROM review_answers a
+    WHERE a.review_id = r.id AND a.rating_value IS NOT NULL
+) ra ON TRUE
+WHERE r.product_id = $1 AND r.status = 'approved'
+  AND ($2::uuid IS NULL OR r.channel_id = $2::uuid)
+  AND (NOT $3::boolean OR EXISTS (
+        SELECT 1 FROM review_media m JOIN media_assets ma ON ma.id = m.asset_id AND ma.visibility = 'public'
+        WHERE m.review_id = r.id))
+ORDER BY
+    CASE WHEN $4::text = 'highest' THEN ra.rating END DESC NULLS LAST,
+    CASE WHEN $4::text = 'lowest'  THEN ra.rating END ASC NULLS LAST,
+    CASE WHEN $4::text = 'oldest'  THEN r.submitted_at END ASC NULLS LAST,
+    r.submitted_at DESC, r.id DESC
+LIMIT $6 OFFSET $5
 `
 
 type ListApprovedReviewsForProductParams struct {
 	ProductID uuid.UUID     `json:"product_id"`
 	ChannelID uuid.NullUUID `json:"channel_id"`
+	MediaOnly bool          `json:"media_only"`
+	Sort      string        `json:"sort"`
 	Off       int32         `json:"off"`
 	Lim       int32         `json:"lim"`
 }
 
-// ListApprovedReviewsForProduct returns the public review list - the storefront calls this for the PDP reviews section - sort is decided in the resolver layer by composing a CASE; this query orders newest- first as the default and the resolver re-orders the slice when a different sort is requested (only 10–50 rows typically - cheap)
+// The public review list of one product, a page at a time. The order is decided here rather than on the page the caller got, so "highest rated" is the highest of all of them: a review's rating is the mean of its rating answers, and one with none sorts last either way
 func (q *Queries) ListApprovedReviewsForProduct(ctx context.Context, arg ListApprovedReviewsForProductParams) ([]Review, error) {
 	rows, err := q.db.QueryContext(ctx, listApprovedReviewsForProduct,
 		arg.ProductID,
 		arg.ChannelID,
+		arg.MediaOnly,
+		arg.Sort,
 		arg.Off,
 		arg.Lim,
 	)
@@ -1021,21 +1124,34 @@ SELECT id, product_id, customer_id, guest_name, guest_email, channel_id,
        merchant_reply_by, moderation_label, moderation_reason, moderation_checked_at
 FROM (
   SELECT r.id, r.product_id, r.customer_id, r.channel_id, r.locale, r.title, r.body, r.is_verified_purchase, r.status, r.submitted_at, r.moderated_at, r.moderated_by, r.moderator_note, r.guest_name, r.guest_email, r.moderation_label, r.moderation_reason, r.moderation_checked_at, r.merchant_reply, r.merchant_reply_at, r.merchant_reply_by, r.moderation_tags, r.category_slugs, r.moderated_by_integration_id, ROW_NUMBER() OVER (
-           PARTITION BY r.product_id ORDER BY r.submitted_at DESC
+           PARTITION BY r.product_id ORDER BY
+             CASE WHEN $1::text = 'highest' THEN ra.rating END DESC NULLS LAST,
+             CASE WHEN $1::text = 'lowest'  THEN ra.rating END ASC NULLS LAST,
+             CASE WHEN $1::text = 'oldest'  THEN r.submitted_at END ASC NULLS LAST,
+             r.submitted_at DESC, r.id DESC
          ) AS rn
   FROM reviews r
-  WHERE r.product_id = ANY($1::uuid[])
+  LEFT JOIN LATERAL (
+      SELECT AVG(a.rating_value)::FLOAT AS rating FROM review_answers a
+      WHERE a.review_id = r.id AND a.rating_value IS NOT NULL
+  ) ra ON TRUE
+  WHERE r.product_id = ANY($2::uuid[])
     AND r.status = 'approved'
-    AND ($2::uuid IS NULL OR r.channel_id = $2::uuid)
+    AND ($3::uuid IS NULL OR r.channel_id = $3::uuid)
+    AND (NOT $4::boolean OR EXISTS (
+          SELECT 1 FROM review_media m JOIN media_assets ma ON ma.id = m.asset_id AND ma.visibility = 'public'
+          WHERE m.review_id = r.id))
 ) t
-WHERE t.rn > $3::int
-  AND t.rn <= ($3::int + $4::int)
-ORDER BY t.product_id, t.submitted_at DESC
+WHERE t.rn > $5::int
+  AND t.rn <= ($5::int + $6::int)
+ORDER BY t.product_id, t.rn
 `
 
 type ListApprovedReviewsForProductIDsParams struct {
+	Sort       string        `json:"sort"`
 	ProductIds []uuid.UUID   `json:"product_ids"`
 	ChannelID  uuid.NullUUID `json:"channel_id"`
+	MediaOnly  bool          `json:"media_only"`
 	RowOffset  int32         `json:"row_offset"`
 	RowLimit   int32         `json:"row_limit"`
 }
@@ -1064,11 +1180,13 @@ type ListApprovedReviewsForProductIDsRow struct {
 	ModerationCheckedAt sql.NullTime  `json:"moderation_checked_at"`
 }
 
-// ListApprovedReviewsForProductIDs is the batched form of ListApprovedReviewsForProduct: it returns the top-N approved reviews for many products in a single windowed query, so the storefront can hydrate the reviews of a configurable's children (or any product list) without one query per product - ROW_NUMBER enforces the same newest-first per-product window the single-product query applies via LIMIT/OFFSET; the resolver re-sorts in memory when a different sort is asked for, exactly as the single-product path does
+// ListApprovedReviewsForProductIDs is the batched form of ListApprovedReviewsForProduct: the same page of approved reviews for many products in a single windowed query, so the storefront can hydrate the reviews of a configurable's children (or any product list) without one query per product - ROW_NUMBER orders each product's reviews exactly as the single-product query does
 func (q *Queries) ListApprovedReviewsForProductIDs(ctx context.Context, arg ListApprovedReviewsForProductIDsParams) ([]ListApprovedReviewsForProductIDsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listApprovedReviewsForProductIDs,
+		arg.Sort,
 		pq.Array(arg.ProductIds),
 		arg.ChannelID,
+		arg.MediaOnly,
 		arg.RowOffset,
 		arg.RowLimit,
 	)
@@ -1406,18 +1524,19 @@ func (q *Queries) ListReviewQuestionContent(ctx context.Context, questionID uuid
 	return items, nil
 }
 
-const listReviewQuestionContentByIDs = `-- name: ListReviewQuestionContentByIDs :many
+const listReviewQuestionContentInLocales = `-- name: ListReviewQuestionContentInLocales :many
 SELECT question_id, locale, label, help_text, updated_at FROM review_question_content
-WHERE question_id = ANY($2::uuid[]) AND locale = $1
+WHERE question_id = ANY($1::uuid[]) AND locale = ANY($2::text[])
 `
 
-type ListReviewQuestionContentByIDsParams struct {
-	Locale      string      `json:"locale"`
+type ListReviewQuestionContentInLocalesParams struct {
 	QuestionIds []uuid.UUID `json:"question_ids"`
+	Locales     []string    `json:"locales"`
 }
 
-func (q *Queries) ListReviewQuestionContentByIDs(ctx context.Context, arg ListReviewQuestionContentByIDsParams) ([]ReviewQuestionContent, error) {
-	rows, err := q.db.QueryContext(ctx, listReviewQuestionContentByIDs, arg.Locale, pq.Array(arg.QuestionIds))
+// The wording of several questions in several locales at once - the caller asks for the locale and everything it falls back to, and picks per question
+func (q *Queries) ListReviewQuestionContentInLocales(ctx context.Context, arg ListReviewQuestionContentInLocalesParams) ([]ReviewQuestionContent, error) {
+	rows, err := q.db.QueryContext(ctx, listReviewQuestionContentInLocales, pq.Array(arg.QuestionIds), pq.Array(arg.Locales))
 	if err != nil {
 		return nil, err
 	}
@@ -1492,20 +1611,23 @@ AND ($5::uuid[] IS NULL
      OR channel_id = ANY($5::uuid[]))
 AND ($6::text[] IS NULL
      OR jsonb_exists_any(category_slugs, $6::text[]))
+AND ($7::text IS NULL
+     OR locale = $7::text)
 ORDER BY submitted_at DESC
 LIMIT $1 OFFSET $2
 `
 
 type ListReviewsForModerationParams struct {
-	Limit         int32         `json:"limit"`
-	Offset        int32         `json:"offset"`
-	StatusFilter  []string      `json:"status_filter"`
-	ProductID     uuid.NullUUID `json:"product_id"`
-	ChannelIds    []uuid.UUID   `json:"channel_ids"`
-	CategorySlugs []string      `json:"category_slugs"`
+	Limit         int32          `json:"limit"`
+	Offset        int32          `json:"offset"`
+	StatusFilter  []string       `json:"status_filter"`
+	ProductID     uuid.NullUUID  `json:"product_id"`
+	ChannelIds    []uuid.UUID    `json:"channel_ids"`
+	CategorySlugs []string       `json:"category_slugs"`
+	Locale        sql.NullString `json:"locale"`
 }
 
-// Reviews for moderation, filterable by status, product and channel, newest first so the freshest pending review tops the queue
+// Reviews for moderation, filterable by status, product, channel and language, newest first so the freshest pending review tops the queue
 // The channel_ids narg scopes the page to the admin's permitted channels so pagination and total stay correct, and a NULL array no-ops the filter for bypass admins
 func (q *Queries) ListReviewsForModeration(ctx context.Context, arg ListReviewsForModerationParams) ([]Review, error) {
 	rows, err := q.db.QueryContext(ctx, listReviewsForModeration,
@@ -1515,6 +1637,7 @@ func (q *Queries) ListReviewsForModeration(ctx context.Context, arg ListReviewsF
 		arg.ProductID,
 		pq.Array(arg.ChannelIds),
 		pq.Array(arg.CategorySlugs),
+		arg.Locale,
 	)
 	if err != nil {
 		return nil, err
@@ -1563,12 +1686,13 @@ func (q *Queries) ListReviewsForModeration(ctx context.Context, arg ListReviewsF
 }
 
 const listStaleProductReviewSummaryIDs = `-- name: ListStaleProductReviewSummaryIDs :many
-SELECT product_id, channel_id FROM product_review_summaries WHERE is_stale ORDER BY updated_at LIMIT $1
+SELECT product_id, channel_id, locale FROM product_review_summaries WHERE is_stale ORDER BY updated_at LIMIT $1
 `
 
 type ListStaleProductReviewSummaryIDsRow struct {
 	ProductID uuid.UUID `json:"product_id"`
 	ChannelID uuid.UUID `json:"channel_id"`
+	Locale    string    `json:"locale"`
 }
 
 func (q *Queries) ListStaleProductReviewSummaryIDs(ctx context.Context, limit int32) ([]ListStaleProductReviewSummaryIDsRow, error) {
@@ -1580,7 +1704,7 @@ func (q *Queries) ListStaleProductReviewSummaryIDs(ctx context.Context, limit in
 	items := []ListStaleProductReviewSummaryIDsRow{}
 	for rows.Next() {
 		var i ListStaleProductReviewSummaryIDsRow
-		if err := rows.Scan(&i.ProductID, &i.ChannelID); err != nil {
+		if err := rows.Scan(&i.ProductID, &i.ChannelID, &i.Locale); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1594,34 +1718,39 @@ func (q *Queries) ListStaleProductReviewSummaryIDs(ctx context.Context, limit in
 	return items, nil
 }
 
-const markProductReviewSummaryFresh = `-- name: MarkProductReviewSummaryFresh :exec
-UPDATE product_review_summaries SET is_stale = FALSE, updated_at = NOW() WHERE product_id = $1 AND channel_id = $2
+const markExistingProductReviewSummariesStale = `-- name: MarkExistingProductReviewSummariesStale :exec
+UPDATE product_review_summaries SET is_stale = TRUE, updated_at = NOW()
+WHERE product_id = $1 AND channel_id = $2
 `
 
-type MarkProductReviewSummaryFreshParams struct {
+type MarkExistingProductReviewSummariesStaleParams struct {
 	ProductID uuid.UUID `json:"product_id"`
 	ChannelID uuid.UUID `json:"channel_id"`
 }
 
-func (q *Queries) MarkProductReviewSummaryFresh(ctx context.Context, arg MarkProductReviewSummaryFreshParams) error {
-	_, err := q.db.ExecContext(ctx, markProductReviewSummaryFresh, arg.ProductID, arg.ChannelID)
+// For a caller that can't name the channel's locales - the summaries that exist are redone, none is added
+func (q *Queries) MarkExistingProductReviewSummariesStale(ctx context.Context, arg MarkExistingProductReviewSummariesStaleParams) error {
+	_, err := q.db.ExecContext(ctx, markExistingProductReviewSummariesStale, arg.ProductID, arg.ChannelID)
 	return err
 }
 
-const markProductReviewSummaryStale = `-- name: MarkProductReviewSummaryStale :exec
-INSERT INTO product_review_summaries (product_id, channel_id, is_stale, updated_at)
-VALUES ($1, $2, TRUE, NOW())
-ON CONFLICT (product_id, channel_id) DO UPDATE
+const markProductReviewSummariesStale = `-- name: MarkProductReviewSummariesStale :exec
+INSERT INTO product_review_summaries (product_id, channel_id, locale, is_stale, updated_at)
+SELECT $1, $2, l, TRUE, NOW()
+FROM unnest($3::text[]) AS l
+ON CONFLICT (product_id, channel_id, locale) DO UPDATE
 SET is_stale = TRUE, updated_at = NOW()
 `
 
-type MarkProductReviewSummaryStaleParams struct {
+type MarkProductReviewSummariesStaleParams struct {
 	ProductID uuid.UUID `json:"product_id"`
 	ChannelID uuid.UUID `json:"channel_id"`
+	Locales   []string  `json:"locales"`
 }
 
-func (q *Queries) MarkProductReviewSummaryStale(ctx context.Context, arg MarkProductReviewSummaryStaleParams) error {
-	_, err := q.db.ExecContext(ctx, markProductReviewSummaryStale, arg.ProductID, arg.ChannelID)
+// A row per locale the channel sells in, so the job writes one where none was asked for yet
+func (q *Queries) MarkProductReviewSummariesStale(ctx context.Context, arg MarkProductReviewSummariesStaleParams) error {
+	_, err := q.db.ExecContext(ctx, markProductReviewSummariesStale, arg.ProductID, arg.ChannelID, pq.Array(arg.Locales))
 	return err
 }
 
@@ -1898,26 +2027,38 @@ func (q *Queries) UnassignReviewQuestion(ctx context.Context, arg UnassignReview
 
 const updateReview = `-- name: UpdateReview :one
 UPDATE reviews
-SET title  = $2,
-    body   = $3,
-    status = 'pending',
+SET title  = $1,
+    body   = $2,
+    locale = $3,
+    is_verified_purchase = $4,
+    status = $5,
     moderated_at   = NULL,
     moderated_by   = NULL,
     moderated_by_integration_id = NULL,
     moderator_note = ''
-WHERE id = $1
+WHERE id = $6
 RETURNING id, product_id, customer_id, channel_id, locale, title, body, is_verified_purchase, status, submitted_at, moderated_at, moderated_by, moderator_note, guest_name, guest_email, moderation_label, moderation_reason, moderation_checked_at, merchant_reply, merchant_reply_at, merchant_reply_by, moderation_tags, category_slugs, moderated_by_integration_id
 `
 
 type UpdateReviewParams struct {
-	ID    uuid.UUID `json:"id"`
-	Title string    `json:"title"`
-	Body  string    `json:"body"`
+	Title              string    `json:"title"`
+	Body               string    `json:"body"`
+	Locale             string    `json:"locale"`
+	IsVerifiedPurchase bool      `json:"is_verified_purchase"`
+	Status             string    `json:"status"`
+	ID                 uuid.UUID `json:"id"`
 }
 
-// UpdateReview replaces the editable fields of an existing review - the customer edits their own review; on edit we re-set status to pending so an admin re-moderates the changed content
+// UpdateReview replaces what a customer rewrites of their own review - the words, the language they are now in and whether the purchase still stands - and clears the moderation, so the changed content is judged again from the status the submission hook settled on
 func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (Review, error) {
-	row := q.db.QueryRowContext(ctx, updateReview, arg.ID, arg.Title, arg.Body)
+	row := q.db.QueryRowContext(ctx, updateReview,
+		arg.Title,
+		arg.Body,
+		arg.Locale,
+		arg.IsVerifiedPurchase,
+		arg.Status,
+		arg.ID,
+	)
 	var i Review
 	err := row.Scan(
 		&i.ID,
@@ -1987,9 +2128,9 @@ func (q *Queries) UpdateReviewQuestion(ctx context.Context, arg UpdateReviewQues
 }
 
 const upsertProductReviewSummary = `-- name: UpsertProductReviewSummary :exec
-INSERT INTO product_review_summaries (product_id, channel_id, summary, review_count, is_stale, generated_at, updated_at)
-VALUES ($1, $2, $3, $4, FALSE, NOW(), NOW())
-ON CONFLICT (product_id, channel_id) DO UPDATE
+INSERT INTO product_review_summaries (product_id, channel_id, locale, summary, review_count, is_stale, generated_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, FALSE, NOW(), NOW())
+ON CONFLICT (product_id, channel_id, locale) DO UPDATE
 SET summary      = EXCLUDED.summary,
     review_count = EXCLUDED.review_count,
     is_stale     = FALSE,
@@ -2000,6 +2141,7 @@ SET summary      = EXCLUDED.summary,
 type UpsertProductReviewSummaryParams struct {
 	ProductID   uuid.UUID `json:"product_id"`
 	ChannelID   uuid.UUID `json:"channel_id"`
+	Locale      string    `json:"locale"`
 	Summary     string    `json:"summary"`
 	ReviewCount int32     `json:"review_count"`
 }
@@ -2008,6 +2150,7 @@ func (q *Queries) UpsertProductReviewSummary(ctx context.Context, arg UpsertProd
 	_, err := q.db.ExecContext(ctx, upsertProductReviewSummary,
 		arg.ProductID,
 		arg.ChannelID,
+		arg.Locale,
 		arg.Summary,
 		arg.ReviewCount,
 	)
