@@ -213,6 +213,35 @@ The storefront's order timeline is the buyer's, not the operator's: placed, stat
 shipments, returns and refunds, each with a stable `type`. Holds and their reasons, risk
 scores, payment gateway messages and who did what stay in the dashboard.
 
+### Reviews per channel and locale
+
+A review belongs to the channel it was written on and never shows on another - not in a
+product's list, not in its rating, not in the search index's star count, and not to a vote
+or a media upload that names it from a different storefront. The dashboard's review queue,
+its count tiles and the insights follow the channel picker, and an admin sees only the
+channels `reviews.view` reaches.
+
+The policy is set per channel (`reviews/policy/*`, `reviews/votes/*`, see
+[settings.md](settings.md)): whether a guest may write one, whether a confirmed order of the
+product is needed first, and whether voting needs an account.
+
+What follows the locale:
+
+- **A review keeps the language it was written in** - the locale of the page it was
+  submitted from, updated when the customer edits it from another. Reviews are not
+  translated and a channel's list shows them all, each with its `locale`, so a storefront
+  can mark the ones in another language (`nextjs-vetrina` sets `lang` on them).
+- **A question** has one wording per locale. The storefront reads the request's, else its
+  language's (`de-at` reads `de`), else the channel's default, else the install's, else the
+  slug - a form never shows a blank prompt.
+- **The AI summary** is written per product, channel and locale, from that channel's
+  reviews, in the locale's language. A page gets the summary in its own language or none -
+  never another language's.
+- **What core says about a review** - the nameless author, a refusal - goes out as data
+  rather than English: `authorName` is null and `isGuest` says which word fits, and an error
+  carries a stable `code` the storefront words itself (`reviews/codes.ts` in
+  `@skelet/storefront-core`).
+
 ## Currency
 
 Each channel holds one currency, and that is what the cart charges and the order settles in.
