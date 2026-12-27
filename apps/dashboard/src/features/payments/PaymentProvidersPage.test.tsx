@@ -11,7 +11,7 @@ import { PaymentProvidersPage } from './PaymentProvidersPage'
 const scopeInput = { kind: 'CHANNEL' as const, channelId: 'channel-1' }
 vi.mock('@/lib/config-scope', async (original) => ({
   ...(await original<typeof import('@/lib/config-scope')>()),
-  useConfigScope: () => ({ effectiveChannelId: 'channel-1', scopeInput, scope: { mode: 'CHANNEL', channelId: 'channel-1', locale: '' }, selectedChannel: { id: 'channel-1', name: 'Main' }, isChannel: true }),
+  useConfigScope: () => ({ effectiveChannelId: 'channel-1', scopeInput, scope: { mode: 'CHANNEL', channelId: 'channel-1', locale: '' }, selectedChannel: { id: 'channel-1', name: 'Main' }, isChannel: true, channels: [] }),
 }))
 vi.mock('@/shared/auth/usePermissions', () => ({ usePermissions: () => ({ has: () => true, canAccessChannelScope: () => true, allowedChannelScopes: () => ({ allChannels: true }) }) }))
 afterEach(() => localStorage.clear())

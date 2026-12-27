@@ -89,6 +89,9 @@ SELECT (
     (SELECT COUNT(*) FROM cms_page_type_content                   WHERE locale = LOWER($1)) +
     (SELECT COUNT(*) FROM cms_page_variant_content                WHERE locale = LOWER($1)) +
     (SELECT COUNT(*) FROM menu_item_translations                  WHERE locale = LOWER($1)) +
+    (SELECT COUNT(*) FROM delivery_option_translations            WHERE locale = LOWER($1)) +
+    (SELECT COUNT(*) FROM shipping_method_translations            WHERE locale = LOWER($1)) +
+    (SELECT COUNT(*) FROM payment_method_translations             WHERE locale = LOWER($1)) +
     (SELECT COUNT(*) FROM promotion_rule_contents                 WHERE locale = LOWER($1)) +
     (SELECT COUNT(*) FROM review_question_content                 WHERE locale = LOWER($1))
 )::bigint AS total;

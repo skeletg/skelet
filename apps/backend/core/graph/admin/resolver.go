@@ -20,6 +20,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/country"
@@ -132,6 +133,7 @@ type Resolver struct {
 	FormSvc         *signupform.Service
 	WebFormSvc      *webform.Service
 	DeliverySvc     *delivery.Service
+	CheckoutTextSvc *checkouttext.Service // the merchant's checkout wording per locale
 	// The storefront checkout's view of a cart, so an offer's delivery and payment are filled in from exactly what the recipient's checkout offers - nil leaves offers without them
 	OfferCheckout OfferCheckout
 	// Emails an offer's link to its recipient - nil refuses the send

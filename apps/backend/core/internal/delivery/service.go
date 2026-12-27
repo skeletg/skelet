@@ -77,6 +77,17 @@ func DefaultOptions(channelID uuid.UUID) []Option {
 	}
 }
 
+// defaultOptionNames are the implicit options' names in the languages core words itself. A channel selling in another saves its own options and translates those
+var defaultOptionNames = map[string]map[string]string{
+	"de": {KindShipToAddress: "Lieferung", KindStorePickup: "Abholung im Geschäft"},
+}
+
+// DefaultOptionName is an implicit option's name in a locale's language - "" where core has no wording for it, which leaves the English one
+func DefaultOptionName(kind, locale string) string {
+	language, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(locale)), "-")
+	return defaultOptionNames[language][kind]
+}
+
 // DefaultOptionsFor are the defaults as checkout offers them - a store that asks billing of a pickup asks it of the default pickup too
 func DefaultOptionsFor(channelID uuid.UUID, pickupNeedsBilling bool) []Option {
 	opts := DefaultOptions(channelID)

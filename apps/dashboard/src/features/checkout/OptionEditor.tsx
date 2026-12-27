@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Block, Choice, Row, StatusBadge } from './controls'
+import { CheckoutTextTranslations } from './CheckoutTextTranslations'
 import { MODE_LABELS, optionStatus } from './labels'
 import { ReadinessList, type GoTo } from './ReadinessList'
 import { carrierChoices } from './labels'
@@ -50,7 +51,20 @@ export function OptionEditor({
         </Button>
       </div>
 
-      <Block title="Basics">
+      <Block
+        title="Basics"
+        actions={
+          <CheckoutTextTranslations
+            subject={{ kind: 'deliveryOption', optionId: option.id }}
+            channelId={configuration.channelId}
+            title={option.name || 'Untitled option'}
+            base={{ name: server?.name ?? option.name, detail: server?.description ?? option.description }}
+            detailLabel="Description"
+            canManage={!disabled}
+            unavailable={server && !server.implicit ? undefined : 'Save the option first - a translation belongs to a saved option.'}
+          />
+        }
+      >
         <div className="grid gap-3 sm:grid-cols-2">
           <Row label="Name" hint="Shown to shoppers." htmlFor="option-name">
             <Input id="option-name" aria-invalid={!option.name.trim()} value={option.name} onChange={(e) => patch({ name: e.target.value })} />

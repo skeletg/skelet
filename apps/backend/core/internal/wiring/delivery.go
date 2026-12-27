@@ -10,8 +10,10 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/fx"
 
+	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
+	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
@@ -25,6 +27,8 @@ type deliveryDeps struct {
 	Inventory *inventory.Service
 	Provider  *remoteprovider.Service
 	Invoker   *remoteprovider.Invoker
+	Texts     *checkouttext.Service
+	Locale    *locale.Service
 }
 
 // The delivery options' seams - what readiness asks of shipping, remote point sources, and the store-pickup point source core ships
@@ -33,6 +37,20 @@ func wireDelivery(d deliveryDeps) {
 	d.Delivery.SetRemoteProviders(d.Provider, d.Invoker)
 	d.Order.SetShippingNeedLookup(orderShippingNeeds{d.Delivery}) // a line that is nothing to ship doesn't hold its order back from fulfilled
 	registerInventoryPointSource(d.Inventory)
+	d.Texts.SetLocaleValidator(d.Locale)
+	d.Shipping.SetMethodNamer(shippingMethodNames{d.Texts}) // a quote is named in the shopper's language
+}
+
+type shippingMethodNames struct{ texts *checkouttext.Service }
+
+func (n shippingMethodNames) MethodNames(ctx context.Context, ids []uuid.UUID, locale string) map[uuid.UUID]string {
+	out := map[uuid.UUID]string{}
+	for id, t := range n.texts.In(ctx, checkouttext.ShippingMethod, ids, locale) {
+		if t.Name != "" {
+			out[id] = t.Name
+		}
+	}
+	return out
 }
 
 type carrierKinds struct{ s *shipping.Service }

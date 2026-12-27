@@ -31,16 +31,5 @@ func (r *queryResolver) PaymentMethods(ctx context.Context, countryCode string, 
 			methods = slices.DeleteFunc(methods, func(m payment.PaymentMethod) bool { return m.ProviderSlug == purchaseOrderSlug })
 		}
 	}
-	out := make([]*model.PaymentMethodOption, len(methods))
-	for i, m := range methods {
-		reg, regErr := payment.GetProvider(m.ProviderSlug)
-		out[i] = &model.PaymentMethodOption{
-			ProviderSlug: m.ProviderSlug,
-			DisplayName:  m.DisplayName,
-			SortOrder:    m.SortOrder,
-			Instructions: r.paymentInstructions(ctx, m.ProviderSlug, requestConfigScope(ctx)),
-			IsOffline:    regErr == nil && reg.IsOffline,
-		}
-	}
-	return out, nil
+	return r.paymentMethodOptions(ctx, methods), nil
 }

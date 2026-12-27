@@ -1667,6 +1667,18 @@ type CheckoutConfiguration struct {
 	Readiness      []*ReadinessCheck      `json:"readiness"`
 }
 
+type CheckoutTextTranslation struct {
+	Locale string `json:"locale"`
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+}
+
+type CheckoutTextTranslationInput struct {
+	Locale string  `json:"locale"`
+	Name   string  `json:"name"`
+	Detail *string `json:"detail,omitempty"`
+}
+
 type Collection struct {
 	ID              string               `json:"id"`
 	Slug            string               `json:"slug"`

@@ -13,6 +13,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/aitrace"
 	"github.com/skeletg/skelet/apps/backend/core/internal/aiusage"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
 	"github.com/skeletg/skelet/apps/backend/core/internal/download"
@@ -76,6 +77,7 @@ var Services = fx.Module("services",
 		newTrackingWorker,
 		newWebFormService,
 		newDeliveryService,
+		newCheckoutTextService,
 		newMenuService,
 		newChatHistory,
 		newActionService,
@@ -179,6 +181,10 @@ func newWebFormService(q *db.Queries, txMgr *txrunner.Manager, cfg *config.Servi
 
 func newDeliveryService(q *db.Queries, tx *txrunner.Manager) *delivery.Service { // delivery options, kinds, point sources and the admin's PO boxes
 	return delivery.NewService(delivery.NewRepository(q, tx))
+}
+
+func newCheckoutTextService(q *db.Queries, tx *txrunner.Manager) *checkouttext.Service { // what the merchant names at checkout, per locale
+	return checkouttext.NewService(checkouttext.NewRepository(q, tx))
 }
 
 func newMenuService(q *db.Queries, txMgr *txrunner.Manager) *menu.Service {

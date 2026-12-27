@@ -42,6 +42,7 @@ func toOrderModel(o order.Order) *model.Order {
 	}
 	m := &model.Order{
 		ID:                  o.ID.String(),
+		ChannelID:           o.ChannelID.String(), // not a field of the front schema - Order.paymentInstructions reads the order's own channel through it
 		Number:              o.Number,
 		Status:              model.OrderStatus(strings.ToUpper(o.Status)),
 		PaymentStatus:       model.PaymentStatus(strings.ToUpper(o.PaymentStatus)),

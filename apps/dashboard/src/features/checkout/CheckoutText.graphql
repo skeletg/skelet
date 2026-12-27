@@ -1,0 +1,43 @@
+# What the merchant names at checkout, per locale - a delivery option, a shipping method, a payment method.
+
+fragment CheckoutTextFields on CheckoutTextTranslation {
+  locale
+  name
+  detail
+}
+
+query DeliveryOptionTranslations($optionId: ID!) {
+  deliveryOptionTranslations(optionId: $optionId) {
+    ...CheckoutTextFields
+  }
+}
+
+query ShippingMethodTranslations($methodId: ID!) {
+  shippingMethodTranslations(methodId: $methodId) {
+    ...CheckoutTextFields
+  }
+}
+
+query PaymentMethodTranslations($channelId: ID!, $providerSlug: String!) {
+  paymentMethodTranslations(channelId: $channelId, providerSlug: $providerSlug) {
+    ...CheckoutTextFields
+  }
+}
+
+mutation SaveDeliveryOptionTranslations($optionId: ID!, $translations: [CheckoutTextTranslationInput!]!) {
+  saveDeliveryOptionTranslations(optionId: $optionId, translations: $translations) {
+    ...CheckoutTextFields
+  }
+}
+
+mutation SaveShippingMethodTranslations($methodId: ID!, $translations: [CheckoutTextTranslationInput!]!) {
+  saveShippingMethodTranslations(methodId: $methodId, translations: $translations) {
+    ...CheckoutTextFields
+  }
+}
+
+mutation SavePaymentMethodTranslations($channelId: ID!, $providerSlug: String!, $translations: [CheckoutTextTranslationInput!]!) {
+  savePaymentMethodTranslations(channelId: $channelId, providerSlug: $providerSlug, translations: $translations) {
+    ...CheckoutTextFields
+  }
+}

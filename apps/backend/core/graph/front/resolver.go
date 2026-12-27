@@ -13,6 +13,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/country"
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
@@ -100,8 +101,9 @@ type Resolver struct {
 	ReviewSvc            *review.Service       // storefront-readable on the PDP AND writable via submit
 	MediaLibrarySvc      *medialibrary.Service // backs review photo + video uploads through the same presign/confirm pair the admin uses for product media
 	WebFormSvc           *webform.Service
-	DeliverySvc          *delivery.Service // delivery options, groups and requirements - nil leaves checkout on the implicit defaults
-	OriginPlanner        OriginPlanner     // where each line ships from, for the packages a delivery group splits into - nil puts every line in one package
+	DeliverySvc          *delivery.Service     // delivery options, groups and requirements - nil leaves checkout on the implicit defaults
+	CheckoutTextSvc      *checkouttext.Service // the merchant's delivery and payment wording in the request's locale - nil shows the untranslated names
+	OriginPlanner        OriginPlanner         // where each line ships from, for the packages a delivery group splits into - nil puts every line in one package
 	DownloadSvc          *download.Service
 	SubscriptionSvc      *subscription.Service
 	CustomerKeys         auth.CustomerSigner

@@ -1964,6 +1964,19 @@ export type CheckoutConfiguration = {
   usingDefaults: Scalars['Boolean']['output'];
 };
 
+export type CheckoutTextTranslation = {
+  __typename?: 'CheckoutTextTranslation';
+  detail: Scalars['String']['output'];
+  locale: Scalars['String']['output'];
+  name: Scalars['String']['output'];
+};
+
+export type CheckoutTextTranslationInput = {
+  detail?: InputMaybe<Scalars['String']['input']>;
+  locale: Scalars['String']['input'];
+  name: Scalars['String']['input'];
+};
+
 export type Collection = {
   __typename?: 'Collection';
   content: Array<CollectionContent>;
@@ -4662,10 +4675,13 @@ export type Mutation = {
   saveBoard: Board;
   saveBoardDraft: Scalars['Time']['output'];
   saveChatConversation: Scalars['ID']['output'];
+  saveDeliveryOptionTranslations: Array<CheckoutTextTranslation>;
   saveDeliveryPoints: Array<DeliveryPointAdmin>;
   saveEmailBlock: EmailBlockSnippet;
   saveEmailTranslation: EmailTranslation;
   saveLibraryEmail: LibraryEmail;
+  savePaymentMethodTranslations: Array<CheckoutTextTranslation>;
+  saveShippingMethodTranslations: Array<CheckoutTextTranslation>;
   scheduleBlogPost: BlogPost;
   scheduleCMSPage: CmsPage;
   scheduleEmailCampaign: EmailCampaign;
@@ -6649,6 +6665,12 @@ export type MutationSaveChatConversationArgs = {
 };
 
 
+export type MutationSaveDeliveryOptionTranslationsArgs = {
+  optionId: Scalars['ID']['input'];
+  translations: Array<CheckoutTextTranslationInput>;
+};
+
+
 export type MutationSaveDeliveryPointsArgs = {
   channelId: Scalars['ID']['input'];
   points: Array<DeliveryPointInput>;
@@ -6667,6 +6689,19 @@ export type MutationSaveEmailTranslationArgs = {
 
 export type MutationSaveLibraryEmailArgs = {
   input: SaveLibraryEmailInput;
+};
+
+
+export type MutationSavePaymentMethodTranslationsArgs = {
+  channelId: Scalars['ID']['input'];
+  providerSlug: Scalars['String']['input'];
+  translations: Array<CheckoutTextTranslationInput>;
+};
+
+
+export type MutationSaveShippingMethodTranslationsArgs = {
+  methodId: Scalars['ID']['input'];
+  translations: Array<CheckoutTextTranslationInput>;
 };
 
 
@@ -8875,6 +8910,7 @@ export type Query = {
   dataResource?: Maybe<DataResource>;
   /** Every resource the caller may at least export, with the columns and options its forms are built from */
   dataResources: Array<DataResource>;
+  deliveryOptionTranslations: Array<CheckoutTextTranslation>;
   devAdmins: Array<AdminUser>;
   emailBlocks: Array<EmailBlockSnippet>;
   emailCampaign?: Maybe<EmailCampaign>;
@@ -8948,6 +8984,7 @@ export type Query = {
   orderStages: Array<OrderStage>;
   orders: Array<Order>;
   ordersPaged: OrderPage;
+  paymentMethodTranslations: Array<CheckoutTextTranslation>;
   paymentMethods: Array<PaymentMethodAdmin>;
   paymentProviders: Array<PaymentProviderAdmin>;
   permissionGroups: Array<PermissionGroup>;
@@ -9004,6 +9041,7 @@ export type Query = {
   serverFeatures: ServerFeatures;
   shippingBoxes: Array<ShippingBox>;
   shippingCarriers: Array<ShippingCarrierAdmin>;
+  shippingMethodTranslations: Array<CheckoutTextTranslation>;
   shippingZone?: Maybe<ShippingZone>;
   shippingZones: Array<ShippingZone>;
   signalsInsights: Array<SignalsInsight>;
@@ -9499,6 +9537,11 @@ export type QueryDataResourceArgs = {
 };
 
 
+export type QueryDeliveryOptionTranslationsArgs = {
+  optionId: Scalars['ID']['input'];
+};
+
+
 export type QueryEmailBlocksArgs = {
   channelId: Scalars['ID']['input'];
 };
@@ -9833,6 +9876,12 @@ export type QueryOrdersPagedArgs = {
 };
 
 
+export type QueryPaymentMethodTranslationsArgs = {
+  channelId: Scalars['ID']['input'];
+  providerSlug: Scalars['String']['input'];
+};
+
+
 export type QueryPaymentMethodsArgs = {
   channelId: Scalars['ID']['input'];
 };
@@ -10123,6 +10172,11 @@ export type QueryShippingBoxesArgs = {
 
 export type QueryShippingCarriersArgs = {
   channelId: Scalars['ID']['input'];
+};
+
+
+export type QueryShippingMethodTranslationsArgs = {
+  methodId: Scalars['ID']['input'];
 };
 
 

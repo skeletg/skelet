@@ -19,6 +19,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/country"
@@ -147,6 +148,7 @@ type Svcs struct {
 	Form         *signupform.Service
 	WebForm      *webform.Service
 	Delivery     *delivery.Service
+	CheckoutText *checkouttext.Service
 	Menu         *menu.Service
 	Chat         *ai.History
 	Action       *adminaction.Service
