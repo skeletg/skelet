@@ -1,0 +1,141 @@
+# Company reviews - admin surface. What buyers say about the company on a channel, as opposed to about a product:
+# listed, moderated and answered apart from product reviews, with the aspects each channel asks about.
+#
+# Gates: reviews.view to read, reviews.moderate to approve, reject and answer, reviews.manage to change a channel's
+# aspects - each on the channel the review or the aspects belong to.
+
+enum CompanyReviewSubject {
+  # One review per order.
+  ORDER
+  # One review per author.
+  COMPANY
+}
+
+enum CompanyReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+type CompanyReviewAspectLabel {
+  locale: String!
+  label:  String!
+}
+
+# Something a channel asks buyers to rate beside the overall rating, such as delivery.
+type CompanyReviewAspect {
+  id:          ID!
+  channelId:   ID!
+  # In the request's locale, else its language, else the channel's default.
+  label:       String!
+  # Every label it has, by locale. The channel's default locale always has one.
+  labels:      [CompanyReviewAspectLabel!]!
+  isRequired:  Boolean!
+  sortOrder:   Int!
+  # Set once retired: off the form and out of the storefront's averages, with its ratings kept.
+  retiredAt:   Time
+  # How many reviews rated it. Above zero it can be retired but not deleted.
+  ratingCount: Int!
+}
+
+type CompanyReviewAspectRating {
+  aspect: CompanyReviewAspect!
+  rating: Int!
+}
+
+type CompanyReview {
+  id:            ID!
+  channelId:     ID!
+  # What it was written about - the channel's subject at the time, which the channel may have changed since.
+  subject:       CompanyReviewSubject!
+  status:        CompanyReviewStatus!
+  rating:        Int!
+  comment:       String!
+  # The language it was written in: the locale of the page its author wrote it on.
+  locale:        String!
+  # "First L.", and "" when the author gave no name.
+  authorName:    String!
+  # The author had a fulfilled order on this channel when they last wrote it.
+  verifiedBuyer: Boolean!
+  # null for a guest.
+  customerId:    ID
+  # The order under review, or the order a guest proved. Both null for a customer's review of the company.
+  orderId:       ID
+  orderNumber:   String
+  # 1 as first written, one more each time its author changed it.
+  revision:      Int!
+  # What it says about each aspect, retired ones included, in form order.
+  aspectRatings: [CompanyReviewAspectRating!]!
+  moderatedAt:   Time
+  moderatedBy:   ID
+  # Set instead of moderatedBy when an integration token decided.
+  moderatedByIntegration: ID
+  moderationNote: String!
+  # The company's public answer, shown under an approved review.
+  reply:         String
+  repliedAt:     Time
+  repliedBy:     ID
+  # Set instead of repliedBy when an integration token answered.
+  repliedByIntegration: ID
+  submittedAt:   Time!
+  updatedAt:     Time!
+}
+
+# How many reviews stand in each status under the list's channel, rating and locale filters - so a tile says what
+# the list holds once that status is picked. total is their sum.
+type CompanyReviewCounts {
+  pending:  Int!
+  approved: Int!
+  rejected: Int!
+  total:    Int!
+}
+
+type CompanyReviewListPage {
+  items:      [CompanyReview!]!
+  # Every review the filter matches, not only this page.
+  totalCount: Int!
+  counts:     CompanyReviewCounts!
+}
+
+input CompanyReviewFilter {
+  # One channel. Omitted, the list covers the dashboard's selected channel, or every channel the caller can read when none is selected.
+  channelId: ID
+  status:    CompanyReviewStatus
+  # 1 to 5.
+  rating:    Int
+  # Reviews written in this language (the review's locale code).
+  locale:    String
+}
+
+input CompanyReviewAspectLabelInput {
+  locale: String!
+  label:  String!
+}
+
+input CompanyReviewAspectInput {
+  # Omitted for a new aspect.
+  id:         ID
+  # A blank label removes that locale's. The channel's default locale needs one.
+  labels:     [CompanyReviewAspectLabelInput!]!
+  isRequired: Boolean!
+  retired:    Boolean!
+}
+
+extend type Query {
+  # Newest first, at most 100 a page.
+  companyReviews(filter: CompanyReviewFilter, limit: Int = 20, offset: Int = 0): CompanyReviewListPage!
+  companyReview(id: ID!): CompanyReview!
+  # Everything the channel asks or once asked about, in form order, retired aspects included.
+  companyReviewAspects(channelId: ID!): [CompanyReviewAspect!]!
+}
+
+extend type Mutation {
+  approveCompanyReview(id: ID!, note: String): CompanyReview!
+  rejectCompanyReview(id: ID!, note: String): CompanyReview!
+  # Sets the company's public answer to an approved review. A blank reply takes it back.
+  replyToCompanyReview(id: ID!, reply: String!): CompanyReview!
+  # Makes the channel's aspects exactly this list, in this order, all or nothing: an entry with no id is added, one
+  # with an id is changed, and an aspect left out is deleted - refused with COMPANY_REVIEW_ASPECT_IN_USE once a
+  # review has rated it, in which case retire it. At most 10 not retired.
+  saveCompanyReviewAspects(channelId: ID!, aspects: [CompanyReviewAspectInput!]!): [CompanyReviewAspect!]!
+}

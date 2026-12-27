@@ -11,6 +11,7 @@ import { gqlFetch } from "@skelet/storefront-next/graphql";
 import { GuestOrderDocument } from "@skelet/storefront-core/checkout/operations.gql";
 import { SubmitButton } from "@/app/components/account/SubmitButton";
 import { resendVerificationEmailAction } from "@skelet/storefront-next/auth/actions";
+import { OrderReviewPanel } from "@/app/components/company-reviews/OrderReviewPanel";
 import { Slots } from "@/app/plugins/Slots";
 
 export async function generateMetadata({
@@ -25,7 +26,7 @@ export default async function GuestOrderPage({
   params,
   searchParams,
 }: {
-  params: Promise<{ id: string }>;
+  params: Promise<{ id: string; locale: string }>;
   searchParams: Promise<{
     email?: string | string[];
     just_placed?: string | string[];
@@ -39,7 +40,9 @@ export default async function GuestOrderPage({
   ]);
   const ta = await getTranslations("account.orders");
   const tc = await getTranslations("common");
-  const { id } = await params;
+  // The locale is the route's own segment: it is the language the page is in, and the language a review written here
+  // is stored in
+  const { id, locale } = await params;
   const sp = await searchParams;
 
   const email = (Array.isArray(sp.email) ? sp.email[0] : sp.email) ?? "";
@@ -134,7 +137,11 @@ export default async function GuestOrderPage({
       {justPlaced ? <Slots zone="order:placed" ctx={{ orderId: order.id, number: order.number, total: order.total, currencyCode: order.currencyCode }} /> : null}
 
       {/* Admin-facing history - signed-in page only, never the guest receipt */}
-      <OrderDetailView order={{ ...order, events: [] }} paymentIncomplete={paymentIncomplete} />
+      <OrderDetailView
+        order={{ ...order, events: [] }}
+        paymentIncomplete={paymentIncomplete}
+        extraSections={<OrderReviewPanel locale={locale} orderId={order.id} orderNumber={order.number} guestEmail={email} />}
+      />
     </main>
   );
 }

@@ -338,5 +338,61 @@
       "invalid": "Ihre Nachricht ist zu lang - kürzen Sie sie und senden Sie sie erneut.",
       "failed": "Etwas ist schiefgelaufen - bitte versuchen Sie es erneut."
     }
+  },
+  "companyReviews": {
+    "block": {
+      "count": "{count, plural, one {# Bewertung} other {# Bewertungen}}",
+      "none": "Noch keine Bewertungen.",
+      "starsLabel": "Mit {rating} von 5 bewertet",
+      "starCount": "{stars, plural, one {# Stern} other {# Sterne}}: {count}",
+      "byAspect": "Im Einzelnen bewertet",
+      "verified": "Verifizierter Käufer",
+      "customer": "Kunde",
+      "writtenIn": "Verfasst auf {language}",
+      "reply": "Antwort des Shops",
+      "showMore": "Mehr Bewertungen anzeigen",
+      "loading": "Wird geladen…",
+      "write": "Bewertung schreiben",
+      "signIn": "Anmelden, um eine Bewertung zu schreiben",
+      "unavailable": "Das Formular konnte gerade nicht geöffnet werden. Bitte versuchen Sie es erneut."
+    },
+    "panel": {
+      "orderTitle": "Diese Bestellung bewerten",
+      "orderIntro": "Wie lief Bestellung {number}? Ihre Bewertung hilft anderen Käufern.",
+      "companyTitle": "Bewerten Sie uns",
+      "companyIntro": "Erzählen Sie anderen Käufern, wie es ist, bei uns zu bestellen."
+    },
+    "form": {
+      "overall": "Gesamtbewertung",
+      "aspects": "Im Einzelnen bewerten",
+      "required": "erforderlich",
+      "stars": "{count, plural, one {# Stern} other {# Sterne}}",
+      "comment": "Ihr Kommentar",
+      "commentPlaceholder": "Was lief gut, und was könnte besser sein?",
+      "characters": "{count} von {max} Zeichen",
+      "submit": "Bewertung absenden",
+      "update": "Bewertung aktualisieren",
+      "submitting": "Wird gespeichert…",
+      "saved": "Vielen Dank. Ihre Bewertung wartet auf Freigabe.",
+      "statePending": "Ihre Bewertung wartet auf Freigabe. Änderungen bleiben in der Warteschlange.",
+      "stateApproved": "Ihre Bewertung ist veröffentlicht. Nach einer Änderung wird sie erneut geprüft, bevor sie wieder erscheint.",
+      "stateRejected": "Ihre Bewertung wurde nicht veröffentlicht. Sie können sie ändern und erneut absenden.",
+      "earlierTitle": "Ihre frühere Bewertung",
+      "earlierNote": "Sie haben dies geschrieben, bevor wir die Art der Bewertungen geändert haben. Sie bleibt, wie sie ist, und Sie können unten eine neue schreiben.",
+      "earlierOrder": "Zu Bestellung {number}",
+      "rated": "{rating} von 5",
+      "reply": "Unsere Antwort"
+    },
+    "errors": {
+      "disabled": "Zurzeit werden keine Bewertungen gesammelt.",
+      "signInRequired": "Melden Sie sich an oder öffnen Sie Ihre Bestellung, um eine Bewertung zu schreiben.",
+      "purchaseRequired": "Sie können eine Bewertung schreiben, sobald eine Ihrer Bestellungen geliefert wurde.",
+      "orderNotEligible": "Diese Bestellung kann nicht bewertet werden.",
+      "ratingRequired": "Wählen Sie eine Bewertung von 1 bis 5 Sternen.",
+      "aspectRequired": "Bewerten Sie alles, was als erforderlich markiert ist.",
+      "formChanged": "Dieses Formular hat sich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "tooLong": "Ihr Kommentar ist zu lang. Bitte höchstens {max} Zeichen.",
+      "failed": "Ihre Bewertung konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."
+    }
   }
 }

@@ -11,9 +11,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/internal/blockkit"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/menu"
@@ -74,6 +76,28 @@ func (fakePaths) CanonicalPaths(context.Context, urlrewrite.EntityType, uuid.UUI
 	return []string{"/p/thing"}
 }
 
+// The pages each channel shows a block on, and what was asked of it
+type fakeBlockPages struct {
+	byChannel map[uuid.UUID][]cms.BlockPage
+	asked     []string
+	err       error
+}
+
+func (f *fakeBlockPages) PublishedPagesWithBlock(_ context.Context, channelID *uuid.UUID, blockType string) ([]cms.BlockPage, error) {
+	f.asked = append(f.asked, blockType)
+	if f.err != nil {
+		return nil, f.err
+	}
+	if channelID != nil {
+		return f.byChannel[*channelID], nil
+	}
+	var all []cms.BlockPage
+	for _, pages := range f.byChannel {
+		all = append(all, pages...)
+	}
+	return all, nil
+}
+
 type fakeConfig struct {
 	strings  map[string]string
 	bools    map[string]bool
@@ -97,12 +121,14 @@ type rig struct {
 	cfg    *fakeConfig
 	batch  *Batcher
 	inv    Invalidator
+	pages  *fakeBlockPages
 }
 
 func newRig(mode string, toggles map[string]bool) rig {
 	r := rig{bus: events.NewBus(), purger: &fakePurger{}, queue: &fakeQueue{},
 		cfg: &fakeConfig{strings: map[string]string{catalog.CacheProductMode: mode}, bools: toggles}}
-	r.batch, r.inv = Register(r.bus, r.purger, r.queue, fakePaths{}, r.cfg)
+	r.pages = &fakeBlockPages{}
+	r.batch, r.inv = Register(r.bus, r.purger, r.queue, fakePaths{}, r.cfg, r.pages)
 	return r
 }
 
@@ -364,5 +390,96 @@ func TestAPluginInvalidatesARecordLikeCoreDoes(t *testing.T) {
 	off.batch.Flush(ctx)
 	if got := off.purger.on(catalog.CacheSurfaceProduct); len(got) != 0 {
 		t.Errorf("product caching off, and still purged: %+v", got)
+	}
+}
+
+// Requirement 7.8: whatever changes what a channel's company-reviews block says purges that channel's tag and the
+// pages the block is on - the home page at "/" among them - and nothing of another channel's
+func TestCompanyReviewChangesPurgeTheChannelsTagAndItsBlockPages(t *testing.T) {
+	mine, theirs, review := uuid.New(), uuid.New(), uuid.New()
+	about, home, other := uuid.New(), uuid.New(), uuid.New()
+	of := companyreview.ReviewEvent{ReviewID: review, ChannelID: mine}
+	for _, e := range []events.Event{
+		&companyreview.Approved{ReviewEvent: of},
+		&companyreview.Rejected{ReviewEvent: of},
+		&companyreview.Changed{ReviewID: &review, ChannelID: mine},
+		&companyreview.AspectsChanged{ChannelID: mine},
+	} {
+		r := newRig("", nil)
+		r.pages.byChannel = map[uuid.UUID][]cms.BlockPage{
+			mine:   {{ID: about}, {ID: home, IsHomepage: true}},
+			theirs: {{ID: other, IsHomepage: true}},
+		}
+		if err := r.fire(t, e); err != nil {
+			t.Errorf("%s: %v", e.Type(), err)
+		}
+		got := r.purger.on(companyreview.CacheSurface)
+		if len(got) != 1 {
+			t.Errorf("%s: %d purges on the surface, want 1", e.Type(), len(got))
+			continue
+		}
+		// fakePaths answers every page with the one path, so two pages still name it once
+		if !slices.Equal(got[0].tags, []string{companyreview.CacheTag(mine)}) || !slices.Equal(got[0].paths, []string{"/", "/p/thing"}) {
+			t.Errorf("%s: tags %v paths %v, want the channel's tag, the page's path and the home page", e.Type(), got[0].tags, got[0].paths)
+		}
+		if !slices.Equal(r.pages.asked, []string{blockkit.TypeCompanyReviews}) {
+			t.Errorf("%s: pages were looked up for %v, want the company reviews block", e.Type(), r.pages.asked)
+		}
+		if len(r.purger.purges) != 1 {
+			t.Errorf("%s: purged %d surfaces, want only its own", e.Type(), len(r.purger.purges))
+		}
+	}
+
+	// A channel with the block on no page still has its data refreshed
+	r := newRig("", nil)
+	_ = r.fire(t, &companyreview.Approved{ReviewEvent: of})
+	if got := r.purger.on(companyreview.CacheSurface); len(got) != 1 || !slices.Equal(got[0].tags, []string{companyreview.CacheTag(mine)}) || len(got[0].paths) != 0 {
+		t.Errorf("with the block on no page: %+v, want the tag alone", got)
+	}
+
+	// A submission changes nothing a shopper sees
+	r = newRig("", nil)
+	_ = r.fire(t, &companyreview.Submitted{ReviewEvent: of})
+	if got := r.purger.on(companyreview.CacheSurface); len(got) != 0 {
+		t.Errorf("a pending review purged the storefront: %+v", got)
+	}
+}
+
+// The pages are a lookup that can fail. The data is still purged, and the failure is reported, not swallowed
+func TestCompanyReviewDataIsPurgedEvenWhenItsPagesCannotBeRead(t *testing.T) {
+	r := newRig("", nil)
+	r.pages.err = errors.New("database is down")
+	ch := uuid.New()
+	err := r.fire(t, &companyreview.Changed{ChannelID: ch})
+	if err == nil {
+		t.Error("the failed page lookup went unreported")
+	}
+	if got := r.purger.on(companyreview.CacheSurface); len(got) != 1 || !slices.Equal(got[0].tags, []string{companyreview.CacheTag(ch)}) || len(got[0].paths) != 0 {
+		t.Errorf("purges = %+v, want the channel's tag with no paths", got)
+	}
+}
+
+// A saved setting says which setting and not which channel, so a reviews/company one purges every channel's data and
+// the block's pages on all of them. Any other setting leaves the surface alone
+func TestSavingACompanyReviewSettingPurgesEveryChannelsReviews(t *testing.T) {
+	save := func(path string) (rig, []purgeCall) {
+		r := newRig("", nil)
+		r.pages.byChannel = map[uuid.UUID][]cms.BlockPage{uuid.New(): {{ID: uuid.New()}}, uuid.New(): {{ID: uuid.New(), IsHomepage: true}}}
+		for _, fn := range r.cfg.onChange {
+			fn(context.Background(), config.Definition{Path: path})
+		}
+		r.batch.Flush(context.Background())
+		return r, r.purger.on(companyreview.CacheSurface)
+	}
+	for _, path := range []string{companyreview.PathEnabled, companyreview.PathSubject, companyreview.PathRequirePurchase} {
+		_, got := save(path)
+		if len(got) != 1 || !slices.Equal(got[0].tags, []string{companyreview.CacheAllTag}) || !slices.Equal(got[0].paths, []string{"/", "/p/thing"}) {
+			t.Errorf("%s: purges = %+v, want the surface's tag and both channels' pages", path, got)
+		}
+	}
+	for _, path := range []string{"reviews/general/enabled", "reviews/companyx/enabled", "checkout/guest/enabled"} {
+		if r, got := save(path); len(got) != 0 || len(r.pages.asked) != 0 {
+			t.Errorf("%s purged the company reviews surface: %+v", path, got)
+		}
 	}
 }

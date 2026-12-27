@@ -16,6 +16,8 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
@@ -87,6 +89,7 @@ type subscriberDeps struct {
 	Tracking            *tracking.Service
 	Channel             *channel.Service
 	Catalog             *catalog.Service
+	CMS                 *cms.Service
 	QnA                 *qna.Service
 	Promotion           *promotion.Service
 	Tx                  *txrunner.Manager
@@ -143,7 +146,7 @@ func RegisterDomainSubscribers(d subscriberDeps) {
 	d.Catalog.RegisterSubscribers(bus)
 	subscribeOrderReactors(d)
 	ordercapture.Register(bus, d.Order, d.Payment)
-	purges, invalidate := cacheinvalidate.Register(bus, d.RevalidateCli, d.RevalidateQueue, d.URLRewrite, d.Config)
+	purges, invalidate := cacheinvalidate.Register(bus, d.RevalidateCli, d.RevalidateQueue, d.URLRewrite, d.Config, d.CMS)
 	pluginhost.SetStorefrontInvalidator(invalidate.Invalidate)                                             // a plugin's data on a record changed - core sends no event about it
 	d.Lifecycle.Append(fx.Hook{OnStop: func(ctx context.Context) error { purges.Flush(ctx); return nil }}) // a purge gathered in the last second still goes out
 	d.Flows.Subscribe(bus)
@@ -152,7 +155,8 @@ func RegisterDomainSubscribers(d subscriberDeps) {
 	d.OrderMail.Register(bus)
 	notification.NewNotifier(d.Notification).Register(bus) // admin inbox - domain events become store-ops notifications, live-pushed to dashboards over Valkey pub/sub
 	review.RegisterSubscribers(bus, d.Review, d.AI.Enabled())
-	shoptools.SubscribeToOrders(bus) // the order a turn's cart became scores that turn's trace
+	companyreview.RegisterSubscribers(bus) // an erased or deleted customer's reviews went with them - the storefront's copy of the rating is refreshed
+	shoptools.SubscribeToOrders(bus)       // the order a turn's cart became scores that turn's trace
 	webform.RegisterSubmitEmails(bus, d.TransactionalSender)
 
 	if !d.Signals {

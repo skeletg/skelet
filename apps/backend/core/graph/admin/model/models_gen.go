@@ -1719,6 +1719,86 @@ type CollectionCover struct {
 	Status   ProductMediaStatus `json:"status"`
 }
 
+type CompanyReview struct {
+	ID                     string                       `json:"id"`
+	ChannelID              string                       `json:"channelId"`
+	Subject                CompanyReviewSubject         `json:"subject"`
+	Status                 CompanyReviewStatus          `json:"status"`
+	Rating                 int32                        `json:"rating"`
+	Comment                string                       `json:"comment"`
+	Locale                 string                       `json:"locale"`
+	AuthorName             string                       `json:"authorName"`
+	VerifiedBuyer          bool                         `json:"verifiedBuyer"`
+	CustomerID             *string                      `json:"customerId,omitempty"`
+	OrderID                *string                      `json:"orderId,omitempty"`
+	OrderNumber            *string                      `json:"orderNumber,omitempty"`
+	Revision               int32                        `json:"revision"`
+	AspectRatings          []*CompanyReviewAspectRating `json:"aspectRatings"`
+	ModeratedAt            *time.Time                   `json:"moderatedAt,omitempty"`
+	ModeratedBy            *string                      `json:"moderatedBy,omitempty"`
+	ModeratedByIntegration *string                      `json:"moderatedByIntegration,omitempty"`
+	ModerationNote         string                       `json:"moderationNote"`
+	Reply                  *string                      `json:"reply,omitempty"`
+	RepliedAt              *time.Time                   `json:"repliedAt,omitempty"`
+	RepliedBy              *string                      `json:"repliedBy,omitempty"`
+	RepliedByIntegration   *string                      `json:"repliedByIntegration,omitempty"`
+	SubmittedAt            time.Time                    `json:"submittedAt"`
+	UpdatedAt              time.Time                    `json:"updatedAt"`
+}
+
+type CompanyReviewAspect struct {
+	ID          string                      `json:"id"`
+	ChannelID   string                      `json:"channelId"`
+	Label       string                      `json:"label"`
+	Labels      []*CompanyReviewAspectLabel `json:"labels"`
+	IsRequired  bool                        `json:"isRequired"`
+	SortOrder   int32                       `json:"sortOrder"`
+	RetiredAt   *time.Time                  `json:"retiredAt,omitempty"`
+	RatingCount int32                       `json:"ratingCount"`
+}
+
+type CompanyReviewAspectInput struct {
+	ID         *string                          `json:"id,omitempty"`
+	Labels     []*CompanyReviewAspectLabelInput `json:"labels"`
+	IsRequired bool                             `json:"isRequired"`
+	Retired    bool                             `json:"retired"`
+}
+
+type CompanyReviewAspectLabel struct {
+	Locale string `json:"locale"`
+	Label  string `json:"label"`
+}
+
+type CompanyReviewAspectLabelInput struct {
+	Locale string `json:"locale"`
+	Label  string `json:"label"`
+}
+
+type CompanyReviewAspectRating struct {
+	Aspect *CompanyReviewAspect `json:"aspect"`
+	Rating int32                `json:"rating"`
+}
+
+type CompanyReviewCounts struct {
+	Pending  int32 `json:"pending"`
+	Approved int32 `json:"approved"`
+	Rejected int32 `json:"rejected"`
+	Total    int32 `json:"total"`
+}
+
+type CompanyReviewFilter struct {
+	ChannelID *string              `json:"channelId,omitempty"`
+	Status    *CompanyReviewStatus `json:"status,omitempty"`
+	Rating    *int32               `json:"rating,omitempty"`
+	Locale    *string              `json:"locale,omitempty"`
+}
+
+type CompanyReviewListPage struct {
+	Items      []*CompanyReview     `json:"items"`
+	TotalCount int32                `json:"totalCount"`
+	Counts     *CompanyReviewCounts `json:"counts"`
+}
+
 type ConfigGroup struct {
 	Slug   string         `json:"slug"`
 	Label  string         `json:"label"`
@@ -8157,6 +8237,118 @@ func (e *CartOfferState) UnmarshalJSON(b []byte) error {
 }
 
 func (e CartOfferState) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type CompanyReviewStatus string
+
+const (
+	CompanyReviewStatusPending  CompanyReviewStatus = "PENDING"
+	CompanyReviewStatusApproved CompanyReviewStatus = "APPROVED"
+	CompanyReviewStatusRejected CompanyReviewStatus = "REJECTED"
+)
+
+var AllCompanyReviewStatus = []CompanyReviewStatus{
+	CompanyReviewStatusPending,
+	CompanyReviewStatusApproved,
+	CompanyReviewStatusRejected,
+}
+
+func (e CompanyReviewStatus) IsValid() bool {
+	switch e {
+	case CompanyReviewStatusPending, CompanyReviewStatusApproved, CompanyReviewStatusRejected:
+		return true
+	}
+	return false
+}
+
+func (e CompanyReviewStatus) String() string {
+	return string(e)
+}
+
+func (e *CompanyReviewStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = CompanyReviewStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid CompanyReviewStatus", str)
+	}
+	return nil
+}
+
+func (e CompanyReviewStatus) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *CompanyReviewStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e CompanyReviewStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type CompanyReviewSubject string
+
+const (
+	CompanyReviewSubjectOrder   CompanyReviewSubject = "ORDER"
+	CompanyReviewSubjectCompany CompanyReviewSubject = "COMPANY"
+)
+
+var AllCompanyReviewSubject = []CompanyReviewSubject{
+	CompanyReviewSubjectOrder,
+	CompanyReviewSubjectCompany,
+}
+
+func (e CompanyReviewSubject) IsValid() bool {
+	switch e {
+	case CompanyReviewSubjectOrder, CompanyReviewSubjectCompany:
+		return true
+	}
+	return false
+}
+
+func (e CompanyReviewSubject) String() string {
+	return string(e)
+}
+
+func (e *CompanyReviewSubject) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = CompanyReviewSubject(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid CompanyReviewSubject", str)
+	}
+	return nil
+}
+
+func (e CompanyReviewSubject) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *CompanyReviewSubject) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e CompanyReviewSubject) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

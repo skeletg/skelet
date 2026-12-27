@@ -632,6 +632,45 @@ type ComplexityRoot struct {
 		Width    func(childComplexity int) int
 	}
 
+	CompanyReviewAspect struct {
+		ID         func(childComplexity int) int
+		IsRequired func(childComplexity int) int
+		Label      func(childComplexity int) int
+	}
+
+	CompanyReviewAspectAverage struct {
+		Aspect  func(childComplexity int) int
+		Average func(childComplexity int) int
+		Count   func(childComplexity int) int
+	}
+
+	CompanyReviewAspectRating struct {
+		Aspect func(childComplexity int) int
+		Rating func(childComplexity int) int
+	}
+
+	CompanyReviewForm struct {
+		Aspects  func(childComplexity int) int
+		CanWrite func(childComplexity int) int
+		Existing func(childComplexity int) int
+		Refusal  func(childComplexity int) int
+		Subject  func(childComplexity int) int
+	}
+
+	CompanyReviewPage struct {
+		Items func(childComplexity int) int
+		Total func(childComplexity int) int
+	}
+
+	CompanyReviewSummary struct {
+		Aspects      func(childComplexity int) int
+		Average      func(childComplexity int) int
+		Count        func(childComplexity int) int
+		Distribution func(childComplexity int) int
+		Enabled      func(childComplexity int) int
+		Subject      func(childComplexity int) int
+	}
+
 	ConfigGroup struct {
 		Fields func(childComplexity int) int
 		Label  func(childComplexity int) int
@@ -983,6 +1022,7 @@ type ComplexityRoot struct {
 		SetDefaultBillingAddress       func(childComplexity int, id string) int
 		SetDefaultShippingAddress      func(childComplexity int, id string) int
 		SetMySubscriptionPaymentMethod func(childComplexity int, subscriptionID string, paymentMethodID *string) int
+		SubmitCompanyReview            func(childComplexity int, input model1.SubmitCompanyReviewInput) int
 		SubmitProductQuestion          func(childComplexity int, productID string, question string, authorName *string, authorEmail *string) int
 		SubmitProductReview            func(childComplexity int, input model1.SubmitReviewInput) int
 		SubmitWebForm                  func(childComplexity int, input model1.SubmitWebFormInput) int
@@ -991,6 +1031,20 @@ type ComplexityRoot struct {
 		UpdateProfile                  func(childComplexity int, firstName *string, lastName *string, phone *string) int
 		VerifyEmail                    func(childComplexity int, token string) int
 		VoteReview                     func(childComplexity int, reviewID string, value int32) int
+	}
+
+	MyCompanyReview struct {
+		AspectRatings func(childComplexity int) int
+		Comment       func(childComplexity int) int
+		Editable      func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Locale        func(childComplexity int) int
+		OrderNumber   func(childComplexity int) int
+		Rating        func(childComplexity int) int
+		Reply         func(childComplexity int) int
+		Status        func(childComplexity int) int
+		Subject       func(childComplexity int) int
+		SubmittedAt   func(childComplexity int) int
 	}
 
 	Order struct {
@@ -1380,6 +1434,19 @@ type ComplexityRoot struct {
 		RuleSlug      func(childComplexity int) int
 	}
 
+	PublicCompanyReview struct {
+		AspectRatings func(childComplexity int) int
+		AuthorName    func(childComplexity int) int
+		Comment       func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Locale        func(childComplexity int) int
+		Rating        func(childComplexity int) int
+		RepliedAt     func(childComplexity int) int
+		Reply         func(childComplexity int) int
+		SubmittedAt   func(childComplexity int) int
+		VerifiedBuyer func(childComplexity int) int
+	}
+
 	PublicStore struct {
 		City          func(childComplexity int) int
 		CountryCode   func(childComplexity int) int
@@ -1435,6 +1502,9 @@ type ComplexityRoot struct {
 		CmsPages              func(childComplexity int, filter *model.CMSPageFilter, limit *int32, offset *int32) int
 		Collection            func(childComplexity int, id string) int
 		Collections           func(childComplexity int) int
+		CompanyReviewForm     func(childComplexity int, orderID *string, guestEmail *string, locale *string) int
+		CompanyReviewSummary  func(childComplexity int) int
+		CompanyReviews        func(childComplexity int, limit *int32, offset *int32) int
 		ConsentDefinitions    func(childComplexity int) int
 		Countries             func(childComplexity int, activeOnly *bool) int
 		Country               func(childComplexity int, code string) int
@@ -1789,6 +1859,7 @@ type MutationResolver interface {
 	ApplyGiftCard(ctx context.Context, cartID string, code string) (*model1.Cart, error)
 	RemoveGiftCard(ctx context.Context, cartID string, code string) (*model1.Cart, error)
 	SetCartStoreCredit(ctx context.Context, cartID string, use bool) (*model1.Cart, error)
+	SubmitCompanyReview(ctx context.Context, input model1.SubmitCompanyReviewInput) (*model1.MyCompanyReview, error)
 	CustomerRegister(ctx context.Context, input model.CustomerRegisterInput) (*model.CustomerAuthPayload, error)
 	CustomerLogin(ctx context.Context, input model.CustomerLoginInput) (*model.CustomerAuthPayload, error)
 	CustomerRefreshToken(ctx context.Context, token string) (*model.CustomerAuthPayload, error)
@@ -1931,6 +2002,9 @@ type QueryResolver interface {
 	CmsPages(ctx context.Context, filter *model.CMSPageFilter, limit *int32, offset *int32) ([]*model.CMSPage, error)
 	PreviewCMSPage(ctx context.Context, token string) (*model.CMSPage, error)
 	HomePage(ctx context.Context) (*model.CMSPage, error)
+	CompanyReviewSummary(ctx context.Context) (*model1.CompanyReviewSummary, error)
+	CompanyReviews(ctx context.Context, limit *int32, offset *int32) (*model1.CompanyReviewPage, error)
+	CompanyReviewForm(ctx context.Context, orderID *string, guestEmail *string, locale *string) (*model1.CompanyReviewForm, error)
 	PublicConfig(ctx context.Context) ([]*model.ConfigValue, error)
 	PublicConfigSections(ctx context.Context) ([]*model.ConfigSection, error)
 	Features(ctx context.Context) (*model1.StoreFeatures, error)
@@ -4485,6 +4559,138 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.CollectionCover.Width(childComplexity), true
 
+	case "CompanyReviewAspect.id":
+		if e.ComplexityRoot.CompanyReviewAspect.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspect.ID(childComplexity), true
+	case "CompanyReviewAspect.isRequired":
+		if e.ComplexityRoot.CompanyReviewAspect.IsRequired == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspect.IsRequired(childComplexity), true
+	case "CompanyReviewAspect.label":
+		if e.ComplexityRoot.CompanyReviewAspect.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspect.Label(childComplexity), true
+
+	case "CompanyReviewAspectAverage.aspect":
+		if e.ComplexityRoot.CompanyReviewAspectAverage.Aspect == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspectAverage.Aspect(childComplexity), true
+	case "CompanyReviewAspectAverage.average":
+		if e.ComplexityRoot.CompanyReviewAspectAverage.Average == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspectAverage.Average(childComplexity), true
+	case "CompanyReviewAspectAverage.count":
+		if e.ComplexityRoot.CompanyReviewAspectAverage.Count == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspectAverage.Count(childComplexity), true
+
+	case "CompanyReviewAspectRating.aspect":
+		if e.ComplexityRoot.CompanyReviewAspectRating.Aspect == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspectRating.Aspect(childComplexity), true
+	case "CompanyReviewAspectRating.rating":
+		if e.ComplexityRoot.CompanyReviewAspectRating.Rating == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewAspectRating.Rating(childComplexity), true
+
+	case "CompanyReviewForm.aspects":
+		if e.ComplexityRoot.CompanyReviewForm.Aspects == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewForm.Aspects(childComplexity), true
+	case "CompanyReviewForm.canWrite":
+		if e.ComplexityRoot.CompanyReviewForm.CanWrite == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewForm.CanWrite(childComplexity), true
+	case "CompanyReviewForm.existing":
+		if e.ComplexityRoot.CompanyReviewForm.Existing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewForm.Existing(childComplexity), true
+	case "CompanyReviewForm.refusal":
+		if e.ComplexityRoot.CompanyReviewForm.Refusal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewForm.Refusal(childComplexity), true
+	case "CompanyReviewForm.subject":
+		if e.ComplexityRoot.CompanyReviewForm.Subject == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewForm.Subject(childComplexity), true
+
+	case "CompanyReviewPage.items":
+		if e.ComplexityRoot.CompanyReviewPage.Items == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewPage.Items(childComplexity), true
+	case "CompanyReviewPage.total":
+		if e.ComplexityRoot.CompanyReviewPage.Total == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewPage.Total(childComplexity), true
+
+	case "CompanyReviewSummary.aspects":
+		if e.ComplexityRoot.CompanyReviewSummary.Aspects == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewSummary.Aspects(childComplexity), true
+	case "CompanyReviewSummary.average":
+		if e.ComplexityRoot.CompanyReviewSummary.Average == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewSummary.Average(childComplexity), true
+	case "CompanyReviewSummary.count":
+		if e.ComplexityRoot.CompanyReviewSummary.Count == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewSummary.Count(childComplexity), true
+	case "CompanyReviewSummary.distribution":
+		if e.ComplexityRoot.CompanyReviewSummary.Distribution == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewSummary.Distribution(childComplexity), true
+	case "CompanyReviewSummary.enabled":
+		if e.ComplexityRoot.CompanyReviewSummary.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewSummary.Enabled(childComplexity), true
+	case "CompanyReviewSummary.subject":
+		if e.ComplexityRoot.CompanyReviewSummary.Subject == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CompanyReviewSummary.Subject(childComplexity), true
+
 	case "ConfigGroup.fields":
 		if e.ComplexityRoot.ConfigGroup.Fields == nil {
 			break
@@ -6377,6 +6583,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetMySubscriptionPaymentMethod(childComplexity, args["subscriptionId"].(string), args["paymentMethodId"].(*string)), true
+	case "Mutation.submitCompanyReview":
+		if e.ComplexityRoot.Mutation.SubmitCompanyReview == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_submitCompanyReview_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SubmitCompanyReview(childComplexity, args["input"].(model1.SubmitCompanyReviewInput)), true
 	case "Mutation.submitProductQuestion":
 		if e.ComplexityRoot.Mutation.SubmitProductQuestion == nil {
 			break
@@ -6465,6 +6682,73 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.VoteReview(childComplexity, args["reviewId"].(string), args["value"].(int32)), true
+
+	case "MyCompanyReview.aspectRatings":
+		if e.ComplexityRoot.MyCompanyReview.AspectRatings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.AspectRatings(childComplexity), true
+	case "MyCompanyReview.comment":
+		if e.ComplexityRoot.MyCompanyReview.Comment == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.Comment(childComplexity), true
+	case "MyCompanyReview.editable":
+		if e.ComplexityRoot.MyCompanyReview.Editable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.Editable(childComplexity), true
+	case "MyCompanyReview.id":
+		if e.ComplexityRoot.MyCompanyReview.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.ID(childComplexity), true
+	case "MyCompanyReview.locale":
+		if e.ComplexityRoot.MyCompanyReview.Locale == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.Locale(childComplexity), true
+	case "MyCompanyReview.orderNumber":
+		if e.ComplexityRoot.MyCompanyReview.OrderNumber == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.OrderNumber(childComplexity), true
+	case "MyCompanyReview.rating":
+		if e.ComplexityRoot.MyCompanyReview.Rating == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.Rating(childComplexity), true
+	case "MyCompanyReview.reply":
+		if e.ComplexityRoot.MyCompanyReview.Reply == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.Reply(childComplexity), true
+	case "MyCompanyReview.status":
+		if e.ComplexityRoot.MyCompanyReview.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.Status(childComplexity), true
+	case "MyCompanyReview.subject":
+		if e.ComplexityRoot.MyCompanyReview.Subject == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.Subject(childComplexity), true
+	case "MyCompanyReview.submittedAt":
+		if e.ComplexityRoot.MyCompanyReview.SubmittedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyCompanyReview.SubmittedAt(childComplexity), true
 
 	case "Order.amountDue":
 		if e.ComplexityRoot.Order.AmountDue == nil {
@@ -8228,6 +8512,67 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PromotionalDisplay.RuleSlug(childComplexity), true
 
+	case "PublicCompanyReview.aspectRatings":
+		if e.ComplexityRoot.PublicCompanyReview.AspectRatings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.AspectRatings(childComplexity), true
+	case "PublicCompanyReview.authorName":
+		if e.ComplexityRoot.PublicCompanyReview.AuthorName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.AuthorName(childComplexity), true
+	case "PublicCompanyReview.comment":
+		if e.ComplexityRoot.PublicCompanyReview.Comment == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.Comment(childComplexity), true
+	case "PublicCompanyReview.id":
+		if e.ComplexityRoot.PublicCompanyReview.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.ID(childComplexity), true
+	case "PublicCompanyReview.locale":
+		if e.ComplexityRoot.PublicCompanyReview.Locale == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.Locale(childComplexity), true
+	case "PublicCompanyReview.rating":
+		if e.ComplexityRoot.PublicCompanyReview.Rating == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.Rating(childComplexity), true
+	case "PublicCompanyReview.repliedAt":
+		if e.ComplexityRoot.PublicCompanyReview.RepliedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.RepliedAt(childComplexity), true
+	case "PublicCompanyReview.reply":
+		if e.ComplexityRoot.PublicCompanyReview.Reply == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.Reply(childComplexity), true
+	case "PublicCompanyReview.submittedAt":
+		if e.ComplexityRoot.PublicCompanyReview.SubmittedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.SubmittedAt(childComplexity), true
+	case "PublicCompanyReview.verifiedBuyer":
+		if e.ComplexityRoot.PublicCompanyReview.VerifiedBuyer == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicCompanyReview.VerifiedBuyer(childComplexity), true
+
 	case "PublicStore.city":
 		if e.ComplexityRoot.PublicStore.City == nil {
 			break
@@ -8608,6 +8953,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Collections(childComplexity), true
+	case "Query.companyReviewForm":
+		if e.ComplexityRoot.Query.CompanyReviewForm == nil {
+			break
+		}
+
+		args, err := ec.field_Query_companyReviewForm_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.CompanyReviewForm(childComplexity, args["orderId"].(*string), args["guestEmail"].(*string), args["locale"].(*string)), true
+	case "Query.companyReviewSummary":
+		if e.ComplexityRoot.Query.CompanyReviewSummary == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.CompanyReviewSummary(childComplexity), true
+	case "Query.companyReviews":
+		if e.ComplexityRoot.Query.CompanyReviews == nil {
+			break
+		}
+
+		args, err := ec.field_Query_companyReviews_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.CompanyReviews(childComplexity, args["limit"].(*int32), args["offset"].(*int32)), true
 	case "Query.consentDefinitions":
 		if e.ComplexityRoot.Query.ConsentDefinitions == nil {
 			break
@@ -9953,6 +10326,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputCMSPageFilter,
 		ec.unmarshalInputCheckoutDetailsInput,
 		ec.unmarshalInputCheckoutFieldValueInput,
+		ec.unmarshalInputCompanyReviewAspectRatingInput,
 		ec.unmarshalInputCustomerLoginInput,
 		ec.unmarshalInputCustomerRegisterInput,
 		ec.unmarshalInputPickupContactInput,
@@ -9961,6 +10335,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputRequestReturnInput,
 		ec.unmarshalInputReturnLineInput,
 		ec.unmarshalInputReviewAnswerInput,
+		ec.unmarshalInputSubmitCompanyReviewInput,
 		ec.unmarshalInputSubmitReviewInput,
 		ec.unmarshalInputSubmitWebFormInput,
 		ec.unmarshalInputWebFormFileInput,
@@ -11534,6 +11909,145 @@ extend type Query {
   previewCMSPage(token: String!): CMSPage
   # The active store's homepage (the CMS page chosen via the cms/storefront/home_page_id setting). Null when unset/unpublished - the storefront then falls back to its built-in homepage.
   homePage: CMSPage
+}
+`, BuiltIn: false},
+	{Name: "../schema/front/company_reviews.graphqls", Input: `# Company reviews - storefront surface. What buyers say about the company on this channel, as opposed to about a
+# product. A channel collects them about each order or about the company as a whole (its reviews/company/subject
+# setting), and shows nothing while reviews/company/enabled is off.
+
+enum CompanyReviewSubject {
+  # One review per order.
+  ORDER
+  # One review per author.
+  COMPANY
+}
+
+enum CompanyReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+# Something the channel asks buyers to rate beside the overall rating, such as delivery.
+type CompanyReviewAspect {
+  id:         ID!
+  # In the locale asked for, else that locale's language, else the channel's default.
+  label:      String!
+  isRequired: Boolean!
+}
+
+type CompanyReviewAspectAverage {
+  aspect:  CompanyReviewAspect!
+  # null while no approved review has rated it - never 0.
+  average: Float
+  count:   Int!
+}
+
+type CompanyReviewAspectRating {
+  aspect: CompanyReviewAspect!
+  rating: Int!
+}
+
+type CompanyReviewSummary {
+  # false while the channel collects no company reviews: the numbers below are then all empty.
+  enabled:      Boolean!
+  subject:      CompanyReviewSubject!
+  # Approved reviews on this channel, in every language.
+  count:        Int!
+  # null with no approved review - never 0.
+  average:      Float
+  # Five counts: how many reviews gave 1, 2, 3, 4 and 5 stars.
+  distribution: [Int!]!
+  # Each aspect the channel asks about, in form order.
+  aspects:      [CompanyReviewAspectAverage!]!
+}
+
+type PublicCompanyReview {
+  id:            ID!
+  rating:        Int!
+  comment:       String!
+  # The language it was written in: the locale of the page its author wrote it on.
+  locale:        String!
+  # "First L.", and "" when the author gave no name - the storefront words that itself.
+  authorName:    String!
+  # The author had a fulfilled order on this channel when they wrote it.
+  verifiedBuyer: Boolean!
+  # What it says about the aspects the channel still asks about.
+  aspectRatings: [CompanyReviewAspectRating!]!
+  # The company's answer.
+  reply:         String
+  repliedAt:     Time
+  submittedAt:   Time!
+}
+
+type CompanyReviewPage {
+  items: [PublicCompanyReview!]!
+  # Every approved review on this channel - what companyReviewSummary.count says.
+  total: Int!
+}
+
+# The caller's own review, in whatever state moderation left it.
+type MyCompanyReview {
+  id:            ID!
+  subject:       CompanyReviewSubject!
+  status:        CompanyReviewStatus!
+  # false for a review written under the subject the channel no longer uses: it is shown, and the form starts empty.
+  editable:      Boolean!
+  rating:        Int!
+  comment:       String!
+  locale:        String!
+  aspectRatings: [CompanyReviewAspectRating!]!
+  # The order it is about, or the order a guest proved. null for a customer's review of the company.
+  orderNumber:   String
+  reply:         String
+  submittedAt:   Time!
+}
+
+type CompanyReviewForm {
+  canWrite: Boolean!
+  # Why not, as a code the storefront words in the page's language: COMPANY_REVIEWS_DISABLED,
+  # COMPANY_REVIEW_SIGN_IN_REQUIRED, COMPANY_REVIEW_PURCHASE_REQUIRED or COMPANY_REVIEW_ORDER_NOT_ELIGIBLE. null when canWrite.
+  refusal:  String
+  subject:  CompanyReviewSubject!
+  # What the form asks beside the overall rating, labelled for the locale asked.
+  aspects:  [CompanyReviewAspect!]!
+  existing: MyCompanyReview
+}
+
+input CompanyReviewAspectRatingInput {
+  aspectId: ID!
+  rating:   Int!
+}
+
+input SubmitCompanyReviewInput {
+  # The order under review, or the order a guest proves. A signed-in customer reviewing the company names none.
+  orderId:       ID
+  # With orderId, the guest order page's credential. Ignored for a signed-in customer.
+  guestEmail:    String
+  # 1 to 5.
+  rating:        Int!
+  # Up to 5000 characters.
+  comment:       String
+  aspectRatings: [CompanyReviewAspectRatingInput!]
+  # The locale of the page the form is on. Stored as the review's language when it is one of the channel's;
+  # otherwise the request's locale is.
+  locale:        String
+}
+
+extend type Query {
+  # The channel's rating. Public and cacheable.
+  companyReviewSummary: CompanyReviewSummary!
+  # The channel's approved reviews, newest first, at most 50 a page. Public and cacheable.
+  companyReviews(limit: Int = 10, offset: Int = 0): CompanyReviewPage!
+  # Whether the caller may write a review here and now, what the form asks, and their review to fill it with.
+  # The caller is the signed-in customer, or a guest holding an order's id and email.
+  companyReviewForm(orderId: ID, guestEmail: String, locale: String): CompanyReviewForm!
+}
+
+extend type Mutation {
+  # Writes the caller's review, or replaces it. It is stored as pending; sending back exactly what it already says
+  # changes nothing. Refusals carry a COMPANY_REVIEW_* code.
+  submitCompanyReview(input: SubmitCompanyReviewInput!): MyCompanyReview!
 }
 `, BuiltIn: false},
 	{Name: "../schema/front/config.graphqls", Input: `enum ConfigType {
@@ -14029,6 +14543,84 @@ func (ec *executionContext) childFields_CollectionCover(ctx context.Context, fie
 	return nil, fmt.Errorf("no field named %q was found under type CollectionCover", field.Name)
 }
 
+func (ec *executionContext) childFields_CompanyReviewAspect(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_CompanyReviewAspect_id(ctx, field)
+	case "label":
+		return ec.fieldContext_CompanyReviewAspect_label(ctx, field)
+	case "isRequired":
+		return ec.fieldContext_CompanyReviewAspect_isRequired(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CompanyReviewAspect", field.Name)
+}
+
+func (ec *executionContext) childFields_CompanyReviewAspectAverage(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "aspect":
+		return ec.fieldContext_CompanyReviewAspectAverage_aspect(ctx, field)
+	case "average":
+		return ec.fieldContext_CompanyReviewAspectAverage_average(ctx, field)
+	case "count":
+		return ec.fieldContext_CompanyReviewAspectAverage_count(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CompanyReviewAspectAverage", field.Name)
+}
+
+func (ec *executionContext) childFields_CompanyReviewAspectRating(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "aspect":
+		return ec.fieldContext_CompanyReviewAspectRating_aspect(ctx, field)
+	case "rating":
+		return ec.fieldContext_CompanyReviewAspectRating_rating(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CompanyReviewAspectRating", field.Name)
+}
+
+func (ec *executionContext) childFields_CompanyReviewForm(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "canWrite":
+		return ec.fieldContext_CompanyReviewForm_canWrite(ctx, field)
+	case "refusal":
+		return ec.fieldContext_CompanyReviewForm_refusal(ctx, field)
+	case "subject":
+		return ec.fieldContext_CompanyReviewForm_subject(ctx, field)
+	case "aspects":
+		return ec.fieldContext_CompanyReviewForm_aspects(ctx, field)
+	case "existing":
+		return ec.fieldContext_CompanyReviewForm_existing(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CompanyReviewForm", field.Name)
+}
+
+func (ec *executionContext) childFields_CompanyReviewPage(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "items":
+		return ec.fieldContext_CompanyReviewPage_items(ctx, field)
+	case "total":
+		return ec.fieldContext_CompanyReviewPage_total(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CompanyReviewPage", field.Name)
+}
+
+func (ec *executionContext) childFields_CompanyReviewSummary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "enabled":
+		return ec.fieldContext_CompanyReviewSummary_enabled(ctx, field)
+	case "subject":
+		return ec.fieldContext_CompanyReviewSummary_subject(ctx, field)
+	case "count":
+		return ec.fieldContext_CompanyReviewSummary_count(ctx, field)
+	case "average":
+		return ec.fieldContext_CompanyReviewSummary_average(ctx, field)
+	case "distribution":
+		return ec.fieldContext_CompanyReviewSummary_distribution(ctx, field)
+	case "aspects":
+		return ec.fieldContext_CompanyReviewSummary_aspects(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CompanyReviewSummary", field.Name)
+}
+
 func (ec *executionContext) childFields_ConfigGroup(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "slug":
@@ -14607,6 +15199,34 @@ func (ec *executionContext) childFields_MenuItem(ctx context.Context, field grap
 		return ec.fieldContext_MenuItem_children(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MenuItem", field.Name)
+}
+
+func (ec *executionContext) childFields_MyCompanyReview(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MyCompanyReview_id(ctx, field)
+	case "subject":
+		return ec.fieldContext_MyCompanyReview_subject(ctx, field)
+	case "status":
+		return ec.fieldContext_MyCompanyReview_status(ctx, field)
+	case "editable":
+		return ec.fieldContext_MyCompanyReview_editable(ctx, field)
+	case "rating":
+		return ec.fieldContext_MyCompanyReview_rating(ctx, field)
+	case "comment":
+		return ec.fieldContext_MyCompanyReview_comment(ctx, field)
+	case "locale":
+		return ec.fieldContext_MyCompanyReview_locale(ctx, field)
+	case "aspectRatings":
+		return ec.fieldContext_MyCompanyReview_aspectRatings(ctx, field)
+	case "orderNumber":
+		return ec.fieldContext_MyCompanyReview_orderNumber(ctx, field)
+	case "reply":
+		return ec.fieldContext_MyCompanyReview_reply(ctx, field)
+	case "submittedAt":
+		return ec.fieldContext_MyCompanyReview_submittedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MyCompanyReview", field.Name)
 }
 
 func (ec *executionContext) childFields_Order(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -15359,6 +15979,32 @@ func (ec *executionContext) childFields_PromotionalDisplay(ctx context.Context, 
 		return ec.fieldContext_PromotionalDisplay_pillBgColor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PromotionalDisplay", field.Name)
+}
+
+func (ec *executionContext) childFields_PublicCompanyReview(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_PublicCompanyReview_id(ctx, field)
+	case "rating":
+		return ec.fieldContext_PublicCompanyReview_rating(ctx, field)
+	case "comment":
+		return ec.fieldContext_PublicCompanyReview_comment(ctx, field)
+	case "locale":
+		return ec.fieldContext_PublicCompanyReview_locale(ctx, field)
+	case "authorName":
+		return ec.fieldContext_PublicCompanyReview_authorName(ctx, field)
+	case "verifiedBuyer":
+		return ec.fieldContext_PublicCompanyReview_verifiedBuyer(ctx, field)
+	case "aspectRatings":
+		return ec.fieldContext_PublicCompanyReview_aspectRatings(ctx, field)
+	case "reply":
+		return ec.fieldContext_PublicCompanyReview_reply(ctx, field)
+	case "repliedAt":
+		return ec.fieldContext_PublicCompanyReview_repliedAt(ctx, field)
+	case "submittedAt":
+		return ec.fieldContext_PublicCompanyReview_submittedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type PublicCompanyReview", field.Name)
 }
 
 func (ec *executionContext) childFields_PublicStore(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -17223,6 +17869,20 @@ func (ec *executionContext) field_Mutation_setMySubscriptionPaymentMethod_args(c
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_submitCompanyReview_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model1.SubmitCompanyReviewInput, error) {
+			return ec.unmarshalNSubmitCompanyReviewInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐSubmitCompanyReviewInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_submitProductQuestion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -17992,6 +18652,58 @@ func (ec *executionContext) field_Query_collection_args(ctx context.Context, raw
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_companyReviewForm_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "orderId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["orderId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "guestEmail",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["guestEmail"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "locale",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["locale"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_companyReviews_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
 	return args, nil
 }
 
@@ -28507,6 +29219,543 @@ func (ec *executionContext) fieldContext_CollectionCover_mimeType(_ context.Cont
 	return graphql.NewScalarFieldContext("CollectionCover", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _CompanyReviewAspect_id(ctx context.Context, field graphql.CollectedField, obj *model.CompanyReviewAspect) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspect_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspect_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewAspect", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewAspect_label(ctx context.Context, field graphql.CollectedField, obj *model.CompanyReviewAspect) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspect_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspect_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewAspect", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewAspect_isRequired(ctx context.Context, field graphql.CollectedField, obj *model.CompanyReviewAspect) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspect_isRequired(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsRequired, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspect_isRequired(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewAspect", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewAspectAverage_aspect(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewAspectAverage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspectAverage_aspect(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Aspect, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CompanyReviewAspect) graphql.Marshaler {
+			return ec.marshalNCompanyReviewAspect2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspect(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspectAverage_aspect(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CompanyReviewAspectAverage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewAspect(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CompanyReviewAspectAverage_average(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewAspectAverage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspectAverage_average(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Average, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspectAverage_average(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewAspectAverage", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewAspectAverage_count(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewAspectAverage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspectAverage_count(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Count, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspectAverage_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewAspectAverage", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewAspectRating_aspect(ctx context.Context, field graphql.CollectedField, obj *model.CompanyReviewAspectRating) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspectRating_aspect(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Aspect, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CompanyReviewAspect) graphql.Marshaler {
+			return ec.marshalNCompanyReviewAspect2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspect(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspectRating_aspect(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CompanyReviewAspectRating",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewAspect(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CompanyReviewAspectRating_rating(ctx context.Context, field graphql.CollectedField, obj *model.CompanyReviewAspectRating) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewAspectRating_rating(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Rating, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewAspectRating_rating(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewAspectRating", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewForm_canWrite(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewForm) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewForm_canWrite(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CanWrite, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewForm_canWrite(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewForm", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewForm_refusal(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewForm) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewForm_refusal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Refusal, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewForm_refusal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewForm", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewForm_subject(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewForm) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewForm_subject(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Subject, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.CompanyReviewSubject) graphql.Marshaler {
+			return ec.marshalNCompanyReviewSubject2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewSubject(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewForm_subject(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewForm", field, false, false, errors.New("field of type CompanyReviewSubject does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewForm_aspects(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewForm) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewForm_aspects(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Aspects, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CompanyReviewAspect) graphql.Marshaler {
+			return ec.marshalNCompanyReviewAspect2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspectᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewForm_aspects(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CompanyReviewForm",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewAspect(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CompanyReviewForm_existing(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewForm) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewForm_existing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Existing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.MyCompanyReview) graphql.Marshaler {
+			return ec.marshalOMyCompanyReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐMyCompanyReview(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewForm_existing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CompanyReviewForm",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MyCompanyReview(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CompanyReviewPage_items(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewPage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewPage_items(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Items, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model1.PublicCompanyReview) graphql.Marshaler {
+			return ec.marshalNPublicCompanyReview2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐPublicCompanyReviewᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewPage_items(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CompanyReviewPage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PublicCompanyReview(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CompanyReviewPage_total(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewPage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewPage_total(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Total, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewPage_total(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewPage", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewSummary_enabled(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewSummary_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewSummary_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewSummary", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewSummary_subject(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewSummary_subject(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Subject, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.CompanyReviewSubject) graphql.Marshaler {
+			return ec.marshalNCompanyReviewSubject2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewSubject(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewSummary_subject(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewSummary", field, false, false, errors.New("field of type CompanyReviewSubject does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewSummary_count(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewSummary_count(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Count, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewSummary_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewSummary", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewSummary_average(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewSummary_average(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Average, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewSummary_average(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewSummary", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewSummary_distribution(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewSummary_distribution(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Distribution, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []int32) graphql.Marshaler {
+			return ec.marshalNInt2ᚕint32ᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewSummary_distribution(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CompanyReviewSummary", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _CompanyReviewSummary_aspects(ctx context.Context, field graphql.CollectedField, obj *model1.CompanyReviewSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CompanyReviewSummary_aspects(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Aspects, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model1.CompanyReviewAspectAverage) graphql.Marshaler {
+			return ec.marshalNCompanyReviewAspectAverage2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectAverageᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CompanyReviewSummary_aspects(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CompanyReviewSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewAspectAverage(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ConfigGroup_slug(ctx context.Context, field graphql.CollectedField, obj *model.ConfigGroup) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -34700,6 +35949,50 @@ func (ec *executionContext) fieldContext_Mutation_setCartStoreCredit(ctx context
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_submitCompanyReview(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_submitCompanyReview(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SubmitCompanyReview(ctx, fc.Args["input"].(model1.SubmitCompanyReviewInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.MyCompanyReview) graphql.Marshaler {
+			return ec.marshalNMyCompanyReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐMyCompanyReview(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_submitCompanyReview(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MyCompanyReview(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_submitCompanyReview_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_customerRegister(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -36328,6 +37621,268 @@ func (ec *executionContext) _Mutation_revokeWishlistShare(ctx context.Context, f
 }
 func (ec *executionContext) fieldContext_Mutation_revokeWishlistShare(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_id(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_subject(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_subject(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Subject, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.CompanyReviewSubject) graphql.Marshaler {
+			return ec.marshalNCompanyReviewSubject2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewSubject(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_subject(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type CompanyReviewSubject does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_status(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.CompanyReviewStatus) graphql.Marshaler {
+			return ec.marshalNCompanyReviewStatus2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type CompanyReviewStatus does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_editable(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_editable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Editable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_editable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_rating(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_rating(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Rating, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_rating(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_comment(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_comment(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Comment, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_comment(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_locale(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_locale(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Locale, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_locale(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_aspectRatings(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_aspectRatings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AspectRatings, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CompanyReviewAspectRating) graphql.Marshaler {
+			return ec.marshalNCompanyReviewAspectRating2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspectRatingᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_aspectRatings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MyCompanyReview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewAspectRating(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MyCompanyReview_orderNumber(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_orderNumber(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OrderNumber, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_orderNumber(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_reply(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_reply(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reply, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_reply(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MyCompanyReview_submittedAt(ctx context.Context, field graphql.CollectedField, obj *model1.MyCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyCompanyReview_submittedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SubmittedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyCompanyReview_submittedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyCompanyReview", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
 func (ec *executionContext) _Order_id(ctx context.Context, field graphql.CollectedField, obj *model.Order) (ret graphql.Marshaler) {
@@ -43413,6 +44968,245 @@ func (ec *executionContext) fieldContext_PromotionalDisplay_pillBgColor(_ contex
 	return graphql.NewScalarFieldContext("PromotionalDisplay", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _PublicCompanyReview_id(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_rating(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_rating(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Rating, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_rating(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_comment(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_comment(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Comment, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_comment(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_locale(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_locale(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Locale, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_locale(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_authorName(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_authorName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AuthorName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_authorName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_verifiedBuyer(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_verifiedBuyer(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.VerifiedBuyer, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_verifiedBuyer(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_aspectRatings(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_aspectRatings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AspectRatings, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CompanyReviewAspectRating) graphql.Marshaler {
+			return ec.marshalNCompanyReviewAspectRating2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspectRatingᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_aspectRatings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicCompanyReview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewAspectRating(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicCompanyReview_reply(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_reply(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reply, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_reply(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_repliedAt(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_repliedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RepliedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_repliedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _PublicCompanyReview_submittedAt(ctx context.Context, field graphql.CollectedField, obj *model1.PublicCompanyReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PublicCompanyReview_submittedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SubmittedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PublicCompanyReview_submittedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PublicCompanyReview", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
 func (ec *executionContext) _PublicStore_id(ctx context.Context, field graphql.CollectedField, obj *model1.PublicStore) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -45609,6 +47403,126 @@ func (ec *executionContext) fieldContext_Query_homePage(_ context.Context, field
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_CMSPage(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_companyReviewSummary(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_companyReviewSummary(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().CompanyReviewSummary(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.CompanyReviewSummary) graphql.Marshaler {
+			return ec.marshalNCompanyReviewSummary2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewSummary(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_companyReviewSummary(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewSummary(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_companyReviews(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_companyReviews(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().CompanyReviews(ctx, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.CompanyReviewPage) graphql.Marshaler {
+			return ec.marshalNCompanyReviewPage2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewPage(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_companyReviews(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewPage(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_companyReviews_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_companyReviewForm(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_companyReviewForm(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().CompanyReviewForm(ctx, fc.Args["orderId"].(*string), fc.Args["guestEmail"].(*string), fc.Args["locale"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.CompanyReviewForm) graphql.Marshaler {
+			return ec.marshalNCompanyReviewForm2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewForm(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_companyReviewForm(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CompanyReviewForm(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_companyReviewForm_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -52150,6 +54064,43 @@ func (ec *executionContext) unmarshalInputCheckoutFieldValueInput(ctx context.Co
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputCompanyReviewAspectRatingInput(ctx context.Context, obj any) (model1.CompanyReviewAspectRatingInput, error) {
+	var it model1.CompanyReviewAspectRatingInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"aspectId", "rating"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "aspectId":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("aspectId"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AspectID = data
+		case "rating":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("rating"))
+			data, err := ec.unmarshalNInt2int32(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Rating = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputCustomerLoginInput(ctx context.Context, obj any) (model.CustomerLoginInput, error) {
 	var it model.CustomerLoginInput
 	if obj == nil {
@@ -52588,6 +54539,71 @@ func (ec *executionContext) unmarshalInputReviewAnswerInput(ctx context.Context,
 				return it, err
 			}
 			it.Text = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputSubmitCompanyReviewInput(ctx context.Context, obj any) (model1.SubmitCompanyReviewInput, error) {
+	var it model1.SubmitCompanyReviewInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"orderId", "guestEmail", "rating", "comment", "aspectRatings", "locale"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "orderId":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("orderId"))
+			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.OrderID = data
+		case "guestEmail":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("guestEmail"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.GuestEmail = data
+		case "rating":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("rating"))
+			data, err := ec.unmarshalNInt2int32(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Rating = data
+		case "comment":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("comment"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Comment = data
+		case "aspectRatings":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("aspectRatings"))
+			data, err := ec.unmarshalOCompanyReviewAspectRatingInput2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectRatingInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AspectRatings = data
+		case "locale":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("locale"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Locale = data
 		}
 	}
 	return it, nil
@@ -57067,6 +59083,309 @@ func (ec *executionContext) _CollectionCover(ctx context.Context, sel ast.Select
 	return out
 }
 
+var companyReviewAspectImplementors = []string{"CompanyReviewAspect"}
+
+func (ec *executionContext) _CompanyReviewAspect(ctx context.Context, sel ast.SelectionSet, obj *model.CompanyReviewAspect) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, companyReviewAspectImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CompanyReviewAspect")
+		case "id":
+			out.Values[i] = ec._CompanyReviewAspect_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._CompanyReviewAspect_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "isRequired":
+			out.Values[i] = ec._CompanyReviewAspect_isRequired(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var companyReviewAspectAverageImplementors = []string{"CompanyReviewAspectAverage"}
+
+func (ec *executionContext) _CompanyReviewAspectAverage(ctx context.Context, sel ast.SelectionSet, obj *model1.CompanyReviewAspectAverage) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, companyReviewAspectAverageImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CompanyReviewAspectAverage")
+		case "aspect":
+			out.Values[i] = ec._CompanyReviewAspectAverage_aspect(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "average":
+			out.Values[i] = ec._CompanyReviewAspectAverage_average(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "count":
+			out.Values[i] = ec._CompanyReviewAspectAverage_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var companyReviewAspectRatingImplementors = []string{"CompanyReviewAspectRating"}
+
+func (ec *executionContext) _CompanyReviewAspectRating(ctx context.Context, sel ast.SelectionSet, obj *model.CompanyReviewAspectRating) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, companyReviewAspectRatingImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CompanyReviewAspectRating")
+		case "aspect":
+			out.Values[i] = ec._CompanyReviewAspectRating_aspect(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rating":
+			out.Values[i] = ec._CompanyReviewAspectRating_rating(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var companyReviewFormImplementors = []string{"CompanyReviewForm"}
+
+func (ec *executionContext) _CompanyReviewForm(ctx context.Context, sel ast.SelectionSet, obj *model1.CompanyReviewForm) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, companyReviewFormImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CompanyReviewForm")
+		case "canWrite":
+			out.Values[i] = ec._CompanyReviewForm_canWrite(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "refusal":
+			out.Values[i] = ec._CompanyReviewForm_refusal(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "subject":
+			out.Values[i] = ec._CompanyReviewForm_subject(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "aspects":
+			out.Values[i] = ec._CompanyReviewForm_aspects(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "existing":
+			out.Values[i] = ec._CompanyReviewForm_existing(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var companyReviewPageImplementors = []string{"CompanyReviewPage"}
+
+func (ec *executionContext) _CompanyReviewPage(ctx context.Context, sel ast.SelectionSet, obj *model1.CompanyReviewPage) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, companyReviewPageImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CompanyReviewPage")
+		case "items":
+			out.Values[i] = ec._CompanyReviewPage_items(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "total":
+			out.Values[i] = ec._CompanyReviewPage_total(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var companyReviewSummaryImplementors = []string{"CompanyReviewSummary"}
+
+func (ec *executionContext) _CompanyReviewSummary(ctx context.Context, sel ast.SelectionSet, obj *model1.CompanyReviewSummary) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, companyReviewSummaryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CompanyReviewSummary")
+		case "enabled":
+			out.Values[i] = ec._CompanyReviewSummary_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "subject":
+			out.Values[i] = ec._CompanyReviewSummary_subject(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "count":
+			out.Values[i] = ec._CompanyReviewSummary_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "average":
+			out.Values[i] = ec._CompanyReviewSummary_average(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "distribution":
+			out.Values[i] = ec._CompanyReviewSummary_distribution(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "aspects":
+			out.Values[i] = ec._CompanyReviewSummary_aspects(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var configGroupImplementors = []string{"ConfigGroup"}
 
 func (ec *executionContext) _ConfigGroup(ctx context.Context, sel ast.SelectionSet, obj *model.ConfigGroup) graphql.Marshaler {
@@ -59368,6 +61687,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "submitCompanyReview":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_submitCompanyReview(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "customerRegister":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_customerRegister(ctx, field)
@@ -59631,6 +61957,94 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_revokeWishlistShare(ctx, field)
 			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var myCompanyReviewImplementors = []string{"MyCompanyReview"}
+
+func (ec *executionContext) _MyCompanyReview(ctx context.Context, sel ast.SelectionSet, obj *model1.MyCompanyReview) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, myCompanyReviewImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MyCompanyReview")
+		case "id":
+			out.Values[i] = ec._MyCompanyReview_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "subject":
+			out.Values[i] = ec._MyCompanyReview_subject(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._MyCompanyReview_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "editable":
+			out.Values[i] = ec._MyCompanyReview_editable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rating":
+			out.Values[i] = ec._MyCompanyReview_rating(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "comment":
+			out.Values[i] = ec._MyCompanyReview_comment(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "locale":
+			out.Values[i] = ec._MyCompanyReview_locale(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "aspectRatings":
+			out.Values[i] = ec._MyCompanyReview_aspectRatings(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "orderNumber":
+			out.Values[i] = ec._MyCompanyReview_orderNumber(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "reply":
+			out.Values[i] = ec._MyCompanyReview_reply(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "submittedAt":
+			out.Values[i] = ec._MyCompanyReview_submittedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -63804,6 +66218,89 @@ func (ec *executionContext) _PromotionalDisplay(ctx context.Context, sel ast.Sel
 	return out
 }
 
+var publicCompanyReviewImplementors = []string{"PublicCompanyReview"}
+
+func (ec *executionContext) _PublicCompanyReview(ctx context.Context, sel ast.SelectionSet, obj *model1.PublicCompanyReview) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicCompanyReviewImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicCompanyReview")
+		case "id":
+			out.Values[i] = ec._PublicCompanyReview_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rating":
+			out.Values[i] = ec._PublicCompanyReview_rating(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "comment":
+			out.Values[i] = ec._PublicCompanyReview_comment(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "locale":
+			out.Values[i] = ec._PublicCompanyReview_locale(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "authorName":
+			out.Values[i] = ec._PublicCompanyReview_authorName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "verifiedBuyer":
+			out.Values[i] = ec._PublicCompanyReview_verifiedBuyer(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "aspectRatings":
+			out.Values[i] = ec._PublicCompanyReview_aspectRatings(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reply":
+			out.Values[i] = ec._PublicCompanyReview_reply(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "repliedAt":
+			out.Values[i] = ec._PublicCompanyReview_repliedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "submittedAt":
+			out.Values[i] = ec._PublicCompanyReview_submittedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var publicStoreImplementors = []string{"PublicStore"}
 
 func (ec *executionContext) _PublicStore(ctx context.Context, sel ast.SelectionSet, obj *model1.PublicStore) graphql.Marshaler {
@@ -64884,6 +67381,72 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				}()
 				res = ec._Query_homePage(ctx, field)
 				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "companyReviewSummary":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_companyReviewSummary(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "companyReviews":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_companyReviews(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "companyReviewForm":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_companyReviewForm(ctx, field)
+				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
 				return res
@@ -69565,6 +72128,151 @@ func (ec *executionContext) marshalNCollection2ᚖgithubᚗcomᚋskeletgᚋskele
 	return ec._Collection(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNCompanyReviewAspect2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspectᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.CompanyReviewAspect) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNCompanyReviewAspect2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspect(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNCompanyReviewAspect2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspect(ctx context.Context, sel ast.SelectionSet, v *model.CompanyReviewAspect) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CompanyReviewAspect(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCompanyReviewAspectAverage2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectAverageᚄ(ctx context.Context, sel ast.SelectionSet, v []*model1.CompanyReviewAspectAverage) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNCompanyReviewAspectAverage2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectAverage(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNCompanyReviewAspectAverage2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectAverage(ctx context.Context, sel ast.SelectionSet, v *model1.CompanyReviewAspectAverage) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CompanyReviewAspectAverage(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCompanyReviewAspectRating2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspectRatingᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.CompanyReviewAspectRating) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNCompanyReviewAspectRating2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspectRating(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNCompanyReviewAspectRating2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewAspectRating(ctx context.Context, sel ast.SelectionSet, v *model.CompanyReviewAspectRating) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CompanyReviewAspectRating(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNCompanyReviewAspectRatingInput2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectRatingInput(ctx context.Context, v any) (*model1.CompanyReviewAspectRatingInput, error) {
+	res, err := ec.unmarshalInputCompanyReviewAspectRatingInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNCompanyReviewForm2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewForm(ctx context.Context, sel ast.SelectionSet, v model1.CompanyReviewForm) graphql.Marshaler {
+	return ec._CompanyReviewForm(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNCompanyReviewForm2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewForm(ctx context.Context, sel ast.SelectionSet, v *model1.CompanyReviewForm) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CompanyReviewForm(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCompanyReviewPage2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewPage(ctx context.Context, sel ast.SelectionSet, v model1.CompanyReviewPage) graphql.Marshaler {
+	return ec._CompanyReviewPage(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNCompanyReviewPage2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewPage(ctx context.Context, sel ast.SelectionSet, v *model1.CompanyReviewPage) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CompanyReviewPage(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNCompanyReviewStatus2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewStatus(ctx context.Context, v any) (model.CompanyReviewStatus, error) {
+	var res model.CompanyReviewStatus
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNCompanyReviewStatus2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewStatus(ctx context.Context, sel ast.SelectionSet, v model.CompanyReviewStatus) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNCompanyReviewSubject2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewSubject(ctx context.Context, v any) (model.CompanyReviewSubject, error) {
+	var res model.CompanyReviewSubject
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNCompanyReviewSubject2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCompanyReviewSubject(ctx context.Context, sel ast.SelectionSet, v model.CompanyReviewSubject) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNCompanyReviewSummary2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewSummary(ctx context.Context, sel ast.SelectionSet, v model1.CompanyReviewSummary) graphql.Marshaler {
+	return ec._CompanyReviewSummary(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNCompanyReviewSummary2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewSummary(ctx context.Context, sel ast.SelectionSet, v *model1.CompanyReviewSummary) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CompanyReviewSummary(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNConfigGroup2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐConfigGroupᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ConfigGroup) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -70377,6 +73085,20 @@ func (ec *executionContext) marshalNMenuItem2ᚖgithubᚗcomᚋskeletgᚋskelet�
 	return ec._MenuItem(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNMyCompanyReview2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐMyCompanyReview(ctx context.Context, sel ast.SelectionSet, v model1.MyCompanyReview) graphql.Marshaler {
+	return ec._MyCompanyReview(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMyCompanyReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐMyCompanyReview(ctx context.Context, sel ast.SelectionSet, v *model1.MyCompanyReview) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MyCompanyReview(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNOrder2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐOrder(ctx context.Context, sel ast.SelectionSet, v model.Order) graphql.Marshaler {
 	return ec._Order(ctx, sel, &v)
 }
@@ -71178,6 +73900,32 @@ func (ec *executionContext) marshalNPromotionalDisplay2ᚖgithubᚗcomᚋskeletg
 	return ec._PromotionalDisplay(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNPublicCompanyReview2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐPublicCompanyReviewᚄ(ctx context.Context, sel ast.SelectionSet, v []*model1.PublicCompanyReview) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNPublicCompanyReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐPublicCompanyReview(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPublicCompanyReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐPublicCompanyReview(ctx context.Context, sel ast.SelectionSet, v *model1.PublicCompanyReview) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicCompanyReview(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNPublicStore2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐPublicStoreᚄ(ctx context.Context, sel ast.SelectionSet, v []*model1.PublicStore) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -71884,6 +74632,11 @@ func (ec *executionContext) marshalNString2ᚕstringᚄ(ctx context.Context, sel
 	return ret
 }
 
+func (ec *executionContext) unmarshalNSubmitCompanyReviewInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐSubmitCompanyReviewInput(ctx context.Context, v any) (model1.SubmitCompanyReviewInput, error) {
+	res, err := ec.unmarshalInputSubmitCompanyReviewInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNSubmitReviewInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐSubmitReviewInput(ctx context.Context, v any) (model1.SubmitReviewInput, error) {
 	res, err := ec.unmarshalInputSubmitReviewInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -72465,6 +75218,23 @@ func (ec *executionContext) marshalOCollectionCover2ᚖgithubᚗcomᚋskeletgᚋ
 	return ec._CollectionCover(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalOCompanyReviewAspectRatingInput2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectRatingInputᚄ(ctx context.Context, v any) ([]*model1.CompanyReviewAspectRatingInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model1.CompanyReviewAspectRatingInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNCompanyReviewAspectRatingInput2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐCompanyReviewAspectRatingInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
 func (ec *executionContext) marshalOConfigOption2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐConfigOptionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ConfigOption) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -72653,6 +75423,13 @@ func (ec *executionContext) marshalOMenuItemTargetType2ᚖgithubᚗcomᚋskeletg
 		return graphql.Null
 	}
 	return v
+}
+
+func (ec *executionContext) marshalOMyCompanyReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐMyCompanyReview(ctx context.Context, sel ast.SelectionSet, v *model1.MyCompanyReview) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MyCompanyReview(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOOrder2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐOrder(ctx context.Context, sel ast.SelectionSet, v *model.Order) graphql.Marshaler {

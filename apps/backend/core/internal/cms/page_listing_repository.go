@@ -54,6 +54,24 @@ func (r *postgresRepository) GetHomePageForChannel(ctx context.Context, channelI
 	return r.GetPageByID(ctx, toPage(row).ID)
 }
 
+// ListPublishedPagesWithBlock returns the pages published on the channel - on any channel when nil - that show a
+// block of the type: in a body of any locale or experiment variant, nested or not, or in a snippet the body refers to
+func (r *postgresRepository) ListPublishedPagesWithBlock(ctx context.Context, channelID *uuid.UUID, blockType string) ([]BlockPage, error) {
+	arg := db.ListPublishedPagesWithBlockParams{BlockType: blockType}
+	if channelID != nil {
+		arg.ChannelID = uuid.NullUUID{UUID: *channelID, Valid: true}
+	}
+	rows, err := r.queries.ListPublishedPagesWithBlock(ctx, arg)
+	if err != nil {
+		return nil, fmt.Errorf("list cms pages with block %s: %w", blockType, err)
+	}
+	out := make([]BlockPage, len(rows))
+	for i, row := range rows {
+		out[i] = BlockPage{ID: row.ID, IsHomepage: row.IsHomepage}
+	}
+	return out, nil
+}
+
 func (r *postgresRepository) DeletePageChannelListing(ctx context.Context, pageID, channelID uuid.UUID) error {
 	_, err := r.queries.DeleteCMSPageChannelListing(ctx, db.DeleteCMSPageChannelListingParams{
 		PageID:    pageID,

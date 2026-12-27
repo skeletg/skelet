@@ -19,6 +19,9 @@ type footprint struct {
 	guest    uuid.UUID
 	elsewhre uuid.UUID
 	audits   map[string]uuid.UUID
+	// Company reviews: the customer's own, a guest's under their address proved by the guest order, and the two that
+	// are not theirs - another customer's on this channel, and the same address reviewing on another store
+	reviewMine, reviewGuest, reviewTheirs, reviewAway uuid.UUID
 }
 
 func (f *fixture) exec(t *testing.T, q string, args ...any) {
@@ -121,7 +124,34 @@ func (f *fixture) seedFootprint(t *testing.T, ch uuid.UUID, c Customer, withOrde
 		fp.audits[key] = id
 		t.Cleanup(func() { _, _ = f.conn.Exec(`DELETE FROM audit_log WHERE id = $1`, id) })
 	}
+	fp.seedCompanyReviews(t, c)
 	return fp
+}
+
+func (fp *footprint) seedCompanyReviews(t *testing.T, c Customer) {
+	t.Helper()
+	f, addr := fp.f, NormalizeEmail(c.Email)
+	one := func(q string, args ...any) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		if err := f.conn.QueryRow(q, args...).Scan(&id); err != nil {
+			t.Fatalf("seed: %v\n%s", err, q)
+		}
+		return id
+	}
+	other := f.register(t, fp.ch, randomEmail(), "password123")
+	awayOrder := one(`INSERT INTO orders (channel_id, currency_code, email) SELECT id, currency_code, $2 FROM channels WHERE id = $1 RETURNING id`, fp.elsewhre, c.Email)
+	t.Cleanup(func() { _, _ = f.conn.Exec(`DELETE FROM orders WHERE id = $1`, awayOrder) })
+	const review = `INSERT INTO company_reviews (channel_id, subject, customer_id, order_id, author_email, author_name, rating, comment, locale, status)
+		VALUES ($1, $2, $3, $4, $5, 'Ana K.', 5, 'Quick and kind', 'en', 'approved') RETURNING id`
+	fp.reviewMine = one(review, fp.ch, "company", c.ID, nil, nil)
+	fp.reviewGuest = one(review, fp.ch, "order", nil, fp.guest, addr)
+	fp.reviewTheirs = one(review, fp.ch, "company", other.ID, nil, nil)
+	fp.reviewAway = one(review, fp.elsewhre, "order", nil, awayOrder, addr)
+	aspect := one(`INSERT INTO company_review_aspects (channel_id) VALUES ($1) RETURNING id`, fp.ch)
+	f.exec(t, `INSERT INTO company_review_aspect_ratings (review_id, aspect_id, rating) VALUES ($1, $3, 4), ($2, $3, 2)`, fp.reviewMine, fp.reviewTheirs, aspect)
+	// The ratings name the aspect with no cascade, so they go before the channel's cleanup takes the aspect
+	t.Cleanup(func() { _, _ = f.conn.Exec(`DELETE FROM company_reviews WHERE channel_id = $1`, fp.ch) })
 }
 
 func (fp *footprint) count(t *testing.T, q string, args ...any) int {
@@ -138,18 +168,20 @@ func (fp *footprint) assertScrubbed(t *testing.T, c Customer) {
 	t.Helper()
 	addr := strings.ToLower(c.Email)
 	for what, n := range map[string]int{
-		"guest order still carrying the address":   fp.count(t, `SELECT count(*) FROM orders WHERE id = $1 AND (lower(email) LIKE '%'||$2||'%' OR customer_note <> '' OR billing_first_name <> 'Redacted')`, fp.guest, addr),
-		"package addresses":                        fp.count(t, `SELECT count(*) FROM order_shipments WHERE order_id IN ($1, $2) AND ship_to IS NOT NULL`, fp.guest, fp.order),
-		"product questions with a name or address": fp.count(t, `SELECT count(*) FROM product_questions WHERE product_id = $1 AND (author_email <> '' OR author_name <> 'Redacted')`, fp.product),
-		"signup submissions":                       fp.count(t, `SELECT count(*) FROM signup_form_submissions WHERE channel_id = $1`, fp.ch),
-		"guest email opt-ins":                      fp.count(t, `SELECT count(*) FROM email_opt_ins WHERE channel_id = $1`, fp.ch),
-		"tracking events naming the customer":      fp.count(t, `SELECT count(*) FROM tracking_events WHERE channel_id = $1 AND email <> 'someone-else@example.invalid'`, fp.ch),
-		"web form submissions":                     fp.count(t, `SELECT count(*) FROM web_form_submissions WHERE channel_id = $1`, fp.ch),
-		"download grants with the address":         fp.count(t, `SELECT count(*) FROM download_grants WHERE product_id = $1 AND email <> ''`, fp.product),
-		"gift cards with the address or a note":    fp.count(t, `SELECT count(*) FROM gift_cards WHERE channel_id = $1 AND (lower(recipient_email) = $2 OR message <> '')`, fp.ch, addr),
-		"saved payment methods":                    fp.count(t, `SELECT count(*) FROM customer_payment_methods WHERE customer_id = $1`, c.ID),
-		"wishlist shares":                          fp.count(t, `SELECT count(*) FROM wishlist_shares WHERE customer_id = $1`, c.ID),
-		"back-in-stock on the customer's channel":  fp.count(t, `SELECT count(*) FROM back_in_stock_requests WHERE channel_id = $1`, fp.ch),
+		"guest order still carrying the address":                 fp.count(t, `SELECT count(*) FROM orders WHERE id = $1 AND (lower(email) LIKE '%'||$2||'%' OR customer_note <> '' OR billing_first_name <> 'Redacted')`, fp.guest, addr),
+		"package addresses":                                      fp.count(t, `SELECT count(*) FROM order_shipments WHERE order_id IN ($1, $2) AND ship_to IS NOT NULL`, fp.guest, fp.order),
+		"product questions with a name or address":               fp.count(t, `SELECT count(*) FROM product_questions WHERE product_id = $1 AND (author_email <> '' OR author_name <> 'Redacted')`, fp.product),
+		"signup submissions":                                     fp.count(t, `SELECT count(*) FROM signup_form_submissions WHERE channel_id = $1`, fp.ch),
+		"guest email opt-ins":                                    fp.count(t, `SELECT count(*) FROM email_opt_ins WHERE channel_id = $1`, fp.ch),
+		"tracking events naming the customer":                    fp.count(t, `SELECT count(*) FROM tracking_events WHERE channel_id = $1 AND email <> 'someone-else@example.invalid'`, fp.ch),
+		"web form submissions":                                   fp.count(t, `SELECT count(*) FROM web_form_submissions WHERE channel_id = $1`, fp.ch),
+		"download grants with the address":                       fp.count(t, `SELECT count(*) FROM download_grants WHERE product_id = $1 AND email <> ''`, fp.product),
+		"gift cards with the address or a note":                  fp.count(t, `SELECT count(*) FROM gift_cards WHERE channel_id = $1 AND (lower(recipient_email) = $2 OR message <> '')`, fp.ch, addr),
+		"saved payment methods":                                  fp.count(t, `SELECT count(*) FROM customer_payment_methods WHERE customer_id = $1`, c.ID),
+		"wishlist shares":                                        fp.count(t, `SELECT count(*) FROM wishlist_shares WHERE customer_id = $1`, c.ID),
+		"back-in-stock on the customer's channel":                fp.count(t, `SELECT count(*) FROM back_in_stock_requests WHERE channel_id = $1`, fp.ch),
+		"company reviews, theirs or a guest's under the address": fp.count(t, `SELECT count(*) FROM company_reviews WHERE id IN ($1, $2)`, fp.reviewMine, fp.reviewGuest),
+		"aspect ratings of their company review":                 fp.count(t, `SELECT count(*) FROM company_review_aspect_ratings WHERE review_id = $1`, fp.reviewMine),
 	} {
 		if n != 0 {
 			t.Errorf("%d %s survived", n, what)
@@ -160,6 +192,16 @@ func (fp *footprint) assertScrubbed(t *testing.T, c Customer) {
 	}
 	if n := fp.count(t, `SELECT count(*) FROM tracking_deliveries d JOIN tracking_destinations t ON t.id = d.destination_id WHERE t.channel_id = $1`, fp.ch); n != 1 {
 		t.Error("the erased events' deliveries outlived them, or another shopper's went with them")
+	}
+	// What is left is what the channel's rating is counted from: the other customer's review, and only that
+	if n := fp.count(t, `SELECT count(*) FROM company_reviews r JOIN company_review_aspect_ratings ar ON ar.review_id = r.id WHERE r.id = $1`, fp.reviewTheirs); n != 1 {
+		t.Error("another customer's company review, or its aspect rating, went with the erased one")
+	}
+	if n := fp.count(t, `SELECT count(*) FROM company_reviews WHERE channel_id = $1 AND status = 'approved'`, fp.ch); n != 1 {
+		t.Errorf("%d approved company reviews left on the channel, want only the other customer's - the rating would still count an erased one", n)
+	}
+	if n := fp.count(t, `SELECT count(*) FROM company_reviews WHERE id = $1`, fp.reviewAway); n != 1 {
+		t.Error("another channel's guest review under the same address was deleted - it belongs to another account")
 	}
 	if n := fp.count(t, `SELECT count(*) FROM back_in_stock_requests WHERE channel_id = $1`, fp.elsewhre); n != 1 {
 		t.Error("another channel's back-in-stock request for the same address was deleted - it belongs to another account")

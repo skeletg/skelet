@@ -148,6 +148,9 @@ func (b *Builder) sections(ctx context.Context, id, ch uuid.UUID, addr string, e
 		{"reviews", func() (json.RawMessage, error) {
 			return b.q.DSARReviews(ctx, db.DSARReviewsParams{CustomerID: nid, ChannelID: ch, Email: addr})
 		}},
+		{"companyReviews", func() (json.RawMessage, error) {
+			return b.q.DSARCompanyReviews(ctx, db.DSARCompanyReviewsParams{CustomerID: id, ChannelID: ch, Email: addr})
+		}},
 		{"productQuestions", func() (json.RawMessage, error) {
 			return b.q.DSARProductQuestions(ctx, db.DSARProductQuestionsParams{CustomerID: nid, ChannelID: ch, Email: addr})
 		}},

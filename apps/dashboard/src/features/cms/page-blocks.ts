@@ -29,6 +29,7 @@ import {
   MilestoneIcon,
   LayoutDashboardIcon,
   TruckIcon,
+  StarIcon,
   type LucideIcon,
 } from 'lucide-react'
 import { randomId } from '@/lib/random-id'
@@ -258,6 +259,35 @@ export const CMS_BLOCK_TYPES: CmsBlockDescriptor[] = [
     fields: [
       { key: 'heading', label: 'Heading', kind: 'text' },
       { key: 'limit', label: 'Limit', kind: 'number', placeholder: '6' },
+    ],
+  },
+  {
+    type: 'company_reviews',
+    label: 'Company reviews',
+    hint: "The channel's company rating, with or without the reviews behind it.",
+    icon: StarIcon,
+    fields: [
+      { key: 'heading', label: 'Heading', kind: 'text', placeholder: 'What our customers say' },
+      {
+        key: 'show',
+        label: 'Show',
+        kind: 'select',
+        // Required so a new block starts on the first option and the page size below is offered at once
+        required: true,
+        options: [
+          { value: 'reviews', label: 'The rating and the reviews' },
+          { value: 'summary', label: 'The rating only' },
+        ],
+        description: 'The rating is the average, the number of reviews, the count at each star and each aspect.',
+      },
+      {
+        key: 'pageSize',
+        label: 'Reviews per page',
+        kind: 'number',
+        placeholder: '5',
+        showIf: { key: 'show', equals: 'reviews' },
+        description: 'How many reviews are shown before "Show more" - 1 to 20, 5 when left blank.',
+      },
     ],
   },
   {
@@ -699,6 +729,7 @@ const BLOCK_CATEGORY: Record<string, BlockCategory> = {
   collection_grid: 'Catalog & blog',
   category_grid: 'Catalog & blog',
   blog_grid: 'Catalog & blog',
+  company_reviews: 'Content',
   value_strip: 'Catalog & blog',
   promo_mosaic: 'Catalog & blog',
   html: 'Advanced',
@@ -869,6 +900,10 @@ export function shortPreview(b: CmsBlock): string {
     }
     case 'promo_mosaic':
       return 'Auto merchandising tiles'
+    case 'company_reviews': {
+      const what = readString(b.props, 'show') === 'summary' ? 'rating only' : 'rating and reviews'
+      return heading ? `${heading} · ${what}` : what
+    }
     case 'accordion':
     case 'tabs':
     case 'gallery':

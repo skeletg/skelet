@@ -15,18 +15,21 @@ import { ReviewInsightsContent } from './ReviewInsights'
 import { ReviewQuestionsTable } from './ReviewQuestionsTable'
 import { ReviewCategoriesContent } from './ReviewCategoriesList'
 import { ReviewModerationTagsContent } from './ReviewModerationTagsList'
+import { CompanyReviewsList } from '@/features/company-reviews/CompanyReviewsList'
 import { Tile } from '@/components/layout/panels'
 
 // ReviewsHome is the single tabbed shell for the whole Reviews area: the
-// moderation queue, issue insights, the question library, categories, and
+// moderation queue, the company reviews (a list of their own, never mixed into
+// the product ones), issue insights, the question library, categories, and
 // moderation tags all live here under deep-linkable tabs (/reviews,
-// /reviews/insights, …) - no separate sidebar pages - Detail/edit pages
+// /reviews/company, /reviews/insights, …) - no separate sidebar pages - Detail/edit pages
 // (/reviews/:id, /reviews/questions/:id) render standalone outside the shell
 
-type TabKey = 'reviews' | 'insights' | 'questions' | 'categories' | 'tags'
+type TabKey = 'reviews' | 'company' | 'insights' | 'questions' | 'categories' | 'tags'
 
 const TABS: { key: TabKey; label: string; path: string }[] = [
   { key: 'reviews', label: 'Reviews', path: '/reviews' },
+  { key: 'company', label: 'Company reviews', path: '/reviews/company' },
   { key: 'insights', label: 'Insights', path: '/reviews/insights' },
   { key: 'questions', label: 'Questions', path: '/reviews/questions' },
   { key: 'categories', label: 'Categories', path: '/reviews/categories' },
@@ -34,6 +37,7 @@ const TABS: { key: TabKey; label: string; path: string }[] = [
 ]
 
 function activeTab(pathname: string): TabKey {
+  if (pathname.startsWith('/reviews/company')) return 'company'
   if (pathname.startsWith('/reviews/insights')) return 'insights'
   if (pathname.startsWith('/reviews/questions')) return 'questions'
   if (pathname.startsWith('/reviews/categories')) return 'categories'
@@ -71,6 +75,7 @@ export function ReviewsHome() {
 
         <TabsContent value={active} className="mt-0">
           {active === 'reviews' && <ReviewsOverview />}
+          {active === 'company' && <CompanyReviewsList />}
           {active === 'insights' && <ReviewInsightsContent />}
           {active === 'questions' && <ReviewQuestionsTable />}
           {active === 'categories' && <ReviewCategoriesContent />}

@@ -37,6 +37,12 @@ func (s *pageService) GetHomePageForChannel(ctx context.Context, channelID uuid.
 	return s.localized(ctx, locale)(s.repo.GetHomePageForChannel(ctx, channelID))
 }
 
+// The pages a storefront shows a block of this type on, for whoever has to refresh them when what the block shows
+// changes: the channel's published pages, or every channel's when channelID is nil
+func (s *pageService) PublishedPagesWithBlock(ctx context.Context, channelID *uuid.UUID, blockType string) ([]BlockPage, error) {
+	return s.repo.ListPublishedPagesWithBlock(ctx, channelID, blockType)
+}
+
 func (s *pageService) DeletePageChannelListing(ctx context.Context, pageID, channelID uuid.UUID) (Page, error) {
 	page, err := s.repo.GetPageByID(ctx, pageID)
 	if err != nil {

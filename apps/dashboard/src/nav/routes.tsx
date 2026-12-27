@@ -535,6 +535,9 @@ const detailLeaves = [
   { title: 'Review categories', path: '/reviews/categories', element: lazyPage(() => import('@/features/reviews/ReviewsHome'), 'ReviewsHome'), permission: 'reviews.view' },
   { title: 'Review moderation tags', path: '/reviews/tags', element: lazyPage(() => import('@/features/reviews/ReviewsHome'), 'ReviewsHome'), permission: 'reviews.view' },
   { title: 'Review insights', path: '/reviews/insights', element: lazyPage(() => import('@/features/reviews/ReviewsHome'), 'ReviewsHome'), permission: 'reviews.view' },
+  { title: 'Company reviews', path: '/reviews/company', element: lazyPage(() => import('@/features/reviews/ReviewsHome'), 'ReviewsHome'), permission: 'reviews.view' },
+  { title: 'Company review aspects', path: '/reviews/company/aspects', element: lazyPage(() => import('@/features/company-reviews/CompanyReviewAspects'), 'CompanyReviewAspects'), permission: 'reviews.view' },
+  { title: 'Company review', path: '/reviews/company/:id', element: lazyPage(() => import('@/features/company-reviews/CompanyReviewDetail'), 'CompanyReviewDetail'), permission: 'reviews.view' },
   // Old split routes now fold into the merged hub
   { title: 'Pending reviews', path: '/reviews/pending', element: <Navigate to="/reviews" replace />, permission: 'reviews.view' },
   { title: 'All reviews', path: '/reviews/all', element: <Navigate to="/reviews" replace />, permission: 'reviews.view' },

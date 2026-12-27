@@ -83,7 +83,7 @@ and `url`. So the same product can be live in the US at one price, unpublished i
 and on sale in the UK, with one catalog row underneath. Categories, CMS pages, blog posts,
 menus and inventory locations use the same shape.
 
-**3. Belongs to exactly one channel.** Carts, orders, **customers**, reviews, tax rules, shipping zones, carriers and boxes, payment methods, experiments,
+**3. Belongs to exactly one channel.** Carts, orders, **customers**, reviews, company reviews and the aspects they rate, tax rules, shipping zones, carriers and boxes, payment methods, experiments,
 flows, email campaigns and templates library, signup and web forms, search boosts, pins and
 redirects.
 
@@ -241,6 +241,19 @@ What follows the locale:
   rather than English: `authorName` is null and `isGuest` says which word fits, and an error
   carries a stable `code` the storefront words itself (`reviews/codes.ts` in
   `@skelet/storefront-core`).
+
+### Company reviews per channel and locale
+
+A company review - a buyer's rating of the shop itself - belongs to the channel it was
+written on, and so do the aspects it rates and the rating the storefront shows. Whether a
+channel collects them, and whether a review is of an order or of the company as a whole,
+is that channel's setting (`reviews/company/*`). The dashboard's list follows the channel
+picker, and each permission is checked against the review's channel.
+
+A company review keeps the language it was written in, like a product review; the
+channel's rating counts every language. An aspect has one label per locale and falls back
+from the request's locale to its language to the channel's default. Refusals go out as
+codes the storefront words. All of it: [company-reviews.md](company-reviews.md).
 
 ## Currency
 

@@ -172,6 +172,11 @@ func scrubPersonalData(ctx context.Context, q *db.Queries, c Customer) error {
 			_, err := q.ScrubCustomerProductQuestions(ctx, db.ScrubCustomerProductQuestionsParams{CustomerID: nid, ChannelID: ch, Email: addr})
 			return err
 		}},
+		// Deleted rather than scrubbed, and the guest ones under the address with them - see the query
+		{"delete company reviews", func() error {
+			_, err := q.DeleteCompanyReviewsOfAuthor(ctx, db.DeleteCompanyReviewsOfAuthorParams{CustomerID: id, ChannelID: ch, Email: addr})
+			return err
+		}},
 		{"delete signup submissions", func() error {
 			_, err := q.DeleteCustomerSignupSubmissions(ctx, db.DeleteCustomerSignupSubmissionsParams{CustomerID: nid, ChannelID: ch, Email: addr})
 			return err

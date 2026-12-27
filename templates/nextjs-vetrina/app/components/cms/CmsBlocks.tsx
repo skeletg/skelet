@@ -27,6 +27,7 @@ import { TimelineBlock } from "./TimelineBlock";
 import { FormBlock } from "./FormBlock";
 import { PromoMosaicBlock } from "./PromoMosaicBlock";
 import { ValueStripBlock } from "./ValueStripBlock";
+import { CompanyReviewsBlock } from "./CompanyReviewsBlock";
 import { TrackView } from "./TrackView";
 
 // Renders a block Document via a type-keyed registry - unknown types render nothing, so
@@ -65,6 +66,7 @@ const REGISTRY: Record<string, BlockRenderer> = {
   form: FormBlock,
   value_strip: ValueStripBlock,
   promo_mosaic: PromoMosaicBlock,
+  company_reviews: CompanyReviewsBlock,
 };
 function deviceVisibilityClass(props: Record<string, unknown>): string {
   const vis = props?.visibility as { devices?: unknown } | undefined;

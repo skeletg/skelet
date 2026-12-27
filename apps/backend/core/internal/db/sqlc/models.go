@@ -1311,6 +1311,54 @@ type CollectionProduct struct {
 	SortOrder    int32     `json:"sort_order"`
 }
 
+type CompanyReview struct {
+	ID                       uuid.UUID      `json:"id"`
+	ChannelID                uuid.UUID      `json:"channel_id"`
+	Subject                  string         `json:"subject"`
+	OrderID                  uuid.NullUUID  `json:"order_id"`
+	CustomerID               uuid.NullUUID  `json:"customer_id"`
+	AuthorEmail              sql.NullString `json:"author_email"`
+	AuthorName               string         `json:"author_name"`
+	VerifiedBuyer            bool           `json:"verified_buyer"`
+	Rating                   int16          `json:"rating"`
+	Comment                  string         `json:"comment"`
+	Locale                   string         `json:"locale"`
+	Status                   string         `json:"status"`
+	Revision                 int32          `json:"revision"`
+	ModeratedBy              uuid.NullUUID  `json:"moderated_by"`
+	ModeratedByIntegrationID uuid.NullUUID  `json:"moderated_by_integration_id"`
+	ModeratedAt              sql.NullTime   `json:"moderated_at"`
+	ModerationNote           string         `json:"moderation_note"`
+	Reply                    sql.NullString `json:"reply"`
+	RepliedBy                uuid.NullUUID  `json:"replied_by"`
+	RepliedByIntegrationID   uuid.NullUUID  `json:"replied_by_integration_id"`
+	RepliedAt                sql.NullTime   `json:"replied_at"`
+	SubmittedAt              time.Time      `json:"submitted_at"`
+	UpdatedAt                time.Time      `json:"updated_at"`
+}
+
+type CompanyReviewAspect struct {
+	ID         uuid.UUID    `json:"id"`
+	ChannelID  uuid.UUID    `json:"channel_id"`
+	IsRequired bool         `json:"is_required"`
+	SortOrder  int32        `json:"sort_order"`
+	RetiredAt  sql.NullTime `json:"retired_at"`
+	CreatedAt  time.Time    `json:"created_at"`
+	UpdatedAt  time.Time    `json:"updated_at"`
+}
+
+type CompanyReviewAspectLabel struct {
+	AspectID uuid.UUID `json:"aspect_id"`
+	Locale   string    `json:"locale"`
+	Label    string    `json:"label"`
+}
+
+type CompanyReviewAspectRating struct {
+	ReviewID uuid.UUID `json:"review_id"`
+	AspectID uuid.UUID `json:"aspect_id"`
+	Rating   int16     `json:"rating"`
+}
+
 type ConfigValue struct {
 	ID        uuid.UUID      `json:"id"`
 	Scope     string         `json:"scope"`

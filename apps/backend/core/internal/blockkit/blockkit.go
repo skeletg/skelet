@@ -54,7 +54,8 @@ const ( // built-in block types for v1 - the dynamic ones (product, collection, 
 	TypeTimeline       = "timeline"
 	TypeValueStrip     = "value_strip"
 	TypePromoMosaic    = "promo_mosaic"
-	TypeForm           = "form" // embeds a custom web form by id, resolved and inlined server-side
+	TypeForm           = "form"            // embeds a custom web form by id, resolved and inlined server-side
+	TypeCompanyReviews = "company_reviews" // the channel's company rating, and its reviews when set to list them - the storefront reads both itself
 )
 
 var BuiltinTypes = map[string]bool{
@@ -67,6 +68,7 @@ var BuiltinTypes = map[string]bool{
 	TypeMediaText: true, TypeFeatureGrid: true, TypeLogos: true, TypeTimeline: true,
 	TypeForm:       true,
 	TypeValueStrip: true, TypePromoMosaic: true,
+	TypeCompanyReviews: true,
 }
 
 type CustomTypeChecker func(typeKey string) bool // reports whether a type string is an admin-defined custom block for the channel - a nil checker means no custom types

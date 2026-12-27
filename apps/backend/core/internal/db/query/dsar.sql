@@ -26,6 +26,27 @@ FROM   reviews
 WHERE  customer_id = sqlc.arg(customer_id)
    OR  (sqlc.arg(email)::text <> '' AND channel_id = sqlc.arg(channel_id) AND lower(btrim(guest_email)) = sqlc.arg(email)::text);
 
+-- name: DSARCompanyReviews :one
+-- What the subject said about the company: as a customer, or as a guest under their address on their channel. An
+-- aspect is named in the review's language when it has a label there, else in the channel's default
+SELECT COALESCE(jsonb_agg(jsonb_build_object(
+         'id', r.id, 'subject', r.subject, 'orderNumber', o.number, 'rating', r.rating,
+         'aspectRatings', (SELECT COALESCE(jsonb_agg(jsonb_build_object('aspect', COALESCE(l.label, dl.label, ''), 'rating', ar.rating)
+                                                     ORDER BY a.sort_order, a.id), '[]'::jsonb)
+                           FROM   company_review_aspect_ratings ar
+                           JOIN   company_review_aspects a ON a.id = ar.aspect_id
+                           LEFT JOIN company_review_aspect_labels l  ON l.aspect_id = a.id AND l.locale = lower(r.locale)
+                           LEFT JOIN company_review_aspect_labels dl ON dl.aspect_id = a.id AND dl.locale = lower(c.default_locale)
+                           WHERE  ar.review_id = r.id),
+         'comment', r.comment, 'locale', r.locale, 'status', r.status, 'authorName', r.author_name,
+         'reply', r.reply, 'submittedAt', r.submitted_at) ORDER BY r.submitted_at, r.id), '[]')::jsonb AS doc
+FROM   company_reviews r
+JOIN   channels c ON c.id = r.channel_id
+LEFT JOIN orders o ON o.id = r.order_id
+WHERE  r.customer_id = sqlc.arg(customer_id)::uuid
+   OR  (r.customer_id IS NULL AND r.channel_id = sqlc.arg(channel_id)::uuid
+        AND sqlc.arg(email)::text <> '' AND r.author_email = sqlc.arg(email)::text);
+
 -- name: DSARProductQuestions :one
 SELECT COALESCE(jsonb_agg(jsonb_build_object(
          'id', id, 'productId', product_id, 'authorName', author_name, 'authorEmail', author_email,

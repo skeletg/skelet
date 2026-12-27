@@ -40,6 +40,7 @@ var frontCacheableOps = map[string]bool{
 	"FreeShippingThreshold": true, "ChannelLocales": true,
 	"BlogAuthorById": true, "BlogAuthorBySlug": true, "BlogAuthorsIndex": true, "BlogCategoryBySlug": true,
 	"BlogPostsFiltered": true, "BlogTagBySlug": true, "BlogTaxonomyIndex": true,
+	"CompanyReviewSummary": true, "CompanyReviews": true,
 	// PaymentMethods is not here - it reads the cart, so it needs the shopper's token and an answer of its own
 }
 

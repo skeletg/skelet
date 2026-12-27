@@ -336,6 +336,13 @@ type PageVariant struct {
 }
 
 // Controls whether a globally-published page is exposed on a particular store - storefront queries filter by these rows while admin queries return them all so the editor can show per-store status - Mirrors blog.PostChannelListing
+// BlockPage is a page a storefront shows some block on
+type BlockPage struct {
+	ID uuid.UUID
+	// The home page of a channel it was found on, which is served at "/" and has no URL of its own to look up
+	IsHomepage bool
+}
+
 type PageChannelListing struct {
 	ChannelID   uuid.UUID
 	IsPublished bool

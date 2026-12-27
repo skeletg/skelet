@@ -819,6 +819,65 @@ export type CollectionCover = {
   width: Scalars['Int']['output'];
 };
 
+export type CompanyReviewAspect = {
+  __typename?: 'CompanyReviewAspect';
+  id: Scalars['ID']['output'];
+  isRequired: Scalars['Boolean']['output'];
+  label: Scalars['String']['output'];
+};
+
+export type CompanyReviewAspectAverage = {
+  __typename?: 'CompanyReviewAspectAverage';
+  aspect: CompanyReviewAspect;
+  average?: Maybe<Scalars['Float']['output']>;
+  count: Scalars['Int']['output'];
+};
+
+export type CompanyReviewAspectRating = {
+  __typename?: 'CompanyReviewAspectRating';
+  aspect: CompanyReviewAspect;
+  rating: Scalars['Int']['output'];
+};
+
+export type CompanyReviewAspectRatingInput = {
+  aspectId: Scalars['ID']['input'];
+  rating: Scalars['Int']['input'];
+};
+
+export type CompanyReviewForm = {
+  __typename?: 'CompanyReviewForm';
+  aspects: Array<CompanyReviewAspect>;
+  canWrite: Scalars['Boolean']['output'];
+  existing?: Maybe<MyCompanyReview>;
+  refusal?: Maybe<Scalars['String']['output']>;
+  subject: CompanyReviewSubject;
+};
+
+export type CompanyReviewPage = {
+  __typename?: 'CompanyReviewPage';
+  items: Array<PublicCompanyReview>;
+  total: Scalars['Int']['output'];
+};
+
+export type CompanyReviewStatus =
+  | 'APPROVED'
+  | 'PENDING'
+  | 'REJECTED';
+
+export type CompanyReviewSubject =
+  | 'COMPANY'
+  | 'ORDER';
+
+export type CompanyReviewSummary = {
+  __typename?: 'CompanyReviewSummary';
+  aspects: Array<CompanyReviewAspectAverage>;
+  average?: Maybe<Scalars['Float']['output']>;
+  count: Scalars['Int']['output'];
+  distribution: Array<Scalars['Int']['output']>;
+  enabled: Scalars['Boolean']['output'];
+  subject: CompanyReviewSubject;
+};
+
 export type ConfigGroup = {
   __typename?: 'ConfigGroup';
   fields: Array<ConfigValue>;
@@ -1263,6 +1322,7 @@ export type Mutation = {
   setDefaultBillingAddress: Customer;
   setDefaultShippingAddress: Customer;
   setMySubscriptionPaymentMethod: Scalars['Boolean']['output'];
+  submitCompanyReview: MyCompanyReview;
   submitProductQuestion: Scalars['Boolean']['output'];
   submitProductReview: Review;
   submitWebForm: SubmitWebFormResult;
@@ -1613,6 +1673,11 @@ export type MutationSetMySubscriptionPaymentMethodArgs = {
 };
 
 
+export type MutationSubmitCompanyReviewArgs = {
+  input: SubmitCompanyReviewInput;
+};
+
+
 export type MutationSubmitProductQuestionArgs = {
   authorEmail?: InputMaybe<Scalars['String']['input']>;
   authorName?: InputMaybe<Scalars['String']['input']>;
@@ -1659,6 +1724,21 @@ export type MutationVerifyEmailArgs = {
 export type MutationVoteReviewArgs = {
   reviewId: Scalars['ID']['input'];
   value: Scalars['Int']['input'];
+};
+
+export type MyCompanyReview = {
+  __typename?: 'MyCompanyReview';
+  aspectRatings: Array<CompanyReviewAspectRating>;
+  comment: Scalars['String']['output'];
+  editable: Scalars['Boolean']['output'];
+  id: Scalars['ID']['output'];
+  locale: Scalars['String']['output'];
+  orderNumber?: Maybe<Scalars['String']['output']>;
+  rating: Scalars['Int']['output'];
+  reply?: Maybe<Scalars['String']['output']>;
+  status: CompanyReviewStatus;
+  subject: CompanyReviewSubject;
+  submittedAt: Scalars['Time']['output'];
 };
 
 export type Order = {
@@ -2177,6 +2257,20 @@ export type PromotionalDisplay = {
   ruleSlug: Scalars['String']['output'];
 };
 
+export type PublicCompanyReview = {
+  __typename?: 'PublicCompanyReview';
+  aspectRatings: Array<CompanyReviewAspectRating>;
+  authorName: Scalars['String']['output'];
+  comment: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  locale: Scalars['String']['output'];
+  rating: Scalars['Int']['output'];
+  repliedAt?: Maybe<Scalars['Time']['output']>;
+  reply?: Maybe<Scalars['String']['output']>;
+  submittedAt: Scalars['Time']['output'];
+  verifiedBuyer: Scalars['Boolean']['output'];
+};
+
 export type PublicStore = {
   __typename?: 'PublicStore';
   city: Scalars['String']['output'];
@@ -2252,6 +2346,9 @@ export type Query = {
   cmsPages: Array<CmsPage>;
   collection: Collection;
   collections: Array<Collection>;
+  companyReviewForm: CompanyReviewForm;
+  companyReviewSummary: CompanyReviewSummary;
+  companyReviews: CompanyReviewPage;
   consentDefinitions: Array<ConsentDefinition>;
   countries: Array<Country>;
   country: Country;
@@ -2423,6 +2520,19 @@ export type QueryCmsPagesArgs = {
 
 export type QueryCollectionArgs = {
   id: Scalars['ID']['input'];
+};
+
+
+export type QueryCompanyReviewFormArgs = {
+  guestEmail?: InputMaybe<Scalars['String']['input']>;
+  locale?: InputMaybe<Scalars['String']['input']>;
+  orderId?: InputMaybe<Scalars['ID']['input']>;
+};
+
+
+export type QueryCompanyReviewsArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
@@ -2900,6 +3010,15 @@ export type StoreStockStatus =
   | 'LOW_STOCK'
   | 'OUT_OF_STOCK'
   | 'UNKNOWN';
+
+export type SubmitCompanyReviewInput = {
+  aspectRatings?: InputMaybe<Array<CompanyReviewAspectRatingInput>>;
+  comment?: InputMaybe<Scalars['String']['input']>;
+  guestEmail?: InputMaybe<Scalars['String']['input']>;
+  locale?: InputMaybe<Scalars['String']['input']>;
+  orderId?: InputMaybe<Scalars['ID']['input']>;
+  rating: Scalars['Int']['input'];
+};
 
 export type SubmitReviewInput = {
   answers: Array<ReviewAnswerInput>;

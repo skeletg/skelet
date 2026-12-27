@@ -705,3 +705,35 @@ SELECT * FROM cms_page_comments WHERE id = $1;
 
 -- name: DeleteCMSPageComment :exec
 DELETE FROM cms_page_comments WHERE id = $1;
+
+-- name: ListPublishedPagesWithBlock :many
+-- The pages a storefront shows a block of this type on: listed and published on the channel (on any channel when none
+-- is given), with the block anywhere in a body - any locale's, an experiment variant's, nested in a section, or inside
+-- a snippet the body refers to, since a ref block is replaced by its snippet's blocks before the storefront sees it.
+-- A snippet inside a snippet counts too; UNION, not UNION ALL, is what ends a cycle of them.
+WITH RECURSIVE holding AS (
+    SELECT s.slug FROM cms_snippets s
+    WHERE jsonb_path_exists(s.blocks, '$.** ? (@.type == $type)', jsonb_build_object('type', sqlc.arg(block_type)::text))
+    UNION
+    SELECT s.slug FROM cms_snippets s
+    JOIN holding h ON jsonb_path_exists(s.blocks, '$.** ? (@.type == "ref" && @.props.slug == $slug)', jsonb_build_object('slug', h.slug))
+), bodies AS (
+    SELECT page_id, body FROM cms_page_content WHERE body IS NOT NULL
+    UNION ALL
+    SELECT page_id, body FROM cms_page_variant_content WHERE body IS NOT NULL
+)
+SELECT cp.id, bool_or(cpsl.is_homepage)::boolean AS is_homepage
+FROM cms_pages cp
+JOIN cms_page_channel_listings cpsl ON cpsl.page_id = cp.id
+WHERE cp.is_published
+  AND cpsl.is_published
+  AND (sqlc.narg(channel_id)::uuid IS NULL OR cpsl.channel_id = sqlc.narg(channel_id)::uuid)
+  AND EXISTS (
+      SELECT 1 FROM bodies b
+      WHERE b.page_id = cp.id
+        AND (jsonb_path_exists(b.body, '$.** ? (@.type == $type)', jsonb_build_object('type', sqlc.arg(block_type)::text))
+             OR EXISTS (SELECT 1 FROM holding h
+                        WHERE jsonb_path_exists(b.body, '$.** ? (@.type == "ref" && @.props.slug == $slug)', jsonb_build_object('slug', h.slug))))
+  )
+GROUP BY cp.id
+ORDER BY cp.id;

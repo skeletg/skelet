@@ -1,0 +1,91 @@
+# Company reviews - what buyers say about the company on this channel, as opposed to about a product
+
+fragment CompanyReviewAspectFields on CompanyReviewAspect {
+  id
+  label
+  isRequired
+}
+
+fragment CompanyReviewAspectRatingFields on CompanyReviewAspectRating {
+  rating
+  aspect {
+    id
+    label
+  }
+}
+
+# Public and cacheable: named in public-ops.ts and in the backend's frontCacheableOps
+query CompanyReviewSummary {
+  companyReviewSummary {
+    enabled
+    subject
+    count
+    average
+    distribution
+    aspects {
+      average
+      count
+      aspect {
+        ...CompanyReviewAspectFields
+      }
+    }
+  }
+}
+
+# Public and cacheable, like the summary
+query CompanyReviews($limit: Int, $offset: Int) {
+  companyReviews(limit: $limit, offset: $offset) {
+    total
+    items {
+      id
+      rating
+      comment
+      locale
+      authorName
+      verifiedBuyer
+      aspectRatings {
+        ...CompanyReviewAspectRatingFields
+      }
+      reply
+      repliedAt
+      submittedAt
+    }
+  }
+}
+
+fragment MyCompanyReviewFields on MyCompanyReview {
+  id
+  subject
+  status
+  editable
+  rating
+  comment
+  locale
+  aspectRatings {
+    ...CompanyReviewAspectRatingFields
+  }
+  orderNumber
+  reply
+  submittedAt
+}
+
+# The caller's own: whether they may write here and now, what the form asks, and their review to fill it with
+query CompanyReviewForm($orderId: ID, $guestEmail: String, $locale: String) {
+  companyReviewForm(orderId: $orderId, guestEmail: $guestEmail, locale: $locale) {
+    canWrite
+    refusal
+    subject
+    aspects {
+      ...CompanyReviewAspectFields
+    }
+    existing {
+      ...MyCompanyReviewFields
+    }
+  }
+}
+
+mutation SubmitCompanyReview($input: SubmitCompanyReviewInput!) {
+  submitCompanyReview(input: $input) {
+    ...MyCompanyReviewFields
+  }
+}

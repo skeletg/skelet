@@ -390,6 +390,39 @@ type CheckoutTotals struct {
 	Problem          *string           `json:"problem,omitempty"`
 }
 
+type CompanyReviewAspectAverage struct {
+	Aspect  *model.CompanyReviewAspect `json:"aspect"`
+	Average *float64                   `json:"average,omitempty"`
+	Count   int32                      `json:"count"`
+}
+
+type CompanyReviewAspectRatingInput struct {
+	AspectID string `json:"aspectId"`
+	Rating   int32  `json:"rating"`
+}
+
+type CompanyReviewForm struct {
+	CanWrite bool                         `json:"canWrite"`
+	Refusal  *string                      `json:"refusal,omitempty"`
+	Subject  model.CompanyReviewSubject   `json:"subject"`
+	Aspects  []*model.CompanyReviewAspect `json:"aspects"`
+	Existing *MyCompanyReview             `json:"existing,omitempty"`
+}
+
+type CompanyReviewPage struct {
+	Items []*PublicCompanyReview `json:"items"`
+	Total int32                  `json:"total"`
+}
+
+type CompanyReviewSummary struct {
+	Enabled      bool                          `json:"enabled"`
+	Subject      model.CompanyReviewSubject    `json:"subject"`
+	Count        int32                         `json:"count"`
+	Average      *float64                      `json:"average,omitempty"`
+	Distribution []int32                       `json:"distribution"`
+	Aspects      []*CompanyReviewAspectAverage `json:"aspects"`
+}
+
 type CountrySettings struct {
 	DefaultCountryCode         string   `json:"defaultCountryCode"`
 	AllowOptionalState         bool     `json:"allowOptionalState"`
@@ -502,6 +535,20 @@ type LoyaltyStatus struct {
 	BalancePoints       int32 `json:"balancePoints"`
 	EarnPointsPerUnit   int32 `json:"earnPointsPerUnit"`
 	RedeemCentsPerPoint int32 `json:"redeemCentsPerPoint"`
+}
+
+type MyCompanyReview struct {
+	ID            string                             `json:"id"`
+	Subject       model.CompanyReviewSubject         `json:"subject"`
+	Status        model.CompanyReviewStatus          `json:"status"`
+	Editable      bool                               `json:"editable"`
+	Rating        int32                              `json:"rating"`
+	Comment       string                             `json:"comment"`
+	Locale        string                             `json:"locale"`
+	AspectRatings []*model.CompanyReviewAspectRating `json:"aspectRatings"`
+	OrderNumber   *string                            `json:"orderNumber,omitempty"`
+	Reply         *string                            `json:"reply,omitempty"`
+	SubmittedAt   time.Time                          `json:"submittedAt"`
 }
 
 type OwnReview struct {
@@ -677,6 +724,19 @@ type PromotionalDisplay struct {
 	PillText      string              `json:"pillText"`
 	PillTextColor string              `json:"pillTextColor"`
 	PillBgColor   string              `json:"pillBgColor"`
+}
+
+type PublicCompanyReview struct {
+	ID            string                             `json:"id"`
+	Rating        int32                              `json:"rating"`
+	Comment       string                             `json:"comment"`
+	Locale        string                             `json:"locale"`
+	AuthorName    string                             `json:"authorName"`
+	VerifiedBuyer bool                               `json:"verifiedBuyer"`
+	AspectRatings []*model.CompanyReviewAspectRating `json:"aspectRatings"`
+	Reply         *string                            `json:"reply,omitempty"`
+	RepliedAt     *time.Time                         `json:"repliedAt,omitempty"`
+	SubmittedAt   time.Time                          `json:"submittedAt"`
 }
 
 type PublicStore struct {
@@ -858,6 +918,15 @@ type StorePromotion struct {
 	Label  string     `json:"label"`
 	Terms  string     `json:"terms"`
 	EndsAt *time.Time `json:"endsAt,omitempty"`
+}
+
+type SubmitCompanyReviewInput struct {
+	OrderID       *string                           `json:"orderId,omitempty"`
+	GuestEmail    *string                           `json:"guestEmail,omitempty"`
+	Rating        int32                             `json:"rating"`
+	Comment       *string                           `json:"comment,omitempty"`
+	AspectRatings []*CompanyReviewAspectRatingInput `json:"aspectRatings,omitempty"`
+	Locale        *string                           `json:"locale,omitempty"`
 }
 
 type SubmitReviewInput struct {

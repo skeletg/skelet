@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/country"
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
@@ -75,6 +76,7 @@ var Wiring = fx.Module("wiring",
 		wireWebForms,
 		wireBusOnlyPublishers,
 		wireReviews,
+		wireCompanyReviews,
 		RegisterDomainSubscribers,
 		RegisterAdminActions,
 		logInertSubsystems,
@@ -312,6 +314,12 @@ func wireReviews(r *review.Service, bus *events.Bus, cfg *config.Service, ch *ch
 	r.SetLocaleValidator(loc)                            // a question's translation is stored under a locale the install has
 	r.SetChannelLocaleProvider(ReviewChannelLocales{ch}) // one summary per language the channel sells in
 	r.SetProductNamer(ReviewProductNamer{cat})
+}
+
+func wireCompanyReviews(r *companyreview.Service, bus *events.Bus, cfg *config.Service, loc *locale.Service) {
+	r.SetEventBus(bus)
+	r.SetConfig(cfg)          // without it every channel reads as having company reviews off
+	r.SetLocaleValidator(loc) // an aspect's label is stored under a locale the install has
 }
 
 // Each subsystem is already inert behind its flag - this is so a confused operator can see which one from the boot log
