@@ -546,6 +546,88 @@ func (s *Service) persistOrderLines(ctx context.Context, orderR Repository, orde
 	return nil
 }
 
+// Rewrites the lines' product names and option wording in loc, the order's own language. The cart keeps each line in the language it was added in and shows the live one over it, but the order is the record everything else prints - its page, its mail, its invoice - so it is written in one language, the one it was placed in. Best-effort: a failed lookup, or a product or option with no wording in that language or the default one, keeps what the cart had. A custom line's name was typed for it, and a price rule's label is not the catalog's to translate, so both stay
+func (s *Service) localizeLines(ctx context.Context, lines []cart.CartLine, loc string) []cart.CartLine {
+	if s.texts == nil || len(lines) == 0 {
+		return lines
+	}
+	var (
+		skus                []string
+		optionIDs, valueIDs []uuid.UUID
+	)
+	for _, l := range lines {
+		if l.IsCustom {
+			continue
+		}
+		skus = append(skus, l.ProductSku)
+		for _, c := range l.Components {
+			skus = append(skus, c.ProductSku)
+		}
+		for _, o := range l.Options {
+			if o.InputType == cart.OptionRuleInputType {
+				continue
+			}
+			optionIDs = append(optionIDs, o.ProductOptionID)
+			if o.OptionValueID != nil {
+				valueIDs = append(valueIDs, *o.OptionValueID)
+			}
+		}
+	}
+	names := s.productNames(ctx, skus, loc)
+	var titles, labels map[uuid.UUID]string
+	if len(optionIDs) > 0 {
+		var err error
+		if titles, labels, err = s.texts.OptionTextsByIDs(ctx, optionIDs, valueIDs, loc); err != nil {
+			log.Printf("[order] option wording in %q not resolved, the lines keep the cart's: %v", loc, err)
+		}
+	}
+	out := slices.Clone(lines) // the cart's own slices stay as they were read
+	for i := range out {
+		l := &out[i]
+		if l.IsCustom {
+			continue
+		}
+		if name := names[l.ProductSku]; name != "" {
+			l.ProductName = name
+		}
+		l.Components = slices.Clone(l.Components)
+		for j := range l.Components {
+			if name := names[l.Components[j].ProductSku]; name != "" {
+				l.Components[j].ProductName = name
+			}
+		}
+		l.Options = slices.Clone(l.Options)
+		for j := range l.Options {
+			o := &l.Options[j]
+			if o.InputType == cart.OptionRuleInputType {
+				continue
+			}
+			if title := titles[o.ProductOptionID]; title != "" {
+				o.OptionTitle = title
+			}
+			if o.OptionValueID != nil {
+				if label := labels[*o.OptionValueID]; label != "" {
+					o.ValueLabel = label
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Product names by SKU in loc - empty when nothing is wired or the lookup fails, so a caller keeps the names it has
+func (s *Service) productNames(ctx context.Context, skus []string, loc string) map[string]string {
+	if s.texts == nil || len(skus) == 0 {
+		return nil
+	}
+	names, err := s.texts.ProductNamesBySKUs(ctx, skus, loc)
+	if err != nil {
+		log.Printf("[order] product names in %q not resolved, the lines keep the names they had: %v", loc, err)
+		return nil
+	}
+	return names
+}
+
 // Snapshots what each line takes stock from - a kit's current recipe, a configured line's linked option sources - so the order takes and later gives back the same stock even after the catalog changes
 func (s *Service) stampStockParts(ctx context.Context, lines []cart.CartLine) ([]cart.CartLine, error) {
 	out := make([]cart.CartLine, len(lines))

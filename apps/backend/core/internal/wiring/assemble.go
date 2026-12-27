@@ -132,6 +132,7 @@ func wireOrderPlacement(d orderPlacementDeps) {
 	d.Order.SetCountryValidator(d.Country)
 	d.Order.SetProductTaxClassLookup(d.Catalog) // per-line tax needs each line's product tax class, resolved by SKU at placement time
 	d.Order.SetProductCostLookup(d.Catalog)
+	d.Order.SetLineTextLookup(d.Catalog) // an order's lines are written in the language it was placed in, not the one each was added to the cart in
 	d.Order.SetKitComponentLookup(OrderKitLookup{svc: d.Catalog})
 	d.Order.SetGiftCardTender(NewGiftcardTender(d.Giftcard)) // gift-card codes redeem as a tender, inside the placement tx
 	d.Order.SetStoreCreditTender(NewStoreCreditTender(d.StoreCredit))

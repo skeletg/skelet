@@ -126,6 +126,7 @@ func (s *Service) CreateDraftOrder(ctx context.Context, in CreateDraftOrderInput
 		subtotal += money.LineTotal(unit, dl.Quantity)
 	}
 
+	lines = s.localizeLines(ctx, lines, cmp.Or(in.Locale, cust.Locale)) // the draft's language, which is the customer's - the pricer answered in the dashboard's
 	lines, err = s.stampStockParts(ctx, lines)
 	if err != nil {
 		return Order{}, err

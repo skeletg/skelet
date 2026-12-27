@@ -72,6 +72,7 @@ type Service struct {
 	taxClasses    ProductTaxClassLookup
 	shippingNeeds ShippingNeedLookup
 	costs         ProductCostLookup
+	texts         LineTextLookup
 	// Computes order tax via an external endpoint before core (remote_tax.go)
 	remoteTax RemoteTaxSource
 	fees      FeeSource
@@ -244,9 +245,17 @@ func NewService(d Deps) (*Service, error) {
 }
 
 // The Set* seams below are all optional wiring called from main.go
-func (s *Service) SetTax(t *tax.Service)                            { s.tax = t }
-func (s *Service) SetShipping(sh *shippingpkg.Service)              { s.shipping = sh }
-func (s *Service) SetPromotion(p *promotion.Service)                { s.promotion = p }
+func (s *Service) SetTax(t *tax.Service)               { s.tax = t }
+func (s *Service) SetShipping(sh *shippingpkg.Service) { s.shipping = sh }
+func (s *Service) SetPromotion(p *promotion.Service)   { s.promotion = p }
+
+// What a line's product and its option picks are called in one language. An order is a record in the language it was placed in, so placement asks for that one rather than keep the wording of whichever language each line went into the cart in - nil keeps the cart's wording
+type LineTextLookup interface {
+	ProductNamesBySKUs(ctx context.Context, skus []string, locale string) (map[string]string, error)
+	OptionTextsByIDs(ctx context.Context, optionIDs, valueIDs []uuid.UUID, locale string) (titles, labels map[uuid.UUID]string, err error)
+}
+
+func (s *Service) SetLineTextLookup(l LineTextLookup)               { s.texts = l }
 func (s *Service) SetChannelLoader(c ChannelLoader)                 { s.channels = c }
 func (s *Service) SetProductPricer(p ProductPricer)                 { s.pricer = p }
 func (s *Service) SetInventoryEditor(e InventoryEditor)             { s.inventoryEditor = e }
@@ -491,6 +500,7 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (Order, er
 		cc.cart = cartObj
 		cc.discountOnLine = evalResult.Ledger.LineAdjustments()
 	}
+	cartObj.Lines = s.localizeLines(ctx, cartObj.Lines, locale.FromContext(ctx)) // before the hooks, so a plugin reads the names the order will carry
 	stamped, err := s.stampStockParts(ctx, cartObj.Lines)
 	if err != nil {
 		return Order{}, err

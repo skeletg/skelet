@@ -156,6 +156,16 @@ func (s *Service) EditOrder(ctx context.Context, in EditOrderInput) (Order, erro
 		}
 		adds = append(adds, resolvedAdd{sku: a.ProductSku, name: p.ProductName, unit: p.UnitPriceCents, qty: a.Quantity})
 	}
+	addSKUs := make([]string, len(adds))
+	for i, a := range adds {
+		addSKUs[i] = a.sku
+	}
+	names := s.productNames(ctx, addSKUs, o.Locale) // an added line is named in the order's language like the lines it joins, not the dashboard's
+	for i := range adds {
+		if name := names[adds[i].sku]; name != "" {
+			adds[i].name = name
+		}
+	}
 	if s.kits != nil {
 		for i := range adds {
 			if adds[i].kit, err = s.kits.KitComponentsBySKU(ctx, adds[i].sku); err != nil {

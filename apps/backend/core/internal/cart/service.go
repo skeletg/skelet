@@ -452,7 +452,7 @@ func (s *Service) prepareSimpleAdd(ctx context.Context, c Cart, sku string, quan
 	if err := validQuantity(quantity); err != nil {
 		return AddCartLineInput{}, nil, err
 	}
-	p, err := s.resolvePricing(ctx, c.ChannelID, sku, c.CustomerID)
+	p, err := s.resolveNamedPricing(ctx, c.ChannelID, sku, c.CustomerID)
 	if err != nil {
 		return AddCartLineInput{}, nil, fmt.Errorf("resolve pricing for %q: %w", sku, err)
 	}
@@ -728,7 +728,7 @@ func (s *Service) ValidateCheckoutLines(ctx context.Context, c Cart) error {
 			continue
 		}
 		if len(l.Components) == 0 {
-			p, err := s.products.ResolveSimplePricing(ctx, c.ChannelID, l.ProductSku, c.CustomerID)
+			p, err := s.catalogPrice(ctx, c.ChannelID, l.ProductSku, c.CustomerID)
 			if errors.Is(err, ErrProductNotPublished) || errors.Is(err, ErrProductNotPurchasable) {
 				return fmt.Errorf("%s: %w", l.ProductSku, err)
 			}
@@ -750,7 +750,7 @@ func (s *Service) ValidateCheckoutLines(ctx context.Context, c Cart) error {
 			}
 		}
 		for _, comp := range l.Components {
-			if _, err := s.products.ResolveSimplePricing(ctx, c.ChannelID, comp.ProductSku, c.CustomerID); errors.Is(err, ErrProductNotPublished) || errors.Is(err, ErrProductNotPurchasable) {
+			if _, err := s.catalogPrice(ctx, c.ChannelID, comp.ProductSku, c.CustomerID); errors.Is(err, ErrProductNotPublished) || errors.Is(err, ErrProductNotPurchasable) {
 				return fmt.Errorf("bundle component %s: %w", comp.ProductSku, err)
 			}
 		}
@@ -833,10 +833,35 @@ func (s *Service) repriceBundleLine(ctx context.Context, c Cart, l *CartLine) {
 }
 
 func (s *Service) resolvePricing(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (SimplePricing, error) { // the single funnel for cart pricing, catalog price then the remote override when wired, so every call site applies it uniformly
+	p, err := s.catalogPrice(ctx, channelID, sku, customerID)
+	if err != nil {
+		return p, err
+	}
+	return s.remotePriced(ctx, channelID, sku, customerID, p)
+}
+
+// The same funnel for a line about to be written - the one caller that needs what the product is called, which the others skip looking up
+func (s *Service) resolveNamedPricing(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (SimplePricing, error) {
 	p, err := s.products.ResolveSimplePricing(ctx, channelID, sku, customerID)
 	if err != nil {
 		return p, err
 	}
+	return s.remotePriced(ctx, channelID, sku, customerID, p)
+}
+
+// An optional ProductResolver capability: the same resolution without the product's name. Repricing and the checkout re-checks run it on every line of every checkout view and want the price and the refusals only
+type priceOnlyResolver interface {
+	ResolveSimplePrice(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (SimplePricing, error)
+}
+
+func (s *Service) catalogPrice(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (SimplePricing, error) {
+	if r, ok := s.products.(priceOnlyResolver); ok {
+		return r.ResolveSimplePrice(ctx, channelID, sku, customerID)
+	}
+	return s.products.ResolveSimplePricing(ctx, channelID, sku, customerID)
+}
+
+func (s *Service) remotePriced(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID, p SimplePricing) (SimplePricing, error) {
 	if s.remotePricing != nil {
 		cents, ok, rerr := s.remotePricing.Price(ctx, channelID, sku, customerID, p.UnitPrice)
 		if rerr != nil {
