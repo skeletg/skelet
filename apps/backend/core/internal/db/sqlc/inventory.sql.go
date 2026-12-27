@@ -1404,61 +1404,6 @@ func (q *Queries) ListLowStockLevels(ctx context.Context, lim int32) ([]ListLowS
 	return items, nil
 }
 
-const listPickupLocations = `-- name: ListPickupLocations :many
-SELECT id, slug, name, is_active, metadata, created_at, updated_at, line1, line2, city, region, postal_code, country_code, latitude, longitude, type, timezone, hours, email, phone, contact_name, external_reference, pickup_enabled, pickup_instructions, storefront_visible FROM inventory_locations
-WHERE pickup_enabled AND is_active
-ORDER BY name
-`
-
-func (q *Queries) ListPickupLocations(ctx context.Context) ([]InventoryLocation, error) {
-	rows, err := q.db.QueryContext(ctx, listPickupLocations)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []InventoryLocation{}
-	for rows.Next() {
-		var i InventoryLocation
-		if err := rows.Scan(
-			&i.ID,
-			&i.Slug,
-			&i.Name,
-			&i.IsActive,
-			&i.Metadata,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Line1,
-			&i.Line2,
-			&i.City,
-			&i.Region,
-			&i.PostalCode,
-			&i.CountryCode,
-			&i.Latitude,
-			&i.Longitude,
-			&i.Type,
-			&i.Timezone,
-			&i.Hours,
-			&i.Email,
-			&i.Phone,
-			&i.ContactName,
-			&i.ExternalReference,
-			&i.PickupEnabled,
-			&i.PickupInstructions,
-			&i.StorefrontVisible,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPublicInventoryLocations = `-- name: ListPublicInventoryLocations :many
 SELECT l.id, l.slug, l.name, l.is_active, l.metadata, l.created_at, l.updated_at, l.line1, l.line2, l.city, l.region, l.postal_code, l.country_code, l.latitude, l.longitude, l.type, l.timezone, l.hours, l.email, l.phone, l.contact_name, l.external_reference, l.pickup_enabled, l.pickup_instructions, l.storefront_visible FROM inventory_locations l
 JOIN inventory_channel_locations cl ON cl.location_id = l.id

@@ -1101,8 +1101,8 @@ func (d InventoryDefaultLocation) DefaultLocationSlug(ctx context.Context) (stri
 
 type InventoryPickupLister struct{ svc *inventory.Service } // adapts inventory.Service to shipping.PickupLocationLister for the builtin click-and-collect carrier
 
-func (l InventoryPickupLister) PickupLocations(ctx context.Context) ([]shipping.PickupLocation, error) {
-	locs, err := l.svc.PickupLocations(ctx)
+func (l InventoryPickupLister) PickupLocations(ctx context.Context, channelID uuid.UUID) ([]shipping.PickupLocation, error) {
+	locs, err := l.svc.PickupLocations(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}

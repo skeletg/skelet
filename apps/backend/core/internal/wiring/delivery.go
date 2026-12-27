@@ -63,15 +63,12 @@ func (s *inventoryPointSource) points(ctx context.Context, channelID uuid.UUID) 
 	if s.svc == nil {
 		return nil, errors.New("inventory not wired")
 	}
-	locs, err := s.svc.ListChannelLocations(ctx, channelID)
+	locs, err := s.svc.PickupLocations(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
 	var out []delivery.Point
 	for _, l := range locs {
-		if !l.PickupEnabled || !l.IsActive {
-			continue
-		}
 		out = append(out, delivery.Point{
 			ID: l.Slug, Source: delivery.InventoryPointSource, Name: l.Name, Lat: l.Latitude, Lng: l.Longitude,
 			Instructions: l.PickupInstructions, Phone: l.Phone, Hours: pickupHoursSummary(l.Hours, l.Timezone),

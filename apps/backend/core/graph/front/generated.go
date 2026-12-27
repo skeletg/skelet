@@ -10700,7 +10700,7 @@ extend type Query {
   myCartOffers:  [Cart!]!
   # Active shipping methods priced for a cart at a destination, the way placement will price them - post-discount subtotal, product weights, region and postal code. cartId names a guest cart; without it a signed-in customer's own cart is used, and no cart at all quotes an empty one. Empty list when nothing covers the destination (storefront UI shows "delivery not available").
   shippingQuotes(countryCode: String!, cartId: ID, regionCode: String, postalCode: String): [ShippingQuote!]!
-  # Collect-in-store points, for rendering the pickup options in shippingQuotes as real stores (address + instructions) instead of bare method names. Empty when click-and-collect is switched off.
+  # Collect-in-store points, for rendering the pickup options in shippingQuotes as real stores (address + instructions) instead of bare method names. Only the locations this channel sells from that take pickups. Empty when click-and-collect is switched off.
   pickupLocations: [PickupLocation!]!
   # Points for the delivery chosen for a group - stores, lockers, parcel shops, PO boxes - near the cart's destination, optionally filtered by a search string.
   deliveryPoints(cartId: ID!, groupKey: String!, search: String): [DeliveryPoint!]!

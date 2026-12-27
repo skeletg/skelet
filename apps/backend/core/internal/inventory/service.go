@@ -205,8 +205,19 @@ func (s *Service) ListLocationsPage(ctx context.Context, search string, filter L
 	return locs, total, nil
 }
 
-func (s *Service) PickupLocations(ctx context.Context) ([]Location, error) {
-	return s.repo.ListPickupLocations(ctx)
+// The locations a channel hands orders over at: the ones it sells from that take pickups. Another channel's shops are not this one's to offer, so nothing lists pickup locations without saying whose
+func (s *Service) PickupLocations(ctx context.Context, channelID uuid.UUID) ([]Location, error) {
+	locs, err := s.repo.ListChannelLocations(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Location, 0, len(locs))
+	for _, l := range locs {
+		if l.PickupEnabled && l.IsActive {
+			out = append(out, l)
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) UpdateLocation(ctx context.Context, input UpdateLocationInput) (Location, error) {

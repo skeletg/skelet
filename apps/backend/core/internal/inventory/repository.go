@@ -840,18 +840,6 @@ func isRetailAccessViolation(err error) bool {
 	return false
 }
 
-func (r *postgresRepository) ListPickupLocations(ctx context.Context) ([]Location, error) {
-	rows, err := r.queries.ListPickupLocations(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list pickup locations: %w", err)
-	}
-	out := make([]Location, len(rows))
-	for i, row := range rows {
-		out[i] = toLocation(row)
-	}
-	return out, nil
-}
-
 func (r *postgresRepository) EnsureLevel(ctx context.Context, itemID, locationID uuid.UUID) error {
 	if err := r.queries.EnsureInventoryLevel(ctx, db.EnsureInventoryLevelParams{InventoryItemID: itemID, LocationID: locationID}); err != nil {
 		return fmt.Errorf("ensure level: %w", err)
