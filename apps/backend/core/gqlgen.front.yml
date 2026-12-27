@@ -142,9 +142,13 @@ models:
         resolver: true
       reviews:
         resolver: true
+      reviewPage:
+        resolver: true
       reviewAggregates:
         resolver: true
       customerCanReview:
+        resolver: true
+      myReview:
         resolver: true
       # Promotional creative - auto-derived from active rules whose product-level conditions could match this product.
       # Field resolver so listing pages that don't ask for it don't pay the rule walk

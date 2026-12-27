@@ -1106,6 +1106,12 @@ type ComplexityRoot struct {
 		Reason      func(childComplexity int) int
 	}
 
+	OwnReview struct {
+		MediaAssetIds func(childComplexity int) int
+		Review        func(childComplexity int) int
+		Status        func(childComplexity int) int
+	}
+
 	PaymentMethodOption struct {
 		DisplayName  func(childComplexity int) int
 		Instructions func(childComplexity int) int
@@ -1187,6 +1193,7 @@ type ComplexityRoot struct {
 		MetaKeywords          func(childComplexity int) int
 		MetaTitle             func(childComplexity int) int
 		MinOrderQty           func(childComplexity int) int
+		MyReview              func(childComplexity int) int
 		Name                  func(childComplexity int) int
 		OgImage               func(childComplexity int) int
 		OnSale                func(childComplexity int) int
@@ -1200,6 +1207,7 @@ type ComplexityRoot struct {
 		QuantityDecimals      func(childComplexity int) int
 		QuantityStep          func(childComplexity int) int
 		ReviewAggregates      func(childComplexity int) int
+		ReviewPage            func(childComplexity int, limit *int32, offset *int32, sort *model1.ReviewSort, withMediaOnly *bool) int
 		ReviewQuestions       func(childComplexity int) int
 		ReviewSummary         func(childComplexity int) int
 		Reviews               func(childComplexity int, limit *int32, offset *int32, sort *model1.ReviewSort, withMediaOnly *bool) int
@@ -1525,11 +1533,14 @@ type ComplexityRoot struct {
 
 	Review struct {
 		Answers             func(childComplexity int) int
+		AuthorName          func(childComplexity int) int
 		Body                func(childComplexity int) int
 		CustomerDisplayName func(childComplexity int) int
 		HelpfulCount        func(childComplexity int) int
 		ID                  func(childComplexity int) int
+		IsGuest             func(childComplexity int) int
 		IsVerifiedPurchase  func(childComplexity int) int
+		Locale              func(childComplexity int) int
 		Media               func(childComplexity int) int
 		MerchantReply       func(childComplexity int) int
 		MerchantReplyAt     func(childComplexity int) int
@@ -1573,6 +1584,11 @@ type ComplexityRoot struct {
 		AssetID   func(childComplexity int) int
 		ExpiresAt func(childComplexity int) int
 		UploadURL func(childComplexity int) int
+	}
+
+	ReviewPage struct {
+		Items func(childComplexity int) int
+		Total func(childComplexity int) int
 	}
 
 	ReviewQuestion struct {
@@ -1860,9 +1876,11 @@ type ProductResolver interface {
 
 	ReviewQuestions(ctx context.Context, obj *model.Product) ([]*model.ReviewQuestion, error)
 	Reviews(ctx context.Context, obj *model.Product, limit *int32, offset *int32, sort *model1.ReviewSort, withMediaOnly *bool) ([]*model.Review, error)
+	ReviewPage(ctx context.Context, obj *model.Product, limit *int32, offset *int32, sort *model1.ReviewSort, withMediaOnly *bool) (*model1.ReviewPage, error)
 	ReviewAggregates(ctx context.Context, obj *model.Product) (*model1.ReviewAggregates, error)
 	ReviewSummary(ctx context.Context, obj *model.Product) (*string, error)
 	CustomerCanReview(ctx context.Context, obj *model.Product) (*model1.ReviewEligibility, error)
+	MyReview(ctx context.Context, obj *model.Product) (*model1.OwnReview, error)
 }
 type ProductMediaResolver interface {
 	TransformURL(ctx context.Context, obj *model.ProductMedia, width int32, height *int32) (*string, error)
@@ -1959,6 +1977,8 @@ type QueryResolver interface {
 }
 type ReviewResolver interface {
 	CustomerDisplayName(ctx context.Context, obj *model.Review) (string, error)
+	AuthorName(ctx context.Context, obj *model.Review) (*string, error)
+	IsGuest(ctx context.Context, obj *model.Review) (bool, error)
 
 	OverallRating(ctx context.Context, obj *model.Review) (*float64, error)
 	HelpfulCount(ctx context.Context, obj *model.Review) (int32, error)
@@ -6971,6 +6991,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.OrderReturnLine.Reason(childComplexity), true
 
+	case "OwnReview.mediaAssetIds":
+		if e.ComplexityRoot.OwnReview.MediaAssetIds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OwnReview.MediaAssetIds(childComplexity), true
+	case "OwnReview.review":
+		if e.ComplexityRoot.OwnReview.Review == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OwnReview.Review(childComplexity), true
+	case "OwnReview.status":
+		if e.ComplexityRoot.OwnReview.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OwnReview.Status(childComplexity), true
+
 	case "PaymentMethodOption.displayName":
 		if e.ComplexityRoot.PaymentMethodOption.DisplayName == nil {
 			break
@@ -7364,6 +7403,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Product.MinOrderQty(childComplexity), true
+	case "Product.myReview":
+		if e.ComplexityRoot.Product.MyReview == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Product.MyReview(childComplexity), true
 	case "Product.name":
 		if e.ComplexityRoot.Product.Name == nil {
 			break
@@ -7442,6 +7487,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Product.ReviewAggregates(childComplexity), true
+	case "Product.reviewPage":
+		if e.ComplexityRoot.Product.ReviewPage == nil {
+			break
+		}
+
+		args, err := ec.field_Product_reviewPage_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Product.ReviewPage(childComplexity, args["limit"].(*int32), args["offset"].(*int32), args["sort"].(*model1.ReviewSort), args["withMediaOnly"].(*bool)), true
 	case "Product.reviewQuestions":
 		if e.ComplexityRoot.Product.ReviewQuestions == nil {
 			break
@@ -9199,6 +9255,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Review.Answers(childComplexity), true
+	case "Review.authorName":
+		if e.ComplexityRoot.Review.AuthorName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Review.AuthorName(childComplexity), true
 	case "Review.body":
 		if e.ComplexityRoot.Review.Body == nil {
 			break
@@ -9223,12 +9285,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Review.ID(childComplexity), true
+	case "Review.isGuest":
+		if e.ComplexityRoot.Review.IsGuest == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Review.IsGuest(childComplexity), true
 	case "Review.isVerifiedPurchase":
 		if e.ComplexityRoot.Review.IsVerifiedPurchase == nil {
 			break
 		}
 
 		return e.ComplexityRoot.Review.IsVerifiedPurchase(childComplexity), true
+	case "Review.locale":
+		if e.ComplexityRoot.Review.Locale == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Review.Locale(childComplexity), true
 	case "Review.media":
 		if e.ComplexityRoot.Review.Media == nil {
 			break
@@ -9402,6 +9476,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ReviewMediaUpload.UploadURL(childComplexity), true
+
+	case "ReviewPage.items":
+		if e.ComplexityRoot.ReviewPage.Items == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReviewPage.Items(childComplexity), true
+	case "ReviewPage.total":
+		if e.ComplexityRoot.ReviewPage.Total == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReviewPage.Total(childComplexity), true
 
 	case "ReviewQuestion.allowComment":
 		if e.ComplexityRoot.ReviewQuestion.AllowComment == nil {
@@ -12353,7 +12440,13 @@ type ReviewMedia {
 type Review {
   id:                  ID!
   # Slim author identity. We never expose email or last name in full - the resolver builds "First L." style display names so customer privacy holds up even with a public PDP.
-  customerDisplayName: String!
+  customerDisplayName: String! @deprecated(reason: "Falls back to the English words \"Customer\" and \"Guest\". Read authorName and isGuest, and word the fallback in the page's language.")
+  # The author as "First L.", or the name a guest gave. null when there is none to show, which the storefront words itself.
+  authorName:          String
+  # Written without an account.
+  isGuest:             Boolean!
+  # The language it was written in: the locale of the page the customer wrote it on (BCP 47, as the channel spells it).
+  locale:              String!
   isVerifiedPurchase:  Boolean!
   title:               String!
   body:                String!
@@ -12376,10 +12469,12 @@ type Review {
 }
 
 type ReviewAggregates {
+  # Every approved review, with or without a rating - the same reviews the list shows.
   count:           Int!
+  # Over the reviews that carry a rating; null when none does.
   overallAverage:  Float
-  # Five integers: count of 1★, 2★, 3★, 4★, 5★ ratings across approved
-  # reviews. Always five entries, zero-filled, in 1→5 order.
+  # Five integers: how many approved reviews rate 1★, 2★, 3★, 4★, 5★ overall.
+  # Always five entries, zero-filled, in 1→5 order. A review with no rating is in none.
   distribution:    [Int!]!
   perQuestion:     [ReviewQuestionAverage!]!
   # Snapshot of the live vote policy so the storefront can decide whether to show vote buttons to logged-out viewers without a separate round-trip.
@@ -12402,6 +12497,27 @@ enum ReviewSort {
   OLDEST
   HIGHEST
   LOWEST
+}
+
+# One page of approved reviews and how many there are across every page.
+type ReviewPage {
+  items: [Review!]!
+  total: Int!
+}
+
+# The caller's own review, in whatever state moderation left it - what "edit your review" starts from.
+type OwnReview {
+  review:        Review!
+  # PENDING until a moderator approves it; an edit sends it back there.
+  status:        ReviewStatus!
+  # The uploaded files behind review.media, in the same order. Resubmitting with these keeps them.
+  mediaAssetIds: [ID!]!
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 # Why the customer can or can't submit a review for this product.
@@ -12448,23 +12564,34 @@ extend type Product {
   # Localized question list for the storefront review form, taken
   # from this product's product type's assignments.
   reviewQuestions:     [ReviewQuestion!]!
+  # Approved reviews, at most 50 a call. The order and the media filter apply across every page, not within the one returned.
   reviews(
     limit:          Int = 10
     offset:         Int = 0
     sort:           ReviewSort = NEWEST
     withMediaOnly:  Boolean = false
   ):                   [Review!]!
+  # The same list with its total, for paging.
+  reviewPage(
+    limit:          Int = 10
+    offset:         Int = 0
+    sort:           ReviewSort = NEWEST
+    withMediaOnly:  Boolean = false
+  ):                   ReviewPage!
   reviewAggregates:    ReviewAggregates!
-  # Cached AI "what customers say" summary (null when none / too few reviews).
+  # Cached AI "what customers say" summary in the request's language (null when none / too few reviews).
   # Served verbatim from cache - no AI call at render time.
   reviewSummary:       String
   # Tells the storefront whether to render "Write a review", "Sign in to review", "You can review this once you've received your order", or "You've already reviewed this".
   customerCanReview:   ReviewEligibility!
+  # The signed-in customer's own review of this product, null when they wrote none or nobody is signed in.
+  myReview:            OwnReview
 }
 
 extend type Mutation {
   submitProductReview(input: SubmitReviewInput!): Review!
   # productId scopes the upload directory in the media library (reviews/<productId>/<filename>) so admins can inspect / bulk- clean media per product. Orphaned assets from abandoned or rejected submissions are also easier to find this way.
+  # The product must be one this channel sells.
   requestReviewMediaUpload(
     productId:  ID!
     filename:   String!
@@ -12472,6 +12599,7 @@ extend type Mutation {
     sizeBytes:  Int!
   ): ReviewMediaUpload!
   # voteReview records the caller's helpful/not-helpful vote on a review. value: 1 = helpful, -1 = not helpful, 0 = clear the vote. Requires an authenticated customer; the mutation returns the updated review so the storefront can refresh counts in place.
+  # Only a review this channel shows can be voted on - any other id is REVIEW_NOT_FOUND.
   voteReview(reviewId: ID!, value: Int!): Review!
 }
 `, BuiltIn: false},
@@ -14707,6 +14835,18 @@ func (ec *executionContext) childFields_OrderReturnLine(ctx context.Context, fie
 	return nil, fmt.Errorf("no field named %q was found under type OrderReturnLine", field.Name)
 }
 
+func (ec *executionContext) childFields_OwnReview(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "review":
+		return ec.fieldContext_OwnReview_review(ctx, field)
+	case "status":
+		return ec.fieldContext_OwnReview_status(ctx, field)
+	case "mediaAssetIds":
+		return ec.fieldContext_OwnReview_mediaAssetIds(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type OwnReview", field.Name)
+}
+
 func (ec *executionContext) childFields_PaymentMethodOption(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "providerSlug":
@@ -14913,12 +15053,16 @@ func (ec *executionContext) childFields_Product(ctx context.Context, field graph
 		return ec.fieldContext_Product_reviewQuestions(ctx, field)
 	case "reviews":
 		return ec.fieldContext_Product_reviews(ctx, field)
+	case "reviewPage":
+		return ec.fieldContext_Product_reviewPage(ctx, field)
 	case "reviewAggregates":
 		return ec.fieldContext_Product_reviewAggregates(ctx, field)
 	case "reviewSummary":
 		return ec.fieldContext_Product_reviewSummary(ctx, field)
 	case "customerCanReview":
 		return ec.fieldContext_Product_customerCanReview(ctx, field)
+	case "myReview":
+		return ec.fieldContext_Product_myReview(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Product", field.Name)
 }
@@ -15353,6 +15497,12 @@ func (ec *executionContext) childFields_Review(ctx context.Context, field graphq
 		return ec.fieldContext_Review_id(ctx, field)
 	case "customerDisplayName":
 		return ec.fieldContext_Review_customerDisplayName(ctx, field)
+	case "authorName":
+		return ec.fieldContext_Review_authorName(ctx, field)
+	case "isGuest":
+		return ec.fieldContext_Review_isGuest(ctx, field)
+	case "locale":
+		return ec.fieldContext_Review_locale(ctx, field)
 	case "isVerifiedPurchase":
 		return ec.fieldContext_Review_isVerifiedPurchase(ctx, field)
 	case "title":
@@ -15449,6 +15599,16 @@ func (ec *executionContext) childFields_ReviewMediaUpload(ctx context.Context, f
 		return ec.fieldContext_ReviewMediaUpload_expiresAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ReviewMediaUpload", field.Name)
+}
+
+func (ec *executionContext) childFields_ReviewPage(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "items":
+		return ec.fieldContext_ReviewPage_items(ctx, field)
+	case "total":
+		return ec.fieldContext_ReviewPage_total(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReviewPage", field.Name)
 }
 
 func (ec *executionContext) childFields_ReviewQuestion(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -17308,6 +17468,44 @@ func (ec *executionContext) field_Product_linkedProducts_args(ctx context.Contex
 		return nil, err
 	}
 	args["kind"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Product_reviewPage_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "sort",
+		func(ctx context.Context, v any) (*model1.ReviewSort, error) {
+			return ec.unmarshalOReviewSort2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐReviewSort(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["sort"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "withMediaOnly",
+		func(ctx context.Context, v any) (*bool, error) {
+			return ec.unmarshalOBoolean2ᚖbool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["withMediaOnly"] = arg3
 	return args, nil
 }
 
@@ -38200,6 +38398,84 @@ func (ec *executionContext) fieldContext_OrderReturnLine_componentId(_ context.C
 	return graphql.NewScalarFieldContext("OrderReturnLine", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _OwnReview_review(ctx context.Context, field graphql.CollectedField, obj *model1.OwnReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OwnReview_review(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Review, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Review) graphql.Marshaler {
+			return ec.marshalNReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReview(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OwnReview_review(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "OwnReview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Review(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _OwnReview_status(ctx context.Context, field graphql.CollectedField, obj *model1.OwnReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OwnReview_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.ReviewStatus) graphql.Marshaler {
+			return ec.marshalNReviewStatus2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReviewStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OwnReview_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OwnReview", field, false, false, errors.New("field of type ReviewStatus does not have child fields"))
+}
+
+func (ec *executionContext) _OwnReview_mediaAssetIds(ctx context.Context, field graphql.CollectedField, obj *model1.OwnReview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OwnReview_mediaAssetIds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MediaAssetIds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNID2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OwnReview_mediaAssetIds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OwnReview", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
 func (ec *executionContext) _PaymentMethodOption_providerSlug(ctx context.Context, field graphql.CollectedField, obj *model1.PaymentMethodOption) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -40435,6 +40711,50 @@ func (ec *executionContext) fieldContext_Product_reviews(ctx context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _Product_reviewPage(ctx context.Context, field graphql.CollectedField, obj *model.Product) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Product_reviewPage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Product().ReviewPage(ctx, obj, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32), fc.Args["sort"].(*model1.ReviewSort), fc.Args["withMediaOnly"].(*bool))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.ReviewPage) graphql.Marshaler {
+			return ec.marshalNReviewPage2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐReviewPage(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Product_reviewPage(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Product",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReviewPage(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Product_reviewPage_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Product_reviewAggregates(ctx context.Context, field graphql.CollectedField, obj *model.Product) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -40517,6 +40837,38 @@ func (ec *executionContext) fieldContext_Product_customerCanReview(_ context.Con
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_ReviewEligibility(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Product_myReview(ctx context.Context, field graphql.CollectedField, obj *model.Product) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Product_myReview(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Product().MyReview(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model1.OwnReview) graphql.Marshaler {
+			return ec.marshalOOwnReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐOwnReview(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Product_myReview(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Product",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_OwnReview(ctx, field)
 		},
 	}
 	return fc, nil
@@ -47451,6 +47803,75 @@ func (ec *executionContext) fieldContext_Review_customerDisplayName(_ context.Co
 	return graphql.NewScalarFieldContext("Review", field, true, true, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _Review_authorName(ctx context.Context, field graphql.CollectedField, obj *model.Review) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Review_authorName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Review().AuthorName(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Review_authorName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Review", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Review_isGuest(ctx context.Context, field graphql.CollectedField, obj *model.Review) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Review_isGuest(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Review().IsGuest(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Review_isGuest(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Review", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _Review_locale(ctx context.Context, field graphql.CollectedField, obj *model.Review) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Review_locale(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Locale, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Review_locale(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Review", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _Review_isVerifiedPurchase(ctx context.Context, field graphql.CollectedField, obj *model.Review) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -48230,6 +48651,61 @@ func (ec *executionContext) _ReviewMediaUpload_expiresAt(ctx context.Context, fi
 }
 func (ec *executionContext) fieldContext_ReviewMediaUpload_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ReviewMediaUpload", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _ReviewPage_items(ctx context.Context, field graphql.CollectedField, obj *model1.ReviewPage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReviewPage_items(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Items, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.Review) graphql.Marshaler {
+			return ec.marshalNReview2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReviewᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReviewPage_items(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReviewPage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Review(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReviewPage_total(ctx context.Context, field graphql.CollectedField, obj *model1.ReviewPage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReviewPage_total(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Total, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReviewPage_total(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReviewPage", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
 func (ec *executionContext) _ReviewQuestion_id(ctx context.Context, field graphql.CollectedField, obj *model.ReviewQuestion) (ret graphql.Marshaler) {
@@ -60071,6 +60547,54 @@ func (ec *executionContext) _OrderReturnLine(ctx context.Context, sel ast.Select
 	return out
 }
 
+var ownReviewImplementors = []string{"OwnReview"}
+
+func (ec *executionContext) _OwnReview(ctx context.Context, sel ast.SelectionSet, obj *model1.OwnReview) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, ownReviewImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("OwnReview")
+		case "review":
+			out.Values[i] = ec._OwnReview_review(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._OwnReview_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mediaAssetIds":
+			out.Values[i] = ec._OwnReview_mediaAssetIds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var paymentMethodOptionImplementors = []string{"PaymentMethodOption"}
 
 func (ec *executionContext) _PaymentMethodOption(ctx context.Context, sel ast.SelectionSet, obj *model1.PaymentMethodOption) graphql.Marshaler {
@@ -61823,6 +62347,44 @@ func (ec *executionContext) _Product(ctx context.Context, sel ast.SelectionSet, 
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "reviewPage":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Product_reviewPage(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "reviewAggregates":
 			field := field
 
@@ -61910,6 +62472,44 @@ func (ec *executionContext) _Product(ctx context.Context, sel ast.SelectionSet, 
 				}()
 				res = ec._Product_customerCanReview(ctx, field, obj)
 				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "myReview":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Product_myReview(ctx, field, obj)
+				if res == graphql.RequiredNull {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
 				return res
@@ -65591,6 +66191,87 @@ func (ec *executionContext) _Review(ctx context.Context, sel ast.SelectionSet, o
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "authorName":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Review_authorName(ctx, field, obj)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "isGuest":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Review_isGuest(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "locale":
+			out.Values[i] = ec._Review_locale(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "isVerifiedPurchase":
 			out.Values[i] = ec._Review_isVerifiedPurchase(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -66045,6 +66726,49 @@ func (ec *executionContext) _ReviewMediaUpload(ctx context.Context, sel ast.Sele
 			}
 		case "expiresAt":
 			out.Values[i] = ec._ReviewMediaUpload_expiresAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var reviewPageImplementors = []string{"ReviewPage"}
+
+func (ec *executionContext) _ReviewPage(ctx context.Context, sel ast.SelectionSet, obj *model1.ReviewPage) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reviewPageImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReviewPage")
+		case "items":
+			out.Values[i] = ec._ReviewPage_items(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "total":
+			out.Values[i] = ec._ReviewPage_total(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -70797,6 +71521,20 @@ func (ec *executionContext) marshalNReviewMediaUpload2ᚖgithubᚗcomᚋskeletg�
 	return ec._ReviewMediaUpload(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNReviewPage2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐReviewPage(ctx context.Context, sel ast.SelectionSet, v model1.ReviewPage) graphql.Marshaler {
+	return ec._ReviewPage(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNReviewPage2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐReviewPage(ctx context.Context, sel ast.SelectionSet, v *model1.ReviewPage) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ReviewPage(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNReviewQuestion2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReviewQuestionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReviewQuestion) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -70856,6 +71594,16 @@ func (ec *executionContext) unmarshalNReviewQuestionInputType2githubᚗcomᚋske
 }
 
 func (ec *executionContext) marshalNReviewQuestionInputType2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReviewQuestionInputType(ctx context.Context, sel ast.SelectionSet, v model.ReviewQuestionInputType) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNReviewStatus2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReviewStatus(ctx context.Context, v any) (model.ReviewStatus, error) {
+	var res model.ReviewStatus
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNReviewStatus2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐReviewStatus(ctx context.Context, sel ast.SelectionSet, v model.ReviewStatus) graphql.Marshaler {
 	return v
 }
 
@@ -71912,6 +72660,13 @@ func (ec *executionContext) marshalOOrder2ᚖgithubᚗcomᚋskeletgᚋskeletᚋa
 		return graphql.Null
 	}
 	return ec._Order(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOOwnReview2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐOwnReview(ctx context.Context, sel ast.SelectionSet, v *model1.OwnReview) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._OwnReview(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOPickupContact2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋfrontᚋmodelᚐPickupContact(ctx context.Context, sel ast.SelectionSet, v *model1.PickupContact) graphql.Marshaler {

@@ -20,7 +20,7 @@ import (
 var historicalLocaleColumns = []string{"reviews", "cms_page_comments", "cms_page_revisions", "orders", "customers", "signup_confirmations"}
 
 // Rows derived from content, which go with their locale - the test holds them to a cascading key instead of the guard
-var derivedLocaleColumns = []string{"embeddings"}
+var derivedLocaleColumns = []string{"embeddings", "product_review_summaries"}
 
 // A new locale column must join the delete guard or be named historical here - otherwise deleting a locale orphans its rows, as blog, CMS, menu and promotion content once were
 func TestTheDeleteGuardCountsEveryLocaleColumn(t *testing.T) {

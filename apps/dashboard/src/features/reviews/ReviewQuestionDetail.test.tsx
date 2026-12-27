@@ -3,10 +3,16 @@ import type { MockLink } from '@apollo/client/testing'
 import { describe, expect, it, vi } from 'vitest'
 import { SLOW, captureInput, globalScope, meMock, renderPage } from '@/test/page-harness'
 import { ReviewQuestionDetailPage } from './ReviewQuestionDetail'
-import { DeleteReviewQuestionDocument, ReviewQuestionDocument, UpsertReviewQuestionContentDocument } from './Reviews.gql'
+import {
+  DeleteReviewQuestionContentDocument,
+  DeleteReviewQuestionDocument,
+  ReviewQuestionDocument,
+  UpsertReviewQuestionContentDocument,
+} from './Reviews.gql'
 
 // What these pin: every translation row goes through the one header Save, only changed rows are
-// written, and a stored translation can't be saved with its label emptied
+// written, a stored translation can't be saved with its label emptied, and taking one back is
+// staged like any other edit - never the last one
 
 const question = {
   __typename: 'ReviewQuestion' as const,
@@ -24,7 +30,7 @@ const question = {
   updatedAt: '2026-01-01T00:00:00Z',
 }
 
-function renderQuestion(onUpsert = vi.fn(), extra: MockLink.MockedResponse[] = []) {
+function renderQuestion(onUpsert = vi.fn(), extra: MockLink.MockedResponse[] = [], loaded: typeof question = question) {
   renderPage({
     path: '/reviews/questions/q1',
     scope: { ...globalScope, availableLocales: ['en', 'de'] },
@@ -32,7 +38,7 @@ function renderQuestion(onUpsert = vi.fn(), extra: MockLink.MockedResponse[] = [
     mocks: [
       ...extra,
       meMock(),
-      { request: { query: ReviewQuestionDocument, variables: { id: 'q1' } }, result: { data: { reviewQuestion: question } }, maxUsageCount: 5 },
+      { request: { query: ReviewQuestionDocument, variables: { id: 'q1' } }, result: { data: { reviewQuestion: loaded } }, maxUsageCount: 5 },
       {
         request: { query: UpsertReviewQuestionContentDocument, variables: captureInput(onUpsert) },
         result: { data: { upsertReviewQuestionContent: question } },
@@ -66,6 +72,51 @@ describe('ReviewQuestionDetail', () => {
     const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: /Apply/ }))
     expect(await within(dialog).findByText(/Label is required/)).toBeDefined()
+    expect(onUpsert).not.toHaveBeenCalled()
+  })
+
+  const german = { __typename: 'ReviewQuestionContent' as const, locale: 'de', label: 'Wie ist die Passform?', helpText: '', updatedAt: '2026-01-01T00:00:00Z' }
+  const bilingual = { ...question, allContent: [...question.allContent, german] }
+
+  it('takes a translation back through the header Save, not on the click', async () => {
+    const onRemove = vi.fn()
+    const onUpsert = renderQuestion(
+      vi.fn(),
+      [
+        {
+          request: {
+            query: DeleteReviewQuestionContentDocument,
+            variables: (vars: Record<string, unknown>) => {
+              onRemove(vars)
+              return true
+            },
+          },
+          result: { data: { deleteReviewQuestionContent: question } },
+        },
+      ],
+      bilingual,
+    )
+    const save = await screen.findByRole('button', { name: 'Save changes' })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the de translation' }))
+    expect(onRemove).not.toHaveBeenCalled()
+    expect(screen.getByText('removed on save')).toBeDefined()
+
+    fireEvent.click(save)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(/Translation \(de\)/)).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply 1 change/ }))
+    await vi.waitFor(() => expect(onRemove).toHaveBeenCalledWith({ questionId: 'q1', locale: 'de' }), SLOW)
+    expect(onUpsert).not.toHaveBeenCalled()
+  })
+
+  it('keeps the last translation', async () => {
+    const onUpsert = renderQuestion()
+    const save = await screen.findByRole('button', { name: 'Save changes' })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the en translation' }))
+    fireEvent.click(save)
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply/ }))
+    expect(await within(dialog).findByText(/Keep at least one translation/)).toBeDefined()
     expect(onUpsert).not.toHaveBeenCalled()
   })
 })

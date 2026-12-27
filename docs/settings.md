@@ -447,14 +447,14 @@ waiting to be written rather than a setting with nothing to say.
 
 | Path | What it does | Type | Scope | Public | Default |
 |---|---|---|---|---|---|
-| `reviews/policy/require_authentication` | Require sign-in | bool | global |  | `true` |
-| `reviews/policy/require_verified_purchase` | Require verified purchase | bool | global |  | `true` |
+| `reviews/policy/require_authentication` | Only signed-in customers can write a review. Off, a guest can write one under a name they give. | bool | channel |  | `true` |
+| `reviews/policy/require_verified_purchase` | A customer can review a product only after an order of it was confirmed. | bool | channel |  | `true` |
 
 **Vote Policy**
 
 | Path | What it does | Type | Scope | Public | Default |
 |---|---|---|---|---|---|
-| `reviews/votes/require_authentication` | Require sign-in to vote on reviews | bool | global |  | `true` |
+| `reviews/votes/require_authentication` | Only signed-in customers can mark a review helpful or not. Off, anyone can, once per browser. | bool | channel |  | `true` |
 
 ### SEO
 

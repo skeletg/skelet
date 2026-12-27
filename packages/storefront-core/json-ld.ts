@@ -67,8 +67,12 @@ function availability(inStock: boolean): string {
 type ReviewsForJsonLd = {
   count: number;
   overallAverage?: number | null;
+  // What an author with no name to show is called, in the page's language - a template passes its own wording
+  anonymousAuthor?: string;
   reviews: {
-    customerDisplayName: string;
+    authorName?: string | null;
+    // The language the review was written in, which is not always the page's
+    locale?: string | null;
     title?: string | null;
     body?: string | null;
     submittedAt: string;
@@ -167,8 +171,9 @@ export function productJsonLd(
         "@type": "Review",
         author: {
           "@type": "Person",
-          name: r.customerDisplayName || "Customer",
+          name: r.authorName || reviewsData.anonymousAuthor || "Customer",
         },
+        inLanguage: r.locale || undefined,
         datePublished: r.submittedAt,
         name: r.title || undefined,
         reviewBody: r.body || undefined,

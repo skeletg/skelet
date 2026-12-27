@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@apollo/client/react'
 import { useStore } from '@tanstack/react-form'
-import { PencilIcon, Trash2Icon } from 'lucide-react'
+import { PencilIcon, Trash2Icon, Undo2Icon, XIcon } from 'lucide-react'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,7 @@ import { useRecordForm } from '@/shared/saving/useRecordForm'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { useConfigScope } from '@/lib/config-scope'
 import {
+  DeleteReviewQuestionContentDocument,
   DeleteReviewQuestionDocument,
   ReviewQuestionDocument,
   ReviewQuestionsDocument,
@@ -35,6 +36,7 @@ import {
   changedTranslations,
   questionTranslationsDiff,
   questionTranslationsSchema,
+  removedTranslations,
   toQuestionTranslationsValues,
   toTranslationInput,
 } from './schemas/reviewQuestion'
@@ -105,6 +107,9 @@ function QuestionEditor({ question }: { question: ReviewQuestionFieldsFragment }
   const [upsert] = useMutation(UpsertReviewQuestionContentDocument, {
     refetchQueries: [ReviewQuestionsDocument],
   })
+  const [removeContent] = useMutation(DeleteReviewQuestionContentDocument, {
+    refetchQueries: [ReviewQuestionsDocument],
+  })
 
   // The locale list comes back as a fresh array each render - key the offered rows on its content
   const newLocalesKey = availableLocales
@@ -126,8 +131,12 @@ function QuestionEditor({ question }: { question: ReviewQuestionFieldsFragment }
     diff: questionTranslationsDiff,
     persist: { routeKey: `review-question:${question.id}` },
     submit: async (v) => {
+      // Writes first: a wording added in this save is what lets the last old one go
       for (const row of changedTranslations(baseline, v)) {
         await upsert({ variables: { input: toTranslationInput(question.id, row) } })
+      }
+      for (const row of removedTranslations(v)) {
+        await removeContent({ variables: { questionId: question.id, locale: row.locale } })
       }
     },
   })
@@ -203,7 +212,7 @@ function QuestionEditor({ question }: { question: ReviewQuestionFieldsFragment }
         )}
         <DetailPageSection
           title="Translations"
-          description="Per-locale label and help text shown on the channel review form. Missing locales fall back to the slug."
+          description="Per-locale label and help text shown on the storefront review form. A locale with none reads in its language's wording, then the channel's default locale, and as the slug only when there is none at all."
         >
           <fieldset disabled={!canManage} className="grid gap-4">
             {existingCount === 0 && (
@@ -215,7 +224,7 @@ function QuestionEditor({ question }: { question: ReviewQuestionFieldsFragment }
               {(rows) =>
                 rows.state.value.map((row, i) => {
                   const stored = baseline.rows.find((r) => r.locale === row.locale)
-                  const dirty = !stored || stored.label !== row.label || stored.helpText !== row.helpText
+                  const dirty = row.remove || !stored || stored.label !== row.label || stored.helpText !== row.helpText
                   return (
                     <div key={row.locale} className="grid gap-2">
                       {i === existingCount && canManage && (
@@ -229,17 +238,35 @@ function QuestionEditor({ question }: { question: ReviewQuestionFieldsFragment }
                             {row.locale}
                             {row.exists ? null : <span className="ml-2 text-[10px] text-warning">missing</span>}
                           </Label>
-                          {dirty ? (
-                            <span className="text-[10px] text-warning">unsaved</span>
-                          ) : row.exists ? null : (
-                            <span className="text-[10px] text-muted-foreground">not translated</span>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {row.remove ? (
+                              <span className="text-[10px] text-warning">removed on save</span>
+                            ) : dirty ? (
+                              <span className="text-[10px] text-warning">unsaved</span>
+                            ) : row.exists ? null : (
+                              <span className="text-[10px] text-muted-foreground">not translated</span>
+                            )}
+                            {/* Staged like every other edit here: the header Save is what takes the wording back */}
+                            {row.exists && canManage ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-xs"
+                                aria-label={row.remove ? `Keep the ${row.locale} translation` : `Remove the ${row.locale} translation`}
+                                onClick={() => form.setFieldValue(`rows[${i}].remove`, !row.remove)}
+                              >
+                                {row.remove ? <Undo2Icon className="size-3.5" /> : <XIcon className="size-3.5" />}
+                                {row.remove ? 'Keep' : 'Remove'}
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
                         <form.AppField name={`rows[${i}].label`}>
-                          {(f) => <f.TextField aria-label={`Label (${row.locale})`} placeholder="Question label" />}
+                          {(f) => <f.TextField aria-label={`Label (${row.locale})`} placeholder="Question label" disabled={row.remove} />}
                         </form.AppField>
                         <form.AppField name={`rows[${i}].helpText`}>
-                          {(f) => <f.TextField aria-label={`Help text (${row.locale})`} placeholder="Optional help text" />}
+                          {(f) => <f.TextField aria-label={`Help text (${row.locale})`} placeholder="Optional help text" disabled={row.remove} />}
                         </form.AppField>
                       </div>
                     </div>

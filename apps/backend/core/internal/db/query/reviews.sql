@@ -41,9 +41,13 @@ RETURNING *;
 -- name: ListReviewQuestionContent :many
 SELECT * FROM review_question_content WHERE question_id = $1 ORDER BY locale;
 
--- name: ListReviewQuestionContentByIDs :many
+-- The wording of several questions in several locales at once - the caller asks for the locale and everything it falls back to, and picks per question
+-- name: ListReviewQuestionContentInLocales :many
 SELECT * FROM review_question_content
-WHERE question_id = ANY(sqlc.arg(question_ids)::uuid[]) AND locale = $1;
+WHERE question_id = ANY(sqlc.arg(question_ids)::uuid[]) AND locale = ANY(sqlc.arg(locales)::text[]);
+
+-- name: DeleteReviewQuestionContent :execrows
+DELETE FROM review_question_content WHERE question_id = $1 AND locale = $2;
 
 -- ==================== Question Assignments (per Product Type) ====================
 
@@ -74,23 +78,25 @@ INSERT INTO reviews (
     title, body, is_verified_purchase, status,
     guest_name, guest_email
 ) VALUES (
-    $1, sqlc.narg('customer_id')::uuid, $2, $3,
-    $4, $5, $6, $7,
-    $8, $9
+    sqlc.arg(product_id), sqlc.narg('customer_id')::uuid, sqlc.arg(channel_id), sqlc.arg(locale),
+    sqlc.arg(title), sqlc.arg(body), sqlc.arg(is_verified_purchase), sqlc.arg(status),
+    sqlc.arg(guest_name), sqlc.arg(guest_email)
 )
 RETURNING *;
 
--- UpdateReview replaces the editable fields of an existing review - the customer edits their own review; on edit we re-set status to pending so an admin re-moderates the changed content
+-- UpdateReview replaces what a customer rewrites of their own review - the words, the language they are now in and whether the purchase still stands - and clears the moderation, so the changed content is judged again from the status the submission hook settled on
 -- name: UpdateReview :one
 UPDATE reviews
-SET title  = $2,
-    body   = $3,
-    status = 'pending',
+SET title  = sqlc.arg(title),
+    body   = sqlc.arg(body),
+    locale = sqlc.arg(locale),
+    is_verified_purchase = sqlc.arg(is_verified_purchase),
+    status = sqlc.arg(status),
     moderated_at   = NULL,
     moderated_by   = NULL,
     moderated_by_integration_id = NULL,
     moderator_note = ''
-WHERE id = $1
+WHERE id = sqlc.arg(id)
 RETURNING *;
 
 -- name: GetReviewByID :one
@@ -100,21 +106,37 @@ SELECT * FROM reviews WHERE id = $1;
 SELECT * FROM reviews
 WHERE customer_id = $1 AND product_id = $2;
 
--- ListApprovedReviewsForProduct returns the public review list - the storefront calls this for the PDP reviews section - sort is decided in the resolver layer by composing a CASE; this query orders newest- first as the default and the resolver re-orders the slice when a different sort is requested (only 10–50 rows typically - cheap)
+-- The public review list of one product, a page at a time. The order is decided here rather than on the page the caller got, so "highest rated" is the highest of all of them: a review's rating is the mean of its rating answers, and one with none sorts last either way
 -- name: ListApprovedReviewsForProduct :many
 SELECT r.* FROM reviews r
-WHERE r.product_id = sqlc.arg(product_id) AND r.status = 'approved' AND (sqlc.narg(channel_id)::uuid IS NULL OR r.channel_id = sqlc.narg(channel_id)::uuid)
-ORDER BY r.submitted_at DESC
+LEFT JOIN LATERAL (
+    SELECT AVG(a.rating_value)::FLOAT AS rating FROM review_answers a
+    WHERE a.review_id = r.id AND a.rating_value IS NOT NULL
+) ra ON TRUE
+WHERE r.product_id = sqlc.arg(product_id) AND r.status = 'approved'
+  AND (sqlc.narg(channel_id)::uuid IS NULL OR r.channel_id = sqlc.narg(channel_id)::uuid)
+  AND (NOT sqlc.arg(media_only)::boolean OR EXISTS (
+        SELECT 1 FROM review_media m JOIN media_assets ma ON ma.id = m.asset_id AND ma.visibility = 'public'
+        WHERE m.review_id = r.id))
+ORDER BY
+    CASE WHEN sqlc.arg(sort)::text = 'highest' THEN ra.rating END DESC NULLS LAST,
+    CASE WHEN sqlc.arg(sort)::text = 'lowest'  THEN ra.rating END ASC NULLS LAST,
+    CASE WHEN sqlc.arg(sort)::text = 'oldest'  THEN r.submitted_at END ASC NULLS LAST,
+    r.submitted_at DESC, r.id DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- name: CountApprovedReviewsForProduct :one
 SELECT COUNT(*) FROM reviews r
-WHERE r.product_id = sqlc.arg(product_id) AND r.status = 'approved' AND (sqlc.narg(channel_id)::uuid IS NULL OR r.channel_id = sqlc.narg(channel_id)::uuid);
+WHERE r.product_id = sqlc.arg(product_id) AND r.status = 'approved'
+  AND (sqlc.narg(channel_id)::uuid IS NULL OR r.channel_id = sqlc.narg(channel_id)::uuid)
+  AND (NOT sqlc.arg(media_only)::boolean OR EXISTS (
+        SELECT 1 FROM review_media m JOIN media_assets ma ON ma.id = m.asset_id AND ma.visibility = 'public'
+        WHERE m.review_id = r.id));
 
 -- name: ListReviewChannelsForProduct :many
 SELECT DISTINCT channel_id FROM reviews WHERE product_id = $1 AND status = 'approved';
 
--- ListApprovedReviewsForProductIDs is the batched form of ListApprovedReviewsForProduct: it returns the top-N approved reviews for many products in a single windowed query, so the storefront can hydrate the reviews of a configurable's children (or any product list) without one query per product - ROW_NUMBER enforces the same newest-first per-product window the single-product query applies via LIMIT/OFFSET; the resolver re-sorts in memory when a different sort is asked for, exactly as the single-product path does
+-- ListApprovedReviewsForProductIDs is the batched form of ListApprovedReviewsForProduct: the same page of approved reviews for many products in a single windowed query, so the storefront can hydrate the reviews of a configurable's children (or any product list) without one query per product - ROW_NUMBER orders each product's reviews exactly as the single-product query does
 -- name: ListApprovedReviewsForProductIDs :many
 SELECT id, product_id, customer_id, guest_name, guest_email, channel_id,
        locale, title, body, is_verified_purchase, status, submitted_at,
@@ -122,18 +144,29 @@ SELECT id, product_id, customer_id, guest_name, guest_email, channel_id,
        merchant_reply_by, moderation_label, moderation_reason, moderation_checked_at
 FROM (
   SELECT r.*, ROW_NUMBER() OVER (
-           PARTITION BY r.product_id ORDER BY r.submitted_at DESC
+           PARTITION BY r.product_id ORDER BY
+             CASE WHEN sqlc.arg(sort)::text = 'highest' THEN ra.rating END DESC NULLS LAST,
+             CASE WHEN sqlc.arg(sort)::text = 'lowest'  THEN ra.rating END ASC NULLS LAST,
+             CASE WHEN sqlc.arg(sort)::text = 'oldest'  THEN r.submitted_at END ASC NULLS LAST,
+             r.submitted_at DESC, r.id DESC
          ) AS rn
   FROM reviews r
+  LEFT JOIN LATERAL (
+      SELECT AVG(a.rating_value)::FLOAT AS rating FROM review_answers a
+      WHERE a.review_id = r.id AND a.rating_value IS NOT NULL
+  ) ra ON TRUE
   WHERE r.product_id = ANY(sqlc.arg(product_ids)::uuid[])
     AND r.status = 'approved'
     AND (sqlc.narg(channel_id)::uuid IS NULL OR r.channel_id = sqlc.narg(channel_id)::uuid)
+    AND (NOT sqlc.arg(media_only)::boolean OR EXISTS (
+          SELECT 1 FROM review_media m JOIN media_assets ma ON ma.id = m.asset_id AND ma.visibility = 'public'
+          WHERE m.review_id = r.id))
 ) t
 WHERE t.rn > sqlc.arg(row_offset)::int
   AND t.rn <= (sqlc.arg(row_offset)::int + sqlc.arg(row_limit)::int)
-ORDER BY t.product_id, t.submitted_at DESC;
+ORDER BY t.product_id, t.rn;
 
--- Reviews for moderation, filterable by status, product and channel, newest first so the freshest pending review tops the queue
+-- Reviews for moderation, filterable by status, product, channel and language, newest first so the freshest pending review tops the queue
 -- The channel_ids narg scopes the page to the admin's permitted channels so pagination and total stay correct, and a NULL array no-ops the filter for bypass admins
 -- name: ListReviewsForModeration :many
 SELECT * FROM reviews
@@ -146,6 +179,8 @@ AND (sqlc.narg('channel_ids')::uuid[] IS NULL
      OR channel_id = ANY(sqlc.narg('channel_ids')::uuid[]))
 AND (sqlc.narg('category_slugs')::text[] IS NULL
      OR jsonb_exists_any(category_slugs, sqlc.narg('category_slugs')::text[]))
+AND (sqlc.narg('locale')::text IS NULL
+     OR locale = sqlc.narg('locale')::text)
 ORDER BY submitted_at DESC
 LIMIT $1 OFFSET $2;
 
@@ -159,7 +194,9 @@ AND (sqlc.narg('product_id')::uuid IS NULL
 AND (sqlc.narg('channel_ids')::uuid[] IS NULL
      OR channel_id = ANY(sqlc.narg('channel_ids')::uuid[]))
 AND (sqlc.narg('category_slugs')::text[] IS NULL
-     OR jsonb_exists_any(category_slugs, sqlc.narg('category_slugs')::text[]));
+     OR jsonb_exists_any(category_slugs, sqlc.narg('category_slugs')::text[]))
+AND (sqlc.narg('locale')::text IS NULL
+     OR locale = sqlc.narg('locale')::text);
 
 -- CountReviewsByStatus returns the per-status review tallies for the hub tiles (pending/approved/rejected), scoped to the admin's permitted channels and an optional product - exact regardless of pagination, so the tiles never drift from the table
 -- name: CountReviewsByStatus :many
@@ -224,31 +261,50 @@ WHERE id = $1
 RETURNING *;
 
 -- ==================== Product review summaries (AI "what customers say") ====================
+-- One per product, channel and locale: the text is written in a language, so a channel selling in several keeps several
 
+-- The summary in the first of the given locales that has a row - the caller passes the locale and then its language
 -- name: GetProductReviewSummary :one
-SELECT * FROM product_review_summaries WHERE product_id = $1 AND channel_id = $2;
+SELECT * FROM product_review_summaries
+WHERE product_id = sqlc.arg(product_id) AND channel_id = sqlc.arg(channel_id) AND locale = ANY(sqlc.arg(locales)::text[])
+ORDER BY array_position(sqlc.arg(locales)::text[], locale)
+LIMIT 1;
 
 -- name: UpsertProductReviewSummary :exec
-INSERT INTO product_review_summaries (product_id, channel_id, summary, review_count, is_stale, generated_at, updated_at)
-VALUES ($1, $2, $3, $4, FALSE, NOW(), NOW())
-ON CONFLICT (product_id, channel_id) DO UPDATE
+INSERT INTO product_review_summaries (product_id, channel_id, locale, summary, review_count, is_stale, generated_at, updated_at)
+VALUES (sqlc.arg(product_id), sqlc.arg(channel_id), sqlc.arg(locale), sqlc.arg(summary), sqlc.arg(review_count), FALSE, NOW(), NOW())
+ON CONFLICT (product_id, channel_id, locale) DO UPDATE
 SET summary      = EXCLUDED.summary,
     review_count = EXCLUDED.review_count,
     is_stale     = FALSE,
     generated_at = NOW(),
     updated_at   = NOW();
 
--- name: MarkProductReviewSummaryStale :exec
-INSERT INTO product_review_summaries (product_id, channel_id, is_stale, updated_at)
-VALUES ($1, $2, TRUE, NOW())
-ON CONFLICT (product_id, channel_id) DO UPDATE
+-- A row per locale the channel sells in, so the job writes one where none was asked for yet
+-- name: MarkProductReviewSummariesStale :exec
+INSERT INTO product_review_summaries (product_id, channel_id, locale, is_stale, updated_at)
+SELECT sqlc.arg(product_id), sqlc.arg(channel_id), l, TRUE, NOW()
+FROM unnest(sqlc.arg(locales)::text[]) AS l
+ON CONFLICT (product_id, channel_id, locale) DO UPDATE
 SET is_stale = TRUE, updated_at = NOW();
 
--- name: MarkProductReviewSummaryFresh :exec
-UPDATE product_review_summaries SET is_stale = FALSE, updated_at = NOW() WHERE product_id = $1 AND channel_id = $2;
+-- For a caller that can't name the channel's locales - the summaries that exist are redone, none is added
+-- name: MarkExistingProductReviewSummariesStale :exec
+UPDATE product_review_summaries SET is_stale = TRUE, updated_at = NOW()
+WHERE product_id = sqlc.arg(product_id) AND channel_id = sqlc.arg(channel_id);
+
+-- Too few reviews left to summarize: the text goes, so the storefront stops quoting reviews that are no longer shown
+-- name: ClearProductReviewSummary :exec
+UPDATE product_review_summaries
+SET summary = '', review_count = sqlc.arg(review_count), is_stale = FALSE, updated_at = NOW()
+WHERE product_id = sqlc.arg(product_id) AND channel_id = sqlc.arg(channel_id) AND locale = sqlc.arg(locale);
+
+-- name: DeleteProductReviewSummary :exec
+DELETE FROM product_review_summaries
+WHERE product_id = sqlc.arg(product_id) AND channel_id = sqlc.arg(channel_id) AND locale = sqlc.arg(locale);
 
 -- name: ListStaleProductReviewSummaryIDs :many
-SELECT product_id, channel_id FROM product_review_summaries WHERE is_stale ORDER BY updated_at LIMIT $1;
+SELECT product_id, channel_id, locale FROM product_review_summaries WHERE is_stale ORDER BY updated_at LIMIT $1;
 
 -- ==================== Review Answers ====================
 
@@ -297,8 +353,9 @@ WHERE rm.review_id = ANY(sqlc.arg(review_ids)::uuid[])
 ORDER BY rm.review_id, rm.sort_order;
 
 -- ==================== Aggregates ====================
+-- A review's own rating is the mean of its rating answers. The count is every approved review, with or without one, so it matches the list under it; the average and the five buckets only ever cover the rated ones
 
--- AggregateReviewRatings returns one row per (product, question) with the mean rating and count over approved reviews - the storefront per-question average + overall count are computed from this set
+-- AggregateReviewRatings returns one row per (product, question) with the mean rating and count over approved reviews
 -- name: AggregateReviewRatings :many
 SELECT
     r.product_id,
@@ -320,15 +377,15 @@ WITH per_review AS (
         r.id,
         AVG(a.rating_value)::FLOAT AS review_avg
     FROM reviews r
-    JOIN review_answers a ON a.review_id = r.id
+    LEFT JOIN review_answers a ON a.review_id = r.id AND a.rating_value IS NOT NULL
     WHERE r.product_id = sqlc.arg(product_id)
       AND r.status = 'approved'
-      AND a.rating_value IS NOT NULL
       AND (sqlc.narg(channel_id)::uuid IS NULL OR r.channel_id = sqlc.narg(channel_id)::uuid)
     GROUP BY r.id
 )
 SELECT
     COUNT(*)::INT AS review_count,
+    COUNT(review_avg)::INT AS rated_count,
     COALESCE(AVG(review_avg)::FLOAT, 0)::FLOAT AS overall_average,
     COUNT(*) FILTER (WHERE review_avg <  1.5)::INT AS bucket_1,
     COUNT(*) FILTER (WHERE review_avg >= 1.5 AND review_avg < 2.5)::INT AS bucket_2,
@@ -345,16 +402,16 @@ WITH per_review AS (
         r.id,
         AVG(a.rating_value)::FLOAT AS review_avg
     FROM reviews r
-    JOIN review_answers a ON a.review_id = r.id
+    LEFT JOIN review_answers a ON a.review_id = r.id AND a.rating_value IS NOT NULL
     WHERE r.product_id = ANY(sqlc.arg(product_ids)::uuid[])
       AND r.status = 'approved'
-      AND a.rating_value IS NOT NULL
       AND (sqlc.narg(channel_id)::uuid IS NULL OR r.channel_id = sqlc.narg(channel_id)::uuid)
     GROUP BY r.product_id, r.id
 )
 SELECT
     product_id,
     COUNT(*)::INT AS review_count,
+    COUNT(review_avg)::INT AS rated_count,
     COALESCE(AVG(review_avg)::FLOAT, 0)::FLOAT AS overall_average,
     COUNT(*) FILTER (WHERE review_avg <  1.5)::INT AS bucket_1,
     COUNT(*) FILTER (WHERE review_avg >= 1.5 AND review_avg < 2.5)::INT AS bucket_2,
@@ -430,13 +487,22 @@ WHERE voter_token = $1
 
 -- ==================== Verified-purchase check ====================
 
--- HasCustomerPurchasedProduct: returns 1 row if the customer has at least one confirmed/fulfilled order line for the product's SKU, 0 rows otherwise - used at review submission to set is_verified_purchase and to gate the customerCanReview eligibility resolver
+-- Whether the customer has an order for the product that was confirmed and not cancelled since - an order stays one through processing and a partial shipment, so both count
+-- The line carries the SKU that was bought: a configurable's page is reviewed by whoever bought one of its variants, and a grouped product's by whoever bought a member. A line taken off the order afterwards doesn't count
 -- name: HasCustomerPurchasedProduct :one
 SELECT EXISTS (
     SELECT 1
     FROM order_lines ol
     JOIN orders o ON o.id = ol.order_id
-    WHERE o.customer_id = $1
-      AND o.status IN ('confirmed', 'fulfilled')
-      AND ol.product_sku = (SELECT sku FROM catalog_products p WHERE p.id = $2)
+    WHERE o.customer_id = sqlc.arg(customer_id)
+      AND o.status IN ('confirmed', 'processing', 'partially_fulfilled', 'fulfilled')
+      AND ol.removed_at IS NULL
+      AND ol.product_sku IN (
+          SELECT p.sku FROM catalog_products p WHERE p.id = sqlc.arg(product_id)::uuid
+          UNION ALL
+          SELECT c.sku FROM catalog_product_children pc JOIN catalog_products c ON c.id = pc.child_id
+          WHERE pc.parent_id = sqlc.arg(product_id)::uuid
+          UNION ALL
+          SELECT m.sku FROM catalog_product_grouped_members gm JOIN catalog_products m ON m.id = gm.member_id
+          WHERE gm.parent_id = sqlc.arg(product_id)::uuid)
 ) AS purchased;

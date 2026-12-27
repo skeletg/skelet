@@ -98,12 +98,13 @@ export default async function ProductPage(
   // Reviews are fetched at the page level (not lazily inside ReviewsSection) so the
   // aggregate rating + review bodies land in the initial SSR payload. Always NEWEST -
   // re-sorting is client state inside the section, never a URL param
-  const [{ product }, reviewsResult, signalsEnabled, tc] =
+  const [{ product }, reviewsResult, signalsEnabled, tc, tr] =
     await Promise.all([
       getProduct(id),
       getProductWithReviews(id),
       getSignalsEnabled(),
       getTranslations("common"),
+      getTranslations("product.reviews"),
     ]);
   if (!product) notFound();
 // Per-variant URLs (Settings -> URLs & Redirects): a variant's own URL renders as its
@@ -153,7 +154,9 @@ export default async function ProductPage(
             ? {
                 count: reviewsData.reviewAggregates.count,
                 overallAverage: reviewsData.reviewAggregates.overallAverage,
-                reviews: reviewsData.reviews,
+                // The nameless author is worded here, in the page's language, as the section words it
+                anonymousAuthor: tr("customer"),
+                reviews: reviewsData.reviewPage.items,
               }
             : undefined,
           base,

@@ -158,8 +158,8 @@ describe("productJsonLd with reviews", () => {
     count: 2,
     overallAverage: 4.5,
     reviews: [
-      { customerDisplayName: "Ada", title: "Great", body: "Very good", submittedAt: "2026-01-01T00:00:00Z", overallRating: 5 },
-      { customerDisplayName: "Bob", title: null, body: null, submittedAt: "2026-01-02T00:00:00Z", overallRating: 4 },
+      { authorName: "Ada", locale: "en", title: "Great", body: "Very good", submittedAt: "2026-01-01T00:00:00Z", overallRating: 5 },
+      { authorName: "Bob", locale: "de", title: null, body: null, submittedAt: "2026-01-02T00:00:00Z", overallRating: 4 },
     ],
     ...over,
   });
@@ -184,7 +184,7 @@ describe("productJsonLd with reviews", () => {
 
   it("skips a review with no rating, which cannot become a Rating node", () => {
     const out = productJsonLd(product(), "/p", reviews({
-      reviews: [{ customerDisplayName: "Ada", submittedAt: "2026-01-01T00:00:00Z", overallRating: null }],
+      reviews: [{ authorName: "Ada", submittedAt: "2026-01-01T00:00:00Z", overallRating: null }],
     }));
     expect(out.review).toBeUndefined()
     expect(out.aggregateRating).toBeDefined() // the average still stands
@@ -192,17 +192,33 @@ describe("productJsonLd with reviews", () => {
 
   it("caps the listed reviews at ten", () => {
     const many = Array.from({ length: 25 }, (_, i) => ({
-      customerDisplayName: `R${i}`, title: null, body: null, submittedAt: "2026-01-01T00:00:00Z", overallRating: 5,
+      authorName: `R${i}`, title: null, body: null, submittedAt: "2026-01-01T00:00:00Z", overallRating: 5,
     }));
     expect(productJsonLd(product(), "/p", reviews({ reviews: many })).review).toHaveLength(10);
   });
 
   it("names an anonymous reviewer rather than emitting a blank author", () => {
     const out = productJsonLd(product(), "/p", reviews({
-      reviews: [{ customerDisplayName: "", title: null, body: null, submittedAt: "2026-01-01T00:00:00Z", overallRating: 5 }],
+      reviews: [{ authorName: null, title: null, body: null, submittedAt: "2026-01-01T00:00:00Z", overallRating: 5 }],
     }));
     const first = (out.review as Record<string, unknown>[])[0]
     expect((first.author as Record<string, unknown>).name).toBe("Customer");
+  });
+
+  // The page words the nameless author itself, so a German page doesn't publish an English "Customer"
+  it("uses the page's own word for an anonymous reviewer", () => {
+    const out = productJsonLd(product(), "/p", reviews({
+      anonymousAuthor: "Kunde",
+      reviews: [{ authorName: null, submittedAt: "2026-01-01T00:00:00Z", overallRating: 5 }],
+    }));
+    const first = (out.review as Record<string, unknown>[])[0]
+    expect((first.author as Record<string, unknown>).name).toBe("Kunde");
+  });
+
+  // A review keeps the language it was written in, whatever the page around it is in
+  it("says which language each review is in", () => {
+    const out = productJsonLd(product(), "/p", reviews());
+    expect((out.review as Record<string, unknown>[]).map((r) => r.inLanguage)).toEqual(["en", "de"]);
   });
 })
 

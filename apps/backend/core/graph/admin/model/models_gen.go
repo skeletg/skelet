@@ -4800,6 +4800,8 @@ type ReviewFilter struct {
 	Status        []ReviewStatus `json:"status,omitempty"`
 	ProductID     *string        `json:"productId,omitempty"`
 	CategorySlugs []string       `json:"categorySlugs,omitempty"`
+	ChannelID     *string        `json:"channelId,omitempty"`
+	Locale        *string        `json:"locale,omitempty"`
 }
 
 type ReviewInsightPoint struct {

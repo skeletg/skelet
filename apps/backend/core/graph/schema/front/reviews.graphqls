@@ -37,7 +37,13 @@ type ReviewMedia {
 type Review {
   id:                  ID!
   # Slim author identity. We never expose email or last name in full - the resolver builds "First L." style display names so customer privacy holds up even with a public PDP.
-  customerDisplayName: String!
+  customerDisplayName: String! @deprecated(reason: "Falls back to the English words \"Customer\" and \"Guest\". Read authorName and isGuest, and word the fallback in the page's language.")
+  # The author as "First L.", or the name a guest gave. null when there is none to show, which the storefront words itself.
+  authorName:          String
+  # Written without an account.
+  isGuest:             Boolean!
+  # The language it was written in: the locale of the page the customer wrote it on (BCP 47, as the channel spells it).
+  locale:              String!
   isVerifiedPurchase:  Boolean!
   title:               String!
   body:                String!
@@ -60,10 +66,12 @@ type Review {
 }
 
 type ReviewAggregates {
+  # Every approved review, with or without a rating - the same reviews the list shows.
   count:           Int!
+  # Over the reviews that carry a rating; null when none does.
   overallAverage:  Float
-  # Five integers: count of 1★, 2★, 3★, 4★, 5★ ratings across approved
-  # reviews. Always five entries, zero-filled, in 1→5 order.
+  # Five integers: how many approved reviews rate 1★, 2★, 3★, 4★, 5★ overall.
+  # Always five entries, zero-filled, in 1→5 order. A review with no rating is in none.
   distribution:    [Int!]!
   perQuestion:     [ReviewQuestionAverage!]!
   # Snapshot of the live vote policy so the storefront can decide whether to show vote buttons to logged-out viewers without a separate round-trip.
@@ -86,6 +94,27 @@ enum ReviewSort {
   OLDEST
   HIGHEST
   LOWEST
+}
+
+# One page of approved reviews and how many there are across every page.
+type ReviewPage {
+  items: [Review!]!
+  total: Int!
+}
+
+# The caller's own review, in whatever state moderation left it - what "edit your review" starts from.
+type OwnReview {
+  review:        Review!
+  # PENDING until a moderator approves it; an edit sends it back there.
+  status:        ReviewStatus!
+  # The uploaded files behind review.media, in the same order. Resubmitting with these keeps them.
+  mediaAssetIds: [ID!]!
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 # Why the customer can or can't submit a review for this product.
@@ -132,23 +161,34 @@ extend type Product {
   # Localized question list for the storefront review form, taken
   # from this product's product type's assignments.
   reviewQuestions:     [ReviewQuestion!]!
+  # Approved reviews, at most 50 a call. The order and the media filter apply across every page, not within the one returned.
   reviews(
     limit:          Int = 10
     offset:         Int = 0
     sort:           ReviewSort = NEWEST
     withMediaOnly:  Boolean = false
   ):                   [Review!]!
+  # The same list with its total, for paging.
+  reviewPage(
+    limit:          Int = 10
+    offset:         Int = 0
+    sort:           ReviewSort = NEWEST
+    withMediaOnly:  Boolean = false
+  ):                   ReviewPage!
   reviewAggregates:    ReviewAggregates!
-  # Cached AI "what customers say" summary (null when none / too few reviews).
+  # Cached AI "what customers say" summary in the request's language (null when none / too few reviews).
   # Served verbatim from cache - no AI call at render time.
   reviewSummary:       String
   # Tells the storefront whether to render "Write a review", "Sign in to review", "You can review this once you've received your order", or "You've already reviewed this".
   customerCanReview:   ReviewEligibility!
+  # The signed-in customer's own review of this product, null when they wrote none or nobody is signed in.
+  myReview:            OwnReview
 }
 
 extend type Mutation {
   submitProductReview(input: SubmitReviewInput!): Review!
   # productId scopes the upload directory in the media library (reviews/<productId>/<filename>) so admins can inspect / bulk- clean media per product. Orphaned assets from abandoned or rejected submissions are also easier to find this way.
+  # The product must be one this channel sells.
   requestReviewMediaUpload(
     productId:  ID!
     filename:   String!
@@ -156,5 +196,6 @@ extend type Mutation {
     sizeBytes:  Int!
   ): ReviewMediaUpload!
   # voteReview records the caller's helpful/not-helpful vote on a review. value: 1 = helpful, -1 = not helpful, 0 = clear the vote. Requires an authenticated customer; the mutation returns the updated review so the storefront can refresh counts in place.
+  # Only a review this channel shows can be voted on - any other id is REVIEW_NOT_FOUND.
   voteReview(reviewId: ID!, value: Int!): Review!
 }

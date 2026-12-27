@@ -4563,6 +4563,7 @@ export type Mutation = {
   deleteReviewCategory: Scalars['Boolean']['output'];
   deleteReviewModerationTag: Scalars['Boolean']['output'];
   deleteReviewQuestion: Scalars['Boolean']['output'];
+  deleteReviewQuestionContent: ReviewQuestion;
   deleteRole: Scalars['Boolean']['output'];
   deleteScheduledJob: Scalars['Boolean']['output'];
   deleteSearchBoost: Scalars['Boolean']['output'];
@@ -6040,6 +6041,12 @@ export type MutationDeleteReviewModerationTagArgs = {
 
 export type MutationDeleteReviewQuestionArgs = {
   id: Scalars['ID']['input'];
+};
+
+
+export type MutationDeleteReviewQuestionContentArgs = {
+  locale: Scalars['String']['input'];
+  questionId: Scalars['ID']['input'];
 };
 
 
@@ -10077,6 +10084,7 @@ export type QueryReviewCategoryArgs = {
 
 
 export type QueryReviewCountsArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   productId?: InputMaybe<Scalars['ID']['input']>;
 };
 
@@ -10704,6 +10712,8 @@ export type ReviewCounts = {
 
 export type ReviewFilter = {
   categorySlugs?: InputMaybe<Array<Scalars['String']['input']>>;
+  channelId?: InputMaybe<Scalars['ID']['input']>;
+  locale?: InputMaybe<Scalars['String']['input']>;
   productId?: InputMaybe<Scalars['ID']['input']>;
   status?: InputMaybe<Array<ReviewStatus>>;
 };

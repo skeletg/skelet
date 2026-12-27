@@ -10,6 +10,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ReviewCountsDocument } from './Reviews.gql'
 import { ReviewsList } from './ReviewsList'
+import { useConfigScope } from '@/lib/config-scope'
 import { ReviewInsightsContent } from './ReviewInsights'
 import { ReviewQuestionsTable } from './ReviewQuestionsTable'
 import { ReviewCategoriesContent } from './ReviewCategoriesList'
@@ -81,14 +82,17 @@ export function ReviewsHome() {
 }
 
 // ReviewsOverview is the default tab: exact status tiles + the moderation queue
+// Both follow the header's channel, so the tiles count the reviews the list under them shows
 function ReviewsOverview() {
+  const { selectedChannel, isChannel } = useConfigScope()
   const { data } = useQuery(ReviewCountsDocument, { fetchPolicy: 'cache-and-network' })
   const counts = data?.reviewCounts
   const fmt = (n: number | undefined) => (n === undefined ? '-' : n.toLocaleString())
+  const where = isChannel && selectedChannel ? `on ${selectedChannel.name}` : 'across every channel you can see'
 
   return (
     <DetailPageBody>
-      <DetailPageSection title="At a glance">
+      <DetailPageSection title="At a glance" description={`Reviews ${where}.`}>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Tile label="Pending" value={fmt(counts?.pending)} />
           <Tile label="Approved" value={fmt(counts?.approved)} />

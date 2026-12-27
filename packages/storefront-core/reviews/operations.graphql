@@ -17,9 +17,13 @@ fragment ReviewMediaFields on ReviewMedia {
   height
 }
 
+# authorName is null when there is no name to show - the template words "Customer" or "Guest"
+# itself, in the page's language. locale is the language the review was written in
 fragment ReviewFields on Review {
   id
-  customerDisplayName
+  authorName
+  isGuest
+  locale
   isVerifiedPurchase
   title
   body
@@ -43,11 +47,50 @@ fragment ReviewFields on Review {
   }
 }
 
+fragment ReviewAggregatesFields on ReviewAggregates {
+  count
+  overallAverage
+  distribution
+  perQuestion {
+    question {
+      ...ReviewQuestionFields
+    }
+    average
+    count
+  }
+  votingPolicy {
+    requireAuthentication
+  }
+}
+
+fragment ReviewEligibilityFields on ReviewEligibility {
+  canReview
+  reason
+  existingReviewId
+}
+
+fragment ReviewPageFields on ReviewPage {
+  total
+  items {
+    ...ReviewFields
+  }
+}
+
+# What "edit your review" starts from: the customer's own words, answers and files, whatever
+# moderation made of them
+fragment OwnReviewFields on OwnReview {
+  status
+  mediaAssetIds
+  review {
+    ...ReviewFields
+  }
+}
+
 # ProductWithReviews fetches the product header plus the review surface
 # (questions, aggregates, eligibility, first page of reviews). One round-
 # trip per PDP visit; the resolver-level cache() in lib/catalog.ts
 # de-duplicates if the page renders this twice during one request.
-query ProductWithReviews($id: ID!, $sort: ReviewSort = NEWEST) {
+query ProductWithReviews($id: ID!, $sort: ReviewSort = NEWEST, $limit: Int = 20) {
   product(id: $id) {
     id
     # name + sku drive the header on the standalone /review route (which
@@ -61,27 +104,13 @@ query ProductWithReviews($id: ID!, $sort: ReviewSort = NEWEST) {
       ...ReviewQuestionFields
     }
     reviewAggregates {
-      count
-      overallAverage
-      distribution
-      perQuestion {
-        question {
-          ...ReviewQuestionFields
-        }
-        average
-        count
-      }
-      votingPolicy {
-        requireAuthentication
-      }
+      ...ReviewAggregatesFields
     }
     customerCanReview {
-      canReview
-      reason
-      existingReviewId
+      ...ReviewEligibilityFields
     }
-    reviews(limit: 20, sort: $sort) {
-      ...ReviewFields
+    reviewPage(limit: $limit, sort: $sort) {
+      ...ReviewPageFields
     }
   }
 }
@@ -116,14 +145,16 @@ mutation RequestReviewMediaUpload(
   }
 }
 
-# Re-sorted review page, fetched from the sort buttons after hydration. The cached PDP
-# only ever renders the NEWEST page and the sort controls are buttons, so re-sorting
-# never mints crawlable URL variants. Voter cookie forwarded so myVote stays correct
-query ReviewsPage($productId: ID!, $sort: ReviewSort!) {
+# A page of reviews in another order, with the media filter, or further down the list - fetched
+# from the section's buttons after hydration. The cached page only ever renders the first NEWEST
+# page and the controls are buttons, so none of this mints crawlable URL variants. The order and
+# the filter are the server's, applied across every review rather than the ones already loaded.
+# Voter cookie forwarded so myVote stays correct
+query ReviewsPage($productId: ID!, $sort: ReviewSort!, $limit: Int!, $offset: Int!, $withMediaOnly: Boolean!) {
   product(id: $productId) {
     id
-    reviews(limit: 20, sort: $sort) {
-      ...ReviewFields
+    reviewPage(limit: $limit, offset: $offset, sort: $sort, withMediaOnly: $withMediaOnly) {
+      ...ReviewPageFields
     }
   }
 }
@@ -131,17 +162,25 @@ query ReviewsPage($productId: ID!, $sort: ReviewSort!) {
 # Per-customer review state, fetched after hydration - the PDP is cached HTML, so the
 # server render has no session. Deliberately absent from PUBLIC_OPS and the backend's
 # frontCacheableOps: it carries the token and must never land in a shared cache
-query MyReviewState($productId: ID!, $sort: ReviewSort = NEWEST) {
+query MyReviewState($productId: ID!, $sort: ReviewSort = NEWEST, $limit: Int = 20) {
   product(id: $productId) {
     id
     customerCanReview {
-      canReview
-      reason
-      existingReviewId
+      ...ReviewEligibilityFields
     }
-    reviews(limit: 20, sort: $sort) {
+    reviews(limit: $limit, sort: $sort) {
       id
       myVote
+    }
+  }
+}
+
+# The customer's own review, for the form that edits it. Carries the token like MyReviewState
+query MyReview($productId: ID!) {
+  product(id: $productId) {
+    id
+    myReview {
+      ...OwnReviewFields
     }
   }
 }

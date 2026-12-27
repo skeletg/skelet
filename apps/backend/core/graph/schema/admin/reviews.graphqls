@@ -60,6 +60,7 @@ type Review {
   guestName:           String!
   guestEmail:          String!
   channelId:         ID!
+  # The storefront language the customer wrote it under (BCP 47, as the channel spells it). An edit moves it to the language of the edit.
   locale:              String!
   title:               String!
   body:                String!
@@ -177,6 +178,10 @@ input ReviewFilter {
   productId:     ID
   # Filter to reviews in any of these categories (by slug).
   categorySlugs: [String!]
+  # One channel. Omitted, the list covers the dashboard's selected channel, or every channel the caller can read when none is selected.
+  channelId:     ID
+  # Reviews written in this language (the review's locale code).
+  locale:        String
 }
 
 input CreateReviewQuestionInput {
@@ -257,9 +262,10 @@ extend type Query {
     offset: Int = 0
   ): ReviewListPage!
   review(id: ID!): Review!
-  # Per-status tallies for the hub tiles, channel-scoped to the caller.
+  # Per-status tallies for the hub tiles, over the same channels the reviews list covers:
+  # channelId, else the dashboard's selected channel, else every channel the caller can read.
   # productId optionally narrows to one product.
-  reviewCounts(productId: ID): ReviewCounts!
+  reviewCounts(productId: ID, channelId: ID): ReviewCounts!
 
   # Category library (operator-managed).
   reviewCategories:        [ReviewCategory!]!
@@ -267,7 +273,7 @@ extend type Query {
   # Moderation-tag library (operator-managed).
   reviewModerationTags:    [ReviewModerationTag!]!
   # Issue analytics over a window (date-ranged + channel-scoped) with prior-
-  # window deltas. Defaults: last 30 days, "day" bucket, the caller's channels.
+  # window deltas. Defaults: last 30 days, "day" bucket, and the channels the reviews list covers.
   reviewInsights(
     channelId: ID
     startDate: Time
@@ -281,6 +287,8 @@ extend type Mutation {
   updateReviewQuestion(input: UpdateReviewQuestionInput!): ReviewQuestion!
   deleteReviewQuestion(id: ID!): Boolean!
   upsertReviewQuestionContent(input: UpsertReviewQuestionContentInput!): ReviewQuestion!
+  # Removes one locale's wording of a question, which then reads in whatever that locale falls back to.
+  deleteReviewQuestionContent(questionId: ID!, locale: String!): ReviewQuestion!
 
   assignReviewQuestion(input: AssignReviewQuestionInput!):   Boolean!
   unassignReviewQuestion(productTypeId: ID!, questionId: ID!): Boolean!
@@ -294,7 +302,8 @@ extend type Mutation {
   replyToReview(id: ID!, body: String!): Review!
   # Draft a merchant reply with AI (returns the suggestion; does NOT persist).
   draftReviewReply(id: ID!): String!
-  # (Re)generate + cache the product's AI "what customers say" summary; returns the text.
+  # (Re)generate + cache the product's AI "what customers say" summary, once per language each of its channels sells in.
+  # Returns the text for the selected channel in the request's language, or its default.
   generateProductReviewSummary(productId: ID!): String!
 
   # Review categories (gated reviews.manage).

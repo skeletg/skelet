@@ -369,8 +369,16 @@ func toolProductReviews(ctx context.Context, deps *Deps, a toolArgs) string {
 		parts = append(parts, fmt.Sprintf("%d★=%d", i+1, agg.Distribution[i]))
 	}
 	fmt.Fprintf(&b, "Stars: %s\n", strings.Join(parts, ", "))
-	if sum, e := deps.Review.GetProductSummary(ctx, pid); e == nil && strings.TrimSpace(sum) != "" {
-		fmt.Fprintf(&b, "What customers say (an AI summary of their reviews): %s\n", untrusted(sum))
+	// A summary is kept per language the channel sells in: the one the admin reads in when there is one, else the channel's own
+	langs := []string{deps.activeLocale(ctx)}
+	if sv, ok := channel.FromContext(ctx); ok && sv != nil {
+		langs = append(langs, sv.DefaultLocale)
+	}
+	for _, lang := range langs {
+		if sum, e := deps.Review.GetProductSummary(ctx, pid, lang); e == nil && strings.TrimSpace(sum) != "" {
+			fmt.Fprintf(&b, "What customers say (an AI summary of their reviews): %s\n", untrusted(sum))
+			break
+		}
 	}
 	return b.String()
 }

@@ -504,6 +504,12 @@ type LoyaltyStatus struct {
 	RedeemCentsPerPoint int32 `json:"redeemCentsPerPoint"`
 }
 
+type OwnReview struct {
+	Review        *model.Review      `json:"review"`
+	Status        model.ReviewStatus `json:"status"`
+	MediaAssetIds []string           `json:"mediaAssetIds"`
+}
+
 type PaymentMethodOption struct {
 	ProviderSlug string `json:"providerSlug"`
 	DisplayName  string `json:"displayName"`
@@ -769,6 +775,11 @@ type ReviewMediaUpload struct {
 	AssetID   string    `json:"assetId"`
 	UploadURL string    `json:"uploadUrl"`
 	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type ReviewPage struct {
+	Items []*model.Review `json:"items"`
+	Total int32           `json:"total"`
 }
 
 type ReviewQuestionAverage struct {

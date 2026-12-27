@@ -2,7 +2,6 @@ package front
 
 import (
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -45,147 +44,30 @@ func TestComputeOverallRatingAveragesOnlyRatedAnswers(t *testing.T) {
 
 func ptrF(f float64) *float64 { return &f }
 
-func reviewAt(t time.Time, ratings ...int32) *adminmodel.Review {
-	r := &adminmodel.Review{ID: uuid.NewString(), SubmittedAt: t}
-	for _, n := range ratings {
-		r.Answers = append(r.Answers, answer(rating(n)))
+func i32(n int32) *int32 { return &n }
+
+// The nullable list arguments become one page description - the schema's defaults when absent, and a caller can't ask for more than a page or a negative offset
+func TestReviewListOptionsDefaultsAndCaps(t *testing.T) {
+	if got := reviewListOptions(nil, nil, nil, nil); got != (review.ListOptions{Limit: 10, Sort: review.SortNewest}) {
+		t.Errorf("no arguments = %+v, want the first ten, newest first", got)
 	}
-	return r
-}
-
-// NEWEST is the natural order the repo already returns, and the sort must not disturb it
-func TestSortReviewsNewestFirst(t *testing.T) {
-	base := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
-	old := reviewAt(base.Add(-48 * time.Hour))
-	mid := reviewAt(base.Add(-24 * time.Hour))
-	recent := reviewAt(base)
-
-	list := []*adminmodel.Review{old, recent, mid}
-	sortReviews(list, frontmodel.ReviewSortNewest)
-	if list[0] != recent || list[1] != mid || list[2] != old {
-		t.Errorf("NEWEST order = %v, want recent, mid, old", submittedOrder(list))
+	if got := reviewListOptions(i32(100000), i32(-5), nil, nil); got.Limit != maxReviewPage || got.Offset != 0 {
+		t.Errorf("limit 100000, offset -5 = %+v, want the %d cap and offset 0", got, maxReviewPage)
 	}
-}
-
-func TestSortReviewsOldestFirst(t *testing.T) {
-	base := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
-	old := reviewAt(base.Add(-48 * time.Hour))
-	mid := reviewAt(base.Add(-24 * time.Hour))
-	recent := reviewAt(base)
-
-	list := []*adminmodel.Review{recent, old, mid}
-	sortReviews(list, frontmodel.ReviewSortOldest)
-	if list[0] != old || list[1] != mid || list[2] != recent {
-		t.Errorf("OLDEST order = %v, want old, mid, recent", submittedOrder(list))
+	if got := reviewListOptions(i32(0), nil, nil, nil); got.Limit != 1 {
+		t.Errorf("limit 0 = %d, want at least one", got.Limit)
 	}
-}
-
-func submittedOrder(list []*adminmodel.Review) []time.Time {
-	out := make([]time.Time, 0, len(list))
-	for _, r := range list {
-		out = append(out, r.SubmittedAt)
-	}
-	return out
-}
-
-// HIGHEST and LOWEST sort on the computed average of the review's answers
-func TestSortReviewsByRating(t *testing.T) {
-	base := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
-	five := reviewAt(base, 5)
-	three := reviewAt(base, 3)
-	one := reviewAt(base, 1)
-
-	list := []*adminmodel.Review{three, one, five}
-	sortReviews(list, frontmodel.ReviewSortHighest)
-	if list[0] != five || list[1] != three || list[2] != one {
-		t.Errorf("HIGHEST order = %v, want 5, 3, 1", ratingOrder(list))
-	}
-
-	list = []*adminmodel.Review{three, five, one}
-	sortReviews(list, frontmodel.ReviewSortLowest)
-	if list[0] != one || list[1] != three || list[2] != five {
-		t.Errorf("LOWEST order = %v, want 1, 3, 5", ratingOrder(list))
-	}
-}
-
-// A free-text-only review has no average, and both rating sorts order it as if it rated lower than anything - last under HIGHEST, first under LOWEST
-func TestSortReviewsTreatsAnUnratedReviewAsTheLowest(t *testing.T) {
-	base := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
-	five := reviewAt(base, 5)
-	one := reviewAt(base, 1)
-	unrated := reviewAt(base)
-
-	list := []*adminmodel.Review{five, unrated, one}
-	sortReviews(list, frontmodel.ReviewSortHighest)
-	if indexOf(list, unrated) != 2 {
-		t.Errorf("HIGHEST put the unrated review at %d, want it last: %v", indexOf(list, unrated), ratingOrder(list))
-	}
-
-	list = []*adminmodel.Review{five, unrated, one}
-	sortReviews(list, frontmodel.ReviewSortLowest)
-	if indexOf(list, unrated) != 0 {
-		t.Errorf("LOWEST put the unrated review at %d, want it first: %v", indexOf(list, unrated), ratingOrder(list))
-	}
-
-	// whichever direction, the rated ones stay correctly ordered relative to each other
-	if indexOf(list, one) >= indexOf(list, five) {
-		t.Errorf("LOWEST order = %v, want the 1-star ahead of the 5-star", ratingOrder(list))
-	}
-}
-
-func ratingOrder(list []*adminmodel.Review) []any {
-	out := make([]any, 0, len(list))
-	for _, r := range list {
-		if avg := computeOverallRating(r.Answers); avg != nil {
-			out = append(out, *avg)
-		} else {
-			out = append(out, "unrated")
+	media := true
+	for sort, want := range map[frontmodel.ReviewSort]review.Sort{
+		frontmodel.ReviewSortNewest:  review.SortNewest,
+		frontmodel.ReviewSortOldest:  review.SortOldest,
+		frontmodel.ReviewSortHighest: review.SortHighest,
+		frontmodel.ReviewSortLowest:  review.SortLowest,
+	} {
+		got := reviewListOptions(i32(20), i32(40), &sort, &media)
+		if got != (review.ListOptions{Limit: 20, Offset: 40, Sort: want, MediaOnly: true}) {
+			t.Errorf("%s = %+v, want sort %q on the asked page with the media filter", sort, got, want)
 		}
-	}
-	return out
-}
-
-func indexOf(list []*adminmodel.Review, want *adminmodel.Review) int {
-	for i, r := range list {
-		if r == want {
-			return i
-		}
-	}
-	return -1
-}
-
-// A multi-question review averages its answers, and that average is what the rating sorts compare
-func TestSortReviewsUsesTheAveragedRating(t *testing.T) {
-	base := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
-	fourAvg := reviewAt(base, 5, 3)   // 4.0
-	threeFive := reviewAt(base, 4, 3) // 3.5
-
-	list := []*adminmodel.Review{threeFive, fourAvg}
-	sortReviews(list, frontmodel.ReviewSortHighest)
-	if list[0] != fourAvg {
-		t.Errorf("HIGHEST head averages %v, want the 4.0 review first", ratingOrder(list))
-	}
-}
-
-// An unrecognized sort value must not scramble the list - it falls through to NEWEST
-func TestSortReviewsFallsBackToNewest(t *testing.T) {
-	base := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
-	old := reviewAt(base.Add(-time.Hour))
-	recent := reviewAt(base)
-	list := []*adminmodel.Review{old, recent}
-	sortReviews(list, frontmodel.ReviewSort("TRENDING"))
-	if list[0] != recent {
-		t.Errorf("an unknown sort = %v, want the NEWEST fallback", submittedOrder(list))
-	}
-}
-
-func TestSortReviewsHandlesTrivialInput(t *testing.T) {
-	sortReviews(nil, frontmodel.ReviewSortHighest)                    // must not panic
-	sortReviews([]*adminmodel.Review{}, frontmodel.ReviewSortHighest) //
-	one := []*adminmodel.Review{reviewAt(time.Now(), 3)}
-	sortReviews(one, frontmodel.ReviewSortLowest)
-	if len(one) != 1 {
-		t.Errorf("a single-element sort changed the length to %d", len(one))
 	}
 }
 

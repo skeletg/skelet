@@ -5,6 +5,7 @@ package review
 import (
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -62,6 +63,24 @@ func (s Status) IsValid() bool {
 		return true
 	}
 	return false
+}
+
+// The order a published list comes in - a rating is the mean of a review's rating answers, and a review with none sorts last
+type Sort string
+
+const (
+	SortNewest  Sort = "newest"
+	SortOldest  Sort = "oldest"
+	SortHighest Sort = "highest"
+	SortLowest  Sort = "lowest"
+)
+
+// A page of a published list - the order and the media filter are applied before the page is cut, so both hold across pages
+type ListOptions struct {
+	Limit     int32
+	Offset    int32
+	Sort      Sort
+	MediaOnly bool
 }
 
 // One operator-curated question assigned to product types - the locale-sensitive label and help_text live in QuestionContent, the rest is invariant
@@ -259,13 +278,17 @@ type ListReviewsFilter struct {
 	ChannelIDs []uuid.UUID
 	// Filters to reviews in any of these categories, client-supplied, with nil or empty meaning no filter
 	CategorySlugs []string
+	// The language a review was written in, "" for any
+	Locale string
 }
 
 // The storefront review summary card - count, overall mean, the 5-bucket distribution and per-question means
 type Aggregates struct {
-	Count          int
+	// Every approved review, rated or not, so it agrees with the list under the card
+	Count int
+	// Over the reviews that carry a rating - nil when none does
 	OverallAverage *float64
-	// Distribution[i] counts rating_1_5 answers equal to i+1, so [0] is 1 star and [4] is 5 - always 5 entries
+	// Distribution[i] counts reviews whose own rating rounds to i+1 stars, so [0] is 1 star and [4] is 5 - always 5 entries, and only rated reviews are in it
 	Distribution [5]int
 	PerQuestion  []QuestionAverage
 }
@@ -276,14 +299,16 @@ type QuestionAverage struct {
 	Count      int
 }
 
-// The cached AI "what customers say" summary, served verbatim with no AI call at render
+// The cached AI "what customers say" summary, served verbatim with no AI call at render - one per language the channel sells in
 type SummaryKey struct {
 	ProductID uuid.UUID
 	ChannelID uuid.UUID
+	Locale    string
 }
 
 type ProductReviewSummary struct {
 	ProductID   uuid.UUID
+	Locale      string
 	Summary     string
 	ReviewCount int
 	IsStale     bool
@@ -310,23 +335,33 @@ var (
 	ErrInvalidVoter      = errors.New("review: vote requires exactly one of customer or anon token")
 	ErrVoteAuthRequired  = errors.New("review: voting is restricted to signed-in customers")
 	ErrFieldTooLong      = errors.New("review: a text field exceeds its maximum length")
+	ErrAnswerMissing     = errors.New("review: an answer carries no value for its question")
+	ErrLocaleRequired    = errors.New("review: a translation needs a locale")
+	ErrLastTranslation   = errors.New("review: a question keeps at least one translation")
 )
 
-// Server-side length caps, the backstop against a client bypassing the storefront form's shorter limits and abusing storage with oversized payloads
+// Server-side length caps, the backstop against a client bypassing the storefront form's limits and abusing storage with oversized payloads
+// Counted in characters, as the form counts them - a byte count would cut a Cyrillic or CJK title at half or a third of what the form allows
 const (
 	MaxReviewTitleLen = 200
 	MaxReviewBodyLen  = 5000
 	MaxGuestNameLen   = 120
 	MaxGuestEmailLen  = 254
+	MaxAnswerTextLen  = 2000
 )
 
-// Enforces the caps above - pure, so it's unit-tested directly, and it counts bytes, a generous superset of the form's char limits
+// Enforces the caps above - pure, so it's unit-tested directly
 func validateFieldLengths(in SubmitReviewInput) error {
-	if len(in.Title) > MaxReviewTitleLen ||
-		len(in.Body) > MaxReviewBodyLen ||
-		len(in.GuestName) > MaxGuestNameLen ||
-		len(in.GuestEmail) > MaxGuestEmailLen {
+	if utf8.RuneCountInString(in.Title) > MaxReviewTitleLen ||
+		utf8.RuneCountInString(in.Body) > MaxReviewBodyLen ||
+		utf8.RuneCountInString(in.GuestName) > MaxGuestNameLen ||
+		utf8.RuneCountInString(in.GuestEmail) > MaxGuestEmailLen {
 		return ErrFieldTooLong
+	}
+	for _, a := range in.Answers {
+		if utf8.RuneCountInString(a.TextValue) > MaxAnswerTextLen {
+			return ErrFieldTooLong
+		}
 	}
 	return nil
 }
