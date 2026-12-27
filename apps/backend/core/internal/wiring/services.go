@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/aiusage"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
+	"github.com/skeletg/skelet/apps/backend/core/internal/companyreview"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
 	"github.com/skeletg/skelet/apps/backend/core/internal/download"
@@ -72,6 +73,7 @@ var Services = fx.Module("services",
 		newEmbeddingIndexer,
 		newEmbeddingSearcher,
 		newReviewService,
+		newCompanyReviewService,
 		newFormService,
 		newTrackingService,
 		newTrackingWorker,
@@ -171,6 +173,11 @@ func newAIService(cfg *config.Service, lc fx.Lifecycle) *ai.Service {
 
 func newReviewService(q *db.Queries, txMgr *txrunner.Manager) *review.Service {
 	return review.NewService(review.NewRepository(q, txMgr), txMgr)
+}
+
+// What buyers say about the company, per channel. It reads orders and customers through its own two queries, not through their services
+func newCompanyReviewService(q *db.Queries, txMgr *txrunner.Manager, ch *channel.Service) *companyreview.Service {
+	return companyreview.NewService(companyreview.NewRepository(q), txMgr, ReviewChannelLocales{ch}, companyreview.NewBuyers(q))
 }
 
 func newFormService(q *db.Queries) *signupform.Service { return signupform.New(q) } // storefront email capture - contact + consent + segment + form_submitted flow

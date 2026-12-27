@@ -43,7 +43,8 @@ SELECT (
     (SELECT COUNT(*) FROM shipping_method_translations            WHERE locale = LOWER($1)) +
     (SELECT COUNT(*) FROM payment_method_translations             WHERE locale = LOWER($1)) +
     (SELECT COUNT(*) FROM promotion_rule_contents                 WHERE locale = LOWER($1)) +
-    (SELECT COUNT(*) FROM review_question_content                 WHERE locale = LOWER($1))
+    (SELECT COUNT(*) FROM review_question_content                 WHERE locale = LOWER($1)) +
+    (SELECT COUNT(*) FROM company_review_aspect_labels            WHERE locale = LOWER($1))
 )::bigint AS total
 `
 
