@@ -32,6 +32,12 @@ Full behaviour: [channels.md](channels.md).
 > header, `channelId` throughout the GraphQL schema, `effectiveChannelId` in the
 > dashboard, and every label in the admin UI.
 
+**"The company" is the channel's shop as its buyers see it.** There is no company
+record. A *company review* is a buyer's rating of the shop itself rather than of a
+product, and it belongs to the channel it was written on -
+[company-reviews.md](company-reviews.md). The company a customer or an address names
+is the buyer's own, and unrelated.
+
 ## Scope
 
 **Scope is the answer to "which channel am I editing right now?"** In the
