@@ -1,0 +1,116 @@
+fragment CompanyReviewListFields on CompanyReview {
+  id
+  channelId
+  status
+  rating
+  comment
+  locale
+  authorName
+  verifiedBuyer
+  orderId
+  orderNumber
+  submittedAt
+}
+
+# The tiles come with the page: they are counted under the same channel, rating and language as the rows
+query CompanyReviews($filter: CompanyReviewFilter, $limit: Int, $offset: Int) {
+  companyReviews(filter: $filter, limit: $limit, offset: $offset) {
+    totalCount
+    counts {
+      pending
+      approved
+      rejected
+      total
+    }
+    items {
+      ...CompanyReviewListFields
+    }
+  }
+}
+
+fragment CompanyReviewFields on CompanyReview {
+  id
+  channelId
+  subject
+  status
+  rating
+  comment
+  locale
+  authorName
+  verifiedBuyer
+  customerId
+  orderId
+  orderNumber
+  revision
+  aspectRatings {
+    rating
+    aspect {
+      id
+      label
+      retiredAt
+    }
+  }
+  moderatedAt
+  moderatedBy
+  moderatedByIntegration
+  moderationNote
+  reply
+  repliedAt
+  repliedBy
+  repliedByIntegration
+  submittedAt
+  updatedAt
+}
+
+query CompanyReview($id: ID!) {
+  companyReview(id: $id) {
+    ...CompanyReviewFields
+  }
+}
+
+# Each answers with the whole review, so the page updates from the response
+mutation ApproveCompanyReview($id: ID!, $note: String) {
+  approveCompanyReview(id: $id, note: $note) {
+    ...CompanyReviewFields
+  }
+}
+
+mutation RejectCompanyReview($id: ID!, $note: String) {
+  rejectCompanyReview(id: $id, note: $note) {
+    ...CompanyReviewFields
+  }
+}
+
+# A blank reply takes the answer back
+mutation ReplyToCompanyReview($id: ID!, $reply: String!) {
+  replyToCompanyReview(id: $id, reply: $reply) {
+    ...CompanyReviewFields
+  }
+}
+
+fragment CompanyReviewAspectFields on CompanyReviewAspect {
+  id
+  channelId
+  labels {
+    locale
+    label
+  }
+  isRequired
+  sortOrder
+  retiredAt
+  ratingCount
+}
+
+# Everything the channel asks or once asked about, in form order
+query CompanyReviewAspects($channelId: ID!) {
+  companyReviewAspects(channelId: $channelId) {
+    ...CompanyReviewAspectFields
+  }
+}
+
+# The whole list at once, all or nothing - it answers with the list as it now stands
+mutation SaveCompanyReviewAspects($channelId: ID!, $aspects: [CompanyReviewAspectInput!]!) {
+  saveCompanyReviewAspects(channelId: $channelId, aspects: $aspects) {
+    ...CompanyReviewAspectFields
+  }
+}
