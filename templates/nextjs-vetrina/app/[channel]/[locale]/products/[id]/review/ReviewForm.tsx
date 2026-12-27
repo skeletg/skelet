@@ -3,31 +3,58 @@
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 
-import { FieldErrors, FormErrors } from "@/app/components/account/AccountUI";
+import { FieldErrors, FormErrors, useErrorText } from "@/app/components/account/AccountUI";
 import { useActionForm } from "@skelet/storefront-react/forms/use-action-form";
-import type { ReviewQuestionWire } from "@skelet/storefront-next/reviews/read";
+import type { OwnReview, ReviewQuestionWire } from "@skelet/storefront-next/reviews/read";
 import {
   requestReviewMediaUploadAction,
   submitReviewAction,
 } from "@skelet/storefront-next/reviews/actions";
-import { reviewSchema } from "@skelet/storefront-core/reviews/schemas";
+import { REVIEW_LIMITS, reviewSchema } from "@skelet/storefront-core/reviews/schemas";
 
 type MediaItem =
   | { kind: "uploading"; key: string; filename: string }
   | { kind: "ready"; assetId: string; filename: string; previewUrl: string; mimeType: string }
   | { kind: "error"; key: string; filename: string; error: string };
 
+// What the customer already wrote, as the form's starting state. Submitting replaces the whole review, so an
+// edit that started blank would wipe every answer and file the customer didn't re-enter
+function startingAnswers(initial: OwnReview | null | undefined) {
+  const ratings: Record<string, number> = {};
+  const bools: Record<string, boolean> = {};
+  const texts: Record<string, string> = {};
+  for (const a of initial?.review.answers ?? []) {
+    if (a.rating != null) ratings[a.question.id] = a.rating;
+    if (a.boolValue != null) bools[a.question.id] = a.boolValue;
+    if (a.text) texts[a.question.id] = a.text;
+  }
+  return { ratings, bools, texts };
+}
+
+function startingMedia(initial: OwnReview | null | undefined): MediaItem[] {
+  if (!initial) return [];
+  // mediaAssetIds runs alongside review.media, file for file
+  return initial.review.media.flatMap((m, i): MediaItem[] => {
+    const assetId = initial.mediaAssetIds[i];
+    return assetId ? [{ kind: "ready", assetId, filename: "", previewUrl: m.url, mimeType: m.mimeType }] : [];
+  });
+}
+
 export function ReviewForm({
   productId,
   questions,
   isGuest,
+  initial,
 }: {
   productId: string;
   questions: ReviewQuestionWire[];
   // When true, the visitor has no JWT cookie
   isGuest: boolean;
+  // The customer's own review when they are editing it
+  initial?: OwnReview | null;
 }) {
   const t = useTranslations("product.reviewForm");
+  const errorText = useErrorText();
   const schema = useMemo(() => reviewSchema({ guest: isGuest }), [isGuest]);
   const {
     form,
@@ -35,13 +62,15 @@ export function ReviewForm({
     formAction,
     onSubmit,
     pending: isPending,
-  } = useActionForm(submitReviewAction, schema);
-  const [media, setMedia] = useState<MediaItem[]>([]);
+  } = useActionForm(submitReviewAction, schema, {
+    defaultValue: initial ? { title: initial.review.title, body: initial.review.body } : undefined,
+  });
+  const [media, setMedia] = useState<MediaItem[]>(() => startingMedia(initial));
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [ratings, setRatings] = useState<Record<string, number>>({});
-  const [bools, setBools] = useState<Record<string, boolean>>({});
-  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [ratings, setRatings] = useState<Record<string, number>>(() => startingAnswers(initial).ratings);
+  const [bools, setBools] = useState<Record<string, boolean>>(() => startingAnswers(initial).bools);
+  const [texts, setTexts] = useState<Record<string, string>>(() => startingAnswers(initial).texts);
 
   async function onFilesChange(e: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -58,7 +87,8 @@ export function ReviewForm({
           mimeType: file.type || "application/octet-stream",
           sizeBytes: file.size,
         });
-        if (!req.ok) throw new Error(req.error);
+        // A refusal the storefront has words for arrives as a forms.errors key, anything else as the backend's text
+        if (!req.ok) throw new Error(errorText(req.error));
         const put = await fetch(req.uploadUrl, {
           method: "PUT",
           body: file,
@@ -145,7 +175,7 @@ export function ReviewForm({
               aria-describedby={fields.guestName.errors ? fields.guestName.errorId : undefined}
               type="text"
               required
-              maxLength={80}
+              maxLength={REVIEW_LIMITS.guestName}
               className="rounded-md border border-border bg-transparent px-3 py-2 text-sm outline-none focus:border-ring"
               placeholder={t("displayNamePlaceholder")}
               autoComplete="name"
@@ -166,7 +196,7 @@ export function ReviewForm({
               aria-invalid={fields.guestEmail.errors ? true : undefined}
               aria-describedby={fields.guestEmail.errors ? fields.guestEmail.errorId : undefined}
               type="email"
-              maxLength={120}
+              maxLength={REVIEW_LIMITS.guestEmail}
               className="rounded-md border border-border bg-transparent px-3 py-2 text-sm outline-none focus:border-ring"
               placeholder={t("emailPlaceholder")}
               autoComplete="email"
@@ -190,7 +220,7 @@ export function ReviewForm({
           aria-invalid={fields.title.errors ? true : undefined}
           aria-describedby={fields.title.errors ? fields.title.errorId : undefined}
           type="text"
-          maxLength={140}
+          maxLength={REVIEW_LIMITS.title}
           className="rounded-md border border-border bg-transparent px-3 py-2 text-sm outline-none focus:border-ring"
           placeholder={t("titlePlaceholder")}
         />
@@ -211,6 +241,7 @@ export function ReviewForm({
           aria-invalid={fields.body.errors ? true : undefined}
           aria-describedby={fields.body.errors ? fields.body.errorId : undefined}
           rows={4}
+          maxLength={REVIEW_LIMITS.body}
           className="rounded-md border border-border bg-transparent px-3 py-2 text-sm outline-none focus:border-ring"
           placeholder={t("bodyPlaceholder")}
         />
@@ -260,7 +291,7 @@ export function ReviewForm({
                     <video src={m.previewUrl} className="aspect-square w-full rounded bg-black object-cover" />
                   ) : (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={m.previewUrl} alt={m.filename} className="aspect-square w-full rounded object-cover" />
+                    <img src={m.previewUrl} alt={m.filename || t("attachedFile")} className="aspect-square w-full rounded object-cover" />
                   )
                 ) : m.kind === "uploading" ? (
                   <div className="flex aspect-square w-full items-center justify-center rounded bg-muted text-[10px] text-muted-foreground">
@@ -277,7 +308,7 @@ export function ReviewForm({
                     removeMedia(m.kind === "ready" ? m.assetId : m.key)
                   }
                   className="absolute right-1 top-1 rounded-sm bg-black/60 px-1.5 text-[10px] text-white"
-                  aria-label={t("removeFile", { name: m.filename })}
+                  aria-label={m.filename ? t("removeFile", { name: m.filename }) : t("removeAttachedFile")}
                 >
                   ✕
                 </button>
@@ -302,7 +333,7 @@ export function ReviewForm({
           disabled={isPending}
           className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
         >
-          {isPending ? t("submitting") : t("submit")}
+          {isPending ? t("submitting") : initial ? t("update") : t("submit")}
         </button>
       </div>
     </form>
@@ -403,6 +434,7 @@ function QuestionField({
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={2}
+          maxLength={REVIEW_LIMITS.answerText}
           placeholder={
             question.inputType === "FREE_TEXT"
               ? t("answer")

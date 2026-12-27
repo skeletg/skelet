@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
+import { REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/reviews/codes";
 
 type Messages = { [key: string]: string | Messages };
 
@@ -32,4 +33,17 @@ describe("messages", () => {
       expect(keys(at(de, namespace)).sort()).toEqual(keys(at(en, namespace)).sort());
     },
   );
+
+  // The review form says a backend refusal by the key its code maps to. One with no message prints the key itself,
+  // and one with no German prints English under a German form
+  it.each(["en", "de"] as const)("has %s words for every review refusal", (locale) => {
+    const errors = at(locale === "en" ? en : de, "forms.errors");
+    expect(REVIEW_CODE_MESSAGE_KEYS.filter((key) => typeof errors[key] !== "string")).toEqual([]);
+  });
+
+  // Reviews are read by shoppers in their own language end to end - the section and the form
+  it.each(["product.reviews", "product.reviewForm"])("says every %s message in German", (namespace) => {
+    expect(keys(at(en, namespace)).length).toBeGreaterThan(0);
+    expect(keys(at(de, namespace)).sort()).toEqual(keys(at(en, namespace)).sort());
+  });
 });

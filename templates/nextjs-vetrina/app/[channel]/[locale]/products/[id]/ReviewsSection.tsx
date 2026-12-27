@@ -1,12 +1,15 @@
 "use client";
 
-// PDP reviews block - the parent fetches the public review data so ratings and bodies land
-// in the cached HTML. Per-customer bits (eligibility, own votes, signed-in state) can't be
-// server-read on a cached page, so they upgrade in place after hydration
+// The reviews block of a product page - the parent
+// fetches the public review data so ratings and bodies land in the cached HTML. Per-customer
+// bits (eligibility, own votes, signed-in state) can't be server-read on a cached page, so
+// they upgrade in place after hydration
 // Sort and media filter are CLIENT STATE, never URL params - the buttons emit no hrefs, so
-// crawlers see exactly one URL per product; other orders come from a post-hydration action
+// crawlers see exactly one URL per page; other orders, the media filter and the pages further
+// down come from a post-hydration action, which the backend sorts and filters across every
+// review rather than the ones already on screen
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Link } from "@/app/components/LocaleLink";
@@ -16,9 +19,20 @@ import { voteReviewAction } from "@skelet/storefront-next/reviews/actions";
 import { loadReviewsPage } from "@skelet/storefront-next/reviews/actions-client";
 import type { ReviewSort } from "@skelet/storefront-core/reviews/operations.gql";
 import { useReviewState } from "./ReviewStateProvider";
-import type { ProductReviews, ReviewListItem } from "@skelet/storefront-next/reviews/read";
+import type { ReviewListItem, ReviewsView } from "@skelet/storefront-next/reviews/read";
 
 type SearchParams = Record<string, string | string[] | undefined>;
+
+// What the list shows when it isn't the server-rendered first page
+type Loaded = { items: ReviewListItem[]; total: number };
+
+// The cached page is rendered once for everyone, so the query string a visitor arrived with is only
+// knowable in their browser
+const noSearch = () => "";
+const subscribeNever = () => () => {};
+function useLocationSearch(): string {
+  return useSyncExternalStore(subscribeNever, () => window.location.search, noSearch);
+}
 
 export function ReviewsSection({
   productId,
@@ -27,47 +41,66 @@ export function ReviewsSection({
   reviewsData,
 }: {
   productId: string;
-  // The PDP's canonical pretty URL (from productHref)
+  // The page's canonical pretty URL (from productHref)
   basePath: string;
   searchParams: SearchParams;
-  reviewsData: ProductReviews | null;
+  reviewsData: ReviewsView | null;
 }) {
   // Hooks before the soft-fail return - identity/eligibility resolve after hydration
   const signedIn = useCustomerIdentity().identity != null;
   const t = useTranslations("product.reviews");
   const { eligibility } = useReviewState();
   const [sort, setSort] = useState<ReviewSort>("NEWEST");
-  // null = the server-rendered NEWEST page; a fetched page replaces it wholesale
-  const [sorted, setSorted] = useState<ReviewListItem[] | null>(null);
   const [withMediaOnly, setWithMediaOnly] = useState(false);
+  // null = the server-rendered NEWEST page; a fetched list replaces it wholesale
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [pending, startTransition] = useTransition();
+  const search = useLocationSearch();
 
   if (!reviewsData) {
-    // Soft-fail: don't break the PDP if reviews subsystem misbehaves
+    // Soft-fail: don't break the page if reviews subsystem misbehaves
     return null;
   }
 
-  const changeSort = (next: ReviewSort) => {
-    if (next === sort || pending) return;
-    const prev = sort;
-    setSort(next);
+  const firstPage = reviewsData.reviewPage;
+  const shown = loaded?.items ?? firstPage.items;
+  const total = loaded?.total ?? firstPage.total;
+
+  // Another order or the media filter starts the list over from its first page
+  const show = (nextSort: ReviewSort, nextMediaOnly: boolean) => {
+    if (pending) return;
+    const prev = { sort, withMediaOnly };
+    setSort(nextSort);
+    setWithMediaOnly(nextMediaOnly);
     startTransition(async () => {
-      if (next === "NEWEST") {
-        setSorted(null);
+      if (nextSort === "NEWEST" && !nextMediaOnly) {
+        setLoaded(null);
         return;
       }
-      const rows = await loadReviewsPage(productId, next);
-      // Soft-fail: keep what's on screen and put the highlight back where it was
-      if (rows) setSorted(rows);
-      else setSort(prev);
+      const page = await loadReviewsPage(productId, { sort: nextSort, withMediaOnly: nextMediaOnly });
+      // Soft-fail: keep what's on screen and put the highlights back where they were
+      if (page) setLoaded(page);
+      else {
+        setSort(prev.sort);
+        setWithMediaOnly(prev.withMediaOnly);
+      }
     });
   };
 
-  const showThanks = pickString(searchParams.reviewSubmitted) === "1";
-  const shown = sorted ?? reviewsData.reviews;
-  const filtered = withMediaOnly
-    ? shown.filter((r) => r.media.length > 0)
-    : shown;
+  const loadMore = () => {
+    if (pending) return;
+    startTransition(async () => {
+      const page = await loadReviewsPage(productId, { sort, withMediaOnly, offset: shown.length });
+      if (!page) return;
+      // A review approved since the last page moves the window by one - never list the same review twice
+      const have = new Set(shown.map((r) => r.id));
+      setLoaded({ items: [...shown, ...page.items.filter((r) => !have.has(r.id))], total: page.total });
+    });
+  };
+
+  const showThanks =
+    pickString(searchParams.reviewSubmitted) === "1" ||
+    new URLSearchParams(search).get("reviewSubmitted") === "1";
 
   // When the admin locks voting to signed-in users, anonymous viewers see a sign-in
   // nudge instead of the thumb buttons
@@ -82,8 +115,7 @@ export function ReviewsSection({
           {t("title")}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {reviewsData.reviewAggregates.count}{" "}
-          {reviewsData.reviewAggregates.count === 1 ? "review" : "reviews"}
+          {t("count", { count: reviewsData.reviewAggregates.count })}
         </p>
       </div>
 
@@ -115,14 +147,14 @@ export function ReviewsSection({
       <FilterBar
         productId={productId}
         sort={sort}
-        onSortChange={changeSort}
+        onSortChange={(next) => next !== sort && show(next, withMediaOnly)}
         pending={pending}
         withMediaOnly={withMediaOnly}
-        onMediaToggle={() => setWithMediaOnly((v) => !v)}
+        onMediaToggle={() => show(sort, !withMediaOnly)}
         eligibility={eligibility ?? reviewsData.customerCanReview}
       />
 
-      {filtered.length === 0 ? (
+      {shown.length === 0 ? (
         <p className="mt-8 rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
           {withMediaOnly
             ? t("noneWithMedia")
@@ -133,7 +165,7 @@ export function ReviewsSection({
           aria-busy={pending || undefined}
           className={`mt-8 grid gap-4 transition-opacity ${pending ? "opacity-50" : ""}`}
         >
-          {filtered.map((r) => (
+          {shown.map((r) => (
             <li key={r.id}>
               <ReviewCard
                 review={r}
@@ -145,8 +177,32 @@ export function ReviewsSection({
           ))}
         </ul>
       )}
+
+      {/* A button, never a link: the next page is fetched in place, so no crawlable ?page= URLs exist */}
+      {shown.length < total ? (
+        <div className="mt-6 flex flex-col items-center gap-2">
+          <p className="text-xs text-muted-foreground">
+            {t("showing", { shown: shown.length, total })}
+          </p>
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={pending}
+            className="inline-flex h-10 items-center justify-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50"
+          >
+            {pending ? t("loadingMore") : t("loadMore")}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
+}
+
+// One decimal, written the way the page's language writes it - 4,5 in German, 4.5 in English
+function useRatingFormat(): (value: number) => string {
+  const locale = useLocale();
+  const format = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return (value) => format.format(value);
 }
 
 // Full-width band above the review list - rating at a glance and the trait breakdown
@@ -167,13 +223,16 @@ function SummaryStrip({
   }[];
 }) {
   const t = useTranslations("product.reviews");
+  const rating = useRatingFormat();
   const total = count || 0;
+  // The bars are shares of the reviews that carry a rating - a review of words alone is in the count, in no bucket
+  const rated = distribution.reduce((sum, n) => sum + n, 0);
   return (
     <div className="mt-6 grid gap-6 rounded-2xl border border-border bg-muted p-6 lg:grid-cols-[auto_1fr_1fr] lg:items-center lg:gap-10">
       <div className="flex items-center gap-5 lg:flex-col lg:items-start lg:gap-2">
         <div>
           <p className="text-5xl font-semibold leading-none tabular-nums tracking-tight">
-            {overall ? overall.toFixed(1) : "-"}
+            {overall ? rating(overall) : "-"}
             <span className="ml-1 text-lg font-normal text-muted-foreground">
               / 5
             </span>
@@ -188,7 +247,7 @@ function SummaryStrip({
       <div className="grid gap-1.5">
         {[5, 4, 3, 2, 1].map((star) => {
           const c = distribution[star - 1] ?? 0;
-          const pct = total > 0 ? (c / total) * 100 : 0;
+          const pct = rated > 0 ? (c / rated) * 100 : 0;
           return (
             <div key={star} className="flex items-center gap-3 text-xs">
               <span className="w-6 text-muted-foreground tabular-nums">{star}★</span>
@@ -221,7 +280,7 @@ function SummaryStrip({
                       {p.question.label}
                     </span>
                     <span className="shrink-0 font-medium tabular-nums">
-                      {p.average.toFixed(1)}
+                      {rating(p.average)}
                     </span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-border">
@@ -269,7 +328,7 @@ function FilterBar({
     <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-y border-border py-3">
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <SortControl current={sort} onChange={onSortChange} pending={pending} />
-        <MediaOnlyToggle on={withMediaOnly} onToggle={onMediaToggle} />
+        <MediaOnlyToggle on={withMediaOnly} onToggle={onMediaToggle} pending={pending} />
       </div>
       <WriteReviewCTA productId={productId} eligibility={eligibility} />
     </div>
@@ -288,10 +347,11 @@ function WriteReviewCTA({
   };
 }) {
   const t = useTranslations("product.reviews");
+  const formPath = `/products/${productId}/review`;
   if (eligibility.canReview) {
     return (
       <Link
-        href={`/products/${productId}/review`}
+        href={formPath}
         className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
       >
         {t("write")}
@@ -300,7 +360,7 @@ function WriteReviewCTA({
   }
   switch (eligibility.reason) {
     case "NOT_AUTHENTICATED": {
-      const returnTo = encodeURIComponent(`/products/${productId}/review`);
+      const returnTo = encodeURIComponent(formPath);
       return (
         <Link
           href={`/account/login?returnTo=${returnTo}`}
@@ -319,7 +379,7 @@ function WriteReviewCTA({
     case "ALREADY_REVIEWED":
       return (
         <Link
-          href={`/products/${productId}/review`}
+          href={formPath}
           className="text-sm underline underline-offset-2"
         >
           {t("edit")}
@@ -373,15 +433,18 @@ function SortControl({
 function MediaOnlyToggle({
   on,
   onToggle,
+  pending,
 }: {
   on: boolean;
   onToggle: () => void;
+  pending: boolean;
 }) {
   const t = useTranslations("product.reviews");
   return (
     <button
       type="button"
       onClick={onToggle}
+      disabled={pending}
       aria-pressed={on}
       className={`rounded-md px-3 py-1 transition-colors ${
         on
@@ -408,16 +471,22 @@ function ReviewCard({
   const locale = useLocale();
   const t = useTranslations("product.reviews");
   const tc = useTranslations("common");
+  const rating = useRatingFormat();
   const overall = review.overallRating ?? null;
+  // The backend sends a name or nothing - "Customer" and "Guest" are this page's words, in its language
+  const author = review.authorName || (review.isGuest ? t("guest") : t("customer"));
+  // A review keeps the language it was written in. Marking it when that isn't the page's lets a screen reader
+  // pronounce it and a browser offer to translate it
+  const lang = review.locale && review.locale.toLowerCase() !== locale.toLowerCase() ? review.locale : undefined;
   return (
     <article className="rounded-xl border border-border bg-card p-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Avatar name={review.customerDisplayName} />
+          <Avatar name={author} />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium">
-                {review.customerDisplayName || t("customer")}
+                {author}
               </span>
               {review.isVerifiedPurchase ? (
                 <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
@@ -441,17 +510,17 @@ function ReviewCard({
           <div className="flex items-center gap-2">
             <Stars value={overall} size={16} />
             <span className="text-sm font-medium tabular-nums">
-              {overall.toFixed(1)}
+              {rating(overall)}
             </span>
           </div>
         ) : null}
       </header>
 
       {review.title ? (
-        <p className="mt-3 text-base font-medium">{review.title}</p>
+        <p lang={lang} className="mt-3 text-base font-medium">{review.title}</p>
       ) : null}
       {review.body ? (
-        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+        <p lang={lang} className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
           {review.body}
         </p>
       ) : null}
@@ -471,7 +540,7 @@ function ReviewCard({
                   <span>{a.boolValue ? tc("yes") : tc("no")}</span>
                 ) : null}
                 {a.text ? (
-                  <span className="text-muted-foreground">
+                  <span lang={lang} className="text-muted-foreground">
                     - {a.text}
                   </span>
                 ) : null}
@@ -660,16 +729,19 @@ function ThumbIcon({ direction }: { direction: "up" | "down" }) {
 }
 
 function Stars({ value, size }: { value: number; size: number }) {
+  const t = useTranslations("product.reviews");
+  const rating = useRatingFormat();
   const clamped = Math.max(0, Math.min(5, value));
   const pct = (clamped / 5) * 100;
   const fontStyle = { fontSize: `${size}px`, lineHeight: 1 } as const;
   return (
     <span
+      role="img"
       className="relative inline-block select-none leading-none"
       style={fontStyle}
-      aria-label={`${clamped.toFixed(1)} out of 5 stars`}
+      aria-label={t("starsLabel", { rating: rating(clamped) })}
     >
-      <span className="text-border">★★★★★</span>
+      <span aria-hidden className="text-border">★★★★★</span>
       <span
         className="absolute inset-0 overflow-hidden whitespace-nowrap text-amber-500"
         style={{ width: `${pct}%` }}

@@ -99,7 +99,15 @@
       "checkoutFieldRequired": "Answer the questions marked as required.",
       "checkoutFieldInvalid": "One of your answers needs another look - go back to your details to change it.",
       "checkoutFieldsChanged": "The store asks something more since this page opened - check the questions below and continue.",
-      "deliveryUnavailable": "Some items can't be delivered here with the options this store offers."
+      "deliveryUnavailable": "Some items can't be delivered here with the options this store offers.",
+      "reviewAnswerRequired": "Answer every required question.",
+      "reviewAnswerInvalid": "One of your answers isn't valid. Check your ratings and try again.",
+      "reviewFormChanged": "This form has changed. Reload the page and try again.",
+      "reviewNameRequired": "Enter the name to show on your review.",
+      "reviewSignInRequired": "Sign in to do this.",
+      "reviewNotPurchased": "You can write a review once your order is confirmed.",
+      "reviewNotFound": "This review is no longer available.",
+      "reviewProductUnavailable": "This product is no longer available."
     },
     "fields": {
       "email": "Email",
@@ -745,7 +753,12 @@
       "helpfulQuestion": "Was this review helpful?",
       "helpful": "Helpful",
       "notHelpful": "Not helpful",
-      "signInToVote": "Sign in to vote"
+      "signInToVote": "Sign in to vote",
+      "guest": "Guest",
+      "starsLabel": "{rating} out of 5 stars",
+      "showing": "Showing {shown} of {total}",
+      "loadMore": "Show more reviews",
+      "loadingMore": "Loading…"
     },
     "reviewForm": {
       "title": "Write a review",
@@ -770,7 +783,14 @@
       "submit": "Submit review",
       "stars": "{count, plural, one {# star} other {# stars}}",
       "answer": "Your answer",
-      "comment": "Optional comment"
+      "comment": "Optional comment",
+      "editTitle": "Edit your review",
+      "update": "Update review",
+      "editingPending": "Your review is waiting for approval. Saving changes keeps it in the queue.",
+      "editingApproved": "Your review is published. Saving changes sends it back for approval before it shows again.",
+      "editingRejected": "Your review wasn't published. You can change it and submit it again.",
+      "attachedFile": "Attached file",
+      "removeAttachedFile": "Remove this file"
     },
     "options": {
       "fileTooLarge": "File is too large (max {max}).",

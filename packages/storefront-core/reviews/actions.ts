@@ -11,7 +11,8 @@ import { REVIEW_VOTER_COOKIE } from "./voter-cookie";
 import { getAccessToken } from "../auth/session";
 import { getProduct } from "../catalog/read";
 import { parseForm, type FormResult } from "../forms/schema";
-import { replyError } from "../forms/reply";
+import { errorMessage } from "../forms/reply";
+import { reviewCodeKey } from "./codes";
 import { reviewSchema } from "./schemas";
 import { signVoterToken } from "./voter-token";
 import { productHref } from "../entity-href";
@@ -22,6 +23,13 @@ import {
   SubmitProductReviewDocument,
   VoteReviewDocument,
 } from "./operations.gql";
+
+// A refusal the storefront has its own words for comes back as that message's key, which the form translates;
+// anything else keeps the backend's text - a plugin's reason for turning a review away, say
+function reviewError(err: unknown, fallbackKey: string): string {
+  const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
+  return (typeof code === "string" ? reviewCodeKey(code) : undefined) ?? errorMessage(err, fallbackKey);
+}
 
 // Signed anon-voter token `<uuid>.<hmac>` - the HMAC ties it to a secret both sides hold, so copying a UUID can't mint a valid one.
 // httpOnly, 1 year: same browser means same token means one vote, enforced by the unique index on (review_id, voter_token)
@@ -46,6 +54,7 @@ async function ensureVoterToken(): Promise<string> {
   return signed;
 }
 
+// A refusal comes back as a forms.errors key where the storefront has its own words for it, else as the backend's text
 export async function requestReviewMediaUploadAction(input: {
   productId: string;
   filename: string;
@@ -70,10 +79,7 @@ export async function requestReviewMediaUploadAction(input: {
       expiresAt: res.data.requestReviewMediaUpload.expiresAt as string,
     };
   } catch (err) {
-    if (err instanceof GraphQLRequestError) {
-      return { ok: false, error: err.errors[0]?.message ?? err.message };
-    }
-    return { ok: false, error: err instanceof Error ? err.message : "Upload failed" };
+    return { ok: false, error: reviewError(err, "uploadFailed") };
   }
 }
 
@@ -142,20 +148,19 @@ export async function submitReviewAction(
     answers.push(a);
   }
 
+  const review = {
+    title,
+    body,
+    answers,
+    // Sent even when empty: on an edit the list is what the review keeps, so removing every file must reach the backend
+    mediaAssetIds,
+    guestName,
+    guestEmail: guestEmail ?? null,
+  };
   try {
-    await gqlFetch(SubmitProductReviewDocument, {
-      input: {
-        productId,
-        title,
-        body,
-        answers,
-        mediaAssetIds: mediaAssetIds.length > 0 ? mediaAssetIds : null,
-        guestName,
-        guestEmail: guestEmail ?? null,
-      },
-    });
+    await gqlFetch(SubmitProductReviewDocument, { input: { productId, ...review } });
   } catch (err) {
-    return replyError(submission, err, "reviewFailed");
+    return submission.reply({ formErrors: [reviewError(err, "reviewFailed")] });
   }
   // Redirect + revalidate the product's pretty URL - the catch-all renders it; the
   // /products/<id> route was removed
