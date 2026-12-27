@@ -58,7 +58,7 @@ export default async function OffersPage({ params }: PageProps<"/[channel]/[loca
                     {o.offer?.state === "DRAFT" || o.offer?.state === "SENT" ? (
                       <span className="mr-2 inline-flex rounded-full bg-foreground px-2 py-0.5 text-[10px] font-semibold text-background">{t("new")}</span>
                     ) : null}
-                    {formatPrice(Math.max(0, o.subtotal - o.totalDiscount), currency)} · {t("items", { count: o.lines.length })}
+                    {formatPrice(Math.max(0, o.subtotal - o.totalDiscount), currency, locale)} · {t("items", { count: o.lines.length })}
                   </p>
                   {o.offer ? (
                     <p className="mt-0.5 text-xs text-muted-foreground">

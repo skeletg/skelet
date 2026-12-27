@@ -104,7 +104,9 @@ query CartEstimate($cartId: ID!, $countryCode: String!, $regionCode: String) {
     taxCents
     estimatedTotalCents
     shippingOptions {
+      carrierSlug
       carrierName
+      code
       name
       priceCents
     }

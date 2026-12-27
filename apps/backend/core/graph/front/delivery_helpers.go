@@ -153,9 +153,9 @@ func (r *Resolver) offeredOptions(ctx context.Context, channelID uuid.UUID) []de
 		}
 	}
 	if len(opts) > 0 && opts[0].Implicit() {
-		return delivery.DefaultOptionsFor(channelID, r.checkoutSettings(ctx, channelID).PickupNeedsBilling)
+		opts = delivery.DefaultOptionsFor(channelID, r.checkoutSettings(ctx, channelID).PickupNeedsBilling)
 	}
-	return opts
+	return r.localizedOptions(ctx, opts)
 }
 
 // checkoutView plans the cart - read on every checkout response, so it quotes each shipment once and nothing else

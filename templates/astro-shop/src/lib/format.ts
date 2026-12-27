@@ -3,7 +3,7 @@ import { formatPrice, type CurrencyInfo } from "@skelet/storefront-core/format";
 export type Currency = CurrencyInfo & { locale?: string };
 
 export function money(minor: number, c: Currency): string {
-  return formatPrice(minor, c, c.locale);
+  return formatPrice(minor, c, c.locale ?? "en");
 }
 
 type RichNode = { type?: string; text?: string; children?: RichNode[] };

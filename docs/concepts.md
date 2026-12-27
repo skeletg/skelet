@@ -54,13 +54,15 @@ rule and a global-scope admin silently sees only the default store.
 
 ### The scope ladder
 
-Settings resolve over three levels, most specific winning:
+Settings resolve over two levels, the more specific winning:
 
 ```
-default  (no channel, no locale)   ← the base value
-  └─ channel                       ← this channel overrides the base
-       └─ channel + locale         ← this channel, in this language
+default  (no channel)   ← the base value
+  └─ channel            ← this channel overrides the base
 ```
+
+There is no locale level: a setting reads the same in every language of a channel. Text
+that differs by language is translated on the thing it names, not in settings.
 
 Not every setting is overridable. Each declares itself **global** (settable only
 at the base level) or **channel** (overridable). If the dashboard won't let you

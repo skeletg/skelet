@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderWithIntl } from "@/app/test/render";
+import { renderInGerman, renderWithIntl } from "@/app/test/render";
 import type { CheckoutState, DeliveryChoice, DeliveryPointsResult } from "@skelet/storefront-next/checkout/read";
 
 const actions = vi.hoisted(() => ({ saveGroupDeliveryAction: vi.fn(async () => ({})) }));
@@ -150,6 +150,31 @@ it("saves the chosen option, carrier and method together", async () => {
   const form = (actions.saveGroupDeliveryAction.mock.calls[0] as unknown[]).find((a): a is FormData => a instanceof FormData);
   expect(form?.get("selection")).toBe("lane::builtin::express");
   expect(form?.get("groupKey")).toBe("group-0");
+});
+
+// What this pins: the step reads in the page's language end to end. The backend writes a point's label, the built-in
+// pickup method and a requirement's message in English on every locale, and prices used to be formatted for English
+it("says the backend's wording and the prices the German way on a German page", () => {
+  const collect = { ...choice, optionId: "pickup", optionName: "Abholung", kind: "store_pickup", kindLabel: "Store pickup", pointLabel: "Store", carrierSlug: "pickup", carrierName: "Store pickup", methodCode: "collect", methodName: "Collect in store", priceCents: 0 };
+  const courier = { ...collect, carrierSlug: "acme", carrierName: "Acme", methodCode: "desk", methodName: "Acme-Schalter", priceCents: 123456 };
+  const checkout = {
+    destination: { countryCode: "DE", postalCode: "10115", regionCode: null },
+    deliveryGroups: [{ key: "group-0", lineIds: ["line-0"], choices: [collect, courier], selection: { ...collect, point }, shipments: [] }],
+    requirements: [
+      { scope: "order", type: "delivery_option", mode: "REQUIRED", status: "INVALID", label: "Piano", code: "CHECKOUT_DELIVERY_UNAVAILABLE", message: "Piano can't be delivered with the options this store offers" },
+      { scope: "group-0", type: "point", mode: "REQUIRED", status: "SATISFIED", label: "Store", code: "", message: "" },
+    ],
+    digitalLineIds: [], canSplit: false, splitDelivery: false,
+  } as unknown as CheckoutState;
+  renderInGerman(<DeliveryStep checkout={checkout} suggested={{ countryCode: "DE", postalCode: "" }} countries={[{ code: "DE", name: "Germany", emojiFlag: "" }]} lines={{}} arrivals={{}} points={{ "group-0": { points: [point], unavailable: false } }} pointSearch={{ group: "", query: "" }} thresholds={{ show: false, subtotalCents: 2000, minOrderCents: 0, freeShippingCents: 0 }} notice={false} currency="EUR" />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Piano kann mit den Lieferoptionen dieses Shops nicht geliefert werden.");
+  expect(screen.getByRole("heading", { name: /Filiale/ })).toBeVisible();
+  const labels = screen.getAllByRole("radio").map((r) => r.closest("label")?.textContent ?? "");
+  // The merchant's option name and a plugin carrier's name and method come as sent - core's own pickup carrier and its method are the theme's to say
+  expect(labels.some((l) => l.includes("Abholung · Abholung im Geschäft · Abholung in der Filiale"))).toBe(true);
+  expect(labels.some((l) => l.includes("Abholung · Acme · Acme-Schalter") && /1\.234,56\s€/.test(l))).toBe(true);
+  expect(labels.join(" ")).not.toContain("Collect in store");
+  expect(labels.join(" ")).not.toContain("Store pickup");
 });
 
 describe("fastestChoice", () => {

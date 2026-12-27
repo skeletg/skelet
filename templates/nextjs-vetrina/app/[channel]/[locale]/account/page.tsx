@@ -77,7 +77,7 @@ export default async function AccountPage({
 
   const loyaltyWorth =
     loyalty?.enabled && loyalty.balancePoints > 0
-      ? formatPrice(loyalty.balancePoints * loyalty.redeemCentsPerPoint, currency)
+      ? formatPrice(loyalty.balancePoints * loyalty.redeemCentsPerPoint, currency, locale)
       : null;
 
   return (
@@ -125,7 +125,7 @@ export default async function AccountPage({
           {customer.storeCreditBalance > 0 && (
             <AccountCard title={t("storeCredit")}>
               <p className="mt-2 text-3xl font-semibold tabular-nums">
-                {formatPrice(customer.storeCreditBalance, currency)}
+                {formatPrice(customer.storeCreditBalance, currency, locale)}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {t("storeCreditHint")}
@@ -135,13 +135,13 @@ export default async function AccountPage({
           {loyalty?.enabled && (
             <AccountCard title={t("loyalty")}>
               <p className="mt-2 text-3xl font-semibold tabular-nums">
-                {loyalty.balancePoints.toLocaleString()}
+                {loyalty.balancePoints.toLocaleString(locale)}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {loyaltyWorth ? `${t("loyaltyWorth", { amount: loyaltyWorth })} ` : ""}
                 {t("loyaltyEarn", {
                   points: loyalty.earnPointsPerUnit,
-                  amount: formatPrice(100, currency),
+                  amount: formatPrice(100, currency, locale),
                 })}
               </p>
               {loyalty.balancePoints > 0 && (
@@ -204,12 +204,12 @@ export default async function AccountPage({
                       {order.number}
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {new Date(order.createdAt).toLocaleDateString()}
+                      {new Date(order.createdAt).toLocaleDateString(locale)}
                       <PaymentChip status={order.paymentStatus} />
                     </p>
                   </div>
                   <span className="shrink-0 text-sm font-semibold tabular-nums">
-                    {formatPrice(order.total, order.currencyCode || currency)}
+                    {formatPrice(order.total, order.currencyCode || currency, locale)}
                   </span>
                 </Link>
               </li>
@@ -274,8 +274,8 @@ export default async function AccountPage({
         <AccountCard title={t("referTitle")} className="mt-6">
           <p className="mt-2 text-sm">
             {t("referBody", {
-              referee: formatPrice(referral.refereeRewardCents, currency),
-              referrer: formatPrice(referral.referrerRewardCents, currency),
+              referee: formatPrice(referral.refereeRewardCents, currency, locale),
+              referrer: formatPrice(referral.referrerRewardCents, currency, locale),
             })}
           </p>
           <p className="mt-3 rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all">
@@ -287,7 +287,7 @@ export default async function AccountPage({
               {t("referStats", {
                 referred: referral.referredCount,
                 converted: referral.rewardedCount,
-                earned: formatPrice(referral.earnedCents, currency),
+                earned: formatPrice(referral.earnedCents, currency, locale),
               })}
             </p>
           )}

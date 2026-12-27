@@ -1,0 +1,28 @@
+# What the merchant names at checkout in each language the channel sells in - a delivery option, one of the built-in carrier's shipping methods, a payment method. The name on the option, method or payment method itself stays the wording for every locale with no translation here, and a blank field of a translation falls back to it too.
+
+type CheckoutTextTranslation {
+  locale: String!
+  name: String!
+  # A delivery option's description or an offline payment method's instructions - a shipping method has none.
+  detail: String!
+}
+
+input CheckoutTextTranslationInput {
+  locale: String!
+  name: String!
+  detail: String
+}
+
+extend type Query {
+  deliveryOptionTranslations(optionId: ID!): [CheckoutTextTranslation!]!
+  shippingMethodTranslations(methodId: ID!): [CheckoutTextTranslation!]!
+  # Empty until the method is enabled on the channel once - the translations hang off its row there.
+  paymentMethodTranslations(channelId: ID!, providerSlug: String!): [CheckoutTextTranslation!]!
+}
+
+extend type Mutation {
+  # Each replaces the whole set - a locale left out is removed.
+  saveDeliveryOptionTranslations(optionId: ID!, translations: [CheckoutTextTranslationInput!]!): [CheckoutTextTranslation!]!
+  saveShippingMethodTranslations(methodId: ID!, translations: [CheckoutTextTranslationInput!]!): [CheckoutTextTranslation!]!
+  savePaymentMethodTranslations(channelId: ID!, providerSlug: String!, translations: [CheckoutTextTranslationInput!]!): [CheckoutTextTranslation!]!
+}

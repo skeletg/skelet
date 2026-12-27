@@ -2,7 +2,7 @@
 
 import { CheckoutCartFields } from "@/app/components/offer/CheckoutCartContext";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { FieldErrors, FormErrors, inputClass } from "@/app/components/account/AccountUI";
@@ -55,6 +55,7 @@ export function PaymentStep({
   consent: CheckoutSettings["termsConsent"];
   currency: Currency;
 }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.payment");
   const tenders = checkout.totals.giftCardCents + checkout.totals.storeCreditCents;
   // Filtered here rather than on the server: the payment UIs register in this bundle, the one that will run them
@@ -65,7 +66,7 @@ export function PaymentStep({
       <p className="flex items-baseline justify-between gap-3 border-b border-border pb-3 text-sm">
         <span className="text-muted-foreground">{tenders > 0 ? t("toPay") : t("orderTotal")}</span>
         <span className="text-lg font-semibold tabular-nums">
-          {formatPrice(checkout.totals.amountDueCents, currency)}
+          {formatPrice(checkout.totals.amountDueCents, currency, locale)}
         </span>
       </p>
       <GiftCards giftCards={checkout.giftCards} currency={currency} />
@@ -102,6 +103,7 @@ function PlaceOrderForm({
   consent: CheckoutSettings["termsConsent"];
   currency: Currency;
 }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.payment");
   // Gift cards and store credit covering the total leave nothing for a method to charge
   const covered = checkout.totals.amountDueCents <= 0;
@@ -206,7 +208,7 @@ function PlaceOrderForm({
       <input type="hidden" name={fields.expectedTotalCents.name} value={agreedTotal} />
       {agreedTotal !== checkout.totals.totalCents ? (
         <p role="alert" className="text-sm font-medium">
-          {t("totalNow", { amount: formatPrice(agreedTotal, currency) })}
+          {t("totalNow", { amount: formatPrice(agreedTotal, currency, locale) })}
         </p>
       ) : null}
       <details className="text-sm" open={note !== ""}>
@@ -245,7 +247,7 @@ function PlaceOrderForm({
           ? t("placing")
           : covered
             ? t("placeCovered")
-            : t("pay", { amount: formatPrice(checkout.totals.amountDueCents, currency) })}
+            : t("pay", { amount: formatPrice(checkout.totals.amountDueCents, currency, locale) })}
       </button>
       {stalled && pendingPayment ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -388,6 +390,7 @@ function Consent({
 }
 
 function GiftCards({ giftCards, currency }: { giftCards: CheckoutState["giftCards"]; currency: Currency }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.giftCards");
   const [open, setOpen] = useState(giftCards.length > 0);
   const { form, fields, formAction, onSubmit, pending } = useActionForm(applyGiftCardAction, giftCardSchema);
@@ -406,8 +409,8 @@ function GiftCards({ giftCards, currency }: { giftCards: CheckoutState["giftCard
                 <span className="font-mono text-xs uppercase tracking-wider">{g.code}</span>
                 <span className="block text-xs text-muted-foreground">
                   {t("covers", {
-                    applied: formatPrice(g.appliedCents, currency),
-                    balance: formatPrice(g.balanceCents, currency),
+                    applied: formatPrice(g.appliedCents, currency, locale),
+                    balance: formatPrice(g.balanceCents, currency, locale),
                   })}
                 </span>
               </span>
@@ -463,13 +466,14 @@ function GiftCards({ giftCards, currency }: { giftCards: CheckoutState["giftCard
 }
 
 function StoreCredit({ using, balance, currency }: { using: boolean; balance: number; currency: Currency }) {
+  const locale = useLocale();
   const t = useTranslations("checkout.storeCredit");
   return (
     <form action={setStoreCreditAction} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm">
         <CheckoutCartFields />
       <input type="hidden" name="use" value={using ? "0" : "1"} />
       <span>
-        {t("available", { amount: formatPrice(balance, currency) })}
+        {t("available", { amount: formatPrice(balance, currency, locale) })}
         <span className="mt-0.5 block text-xs text-muted-foreground">{t("hint")}</span>
       </span>
       <button

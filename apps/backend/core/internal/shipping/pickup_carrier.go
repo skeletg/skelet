@@ -3,6 +3,8 @@ package shipping
 import (
 	"context"
 	"fmt"
+
+	"github.com/google/uuid"
 )
 
 const PickupCarrierSlug = "pickup"
@@ -17,13 +19,13 @@ type PickupLocation struct {
 }
 
 type PickupLocationLister interface {
-	PickupLocations(ctx context.Context) ([]PickupLocation, error)
+	PickupLocations(ctx context.Context, channelID uuid.UUID) ([]PickupLocation, error) // the channel's own, never another channel's shops
 }
 
 // PickupMethodCode is the pickup carrier's one method - which store is the delivery point the shopper picks, not a method of its own
 const PickupMethodCode = "collect"
 
-// Prices collection at $0 for the store_pickup kind - the destination is ignored, since the shopper travels and the parcel doesn't, and the store itself is the point the shopper picks. No method is offered while no location takes pickups
+// Prices collection at $0 for the store_pickup kind - the destination is ignored, since the shopper travels and the parcel doesn't, and the store itself is the point the shopper picks. No method is offered while none of the channel's locations takes pickups
 type PickupCarrier struct {
 	locations PickupLocationLister
 }
@@ -32,8 +34,8 @@ func NewPickupCarrier(l PickupLocationLister) *PickupCarrier {
 	return &PickupCarrier{locations: l}
 }
 
-func (c *PickupCarrier) Quote(ctx context.Context, _ RateRequest) ([]RatedMethod, error) {
-	locs, err := c.locations.PickupLocations(ctx)
+func (c *PickupCarrier) Quote(ctx context.Context, req RateRequest) ([]RatedMethod, error) {
+	locs, err := c.locations.PickupLocations(ctx, req.ChannelID)
 	if err != nil {
 		return nil, fmt.Errorf("list pickup locations: %w", err)
 	}

@@ -2,7 +2,7 @@
 
 import { Link } from "@/app/components/LocaleLink";
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { PlusIcon } from "lucide-react";
 
 import { BackButton } from "@/app/components/BackButton";
@@ -36,6 +36,7 @@ type CompareProduct = {
 
 export default function ComparePage() {
   const ids = useCompareIds();
+  const locale = useLocale();
   const t = useTranslations("compare.page");
   const tt = useTranslations("compare");
   const tc = useTranslations("common");
@@ -128,18 +129,18 @@ export default function ComparePage() {
   const rows: Row[] = [
     {
       label: t("price"),
-      text: (p) => formatPrice(p.price ?? p.defaultPrice, currency),
+      text: (p) => formatPrice(p.price ?? p.defaultPrice, currency, locale),
       cell: (p) => {
         const sell = p.price ?? p.defaultPrice;
         const was = p.compareAtPrice && p.compareAtPrice > sell ? p.compareAtPrice : null;
         return (
           <span className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-lg font-bold tracking-tight tabular-nums">
-              {formatPrice(sell, currency)}
+              {formatPrice(sell, currency, locale)}
             </span>
             {was && (
               <span className="text-sm text-muted-foreground line-through">
-                {formatPrice(was, currency)}
+                {formatPrice(was, currency, locale)}
               </span>
             )}
           </span>

@@ -94,7 +94,7 @@ export default async function OfferPage({ params, searchParams }: PageProps<"/[c
                 {displayName(line.name, line.sku)}
                 {line.isCustom ? <span className="ml-2 text-[10px] uppercase tracking-wider text-muted-foreground">{t("custom")}</span> : null}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">{t("each", { price: formatPrice(line.unitPrice, currency) })}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("each", { price: formatPrice(line.unitPrice, currency, locale) })}</p>
               {line.options.length > 0 ? (
                 <ul className="mt-1 text-xs text-muted-foreground">
                   {line.options.map((o) => (
@@ -132,14 +132,14 @@ export default async function OfferPage({ params, searchParams }: PageProps<"/[c
                 </div>
               )}
             </div>
-            <p className="text-sm tabular-nums">{formatPrice(line.totalPrice, currency)}</p>
+            <p className="text-sm tabular-nums">{formatPrice(line.totalPrice, currency, locale)}</p>
           </li>
         ))}
       </ul>
 
       <div className="mt-6 text-right">
         <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{t("subtotal")}</p>
-        <p className="text-2xl font-semibold tabular-nums">{formatPrice(Math.max(0, cart.subtotal - cart.totalDiscount), currency)}</p>
+        <p className="text-2xl font-semibold tabular-nums">{formatPrice(Math.max(0, cart.subtotal - cart.totalDiscount), currency, locale)}</p>
         <p className="mt-1 text-xs text-muted-foreground">{channel?.taxInclusivePricing ? t("taxNoteIncluded") : t("taxNote")}</p>
       </div>
 

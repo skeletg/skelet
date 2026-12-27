@@ -61,7 +61,7 @@ export async function generateMetadata(
 export default async function BlogPostPage(
   props: PageProps<"/[channel]/[locale]/blog/[slug]">,
 ) {
-  const { slug } = await props.params;
+  const { slug, locale } = await props.params;
   const { post } = await getBlogPost(slug);
   if (!post) notFound();
 
@@ -102,7 +102,7 @@ export default async function BlogPostPage(
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {post.publishedAt && (
               <time dateTime={post.publishedAt}>
-                {formatDate(post.publishedAt)}
+                {formatDate(post.publishedAt, locale)}
               </time>
             )}
             {post.author && (

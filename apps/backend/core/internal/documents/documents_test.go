@@ -551,3 +551,61 @@ func TestALogoPrintsAndAnSVGIsLeftOff(t *testing.T) {
 		t.Error("an SVG logo was embedded")
 	}
 }
+
+// A document prints in the language its order was placed in: the headings, the labels, the dates and the decimal mark. The buyer of a German order used to get an English invoice
+func TestDocumentsPrintInTheOrdersLanguage(t *testing.T) {
+	text := render(t, Input{Kind: KindInvoice, Order: testOrder(), Decimals: 2, Locale: "de"})
+	// the order is in dollars - the language moves the decimal mark, never the currency
+	for _, want := range []string{"RECHNUNG", "RECHNUNGSADRESSE", "LIEFERADRESSE", "Zwischensumme", "Gesamtbetrag", "Offener Betrag", "Bestellung ORD-1001", "USD 200,00"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("a de invoice does not say %q", want)
+		}
+	}
+	for _, unwanted := range []string{"INVOICE", "BILL TO", "Subtotal", "Amount due", "USD 200.00"} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("a de invoice still says %q", unwanted)
+		}
+	}
+	if slip := render(t, Input{Kind: KindPackingSlip, Order: testOrder(), Decimals: 2, Locale: "de"}); !strings.Contains(slip, "LIEFERSCHEIN") || !strings.Contains(slip, "Menge") {
+		t.Error("a de packing slip is not in German")
+	}
+	memo := &order.CreditMemo{Number: "CM-1", TotalCents: 500, CreatedAt: time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC)}
+	if text := render(t, Input{Kind: KindCreditMemo, Order: testOrder(), Memo: memo, Decimals: 2, Locale: "de"}); !strings.Contains(text, "GUTSCHRIFT") || !strings.Contains(text, "09.03.2026") || !strings.Contains(text, "auf die ursprüngliche Zahlungsart erstattet") {
+		t.Errorf("a de credit memo is not in German: %s", text)
+	}
+}
+
+// A regional variant prints in its language, and a language with no wording here prints in English rather than half of each
+func TestDocumentLanguageFallsBack(t *testing.T) {
+	if text := render(t, Input{Kind: KindInvoice, Order: testOrder(), Decimals: 2, Locale: "de-AT"}); !strings.Contains(text, "RECHNUNG") {
+		t.Error("de-AT did not print in German")
+	}
+	for _, loc := range []string{"", "ja", "EN"} {
+		if text := render(t, Input{Kind: KindInvoice, Order: testOrder(), Decimals: 2, Locale: loc}); !strings.Contains(text, "INVOICE") || !strings.Contains(text, "Subtotal") {
+			t.Errorf("locale %q did not print in English", loc)
+		}
+	}
+}
+
+// Every language carries every word - an empty label would print a blank heading on a legal document
+func TestEveryDocumentLanguageIsComplete(t *testing.T) {
+	for lang, w := range wordsByLanguage {
+		for name, s := range map[string]string{
+			"order": w.order, "generated": w.generated, "billTo": w.billTo, "shipTo": w.shipTo, "poNumber": w.poNumber,
+			"sku": w.sku, "item": w.item, "qty": w.qty, "unit": w.unit, "total": w.total,
+			"subtotal": w.subtotal, "discount": w.discount, "shipping": w.shipping, "tax": w.tax, "grandTotal": w.grandTotal,
+			"includesTax": w.includesTax, "giftCard": w.giftCard, "storeCredit": w.storeCredit, "amountDue": w.amountDue,
+			"items": w.items, "fees": w.fees, "adjustment": w.adjustment, "fee": w.fee, "refunded": w.refunded,
+			"nothingCredited": w.nothingCredited, "uploadedFile": w.uploadedFile, "memoNote": w.memoNote,
+			"toPayment": w.toPayment, "asGiftCard": w.asGiftCard, "offline": w.offline, "date": w.date, "dateTime": w.dateTime,
+			"invoice": w.titles[KindInvoice], "packingSlip": w.titles[KindPackingSlip], "creditMemo": w.titles[KindCreditMemo],
+		} {
+			if s == "" {
+				t.Errorf("%s has no %s", lang, name)
+			}
+		}
+		if strings.Count(w.order, "%s") != 1 || strings.Count(w.generated, "%s") != 1 || strings.Count(w.memoNote, "%s") != 2 {
+			t.Errorf("%s: order and generated take one %%s each, memoNote two", lang)
+		}
+	}
+}

@@ -31,10 +31,11 @@ export function priceLabel(
   priceValue: number | null,
   priceType: string,
   currency: string,
+  locale: string,
 ): string | null {
   if (priceValue == null || priceValue === 0) return null;
   if (priceType === "percent") return `+${priceValue}%`;
-  return `+${formatPrice(priceValue, currency)}`;
+  return `+${formatPrice(priceValue, currency, locale)}`;
 }
 
 // Per-unit cents one selected value contributes — mirrors the backend's valueContribution so the live total previews

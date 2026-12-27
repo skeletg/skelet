@@ -98,7 +98,8 @@
       "fieldInvalid": "Check this answer.",
       "checkoutFieldRequired": "Answer the questions marked as required.",
       "checkoutFieldInvalid": "One of your answers needs another look - go back to your details to change it.",
-      "checkoutFieldsChanged": "The store asks something more since this page opened - check the questions below and continue."
+      "checkoutFieldsChanged": "The store asks something more since this page opened - check the questions below and continue.",
+      "deliveryUnavailable": "Some items can't be delivered here with the options this store offers."
     },
     "fields": {
       "email": "Email",
@@ -375,7 +376,13 @@
       "confirmCancel": "Yes, cancel it",
       "keepIt": "Keep it",
       "canceling": "Canceling…",
-      "cancel": "Cancel subscription"
+      "cancel": "Cancel subscription",
+      "status": {
+        "active": "Active",
+        "paused": "Paused",
+        "canceled": "Canceled",
+        "expired": "Expired"
+      }
     },
     "paymentMethods": {
       "title": "Payment methods",
@@ -449,6 +456,46 @@
       "claimSent": "Sent - give it a minute, then check your inbox.",
       "claimResend": "Resend confirmation email",
       "claimResendFailed": "Sending failed - try again"
+    },
+    "status": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "on_hold": "On hold",
+      "processing": "Processing",
+      "partially_fulfilled": "Partially fulfilled",
+      "fulfilled": "Fulfilled",
+      "cancelled": "Cancelled"
+    },
+    "paymentStatus": {
+      "unpaid": "Unpaid",
+      "authorized": "Authorized",
+      "paid": "Paid",
+      "refunded": "Refunded",
+      "voided": "Voided"
+    },
+    "returnStatus": {
+      "requested": "Requested",
+      "approved": "Approved",
+      "rejected": "Declined",
+      "received": "Received",
+      "refunded": "Refunded"
+    },
+    "events": {
+      "order_placed": "Order placed",
+      "order_pending": "Order received",
+      "order_confirmed": "Order confirmed",
+      "order_processing": "Order being prepared",
+      "order_partially_fulfilled": "Order partly fulfilled",
+      "order_fulfilled": "Order fulfilled",
+      "order_on_hold": "Order on hold",
+      "order_cancelled": "Order cancelled",
+      "fulfillment_created": "Shipment created",
+      "return_requested": "Return requested",
+      "return_approved": "Return approved",
+      "return_rejected": "Return declined",
+      "return_received": "Return received",
+      "return_refunded": "Return refunded",
+      "credit_memo_issued": "Refund issued"
     }
   },
   "header": {
@@ -1070,6 +1117,27 @@
       "billingNoAddress": "Nothing is delivered to your address, so we need one for the invoice.",
       "moreDetails": "A few more details",
       "choose": "Choose…"
+    },
+    "requirements": {
+      "label": {
+        "delivery_option": "Delivery",
+        "collector": "Who collects",
+        "email": "Email",
+        "phone": "Phone",
+        "shipping_address": "Shipping address",
+        "billing_address": "Billing address",
+        "payment": "Payment"
+      },
+      "point": {
+        "store_pickup": "Store",
+        "parcel_locker": "Pickup point"
+      },
+      "undeliverable": "{item} can't be delivered with the options this store offers.",
+      "carrier": {
+        "builtin": "Store rates",
+        "pickup": "Store pickup"
+      },
+      "pickupMethod": "Collect in store"
     }
   },
   "verifyEmail": {

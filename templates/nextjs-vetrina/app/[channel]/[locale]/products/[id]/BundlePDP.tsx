@@ -3,7 +3,7 @@
 // BUNDLE PDP shell
 
 import { useMemo, useState, useActionState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/app/components/LocaleLink";
 
 import { addBundleToCart } from "@skelet/storefront-next/cart/actions";
@@ -51,6 +51,7 @@ function initialPicks(options: BundleOption[]): Picks {
 
 export function BundlePDP({ product }: { product: ProductDetail }) {
   const [addState, formAction] = useActionState(addBundleToCart, null);
+  const locale = useLocale();
   const t = useTranslations("product.pdp");
   const tp = useTranslations("product");
   const options = useMemo(
@@ -142,10 +143,10 @@ export function BundlePDP({ product }: { product: ProductDetail }) {
 
       <PdpBuyBox>
         <p className="text-2xl font-bold tracking-tight">
-          {formatPrice(bundleTotal, product.defaultCurrencyCode)}
+          {formatPrice(bundleTotal, product.defaultCurrencyCode, locale)}
           {chosen.length > 0 && bundleTotal < pickedSum ? (
             <span className="ml-2 align-middle text-lg font-normal text-muted-foreground line-through">
-              {formatPrice(pickedSum, product.defaultCurrencyCode)}
+              {formatPrice(pickedSum, product.defaultCurrencyCode, locale)}
             </span>
           ) : null}
           {product.bundlePricing === "SUM_MINUS_PERCENT" && product.bundleDiscountPercent > 0 ? (
@@ -154,7 +155,7 @@ export function BundlePDP({ product }: { product: ProductDetail }) {
             </span>
           ) : null}
           {chosen.length === 0 && product.defaultPrice > 0
-            ? ` ${t("from", { price: formatPrice(product.defaultPrice, product.defaultCurrencyCode) })}`
+            ? ` ${t("from", { price: formatPrice(product.defaultPrice, product.defaultCurrencyCode, locale) })}`
             : null}
         </p>
 
@@ -220,7 +221,7 @@ export function BundlePDP({ product }: { product: ProductDetail }) {
           />
           <PdpQty bounds={qtyBounds} disabled={missingRequired.length > 0} />
           <AddToCartButton
-            stickyPrice={formatPrice(bundleTotal, product.defaultCurrencyCode)}
+            stickyPrice={formatPrice(bundleTotal, product.defaultCurrencyCode, locale)}
             blocked={missingRequired.length > 0}
             onBlockedClick={() => {
               setAttemptSeq((n) => n + 1);
@@ -324,6 +325,7 @@ function BundleOptionPanel({
     (a, b) => a.sortOrder - b.sortOrder,
   );
   const multi = !isSingleSelect(option.inputType);
+  const locale = useLocale();
   const tc = useTranslations("common");
   const t = useTranslations("product.pdp");
   const { min, max } = pickBounds(option);
@@ -398,6 +400,7 @@ function BundleOptionPanel({
                   {formatPrice(
                     sel.product.price ?? sel.product.defaultPrice,
                     sel.product.defaultCurrencyCode,
+                    locale,
                   )}
                   {sel.discountPercent ? (
                     <span className="ml-1 text-xs font-semibold text-signal">−{sel.discountPercent}%</span>
@@ -434,7 +437,7 @@ function BundleOptionPanel({
                   </option>
                   {(sel.product.children ?? []).map((v) => (
                     <option key={v.id} value={v.id} disabled={!v.inStock}>
-                      {displayName(v.name, v.sku)} · {formatPrice(v.price, sel.product.defaultCurrencyCode)}
+                      {displayName(v.name, v.sku)} · {formatPrice(v.price, sel.product.defaultCurrencyCode, locale)}
                       {v.inStock ? "" : ` · ${tc("outOfStock")}`}
                     </option>
                   ))}

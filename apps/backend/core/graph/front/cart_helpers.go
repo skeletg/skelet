@@ -3,6 +3,7 @@ package front
 // Helpers live out of cart.resolvers.go so gqlgen's regen pass can't bury them in a comment block at the bottom of the resolver file - same reason blog_helpers.go and url_rewrite_helpers.go exist
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -123,7 +124,7 @@ func toCartModel(c cart.Cart) *frontmodel.Cart {
 	}
 }
 
-// The add-time snapshot stores the product's slug because the cart adapter has no locale in scope - this render-time pass swaps in the live localized name so customers don't see slug-shaped strings Empty names stay empty on purpose - the storefront's displayName() renders "(unnamed)" and warns, keeping a content gap visible instead of papering over it Batched to a FIXED number of queries regardless of line count (SKU to product, content-by-ids, media-by-ids, roles-by-ids), replacing a per-line + per-component N+1 on every cart render; a batch or per-line failure leaves that snapshot name and no image in place rather than failing the render
+// A line keeps the product's name in the language it was added in - this render-time pass swaps in the live localized name, and the live wording of its option picks, so a shopper who switches language sees the cart in the one they are reading. Empty names stay empty on purpose - the storefront's displayName() renders "(unnamed)" and warns, keeping a content gap visible instead of papering over it Batched to a FIXED number of queries regardless of line count (SKU to product, content-by-ids, media-by-ids, roles-by-ids, and option and value wording when a line has picks), replacing a per-line + per-component N+1 on every cart render; a batch or per-line failure leaves that snapshot name and no image in place rather than failing the render
 func (r *Resolver) HydrateCartLineNames(ctx context.Context, m *frontmodel.Cart) {
 	if r.CatalogSvc == nil || m == nil {
 		return
@@ -149,6 +150,8 @@ func (r *Resolver) HydrateCartLineNames(ctx context.Context, m *frontmodel.Cart)
 	for s := range skuSet {
 		skus = append(skus, s)
 	}
+
+	r.hydrateCartOptionTexts(ctx, m, locale)
 
 	bySKU, err := r.CatalogSvc.GetProductsBySKUs(ctx, skus)
 	if err != nil || len(bySKU) == 0 {
@@ -194,7 +197,55 @@ func (r *Resolver) HydrateCartLineNames(ctx context.Context, m *frontmodel.Cart)
 	}
 }
 
-// Ownership is enforced by CartSvc.ListSavedItems, and it's best-effort - a lookup miss yields no image or an empty list
+// The option titles and value labels a line snapshotted, in the live locale - two queries however many lines carry picks, none when no line does. A price rule's row keeps its label: it is not an option the catalog translates
+func (r *Resolver) hydrateCartOptionTexts(ctx context.Context, m *frontmodel.Cart, locale string) {
+	var optionIDs, valueIDs []uuid.UUID
+	for _, line := range m.Lines {
+		if line == nil {
+			continue
+		}
+		for _, o := range line.Options {
+			if o == nil || o.InputType == cart.OptionRuleInputType {
+				continue
+			}
+			if id, err := uuid.Parse(o.ProductOptionID); err == nil {
+				optionIDs = append(optionIDs, id)
+			}
+			if o.OptionValueID != nil {
+				if id, err := uuid.Parse(*o.OptionValueID); err == nil {
+					valueIDs = append(valueIDs, id)
+				}
+			}
+		}
+	}
+	if len(optionIDs) == 0 {
+		return
+	}
+	titles, labels, err := r.CatalogSvc.OptionTextsByIDs(ctx, optionIDs, valueIDs, locale)
+	if err != nil {
+		return
+	}
+	for _, line := range m.Lines {
+		if line == nil {
+			continue
+		}
+		for _, o := range line.Options {
+			if o == nil || o.InputType == cart.OptionRuleInputType {
+				continue
+			}
+			if id, err := uuid.Parse(o.ProductOptionID); err == nil && titles[id] != "" {
+				o.OptionTitle = titles[id]
+			}
+			if o.OptionValueID != nil {
+				if id, err := uuid.Parse(*o.OptionValueID); err == nil && labels[id] != "" {
+					o.ValueLabel = labels[id]
+				}
+			}
+		}
+	}
+}
+
+// Ownership is enforced by CartSvc.ListSavedItems, and it's best-effort - a lookup miss yields no image, and the name the item was saved under
 func (r *Resolver) HydrateCartSavedItems(ctx context.Context, m *frontmodel.Cart, callerID *uuid.UUID) {
 	if r.CartSvc == nil || m == nil {
 		return
@@ -212,6 +263,7 @@ func (r *Resolver) HydrateCartSavedItems(ctx context.Context, m *frontmodel.Cart
 		return
 	}
 	imageBySKU := map[string]string{}
+	nameBySKU := map[string]string{} // the live localized name, like a cart line's - the item keeps the one it was saved under
 	if r.CatalogSvc != nil {
 		skus := make([]string, 0, len(items))
 		for _, it := range items {
@@ -223,13 +275,17 @@ func (r *Resolver) HydrateCartSavedItems(ctx context.Context, m *frontmodel.Cart
 				ids = append(ids, pr.ID)
 			}
 			imageBySKU = r.batchLineImages(ctx, bySKU, ids)
+			content, _ := r.CatalogSvc.LoadProductsContent(ctx, ids, r.activeLocale(ctx))
+			for sku, pr := range bySKU {
+				nameBySKU[sku] = content[pr.ID].Name
+			}
 		}
 	}
 	for _, it := range items {
 		si := &frontmodel.SavedItem{
 			ID:       it.ID.String(),
 			Sku:      it.ProductSku,
-			Name:     it.ProductName,
+			Name:     cmp.Or(nameBySKU[it.ProductSku], it.ProductName),
 			Quantity: it.Quantity,
 		}
 		if url := imageBySKU[it.ProductSku]; url != "" {

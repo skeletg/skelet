@@ -89,7 +89,7 @@ export default async function GiftCardPage({
             </p>
             <p className="mt-1 flex items-center gap-3">
               <span className="text-3xl font-semibold tabular-nums tracking-tight">
-                {formatPrice(result.balanceCents, result.currencyCode)}
+                {formatPrice(result.balanceCents, result.currencyCode, locale)}
               </span>
               {result.active ? (
                 <span className="rounded-sm bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">

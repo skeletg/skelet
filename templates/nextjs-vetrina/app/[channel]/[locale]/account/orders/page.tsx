@@ -11,7 +11,7 @@ import {
   AccountPageHeader,
   EmptyState,
 } from "@/app/components/account/AccountUI";
-import { PaymentChip, StatusChip, humanizeStatus } from "@/app/components/account/StatusChip";
+import { PaymentChip, StatusChip, StatusText } from "@/app/components/account/StatusChip";
 import { formatPrice } from "@skelet/storefront-core/format";
 import { getCurrentCustomer } from "@skelet/storefront-next/customer/read";
 import { getChannel } from "@skelet/storefront-next/channel/read";
@@ -102,9 +102,9 @@ export default async function OrdersPage({ params }: PageProps<"/[channel]/[loca
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span>
-                        {new Date(order.createdAt).toLocaleDateString()}
+                        {new Date(order.createdAt).toLocaleDateString(locale)}
                       </span>
-                      <StatusChip>{humanizeStatus(order.status)}</StatusChip>
+                      <StatusChip><StatusText kind="order" status={order.status} /></StatusChip>
                       <PaymentChip status={order.paymentStatus} />
                     </div>
                   </div>
@@ -112,6 +112,7 @@ export default async function OrdersPage({ params }: PageProps<"/[channel]/[loca
                     {formatPrice(
                       order.total,
                       order.currencyCode || fallbackCurrency,
+                      locale,
                     )}
                   </span>
                   <ChevronRightIcon

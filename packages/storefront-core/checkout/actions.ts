@@ -50,6 +50,7 @@ import { gqlFetch, GraphQLRequestError } from "../graphql";
 import { withLocalePrefix } from "../locale/path";
 import { formatCouponError } from "../cart/coupon-errors";
 import { couponSchema } from "../cart/schemas";
+import { checkoutCodeKey } from "./codes";
 import { checkoutHref } from "./path";
 import { getCurrentLocale } from "../locale/read";
 
@@ -57,52 +58,6 @@ import { getCurrentLocale } from "../locale/read";
 // from the cart, which remains the source of checkout values and requirements.
 
 type AnySubmission = Submission<unknown, string[], unknown>;
-
-// Backend codes whose message is better said by the storefront, in the shopper's language
-const CODE_KEYS: Record<string, string> = {
-  CHECKOUT_DESTINATION_REQUIRED: "checkoutDestinationRequired",
-  CHECKOUT_POSTAL_CODE_REQUIRED: "postalCodeRequired",
-  CHECKOUT_EMAIL_REQUIRED: "checkoutEmailRequired",
-  CHECKOUT_PHONE_REQUIRED: "phoneRequired",
-  CHECKOUT_COMPANY_REQUIRED: "companyRequired",
-  CHECKOUT_BUSINESS_ID_REQUIRED: "checkoutBusinessIdRequired",
-  CHECKOUT_BUSINESS_ID_INVALID: "businessIdInvalid",
-  CHECKOUT_FIELD_REQUIRED: "checkoutFieldRequired",
-  CHECKOUT_FIELD_INVALID: "checkoutFieldInvalid",
-  CHECKOUT_PICKUP_CONTACT_REQUIRED: "checkoutPickupContactRequired",
-  CHECKOUT_SHIPPING_ADDRESS_REQUIRED: "checkoutAddressRequired",
-  CHECKOUT_BILLING_ADDRESS_REQUIRED: "checkoutBillingRequired",
-  CHECKOUT_SHIPPING_METHOD_REQUIRED: "shippingMethodRequired",
-  CHECKOUT_DELIVERY_POINT_REQUIRED: "deliveryPointRequired",
-  CHECKOUT_DELIVERY_GROUP_UNKNOWN: "deliveryGroupChanged",
-  DELIVERY_POINT_NOT_FOUND: "deliveryPointUnavailable",
-  DELIVERY_SOURCE_UNAVAILABLE: "deliverySourceUnavailable",
-  CART_EMAIL_INVALID: "email",
-  SHIPPING_METHOD_UNAVAILABLE: "shippingMethodUnavailable",
-  // Unavailable-class like the address validator's, so the code is all that survives here too
-  SHIPPING_QUOTE_FAILED: "shippingQuoteFailed",
-  CHECKOUT_CONFLICT: "checkoutConflict",
-  CHECKOUT_FIELD_TOO_LONG: "checkoutFieldTooLong",
-  TERMS_NOT_ACCEPTED: "tosRequired",
-  PAYMENT_METHOD_UNAVAILABLE: "paymentMethodUnavailable",
-  PAYMENT_REQUIRED: "paymentMethodRequired",
-  GIFT_CARD_INVALID: "giftCardInvalid",
-  PHONE_INVALID: "phoneInvalid",
-  PHONE_COUNTRY_NOT_ALLOWED: "phoneCountryNotAllowed",
-  ADDRESS_INVALID: "addressInvalid",
-  INSUFFICIENT_STOCK: "insufficientStock",
-  BUNDLE_CHANGED: "bundleChanged",
-  PRODUCT_NOT_PUBLISHED: "productUnavailable",
-  PRODUCT_NOT_PURCHASABLE: "productUnavailable",
-  ORDER_MINIMUM_NOT_MET: "orderMinimumNotMet",
-  GUEST_CHECKOUT_DISABLED: "guestCheckoutDisabled",
-  CART_OFFER_PAYMENT_NOT_ALLOWED: "offerPaymentNotAllowed",
-  CART_OFFER_LOCKED: "offerLocked",
-  CART_OFFER_EXPIRED: "offerExpired",
-  CART_OFFER_REVOKED: "offerRevoked",
-  // The front API scrubs an unavailable-class message, so the code is all that survives
-  ADDRESS_VALIDATION_UNAVAILABLE: "addressValidationUnavailable",
-};
 
 // The page lists the plugin fields it drew in FIELDS_ASKED - an error on one it didn't is one the shopper can't see.
 // A template that doesn't send the list gets the errors as they are
@@ -117,7 +72,7 @@ function unrenderedFieldError(formData: FormData, errors: Record<string, unknown
 
 function checkoutError(submission: AnySubmission, err: unknown, fallbackKey: string): FormResult {
   const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-  const key = typeof code === "string" ? CODE_KEYS[code] : undefined;
+  const key = typeof code === "string" ? checkoutCodeKey(code) : undefined;
   return submission.reply({ formErrors: [key ?? errorMessage(err, fallbackKey)] });
 }
 

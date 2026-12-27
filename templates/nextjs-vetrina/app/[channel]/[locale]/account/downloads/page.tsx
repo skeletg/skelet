@@ -102,7 +102,7 @@ export default async function DownloadsPage({ params }: PageProps<"/[channel]/[l
                         : t("usedOf", { used: d.downloadsUsed, max: d.maxDownloads })}
                       {d.expiresAt
                         ? ` · ${t(expired ? "expiredOn" : "expiresOn", {
-                            date: new Date(d.expiresAt).toLocaleDateString(),
+                            date: new Date(d.expiresAt).toLocaleDateString(locale),
                           })}`
                         : ""}
                     </p>

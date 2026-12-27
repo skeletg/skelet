@@ -25,6 +25,7 @@ import { ClashNote } from '@/shared/saving/RestoredDraftBanner'
 import { RecordFormPage } from '@/shared/saving/RecordFormPage'
 import { submitForm } from '@/shared/saving/useFormSection'
 import { useRecordForm } from '@/shared/saving/useRecordForm'
+import { CheckoutTextTranslations } from '@/features/checkout/CheckoutTextTranslations'
 import { ProductTypesDocument } from '@/features/catalog/Catalog.gql'
 import {
   CreateShippingMethodDocument,
@@ -201,7 +202,7 @@ function ShippingZoneFormPage({
 
       {zone && (
         <MoneyUnit.Provider value={channels.find((c) => c.id === channelId)?.currencyCode ?? ''}>
-          <MethodsSection zoneId={zone.id} methods={methods} onChanged={onRefetch} />
+          <MethodsSection zoneId={zone.id} channelId={channelId} methods={methods} onChanged={onRefetch} />
         </MoneyUnit.Provider>
       )}
     </RecordFormPage>
@@ -215,7 +216,7 @@ function moneyLabel(base: string, currency: string): string {
   return currency ? `${base} (${currency})` : base
 }
 
-function MethodsSection({ zoneId, methods, onChanged }: { zoneId: string; methods: ExistingMethod[]; onChanged?: () => void }) {
+function MethodsSection({ zoneId, channelId, methods, onChanged }: { zoneId: string; channelId: string; methods: ExistingMethod[]; onChanged?: () => void }) {
   const [creating, setCreating] = useState(false)
   return (
     <DetailPageSection
@@ -232,7 +233,7 @@ function MethodsSection({ zoneId, methods, onChanged }: { zoneId: string; method
       )}
       <div className="grid gap-3">
         {methods.map((m) => (
-          <MethodRow key={m.id} method={m} onChanged={onChanged} />
+          <MethodRow key={m.id} method={m} channelId={channelId} onChanged={onChanged} />
         ))}
         {creating && (
           <MethodRow
@@ -254,11 +255,14 @@ function MethodsSection({ zoneId, methods, onChanged }: { zoneId: string; method
 function MethodRow({
   method,
   zoneId,
+  channelId,
   onChanged,
   onCancel,
 }: {
   method?: ExistingMethod
   zoneId?: string
+  /** The zone's channel - an existing method's name is translated into its languages */
+  channelId?: string
   onChanged?: () => void
   onCancel?: () => void
 }) {
@@ -477,6 +481,15 @@ function MethodRow({
             <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
               Cancel
             </Button>
+          )}
+          {method && channelId && (
+            <CheckoutTextTranslations
+              subject={{ kind: 'shippingMethod', methodId: method.id }}
+              channelId={channelId}
+              title={method.name || method.code}
+              base={{ name: method.name }}
+              canManage
+            />
           )}
           {method && (
             <Button type="button" variant="ghost" size="icon" onClick={() => confirm({ title: `Delete method ${method?.code}?`, description: 'This is permanent.', confirmLabel: 'Delete method', destructive: true, onConfirm: remove })} title="Delete method" aria-label="Delete method">

@@ -263,3 +263,48 @@ func TestTheMerchantFeedIsChannelTrue(t *testing.T) {
 		t.Errorf("the feed linked past the channel's own URL")
 	}
 }
+
+// Scenario: a shop that takes pickups is offered on the channels that sell from it and nowhere else. The pickup list, and the built-in pickup carrier behind "Collect in store", used to answer from every channel's shops
+func TestPickupLocationsStayOnTheirChannel(t *testing.T) {
+	h := newHarness(t)
+	a := h.NewStore(t, 5, 1000)
+	b := h.NewStore(t, 5, 1000)
+	line1, city, postal, country, active := "9 Depot Rd", "Storeton", "54321", "US", true
+	if _, err := h.D.Inventory.UpdateLocation(h.Ctx, inventory.UpdateLocationInput{ID: a.Location.ID, IsActive: &active, Line1: &line1, City: &city, PostalCode: &postal, CountryCode: &country}); err != nil {
+		t.Fatalf("location: %v", err)
+	}
+	h.EnablePickup(t, a.Location.ID, "Ask at the desk")
+	if err := h.D.Shipping.SyncCarriers(h.Ctx, []uuid.UUID{a.Channel.ID, b.Channel.ID}); err != nil {
+		t.Fatalf("sync carriers: %v", err)
+	}
+	for _, f := range []*store{a, b} { // both channels have click and collect switched on - only one has a shop to collect from
+		if _, err := h.D.Shipping.SetCarrierEnabled(h.Ctx, f.Channel.ID, "pickup", true); err != nil {
+			t.Fatalf("enable the pickup carrier: %v", err)
+		}
+	}
+	ts := httptest.NewServer(h.D.Root.Handler)
+	defer ts.Close()
+
+	const query = `{ pickupLocations { slug } shippingQuotes(countryCode: "US", postalCode: "12345") { carrierSlug code } }`
+	pickup := func(f *store) (locations int, collect bool) {
+		t.Helper()
+		data, errs := h.gqlPost(t, ts, f.Channel.ID.String(), query)
+		if len(errs) > 0 {
+			t.Fatalf("pickup read: %v", errs)
+		}
+		locs, _ := data["pickupLocations"].([]any)
+		quotes, _ := data["shippingQuotes"].([]any)
+		for _, raw := range quotes {
+			if q, _ := raw.(map[string]any); q["carrierSlug"] == "pickup" {
+				collect = true
+			}
+		}
+		return len(locs), collect
+	}
+	if n, collect := pickup(a); n != 1 || !collect {
+		t.Errorf("the channel selling from the shop lists %d pickup locations (collect offered: %v), want its one shop and the pickup method", n, collect)
+	}
+	if n, collect := pickup(b); n != 0 || collect {
+		t.Errorf("another channel lists %d pickup locations (collect offered: %v), want none of the first channel's", n, collect)
+	}
+}

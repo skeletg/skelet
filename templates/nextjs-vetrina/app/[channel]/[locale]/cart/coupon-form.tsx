@@ -2,7 +2,7 @@
 
 import { Link } from "@/app/components/LocaleLink";
 import { useEffect, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { FieldErrors } from "@/app/components/account/AccountUI";
 import { applyCoupon, removeCouponAction } from "@skelet/storefront-next/cart/actions";
@@ -24,6 +24,7 @@ export function CouponForm({
   currency: string | { code: string; symbol?: string; symbolPosition?: string };
 }) {
   const { applyServerCart } = useCartStore();
+  const locale = useLocale();
   const t = useTranslations("cart.coupon");
   const {
     form,
@@ -108,7 +109,7 @@ export function CouponForm({
         <div className="mt-4 flex items-center justify-between text-sm">
           <span className="text-muted-foreground">{t("totalDiscount")}</span>
           <span className="font-medium tabular-nums text-emerald-700">
-            −{formatPrice(totalDiscount, currency)}
+            −{formatPrice(totalDiscount, currency, locale)}
           </span>
         </div>
       ) : null}
@@ -187,6 +188,7 @@ function AppliedTile({
   currency: string | { code: string; symbol?: string; symbolPosition?: string };
 }) {
   const { applyServerCart } = useCartStore();
+  const locale = useLocale();
   const t = useTranslations("cart.coupon");
   const tc = useTranslations("common");
   const [removing, startRemove] = useTransition();
@@ -235,7 +237,7 @@ function AppliedTile({
       <div className="flex shrink-0 items-center gap-3">
         {!invalidated && c.subtotalDiscount > 0 ? (
           <span className="text-sm font-medium tabular-nums">
-            −{formatPrice(c.subtotalDiscount, currency)}
+            −{formatPrice(c.subtotalDiscount, currency, locale)}
           </span>
         ) : null}
         {!invalidated && c.freeShipping ? (

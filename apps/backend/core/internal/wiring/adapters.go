@@ -214,28 +214,43 @@ func (a OrderProductPricer) ResolveSimplePricing(ctx context.Context, channelID 
 
 // ResolveSimplePricing returns the canonical name + price for a directly purchasable SKU on the given channel - used by cart.Service.AddToCart to ignore client-supplied pricing so a tampered mutation can't set price to 1 cent - resolves the listing override if any, else the product's default_price - rejects unlisted products and kinds that can't be a direct cart line (ProductKind.IsCartLineEligible)
 func (a CartCatalogAdapter) ResolveSimplePricing(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (cart.SimplePricing, error) {
-	p, err := a.svc.GetProductBySKU(ctx, sku)
-	if errors.Is(err, catalog.ErrProductNotFound) { // deleted under a cart line: as unsellable as an unpublished one, so checkout refuses it rather than skipping it as a hiccup
-		return cart.SimplePricing{}, fmt.Errorf("sku %q: %w", sku, cart.ErrProductNotPublished)
-	}
+	out, p, err := a.resolveSimple(ctx, channelID, sku, customerID)
 	if err != nil {
 		return cart.SimplePricing{}, err
 	}
+	out.ProductName = a.productName(ctx, p)
+	return out, nil
+}
+
+// ResolveSimplePrice is ResolveSimplePricing without the product's name - the same price and the same refusals, for the re-checks a checkout view runs on every line, which never write one
+func (a CartCatalogAdapter) ResolveSimplePrice(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (cart.SimplePricing, error) {
+	out, _, err := a.resolveSimple(ctx, channelID, sku, customerID)
+	return out, err
+}
+
+func (a CartCatalogAdapter) resolveSimple(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (cart.SimplePricing, catalog.Product, error) {
+	p, err := a.svc.GetProductBySKU(ctx, sku)
+	if errors.Is(err, catalog.ErrProductNotFound) { // deleted under a cart line: as unsellable as an unpublished one, so checkout refuses it rather than skipping it as a hiccup
+		return cart.SimplePricing{}, p, fmt.Errorf("sku %q: %w", sku, cart.ErrProductNotPublished)
+	}
+	if err != nil {
+		return cart.SimplePricing{}, p, err
+	}
 	if !p.Kind.IsCartLineEligible() {
-		return cart.SimplePricing{}, fmt.Errorf("%w: sku %q is kind %q", cart.ErrProductNotPurchasable, sku, p.Kind)
+		return cart.SimplePricing{}, p, fmt.Errorf("%w: sku %q is kind %q", cart.ErrProductNotPurchasable, sku, p.Kind)
 	}
 	if p.Kind == catalog.KindKit { // a kit with no components would sell an empty box - refused at add and, through this same call, at checkout
 		comps, err := a.svc.KitComponentRefs(ctx, p.ID)
 		if err != nil {
-			return cart.SimplePricing{}, err
+			return cart.SimplePricing{}, p, err
 		}
 		if len(comps) == 0 {
-			return cart.SimplePricing{}, fmt.Errorf("%w: kit %q has no components", cart.ErrProductNotPurchasable, sku)
+			return cart.SimplePricing{}, p, fmt.Errorf("%w: kit %q has no components", cart.ErrProductNotPurchasable, sku)
 		}
 	}
 	listings, err := a.svc.ListProductChannelListings(ctx, p.ID)
 	if err != nil {
-		return cart.SimplePricing{}, err
+		return cart.SimplePricing{}, p, err
 	}
 	var chListing *catalog.ProductChannelListing
 	published := false
@@ -248,17 +263,15 @@ func (a CartCatalogAdapter) ResolveSimplePricing(ctx context.Context, channelID 
 		break
 	}
 	if !published {
-		return cart.SimplePricing{}, fmt.Errorf("sku %q: %w", sku, cart.ErrProductNotPublished)
+		return cart.SimplePricing{}, p, fmt.Errorf("sku %q: %w", sku, cart.ErrProductNotPublished)
 	}
 	// Effective price folds the listing override plus any active scheduled special (internal/pricing) - the same resolution the storefront shows
 	resolved := pricing.Resolve(catalog.EffectivePricingInputs(p, chListing), time.Now())
-	// Use the slug as the line's display name - matches how bundle lines fill ProductName - storefront re-resolves the full localized name from the SKU at render time, so this just needs to be stable
 	out := cart.SimplePricing{
-		ProductName: p.SKU,
-		UnitPrice:   resolved.Price,
-		MinQty:      p.MinOrderQty,
-		MaxQty:      p.MaxOrderQty,
-		QtyStep:     p.QuantityStep,
+		UnitPrice: resolved.Price,
+		MinQty:    p.MinOrderQty,
+		MaxQty:    p.MaxOrderQty,
+		QtyStep:   p.QuantityStep,
 	}
 	if p.CostCents != nil {
 		out.CostCents = *p.CostCents
@@ -272,7 +285,7 @@ func (a CartCatalogAdapter) ResolveSimplePricing(ctx context.Context, channelID 
 			SKU:        p.SKU,
 		}); ok {
 			out.UnitPrice = cents
-			return out, nil
+			return out, p, nil
 		}
 	}
 	// Tier (quantity-break) prices, pre-filtered to this channel and the caller's customer group so the cart applies them scope-free
@@ -291,7 +304,17 @@ func (a CartCatalogAdapter) ResolveSimplePricing(ctx context.Context, channelID 
 	for _, t := range tiers {
 		out.Tiers = append(out.Tiers, pricing.Tier{MinQty: t.MinQty, Price: t.Price})
 	}
-	return out, nil
+	return out, p, nil
+}
+
+// What a line calls its product: the name in the request's language, the default locale's when it has none there, and the SKU only when it has no name at all. The cart shows the live name over this, but everything that copies the line - saved items, mail, the order until placement renames it in its own language - has only what is written here
+func (a CartCatalogAdapter) productName(ctx context.Context, p catalog.Product) string {
+	content, err := a.svc.LoadProductsContent(ctx, []uuid.UUID{p.ID}, locale.Active(ctx, nil))
+	if err != nil {
+		applog.From(ctx).Warn("cart: product name lookup failed, the line is named by its SKU", "sku", p.SKU, "err", err)
+		return p.SKU
+	}
+	return cmp.Or(content[p.ID].Name, p.SKU)
 }
 
 func (a CartCatalogAdapter) ResolveProductOptions(ctx context.Context, channelID uuid.UUID, sku string, customerID *uuid.UUID) (cart.ProductOptionsResolution, error) {
@@ -376,7 +399,7 @@ func (a CartCatalogAdapter) appendCartOptions(ctx context.Context, ch channel.Ch
 			if _, done := srcPrice[v.SourceProductSKU]; done || unavailable[v.SourceProductSKU] {
 				continue
 			}
-			sp, err := a.ResolveSimplePricing(ctx, channelID, v.SourceProductSKU, nil)
+			sp, err := a.ResolveSimplePrice(ctx, channelID, v.SourceProductSKU, nil)
 			switch {
 			case errors.Is(err, cart.ErrProductNotPublished), errors.Is(err, cart.ErrProductNotPurchasable):
 				unavailable[v.SourceProductSKU] = true
@@ -498,7 +521,7 @@ func (a CartCatalogAdapter) ResolveBundleBySKU(ctx context.Context, channelID uu
 	}
 	snap := cart.BundleSnapshot{
 		ProductID:   p.ID,
-		ProductName: p.SKU, // cart falls back to SKU if this is empty; slug is a reasonable display
+		ProductName: a.productName(ctx, p),
 		Options:     make([]cart.BundleOptionSnapshot, len(opts)),
 	}
 	for i := range listings {
@@ -1078,8 +1101,8 @@ func (d InventoryDefaultLocation) DefaultLocationSlug(ctx context.Context) (stri
 
 type InventoryPickupLister struct{ svc *inventory.Service } // adapts inventory.Service to shipping.PickupLocationLister for the builtin click-and-collect carrier
 
-func (l InventoryPickupLister) PickupLocations(ctx context.Context) ([]shipping.PickupLocation, error) {
-	locs, err := l.svc.PickupLocations(ctx)
+func (l InventoryPickupLister) PickupLocations(ctx context.Context, channelID uuid.UUID) ([]shipping.PickupLocation, error) {
+	locs, err := l.svc.PickupLocations(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}

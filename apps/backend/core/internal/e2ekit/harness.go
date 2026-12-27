@@ -17,6 +17,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	"github.com/skeletg/skelet/apps/backend/core/internal/country"
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
@@ -82,6 +83,7 @@ type Deps struct {
 	Country       *country.Service
 	Catalog       *catalog.Service
 	Delivery      *delivery.Service
+	CheckoutText  *checkouttext.Service
 	Documents     *documents.Service
 	Inventory     *inventory.Service
 	Cart          *cart.Service

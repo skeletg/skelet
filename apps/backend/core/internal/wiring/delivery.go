@@ -10,8 +10,10 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/fx"
 
+	"github.com/skeletg/skelet/apps/backend/core/internal/checkouttext"
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
+	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
@@ -25,6 +27,8 @@ type deliveryDeps struct {
 	Inventory *inventory.Service
 	Provider  *remoteprovider.Service
 	Invoker   *remoteprovider.Invoker
+	Texts     *checkouttext.Service
+	Locale    *locale.Service
 }
 
 // The delivery options' seams - what readiness asks of shipping, remote point sources, and the store-pickup point source core ships
@@ -33,6 +37,20 @@ func wireDelivery(d deliveryDeps) {
 	d.Delivery.SetRemoteProviders(d.Provider, d.Invoker)
 	d.Order.SetShippingNeedLookup(orderShippingNeeds{d.Delivery}) // a line that is nothing to ship doesn't hold its order back from fulfilled
 	registerInventoryPointSource(d.Inventory)
+	d.Texts.SetLocaleValidator(d.Locale)
+	d.Shipping.SetMethodNamer(shippingMethodNames{d.Texts}) // a quote is named in the shopper's language
+}
+
+type shippingMethodNames struct{ texts *checkouttext.Service }
+
+func (n shippingMethodNames) MethodNames(ctx context.Context, ids []uuid.UUID, locale string) map[uuid.UUID]string {
+	out := map[uuid.UUID]string{}
+	for id, t := range n.texts.In(ctx, checkouttext.ShippingMethod, ids, locale) {
+		if t.Name != "" {
+			out[id] = t.Name
+		}
+	}
+	return out
 }
 
 type carrierKinds struct{ s *shipping.Service }
@@ -63,15 +81,12 @@ func (s *inventoryPointSource) points(ctx context.Context, channelID uuid.UUID) 
 	if s.svc == nil {
 		return nil, errors.New("inventory not wired")
 	}
-	locs, err := s.svc.ListChannelLocations(ctx, channelID)
+	locs, err := s.svc.PickupLocations(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
 	var out []delivery.Point
 	for _, l := range locs {
-		if !l.PickupEnabled || !l.IsActive {
-			continue
-		}
 		out = append(out, delivery.Point{
 			ID: l.Slug, Source: delivery.InventoryPointSource, Name: l.Name, Lat: l.Latitude, Lng: l.Longitude,
 			Instructions: l.PickupInstructions, Phone: l.Phone, Hours: pickupHoursSummary(l.Hours, l.Timezone),

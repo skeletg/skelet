@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useLocale } from "next-intl";
 import { Link } from "@/app/components/LocaleLink";
 import { ArrowRightIcon, SparklesIcon, TagIcon } from "lucide-react";
 
@@ -63,6 +64,7 @@ function ProductCompactCard({ product }: { product: ProductSummary }) {
 }
 
 function ProductOverlayCard({ product }: { product: ProductSummary }) {
+  const locale = useLocale();
   const name = displayName(product.name, product.sku);
   return (
     <Link
@@ -81,7 +83,7 @@ function ProductOverlayCard({ product }: { product: ProductSummary }) {
       )}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-3">
         <div className="line-clamp-2 text-sm font-medium text-white">{name}</div>
-        <div className="text-xs text-white/85">{formatPrice(product.defaultPrice, product.defaultCurrencyCode)}</div>
+        <div className="text-xs text-white/85">{formatPrice(product.defaultPrice, product.defaultCurrencyCode, locale)}</div>
       </div>
     </Link>
   );

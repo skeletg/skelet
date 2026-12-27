@@ -290,7 +290,6 @@ type Repository interface {
 	ListLocationsByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Location, error)
 	ListLocationsPage(ctx context.Context, search string, filter LocationFilter, limit, offset int32) ([]Location, error)
 	CountLocations(ctx context.Context, search string, filter LocationFilter) (int64, error)
-	ListPickupLocations(ctx context.Context) ([]Location, error)
 	UpdateLocation(ctx context.Context, input UpdateLocationInput) (Location, error)
 	DeleteLocation(ctx context.Context, id uuid.UUID) error
 

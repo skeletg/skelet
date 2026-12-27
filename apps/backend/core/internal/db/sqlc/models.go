@@ -1507,6 +1507,15 @@ type DeliveryOption struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
+type DeliveryOptionTranslation struct {
+	OptionID    uuid.UUID `json:"option_id"`
+	Locale      string    `json:"locale"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type DeliveryPoint struct {
 	ID           uuid.UUID `json:"id"`
 	ChannelID    uuid.UUID `json:"channel_id"`
@@ -2073,6 +2082,15 @@ type PaymentMethod struct {
 type PaymentMethodCountry struct {
 	PaymentMethodID uuid.UUID `json:"payment_method_id"`
 	CountryCode     string    `json:"country_code"`
+}
+
+type PaymentMethodTranslation struct {
+	PaymentMethodID uuid.UUID `json:"payment_method_id"`
+	Locale          string    `json:"locale"`
+	DisplayName     string    `json:"display_name"`
+	Instructions    string    `json:"instructions"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type Permission struct {
@@ -2693,6 +2711,14 @@ type ShippingMethod struct {
 type ShippingMethodCountry struct {
 	MethodID    uuid.UUID `json:"method_id"`
 	CountryCode string    `json:"country_code"`
+}
+
+type ShippingMethodTranslation struct {
+	MethodID  uuid.UUID `json:"method_id"`
+	Locale    string    `json:"locale"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type ShippingMethodTypeRate struct {

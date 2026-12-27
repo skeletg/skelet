@@ -690,11 +690,12 @@ func (r *queryResolver) ShippingQuotes(ctx context.Context, countryCode string, 
 }
 
 func (r *queryResolver) PickupLocations(ctx context.Context) ([]*model1.PickupLocation, error) {
-	// Public on purpose - these are shop addresses, the same thing a store locator publishes, and only pickup-enabled ones come back
-	if r.InventorySvc == nil {
+	// Public on purpose - these are shop addresses, the same thing a store locator publishes, and only this channel's pickup-enabled ones come back
+	sv, ok := channel.FromContext(ctx)
+	if r.InventorySvc == nil || !ok || sv == nil {
 		return []*model1.PickupLocation{}, nil
 	}
-	locs, err := r.InventorySvc.PickupLocations(ctx)
+	locs, err := r.InventorySvc.PickupLocations(ctx, sv.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,5 @@
 import { ViewTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { Link } from "@/app/components/LocaleLink";
 
@@ -31,6 +31,7 @@ export function ProductCard({
   // only the surface that owns the page's product list should claim it
   morphToDetail?: boolean;
 }) {
+  const locale = useLocale();
   const t = useTranslations("product.card");
   const tc = useTranslations("common");
   const name = displayName(product.name, product.sku);
@@ -39,8 +40,8 @@ export function ProductCard({
   const { pricedBySelection, sellPrice, compareAt: compareAtPrice, savePct } = priceView(product);
   const priceText = pricedBySelection
     ? t("seeOptions")
-    : formatPrice(sellPrice, product.defaultCurrencyCode);
-  const compareAt = compareAtPrice ? formatPrice(compareAtPrice, product.defaultCurrencyCode) : null;
+    : formatPrice(sellPrice, product.defaultCurrencyCode, locale);
+  const compareAt = compareAtPrice ? formatPrice(compareAtPrice, product.defaultCurrencyCode, locale) : null;
   const rating =
     product.reviewAggregates &&
     product.reviewAggregates.count > 0 &&

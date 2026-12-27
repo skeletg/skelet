@@ -39,6 +39,7 @@ vi.mock('@/lib/config-scope', async (importOriginal) => ({
     isChannel: true,
     scope: { mode: 'CHANNEL', channelId: 'channel-1', locale: '' },
     selectedChannel: { id: 'channel-1', name: 'Main' },
+    channels: [],
   }),
 }))
 const { canAccess } = vi.hoisted(() => ({ canAccess: vi.fn(() => true) }))

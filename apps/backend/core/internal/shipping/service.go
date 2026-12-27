@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
+	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -24,6 +25,32 @@ type Service struct {
 	remoteTracking RemoteTrackingSource
 	dims           DimensionLookup
 	tx             *txrunner.Manager
+	names          MethodNamer
+}
+
+// MethodNamer gives the built-in methods' names in a locale, as the merchant translated them - a method with no translation is absent
+type MethodNamer interface {
+	MethodNames(ctx context.Context, ids []uuid.UUID, locale string) map[uuid.UUID]string
+}
+
+func (s *Service) SetMethodNamer(n MethodNamer) { s.names = n }
+
+// localizeQuotes names the quotes in the request's locale - the shopper reads them, and placement snapshots the chosen one onto the order
+func (s *Service) localizeQuotes(ctx context.Context, quotes []Quote) {
+	loc := locale.FromContext(ctx)
+	if s.names == nil || loc == "" || len(quotes) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, len(quotes))
+	for i, q := range quotes {
+		ids[i] = q.MethodID
+	}
+	names := s.names.MethodNames(ctx, ids, loc)
+	for i := range quotes {
+		if name := names[quotes[i].MethodID]; name != "" {
+			quotes[i].Name = name
+		}
+	}
 }
 
 func (s *Service) SetDimensionLookup(l DimensionLookup) { s.dims = l }
@@ -73,6 +100,7 @@ func (s *Service) Quote(ctx context.Context, in QuoteInput) ([]Quote, error) {
 			DeliversOnWeekends: m.DeliversOnWeekends,
 		})
 	}
+	s.localizeQuotes(ctx, out)
 	return out, nil
 }
 

@@ -1,4 +1,4 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { formatPrice, type CurrencyInfo } from "@skelet/storefront-core/format";
 
@@ -13,6 +13,7 @@ export function FreeShippingBar({
   currency: string | CurrencyInfo;
   className?: string;
 }) {
+  const locale = useLocale();
   const t = useTranslations("cart");
   if (!thresholdCents || thresholdCents <= 0) return null;
 
@@ -31,7 +32,7 @@ export function FreeShippingBar({
           t.rich("freeShippingRemaining", {
             amount: () => (
               <span className="font-medium text-foreground">
-                {formatPrice(remaining, currency)}
+                {formatPrice(remaining, currency, locale)}
               </span>
             ),
           })

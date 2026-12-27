@@ -49,7 +49,7 @@ export async function Header() {
             t.rich("freeShippingOver", {
               amount: () => (
                 <span className="text-white">
-                  {formatPrice(freeShipThreshold, channel?.currencyCode ?? "USD")}
+                  {formatPrice(freeShipThreshold, channel?.currencyCode ?? "USD", currentLocale)}
                 </span>
               ),
             })

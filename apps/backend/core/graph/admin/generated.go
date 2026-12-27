@@ -1383,6 +1383,12 @@ type ComplexityRoot struct {
 		UsingDefaults  func(childComplexity int) int
 	}
 
+	CheckoutTextTranslation struct {
+		Detail func(childComplexity int) int
+		Locale func(childComplexity int) int
+		Name   func(childComplexity int) int
+	}
+
 	Collection struct {
 		Content         func(childComplexity int) int
 		ContentLocale   func(childComplexity int) int
@@ -3113,10 +3119,13 @@ type ComplexityRoot struct {
 		SaveBoard                         func(childComplexity int, channelID string, id string, name string, reports []*model.BoardReportInput, readAt time.Time) int
 		SaveBoardDraft                    func(childComplexity int, channelID string, id string, draft model.BoardDraftInput, baseUpdatedAt time.Time) int
 		SaveChatConversation              func(childComplexity int, id *string, title *string, messages []*model.SignalsChatMessage) int
+		SaveDeliveryOptionTranslations    func(childComplexity int, optionID string, translations []*model.CheckoutTextTranslationInput) int
 		SaveDeliveryPoints                func(childComplexity int, channelID string, points []*model.DeliveryPointInput) int
 		SaveEmailBlock                    func(childComplexity int, input model.SaveEmailBlockInput) int
 		SaveEmailTranslation              func(childComplexity int, input model.SaveEmailTranslationInput) int
 		SaveLibraryEmail                  func(childComplexity int, input model.SaveLibraryEmailInput) int
+		SavePaymentMethodTranslations     func(childComplexity int, channelID string, providerSlug string, translations []*model.CheckoutTextTranslationInput) int
+		SaveShippingMethodTranslations    func(childComplexity int, methodID string, translations []*model.CheckoutTextTranslationInput) int
 		ScheduleBlogPost                  func(childComplexity int, id string, publishedAt time.Time) int
 		ScheduleCMSPage                   func(childComplexity int, id string, scheduledAt *time.Time) int
 		ScheduleEmailCampaign             func(childComplexity int, id string, scheduledFor *time.Time) int
@@ -4145,6 +4154,7 @@ type ComplexityRoot struct {
 		DataJobs                     func(childComplexity int, resources []string, direction *string, statuses []string, limit *int32, offset *int32) int
 		DataResource                 func(childComplexity int, slug string) int
 		DataResources                func(childComplexity int) int
+		DeliveryOptionTranslations   func(childComplexity int, optionID string) int
 		DevAdmins                    func(childComplexity int) int
 		EmailBlocks                  func(childComplexity int, channelID string) int
 		EmailCampaign                func(childComplexity int, id string) int
@@ -4218,6 +4228,7 @@ type ComplexityRoot struct {
 		OrderStages                  func(childComplexity int, channelID *string) int
 		Orders                       func(childComplexity int, channelID *string) int
 		OrdersPaged                  func(childComplexity int, channelID *string, search *string, statuses []string, paymentStatuses []string, limit *int32, offset *int32, stages []string, pluginFilters []*model.PluginListFilterInput) int
+		PaymentMethodTranslations    func(childComplexity int, channelID string, providerSlug string) int
 		PaymentMethods               func(childComplexity int, channelID string) int
 		PaymentProviders             func(childComplexity int, channelID *string) int
 		PermissionGroups             func(childComplexity int) int
@@ -4274,6 +4285,7 @@ type ComplexityRoot struct {
 		ServerFeatures               func(childComplexity int) int
 		ShippingBoxes                func(childComplexity int, channelID string) int
 		ShippingCarriers             func(childComplexity int, channelID string) int
+		ShippingMethodTranslations   func(childComplexity int, methodID string) int
 		ShippingZone                 func(childComplexity int, id string) int
 		ShippingZones                func(childComplexity int, channelID string) int
 		SignalsInsights              func(childComplexity int, channelID string, sinceDays *int32) int
@@ -5734,6 +5746,9 @@ type MutationResolver interface {
 	AdoptDefaultDeliveryOptions(ctx context.Context, channelID string) (*model.CheckoutConfiguration, error)
 	SaveDeliveryPoints(ctx context.Context, channelID string, points []*model.DeliveryPointInput) ([]*model.DeliveryPointAdmin, error)
 	SetProductTypeDeliveryKinds(ctx context.Context, productTypeID string, kinds []string) (*model.ProductType, error)
+	SaveDeliveryOptionTranslations(ctx context.Context, optionID string, translations []*model.CheckoutTextTranslationInput) ([]*model.CheckoutTextTranslation, error)
+	SaveShippingMethodTranslations(ctx context.Context, methodID string, translations []*model.CheckoutTextTranslationInput) ([]*model.CheckoutTextTranslation, error)
+	SavePaymentMethodTranslations(ctx context.Context, channelID string, providerSlug string, translations []*model.CheckoutTextTranslationInput) ([]*model.CheckoutTextTranslation, error)
 	CreateCMSSnippet(ctx context.Context, input model.CreateCMSSnippetInput) (*model.CMSSnippet, error)
 	UpdateCMSSnippet(ctx context.Context, input model.UpdateCMSSnippetInput) (*model.CMSSnippet, error)
 	DeleteCMSSnippet(ctx context.Context, id string) (bool, error)
@@ -6163,6 +6178,9 @@ type QueryResolver interface {
 	ChatConversations(ctx context.Context, limit *int32) ([]*model.ChatConversationSummary, error)
 	ChatConversation(ctx context.Context, id string) (*model.ChatConversation, error)
 	CheckoutConfiguration(ctx context.Context, channelID string) (*model.CheckoutConfiguration, error)
+	DeliveryOptionTranslations(ctx context.Context, optionID string) ([]*model.CheckoutTextTranslation, error)
+	ShippingMethodTranslations(ctx context.Context, methodID string) ([]*model.CheckoutTextTranslation, error)
+	PaymentMethodTranslations(ctx context.Context, channelID string, providerSlug string) ([]*model.CheckoutTextTranslation, error)
 	CmsSnippets(ctx context.Context) ([]*model.CMSSnippet, error)
 	CmsSnippet(ctx context.Context, id string) (*model.CMSSnippet, error)
 	CmsBlockTypes(ctx context.Context) ([]*model.CMSBlockType, error)
@@ -11932,6 +11950,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CheckoutConfiguration.UsingDefaults(childComplexity), true
+
+	case "CheckoutTextTranslation.detail":
+		if e.ComplexityRoot.CheckoutTextTranslation.Detail == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CheckoutTextTranslation.Detail(childComplexity), true
+	case "CheckoutTextTranslation.locale":
+		if e.ComplexityRoot.CheckoutTextTranslation.Locale == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CheckoutTextTranslation.Locale(childComplexity), true
+	case "CheckoutTextTranslation.name":
+		if e.ComplexityRoot.CheckoutTextTranslation.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CheckoutTextTranslation.Name(childComplexity), true
 
 	case "Collection.content":
 		if e.ComplexityRoot.Collection.Content == nil {
@@ -21562,6 +21599,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SaveChatConversation(childComplexity, args["id"].(*string), args["title"].(*string), args["messages"].([]*model.SignalsChatMessage)), true
+	case "Mutation.saveDeliveryOptionTranslations":
+		if e.ComplexityRoot.Mutation.SaveDeliveryOptionTranslations == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_saveDeliveryOptionTranslations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SaveDeliveryOptionTranslations(childComplexity, args["optionId"].(string), args["translations"].([]*model.CheckoutTextTranslationInput)), true
 	case "Mutation.saveDeliveryPoints":
 		if e.ComplexityRoot.Mutation.SaveDeliveryPoints == nil {
 			break
@@ -21606,6 +21654,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SaveLibraryEmail(childComplexity, args["input"].(model.SaveLibraryEmailInput)), true
+	case "Mutation.savePaymentMethodTranslations":
+		if e.ComplexityRoot.Mutation.SavePaymentMethodTranslations == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_savePaymentMethodTranslations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SavePaymentMethodTranslations(childComplexity, args["channelId"].(string), args["providerSlug"].(string), args["translations"].([]*model.CheckoutTextTranslationInput)), true
+	case "Mutation.saveShippingMethodTranslations":
+		if e.ComplexityRoot.Mutation.SaveShippingMethodTranslations == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_saveShippingMethodTranslations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SaveShippingMethodTranslations(childComplexity, args["methodId"].(string), args["translations"].([]*model.CheckoutTextTranslationInput)), true
 	case "Mutation.scheduleBlogPost":
 		if e.ComplexityRoot.Mutation.ScheduleBlogPost == nil {
 			break
@@ -27955,6 +28025,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.DataResources(childComplexity), true
+	case "Query.deliveryOptionTranslations":
+		if e.ComplexityRoot.Query.DeliveryOptionTranslations == nil {
+			break
+		}
+
+		args, err := ec.field_Query_deliveryOptionTranslations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.DeliveryOptionTranslations(childComplexity, args["optionId"].(string)), true
 	case "Query.devAdmins":
 		if e.ComplexityRoot.Query.DevAdmins == nil {
 			break
@@ -28684,6 +28765,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.OrdersPaged(childComplexity, args["channelId"].(*string), args["search"].(*string), args["statuses"].([]string), args["paymentStatuses"].([]string), args["limit"].(*int32), args["offset"].(*int32), args["stages"].([]string), args["pluginFilters"].([]*model.PluginListFilterInput)), true
+	case "Query.paymentMethodTranslations":
+		if e.ComplexityRoot.Query.PaymentMethodTranslations == nil {
+			break
+		}
+
+		args, err := ec.field_Query_paymentMethodTranslations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.PaymentMethodTranslations(childComplexity, args["channelId"].(string), args["providerSlug"].(string)), true
 	case "Query.paymentMethods":
 		if e.ComplexityRoot.Query.PaymentMethods == nil {
 			break
@@ -29250,6 +29342,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.ShippingCarriers(childComplexity, args["channelId"].(string)), true
+	case "Query.shippingMethodTranslations":
+		if e.ComplexityRoot.Query.ShippingMethodTranslations == nil {
+			break
+		}
+
+		args, err := ec.field_Query_shippingMethodTranslations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ShippingMethodTranslations(childComplexity, args["methodId"].(string)), true
 	case "Query.shippingZone":
 		if e.ComplexityRoot.Query.ShippingZone == nil {
 			break
@@ -34394,6 +34497,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputCMSPageRelationshipInput,
 		ec.unmarshalInputCMSPageSelectionInput,
 		ec.unmarshalInputCMSRelationshipRefInput,
+		ec.unmarshalInputCheckoutTextTranslationInput,
 		ec.unmarshalInputConfigScopeInput,
 		ec.unmarshalInputCreateAdminInput,
 		ec.unmarshalInputCreateAttributeInput,
@@ -38317,6 +38421,35 @@ extend type Mutation {
   saveDeliveryPoints(channelId: ID!, points: [DeliveryPointInput!]!): [DeliveryPointAdmin!]!
   # Which delivery kinds the type's products may ship by - null allows any.
   setProductTypeDeliveryKinds(productTypeId: ID!, kinds: [String!]): ProductType!
+}
+`, BuiltIn: false},
+	{Name: "../schema/admin/checkout_text.graphqls", Input: `# What the merchant names at checkout in each language the channel sells in - a delivery option, one of the built-in carrier's shipping methods, a payment method. The name on the option, method or payment method itself stays the wording for every locale with no translation here, and a blank field of a translation falls back to it too.
+
+type CheckoutTextTranslation {
+  locale: String!
+  name: String!
+  # A delivery option's description or an offline payment method's instructions - a shipping method has none.
+  detail: String!
+}
+
+input CheckoutTextTranslationInput {
+  locale: String!
+  name: String!
+  detail: String
+}
+
+extend type Query {
+  deliveryOptionTranslations(optionId: ID!): [CheckoutTextTranslation!]!
+  shippingMethodTranslations(methodId: ID!): [CheckoutTextTranslation!]!
+  # Empty until the method is enabled on the channel once - the translations hang off its row there.
+  paymentMethodTranslations(channelId: ID!, providerSlug: String!): [CheckoutTextTranslation!]!
+}
+
+extend type Mutation {
+  # Each replaces the whole set - a locale left out is removed.
+  saveDeliveryOptionTranslations(optionId: ID!, translations: [CheckoutTextTranslationInput!]!): [CheckoutTextTranslation!]!
+  saveShippingMethodTranslations(methodId: ID!, translations: [CheckoutTextTranslationInput!]!): [CheckoutTextTranslation!]!
+  savePaymentMethodTranslations(channelId: ID!, providerSlug: String!, translations: [CheckoutTextTranslationInput!]!): [CheckoutTextTranslation!]!
 }
 `, BuiltIn: false},
 	{Name: "../schema/admin/cms_blocks.graphqls", Input: `# ==================== Reusable blocks (Phase B) ====================
@@ -47835,6 +47968,18 @@ func (ec *executionContext) childFields_CheckoutConfiguration(ctx context.Contex
 		return ec.fieldContext_CheckoutConfiguration_readiness(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type CheckoutConfiguration", field.Name)
+}
+
+func (ec *executionContext) childFields_CheckoutTextTranslation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "locale":
+		return ec.fieldContext_CheckoutTextTranslation_locale(ctx, field)
+	case "name":
+		return ec.fieldContext_CheckoutTextTranslation_name(ctx, field)
+	case "detail":
+		return ec.fieldContext_CheckoutTextTranslation_detail(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CheckoutTextTranslation", field.Name)
 }
 
 func (ec *executionContext) childFields_Collection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -60433,6 +60578,28 @@ func (ec *executionContext) field_Mutation_saveChatConversation_args(ctx context
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_saveDeliveryOptionTranslations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "optionId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["optionId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "translations",
+		func(ctx context.Context, v any) ([]*model.CheckoutTextTranslationInput, error) {
+			return ec.unmarshalNCheckoutTextTranslationInput2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["translations"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_saveDeliveryPoints_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -60494,6 +60661,58 @@ func (ec *executionContext) field_Mutation_saveLibraryEmail_args(ctx context.Con
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_savePaymentMethodTranslations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "channelId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["channelId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "providerSlug",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerSlug"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "translations",
+		func(ctx context.Context, v any) ([]*model.CheckoutTextTranslationInput, error) {
+			return ec.unmarshalNCheckoutTextTranslationInput2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["translations"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_saveShippingMethodTranslations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "methodId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["methodId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "translations",
+		func(ctx context.Context, v any) ([]*model.CheckoutTextTranslationInput, error) {
+			return ec.unmarshalNCheckoutTextTranslationInput2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["translations"] = arg1
 	return args, nil
 }
 
@@ -66095,6 +66314,20 @@ func (ec *executionContext) field_Query_dataResource_args(ctx context.Context, r
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_deliveryOptionTranslations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "optionId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["optionId"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_emailBlocks_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -67259,6 +67492,28 @@ func (ec *executionContext) field_Query_orders_args(ctx context.Context, rawArgs
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_paymentMethodTranslations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "channelId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["channelId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "providerSlug",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerSlug"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_paymentMethods_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -68404,6 +68659,20 @@ func (ec *executionContext) field_Query_shippingCarriers_args(ctx context.Contex
 		return nil, err
 	}
 	args["channelId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_shippingMethodTranslations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "methodId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["methodId"] = arg0
 	return args, nil
 }
 
@@ -91338,6 +91607,75 @@ func (ec *executionContext) fieldContext_CheckoutConfiguration_readiness(_ conte
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _CheckoutTextTranslation_locale(ctx context.Context, field graphql.CollectedField, obj *model.CheckoutTextTranslation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CheckoutTextTranslation_locale(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Locale, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CheckoutTextTranslation_locale(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CheckoutTextTranslation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _CheckoutTextTranslation_name(ctx context.Context, field graphql.CollectedField, obj *model.CheckoutTextTranslation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CheckoutTextTranslation_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CheckoutTextTranslation_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CheckoutTextTranslation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _CheckoutTextTranslation_detail(ctx context.Context, field graphql.CollectedField, obj *model.CheckoutTextTranslation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CheckoutTextTranslation_detail(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Detail, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CheckoutTextTranslation_detail(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CheckoutTextTranslation", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _Collection_id(ctx context.Context, field graphql.CollectedField, obj *model.Collection) (ret graphql.Marshaler) {
@@ -124337,6 +124675,138 @@ func (ec *executionContext) fieldContext_Mutation_setProductTypeDeliveryKinds(ct
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_saveDeliveryOptionTranslations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_saveDeliveryOptionTranslations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SaveDeliveryOptionTranslations(ctx, fc.Args["optionId"].(string), fc.Args["translations"].([]*model.CheckoutTextTranslationInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CheckoutTextTranslation) graphql.Marshaler {
+			return ec.marshalNCheckoutTextTranslation2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_saveDeliveryOptionTranslations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CheckoutTextTranslation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_saveDeliveryOptionTranslations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_saveShippingMethodTranslations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_saveShippingMethodTranslations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SaveShippingMethodTranslations(ctx, fc.Args["methodId"].(string), fc.Args["translations"].([]*model.CheckoutTextTranslationInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CheckoutTextTranslation) graphql.Marshaler {
+			return ec.marshalNCheckoutTextTranslation2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_saveShippingMethodTranslations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CheckoutTextTranslation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_saveShippingMethodTranslations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_savePaymentMethodTranslations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_savePaymentMethodTranslations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SavePaymentMethodTranslations(ctx, fc.Args["channelId"].(string), fc.Args["providerSlug"].(string), fc.Args["translations"].([]*model.CheckoutTextTranslationInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CheckoutTextTranslation) graphql.Marshaler {
+			return ec.marshalNCheckoutTextTranslation2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_savePaymentMethodTranslations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CheckoutTextTranslation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_savePaymentMethodTranslations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createCMSSnippet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -154044,6 +154514,138 @@ func (ec *executionContext) fieldContext_Query_checkoutConfiguration(ctx context
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_checkoutConfiguration_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_deliveryOptionTranslations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_deliveryOptionTranslations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().DeliveryOptionTranslations(ctx, fc.Args["optionId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CheckoutTextTranslation) graphql.Marshaler {
+			return ec.marshalNCheckoutTextTranslation2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_deliveryOptionTranslations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CheckoutTextTranslation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_deliveryOptionTranslations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_shippingMethodTranslations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_shippingMethodTranslations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().ShippingMethodTranslations(ctx, fc.Args["methodId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CheckoutTextTranslation) graphql.Marshaler {
+			return ec.marshalNCheckoutTextTranslation2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_shippingMethodTranslations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CheckoutTextTranslation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_shippingMethodTranslations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_paymentMethodTranslations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_paymentMethodTranslations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().PaymentMethodTranslations(ctx, fc.Args["channelId"].(string), fc.Args["providerSlug"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CheckoutTextTranslation) graphql.Marshaler {
+			return ec.marshalNCheckoutTextTranslation2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_paymentMethodTranslations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CheckoutTextTranslation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_paymentMethodTranslations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -184107,6 +184709,50 @@ func (ec *executionContext) unmarshalInputCMSRelationshipRefInput(ctx context.Co
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputCheckoutTextTranslationInput(ctx context.Context, obj any) (model.CheckoutTextTranslationInput, error) {
+	var it model.CheckoutTextTranslationInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"locale", "name", "detail"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "locale":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("locale"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Locale = data
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "detail":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("detail"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Detail = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputConfigScopeInput(ctx context.Context, obj any) (model.ConfigScopeInput, error) {
 	var it model.ConfigScopeInput
 	if obj == nil {
@@ -206697,6 +207343,54 @@ func (ec *executionContext) _CheckoutConfiguration(ctx context.Context, sel ast.
 	return out
 }
 
+var checkoutTextTranslationImplementors = []string{"CheckoutTextTranslation"}
+
+func (ec *executionContext) _CheckoutTextTranslation(ctx context.Context, sel ast.SelectionSet, obj *model.CheckoutTextTranslation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, checkoutTextTranslationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CheckoutTextTranslation")
+		case "locale":
+			out.Values[i] = ec._CheckoutTextTranslation_locale(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._CheckoutTextTranslation_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "detail":
+			out.Values[i] = ec._CheckoutTextTranslation_detail(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var collectionImplementors = []string{"Collection"}
 
 func (ec *executionContext) _Collection(ctx context.Context, sel ast.SelectionSet, obj *model.Collection) graphql.Marshaler {
@@ -217974,6 +218668,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "saveDeliveryOptionTranslations":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_saveDeliveryOptionTranslations(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "saveShippingMethodTranslations":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_saveShippingMethodTranslations(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "savePaymentMethodTranslations":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_savePaymentMethodTranslations(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createCMSSnippet":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createCMSSnippet(ctx, field)
@@ -227574,6 +228289,72 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_checkoutConfiguration(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "deliveryOptionTranslations":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_deliveryOptionTranslations(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "shippingMethodTranslations":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_shippingMethodTranslations(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "paymentMethodTranslations":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_paymentMethodTranslations(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -244376,6 +245157,51 @@ func (ec *executionContext) marshalNCheckoutConfiguration2ᚖgithubᚗcomᚋskel
 		return graphql.Null
 	}
 	return ec._CheckoutConfiguration(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCheckoutTextTranslation2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.CheckoutTextTranslation) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNCheckoutTextTranslation2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslation(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNCheckoutTextTranslation2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslation(ctx context.Context, sel ast.SelectionSet, v *model.CheckoutTextTranslation) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CheckoutTextTranslation(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNCheckoutTextTranslationInput2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationInputᚄ(ctx context.Context, v any) ([]*model.CheckoutTextTranslationInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model.CheckoutTextTranslationInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNCheckoutTextTranslationInput2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNCheckoutTextTranslationInput2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCheckoutTextTranslationInput(ctx context.Context, v any) (*model.CheckoutTextTranslationInput, error) {
+	res, err := ec.unmarshalInputCheckoutTextTranslationInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalNCollection2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCollection(ctx context.Context, sel ast.SelectionSet, v model.Collection) graphql.Marshaler {

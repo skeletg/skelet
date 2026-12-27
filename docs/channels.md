@@ -109,18 +109,22 @@ Three of these surprise people:
 
 ## Settings and the scope ladder
 
-Settings are the clearest case of scope in action. Every setting resolves over three levels,
-most specific winning:
+Settings are the clearest case of scope in action. Every setting resolves over two levels,
+the more specific winning:
 
 ```
-default  (no channel, no locale)   ← the base value
-  └─ channel                       ← this channel overrides the base
-       └─ channel + locale         ← this channel, in this language
+default  (no channel)   ← the base value
+  └─ channel            ← this channel overrides the base
 ```
 
-So a support email can be set once globally, overridden for the EU channel, and overridden
-again for EU's French pages, with each level falling back to the one above where nothing is
-set.
+So a support email can be set once globally and overridden for the EU channel, which falls
+back to the base where it sets nothing.
+
+**Settings have no locale level.** A value is the same in every language a channel sells in,
+and the API refuses a write that names a locale rather than storing a row nothing reads.
+Wording that has to differ by language is content, not a setting, and is translated where it
+is edited: a product, a page, a menu item, and at checkout the delivery options, shipping
+methods and payment methods (see [Checkout wording](#checkout-wording-per-locale)).
 
 Not every setting can be overridden. Each one declares its scoping in code as either
 **global** (settable only at the base level - things that must be true install-wide) or
@@ -175,6 +179,39 @@ The picker flags a version saved before the email last changed, so it's easy to 
 that needs another look.
 
 The built-in emails core sends when Signals is off are English only.
+
+### Checkout wording per locale
+
+Three things a merchant names at checkout have one name on their row and a translation per
+locale beside it: a **delivery option** (name and description), a **shipping method** of the
+built-in carrier (name), and a **payment method** (checkout label, and an offline method's
+"how to pay" instructions). Each has a **Translations** button where it is edited - Checkout,
+a shipping zone's methods, Payments - once the channel sells in more than one language.
+
+The storefront API answers in the request's locale: that locale's translation, else its
+language's (`de-at` reads `de`), else the name on the row. A translation's empty field falls
+back the same way, so translating a label doesn't mean retyping the instructions. The
+built-in defaults a channel offers before it saves an option of its own ("Delivery", "Store
+pickup") can't be translated by anyone, so core words them itself, in English and German.
+
+What core writes for the shopper rather than the merchant - a requirement's label and
+message, the built-in carriers' names, an order event - goes out in English with a stable
+code beside it (`type`, `code`, `kind`, `carrierSlug`), and the storefront looks its own
+words up by that code. `templates/nextjs-vetrina` does, in `checkout/wording.ts`.
+
+### What an order keeps
+
+An order is a record in the language it was placed in (a draft: the customer's). Its lines
+carry the product's name and the option wording in that language, falling back to the
+default locale's - never the SKU - and its packages carry the delivery option and method
+names the shopper chose between. Reading the order later in another language doesn't change
+them. Invoices, packing slips and credit memos print in the order's language too; core words
+them in English and German, and any other language prints in English unless a document
+renderer plugin takes over.
+
+The storefront's order timeline is the buyer's, not the operator's: placed, status changes,
+shipments, returns and refunds, each with a stable `type`. Holds and their reasons, risk
+scores, payment gateway messages and who did what stay in the dashboard.
 
 ## Currency
 

@@ -65,7 +65,7 @@ export async function OrderSummary({
               {/* Same pick summary the cart line shows - the last look before payment shouldn't hide what was configured */}
               <CartLineOptionsList options={line.options} className="mt-0.5 space-y-0.5 text-xs text-muted-foreground" />
             </div>
-            <span className="shrink-0 tabular-nums">{formatPrice(line.totalPrice, currency)}</span>
+            <span className="shrink-0 tabular-nums">{formatPrice(line.totalPrice, currency, locale)}</span>
           </li>
         ))}
       </ul>
@@ -91,7 +91,7 @@ export async function OrderSummary({
                 {/* Only a real subtotal discount gets a money line - a free-shipping or gift code has none, and printing
                     -$0.00 reads as broken */}
                 {b.discountCents > 0 ? (
-                  <span className="shrink-0 tabular-nums">−{formatPrice(b.discountCents, currency)}</span>
+                  <span className="shrink-0 tabular-nums">−{formatPrice(b.discountCents, currency, locale)}</span>
                 ) : b.freeShipping ? (
                   <span className="shrink-0 uppercase tracking-wider">{t("freeShip")}</span>
                 ) : null}
@@ -108,6 +108,7 @@ export async function OrderSummary({
         priced={priced}
         taxIncluded={taxIncluded}
         currency={currency}
+        locale={locale}
         labels={{
           subtotal: to("subtotal"),
           discount: to("discount"),
@@ -137,12 +138,14 @@ function Totals({
   priced,
   taxIncluded,
   currency,
+  locale,
   labels,
 }: {
   totals: CheckoutState["totals"];
   priced: boolean;
   taxIncluded: boolean;
   currency: Currency;
+  locale: string;
   labels: Record<
     | "subtotal"
     | "discount"
@@ -162,17 +165,17 @@ function Totals({
     <>
       <dl className="mt-4 space-y-1 border-t border-border pt-3 text-sm" aria-live="polite">
         <Row label={labels.subtotal}>
-          {formatPrice(totals.subtotalCents, currency)}
+          {formatPrice(totals.subtotalCents, currency, locale)}
           <ApproxPrice cents={totals.subtotalCents} />
         </Row>
         {totals.discountCents > 0 ? (
           <Row label={labels.discount} className="text-emerald-700">
-            −{formatPrice(totals.discountCents, currency)}
+            −{formatPrice(totals.discountCents, currency, locale)}
           </Row>
         ) : null}
         <Row label={labels.shipping}>
           {priced ? (
-            formatPrice(totals.shippingCents, currency)
+            formatPrice(totals.shippingCents, currency, locale)
           ) : (
             <span className="text-muted-foreground">{labels.afterPostcode}</span>
           )}
@@ -180,31 +183,31 @@ function Totals({
         {/* A plugin's charge on top - cash-on-delivery handling, an eco fee - under its own label */}
         {(totals.fees ?? []).map((fee) => (
           <Row key={fee.key} label={fee.label}>
-            {formatPrice(fee.amount, currency)}
+            {formatPrice(fee.amount, currency, locale)}
           </Row>
         ))}
         {/* Tax already inside the prices isn't one more amount to add, so it's said under the total instead */}
         {taxIncluded ? null : (
           <Row label={labels.tax}>
             {priced ? (
-              formatPrice(totals.taxCents, currency)
+              formatPrice(totals.taxCents, currency, locale)
             ) : (
               <span className="text-muted-foreground">{labels.afterPostcode}</span>
             )}
           </Row>
         )}
         {totals.giftCardCents > 0 ? (
-          <Row label={labels.giftCards}>−{formatPrice(totals.giftCardCents, currency)}</Row>
+          <Row label={labels.giftCards}>−{formatPrice(totals.giftCardCents, currency, locale)}</Row>
         ) : null}
         {totals.storeCreditCents > 0 ? (
-          <Row label={labels.storeCredit}>−{formatPrice(totals.storeCreditCents, currency)}</Row>
+          <Row label={labels.storeCredit}>−{formatPrice(totals.storeCreditCents, currency, locale)}</Row>
         ) : null}
       </dl>
       <ChargeCurrencyNote />
       <p className="mt-4 flex justify-between border-t border-border pt-3 text-base font-semibold">
         <span>{tenders > 0 ? labels.amountDue : labels.total}</span>
         <span className="tabular-nums">
-          {formatPrice(tenders > 0 ? totals.amountDueCents : totals.totalCents, currency)}
+          {formatPrice(tenders > 0 ? totals.amountDueCents : totals.totalCents, currency, locale)}
         </span>
       </p>
       {/* The figures above stop short of the order's real total - a plugin's fee turned this checkout down, or pricing failed */}
@@ -216,7 +219,7 @@ function Totals({
       {taxIncluded && priced && totals.taxCents > 0 ? (
         <p className="mt-1 flex justify-between text-xs text-muted-foreground">
           <span>{labels.taxIncluded}</span>
-          <span className="tabular-nums">{formatPrice(totals.taxCents, currency)}</span>
+          <span className="tabular-nums">{formatPrice(totals.taxCents, currency, locale)}</span>
         </p>
       ) : null}
     </>

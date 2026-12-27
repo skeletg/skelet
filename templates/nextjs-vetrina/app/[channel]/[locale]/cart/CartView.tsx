@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { Link } from "@/app/components/LocaleLink";
 import { OwnCartLink } from "@/app/components/offer/LeaveOfferCheckout";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { CartQuantity } from "@/app/components/CartQuantity";
 import { CartRemovedRow } from "@/app/components/CartRemovedRow";
@@ -57,6 +57,7 @@ export function CartView({
   const { cart, pendingRemovals, removeLine, clear, lineNotices, cartNotice } =
     useCartStore();
   const channel = useChannel();
+  const locale = useLocale();
   const t = useTranslations("cart");
   const td = useTranslations("cart.drawer");
   const tc = useTranslations("common");
@@ -119,7 +120,7 @@ export function CartView({
             </p>
           ) : null}
           <p className="mt-1 text-xs text-muted-foreground">
-            {formatPrice(line.unitPrice, currency)} each
+            {formatPrice(line.unitPrice, currency, locale)} each
           </p>
 
           {line.components.length > 0 && (
@@ -146,7 +147,7 @@ export function CartView({
         )}
 
         <div className="w-24 text-right text-sm font-medium tabular-nums">
-          {formatPrice(line.totalPrice, currency)}
+          {formatPrice(line.totalPrice, currency, locale)}
         </div>
 
         <div className="flex flex-col items-end gap-1">
@@ -219,19 +220,19 @@ export function CartView({
                 {td("subtotal")}
               </p>
               <p className="text-sm tabular-nums text-muted-foreground">
-                {formatPrice(cart.subtotal, currency)}
+                {formatPrice(cart.subtotal, currency, locale)}
                 <ApproxPrice cents={cart.subtotal} />
               </p>
               {cart.totalDiscount > 0 ? (
                 <p className="text-sm tabular-nums text-emerald-700">
-                  {t("discount", { amount: formatPrice(cart.totalDiscount, currency) })}
+                  {t("discount", { amount: formatPrice(cart.totalDiscount, currency, locale) })}
                 </p>
               ) : null}
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 {t("total")}
               </p>
               <p className="text-2xl font-semibold tabular-nums">
-                {formatPrice(netSubtotal, currency)}
+                {formatPrice(netSubtotal, currency, locale)}
               </p>
             </div>
           </div>

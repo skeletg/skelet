@@ -291,7 +291,7 @@ func (r *orderResolver) PaymentInstructions(ctx context.Context, obj *model.Orde
 	if !ok {
 		scope = requestConfigScope(ctx)
 	}
-	if s := r.paymentInstructions(ctx, obj.PaymentProvider, scope); s != "" {
+	if s := r.orderPaymentInstructions(ctx, obj.ChannelID, obj.PaymentProvider, scope); s != "" {
 		return &s, nil
 	}
 	return nil, nil

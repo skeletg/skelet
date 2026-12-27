@@ -309,11 +309,6 @@ ORDER BY (inv_items.low_stock_threshold - inv_items.quantity) DESC,
          products.url ASC
 LIMIT sqlc.arg(lim);
 
--- name: ListPickupLocations :many
-SELECT * FROM inventory_locations
-WHERE pickup_enabled AND is_active
-ORDER BY name;
-
 -- name: ExportInventoryLevels :many
 -- One row per (product, location) stock cell, joined to the SKU the transfer file addresses it by
 SELECT p.sku,

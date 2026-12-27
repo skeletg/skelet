@@ -4,11 +4,12 @@
 // estimated tax, and an estimated total before committing to checkout. Read-only - it never mutates the cart
 
 import { useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { cartEstimateAction, type CartEstimate } from "@skelet/storefront-next/cart/actions";
 import { formatPrice, type CurrencyInfo } from "@skelet/storefront-core/format";
 import { useChannel } from "@/app/components/ChannelProvider";
+import { useCheckoutWording } from "../checkout/wording";
 
 export function CartEstimator({
   currency,
@@ -17,8 +18,10 @@ export function CartEstimator({
   currency: string | CurrencyInfo;
   defaultCountry?: string;
 }) {
+  const locale = useLocale();
   const t = useTranslations("cart.estimate");
   const tc = useTranslations("common");
+  const wording = useCheckoutWording();
   const taxIncluded = useChannel()?.taxInclusivePricing === true;
   const [country, setCountry] = useState(defaultCountry);
   const [region, setRegion] = useState("");
@@ -82,10 +85,10 @@ export function CartEstimator({
               {estimate.shippingOptions.map((o, i) => (
                 <li key={i} className="flex justify-between text-muted-foreground">
                   <span>
-                    {o.carrierName} · {o.name}
+                    {wording.carrierName(o)} · {wording.methodName({ carrierSlug: o.carrierSlug, methodName: o.name })}
                   </span>
                   <span className="tabular-nums">
-                    {o.priceCents === 0 ? tc("free") : formatPrice(o.priceCents, currency)}
+                    {o.priceCents === 0 ? tc("free") : formatPrice(o.priceCents, currency, locale)}
                   </span>
                 </li>
               ))}
@@ -93,12 +96,12 @@ export function CartEstimator({
           )}
           <div className="flex justify-between border-t border-border pt-1 text-muted-foreground">
             <span>{taxIncluded ? t("taxIncluded") : t("tax")}</span>
-            <span className="tabular-nums">{formatPrice(estimate.taxCents, currency)}</span>
+            <span className="tabular-nums">{formatPrice(estimate.taxCents, currency, locale)}</span>
           </div>
           <div className="flex justify-between font-medium text-foreground">
             <span>{t("total")}</span>
             <span className="tabular-nums">
-              {formatPrice(estimate.estimatedTotalCents, currency)}
+              {formatPrice(estimate.estimatedTotalCents, currency, locale)}
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground/70">

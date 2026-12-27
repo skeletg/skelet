@@ -1,5 +1,7 @@
 // Shared blog post list - one paper card per post
 
+import { getLocale } from "next-intl/server";
+
 import { Link } from "@/app/components/LocaleLink";
 
 import { BlogTaxonomyChip } from "./BlogTaxonomyChip";
@@ -22,7 +24,7 @@ export async function BlogPostList({
   posts: BlogPostSummary[];
   className?: string;
 }) {
-  const { categoryNames, tagNames } = await getBlogTaxonomy();
+  const [{ categoryNames, tagNames }, locale] = await Promise.all([getBlogTaxonomy(), getLocale()]);
 
   return (
     <ul className={`flex flex-col gap-4 ${className ?? "mt-8"}`}>
@@ -33,7 +35,7 @@ export async function BlogPostList({
           <li key={p.id} className="glass rounded-xl p-6">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {p.publishedAt && (
-                <time dateTime={p.publishedAt}>{formatDate(p.publishedAt)}</time>
+                <time dateTime={p.publishedAt}>{formatDate(p.publishedAt, locale)}</time>
               )}
               {p.author && (
                 <>

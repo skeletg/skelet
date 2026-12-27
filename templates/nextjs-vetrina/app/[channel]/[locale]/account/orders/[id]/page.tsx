@@ -6,6 +6,7 @@ import { withLocalePrefix } from "@skelet/storefront-next/locale/path";
 import { StripParam } from "@/app/components/StripParam";
 import { BackButton } from "@/app/components/BackButton";
 import { OrderDetailView } from "@/app/components/OrderDetailView";
+import { StatusText } from "@/app/components/account/StatusChip";
 import { displayName } from "@skelet/storefront-core/display";
 import { formatPrice } from "@skelet/storefront-core/format";
 import { getCurrentCustomer } from "@skelet/storefront-next/customer/read";
@@ -99,7 +100,7 @@ export default async function OrderDetailPage({
                           {ret.rmaNumber}
                         </span>
                         <span className="rounded-sm bg-muted px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
-                          {ret.status}
+                          <StatusText kind="return" status={ret.status} />
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
@@ -107,7 +108,7 @@ export default async function OrderDetailPage({
                           count: ret.lines.reduce((n, l) => n + l.quantity, 0),
                         })}
                         {ret.refundAmount > 0
-                          ? ` · ${t("refunded", { amount: formatPrice(ret.refundAmount, order.currencyCode) })}`
+                          ? ` · ${t("refunded", { amount: formatPrice(ret.refundAmount, order.currencyCode, locale) })}`
                           : ""}
                       </p>
                     </li>
