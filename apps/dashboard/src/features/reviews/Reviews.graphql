@@ -99,6 +99,13 @@ mutation UpsertReviewQuestionContent($input: UpsertReviewQuestionContentInput!) 
   }
 }
 
+# Takes one locale's wording back. The last one stays - a question with none shows shoppers its slug.
+mutation DeleteReviewQuestionContent($questionId: ID!, $locale: String!) {
+  deleteReviewQuestionContent(questionId: $questionId, locale: $locale) {
+    ...ReviewQuestionFields
+  }
+}
+
 # ==================== Per-product-type assignment ====================
 
 # Reuses the existing ProductType query to read assigned questions -
@@ -134,6 +141,7 @@ query Reviews($filter: ReviewFilter, $limit: Int, $offset: Int) {
 
 # Exact per-status tallies for the hub tiles, channel-scoped server-side
 # so they stay accurate no matter how the list is paginated/filtered.
+# The channel is the header's: the tiles count what the queue under them lists.
 query ReviewCounts($productId: ID) {
   reviewCounts(productId: $productId) {
     pending

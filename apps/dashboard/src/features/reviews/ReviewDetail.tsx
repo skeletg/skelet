@@ -53,7 +53,7 @@ import { useUnsavedChangesGuard } from '@/lib/unsaved-changes'
 export function ReviewDetail() {
   const { id = '' } = useParams()
   const { has } = usePermissions()
-  const { scope, selectedChannel } = useConfigScope()
+  const { scope, selectedChannel, channels } = useConfigScope()
   const canModerate = has('reviews.moderate')
 
   const { data, loading, error, refetch } = useQuery(ReviewDocument, {
@@ -188,6 +188,7 @@ export function ReviewDetail() {
 
   const inFlight = approving || rejecting
   const title = review.title || '(no title)'
+  const channelName = channels.find((c) => c.id === review.channelId)?.name
 
   return (
     <DetailPageLayout rightSidebar={<PluginAside target="review" entity={review ?? null} mode="edit" />}>
@@ -226,6 +227,16 @@ export function ReviewDetail() {
             >
               Product {review.productId.slice(0, 8)}…
             </Link>
+            {channelName ? (
+              <>
+                <span>·</span>
+                <span>{channelName}</span>
+              </>
+            ) : null}
+            <span>·</span>
+            <span>
+              Written in <code className="font-mono text-foreground">{review.locale}</code>
+            </span>
           </>
         }
         actions={
@@ -265,7 +276,8 @@ export function ReviewDetail() {
       <DetailPageBody>
         <PluginSections target="review" entity={review ?? null} mode="edit" placement="before" />
         <DetailPageSection title="Review">
-          <p className="whitespace-pre-wrap text-sm">
+          {/* lang lets the browser and a screen reader treat the customer's words as the language they are in */}
+          <p className="whitespace-pre-wrap text-sm" lang={review.locale || undefined}>
             {review.body || <em className="text-muted-foreground">(no body)</em>}
           </p>
         </DetailPageSection>
@@ -422,7 +434,7 @@ export function ReviewDetail() {
         {canModerate ? (
           <DetailPageSection
             title="Reply to customer"
-            description="Shown publicly under the review on the storefront."
+            description={`Shown publicly under the review on the storefront. The customer wrote in ${review.locale} - the AI draft answers in that language.`}
           >
             <div className="grid gap-2">
               <Textarea
@@ -482,7 +494,7 @@ export function ReviewDetail() {
         {canModerate && aiEnabled ? (
           <DetailPageSection
             title="Product review summary"
-            description="The cached 'what customers say' summary shown on this product's page. Auto-refreshes when reviews change; regenerate it now below."
+            description="The cached 'what customers say' summary shown on this product's page, one per language the channel sells in. Auto-refreshes when reviews change; regenerate them now below."
           >
             <div className="grid gap-2">
               <Button

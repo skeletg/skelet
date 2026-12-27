@@ -12,8 +12,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { DataTable, DataTableColumnHeader } from '@/components/data-table'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { LoadError } from '@/shared/errors/LoadError'
-import type { ReviewStatus } from '@/graphql/schema.types'
+import { useConfigScope } from '@/lib/config-scope'
+import type { ReviewFilter, ReviewStatus } from '@/graphql/schema.types'
 import {
   ReviewCategoriesDocument,
   ReviewModerationTagsDocument,
@@ -36,30 +38,48 @@ const STATUS_TABS: { label: string; value: ReviewStatus | '' }[] = [
   { label: 'Rejected', value: 'REJECTED' },
 ]
 
-// Moderation queue - The Status filter is applied SERVER-SIDE (channel-scoped),
-// so it reaches every review of that status - not just a capped first page -
+const ALL_LANGUAGES = '__all__'
+
+// Moderation queue - The Status, language and product filters are applied SERVER-SIDE,
+// so they reach every matching review - not just a capped first page -
 // and "Load more" widens the window via the query's limit - The Verified and
 // AI-verdict facets stay client-side over the loaded window (they're display
 // refinements, not the axis that scales). `defaultStatus` seeds the initial
 // Status tab - No inline header - DashboardLayout's top bar covers it
+// The channel is the header's: the scope rides the X-Channel-Id header and the server lists that
+// channel's reviews, or every permitted channel's in Global scope - so a row never opens a page
+// that then says it belongs to another channel
 
 export function ReviewsList({
   defaultStatus,
 }: {
   defaultStatus?: ReviewStatus[]
 }) {
+  const { channels, selectedChannel, isChannel } = useConfigScope()
   const [status, setStatus] = useState<ReviewStatus | ''>(defaultStatus?.[0] ?? '')
+  const [language, setLanguage] = useState('')
   const [product, setProduct] = useState<{ id: string; name: string } | null>(null)
   const [limit, setLimit] = useState(PAGE_SIZE)
 
-  // status + product are filtered server-side (channel-scoped); both reach
+  // The languages a review can be in are the ones the channels in view sell in
+  const languages = useMemo(() => {
+    const inView = isChannel && selectedChannel ? [selectedChannel] : channels
+    return [...new Set(inView.flatMap((c) => c.locales.map((l) => l.code)))].sort()
+  }, [channels, selectedChannel, isChannel])
+  // A language picked on one channel may not exist on the next one the header switches to
+  const activeLanguage = languages.includes(language) ? language : ''
+
+  const channelName = useMemo(() => new Map(channels.map((c) => [c.id, c.name])), [channels])
+
+  // All of these are filtered server-side (channel-scoped), so each reaches
   // every matching review, not just the loaded window
   const filter = useMemo(() => {
-    const f: { status?: ReviewStatus[]; productId?: string } = {}
+    const f: ReviewFilter = {}
     if (status) f.status = [status]
+    if (activeLanguage) f.locale = activeLanguage
     if (product) f.productId = product.id
     return Object.keys(f).length ? f : null
-  }, [status, product])
+  }, [status, activeLanguage, product])
 
   const { data, loading, error, refetch } = useQuery(ReviewsDocument, {
     variables: { filter, limit, offset: 0 },
@@ -96,10 +116,29 @@ export function ReviewsList({
     setProduct(p)
     setLimit(PAGE_SIZE)
   }
+  const selectLanguage = (next: string) => {
+    setLanguage(next === ALL_LANGUAGES ? '' : next)
+    setLimit(PAGE_SIZE)
+  }
 
   const statusTabs = (
     <div className="flex flex-wrap items-center gap-2">
       <ProductFilter product={product} onChange={selectProduct} />
+      {languages.length > 1 ? (
+        <Select value={activeLanguage || ALL_LANGUAGES} onValueChange={selectLanguage}>
+          <SelectTrigger size="sm" className="w-36" aria-label="Language the review was written in">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_LANGUAGES}>All languages</SelectItem>
+            {languages.map((code) => (
+              <SelectItem key={code} value={code}>
+                {code}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
       <div className="flex flex-wrap gap-1">
         {STATUS_TABS.map((tab) => (
           <Button
@@ -230,6 +269,19 @@ export function ReviewsList({
         ),
       },
       {
+        id: 'channel',
+        accessorFn: (row) => channelName.get(row.channelId) ?? row.channelId,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Channel" />,
+        cell: ({ row }) => (
+          <span className="text-xs text-muted-foreground">{channelName.get(row.original.channelId) ?? '-'}</span>
+        ),
+      },
+      {
+        accessorKey: 'locale',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Language" />,
+        cell: ({ row }) => <span className="font-mono text-[11px] text-muted-foreground">{row.original.locale}</span>,
+      },
+      {
         id: 'actions',
         size: 48,
         enableSorting: false,
@@ -258,7 +310,7 @@ export function ReviewsList({
         ),
       },
     ],
-    [categoryName, tagName],
+    [categoryName, tagName, channelName],
   )
 
   if (error) {
