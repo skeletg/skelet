@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
 import { COMPANY_REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/company-reviews/codes";
+import { INVALIDATED_MESSAGE_KEYS } from "@skelet/storefront-core/promotions/applied-code";
 import { REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/reviews/codes";
 
 type Messages = { [key: string]: string | Messages };
@@ -60,5 +61,38 @@ describe("messages", () => {
   it.each(["product.reviews", "product.reviewForm"])("says every %s message in German", (namespace) => {
     expect(keys(at(en, namespace)).length).toBeGreaterThan(0);
     expect(keys(at(de, namespace)).sort()).toEqual(keys(at(en, namespace)).sort());
+  });
+
+  // German had no word about coupons: the form, the applied line and every refusal read English on a German cart
+  it("says every cart.coupon message in German", () => {
+    expect(keys(at(en, "cart.coupon")).length).toBeGreaterThan(0);
+    expect(keys(at(de, "cart.coupon")).sort()).toEqual(keys(at(en, "cart.coupon")).sort());
+  });
+
+  // Why a code stopped working arrives as a code and is worded here, in the cart and in the checkout summary. One with
+  // no message prints its key, so each language holds all of them - and the general line for a code it does not know
+  it.each([
+    ["en", "cart.coupon.invalidated"],
+    ["de", "cart.coupon.invalidated"],
+    ["en", "checkout.invalidated"],
+    ["de", "checkout.invalidated"],
+  ] as const)("has %s words under %s for every reason a code stops working", (locale, namespace) => {
+    const reasons = at(locale === "en" ? en : de, namespace);
+    expect(INVALIDATED_MESSAGE_KEYS).toContain("other");
+    expect(INVALIDATED_MESSAGE_KEYS.filter((key) => typeof reasons[key] !== "string")).toEqual([]);
+  });
+
+  // A coupon the backend refuses is said by a forms.errors key - among them the code reserved for another email, which
+  // had none and showed the backend's own text
+  it("words every coupon refusal in both languages", () => {
+    const coupon = (messages: Messages) => keys(at(messages, "forms.errors")).filter((k) => k.startsWith("coupon")).sort();
+    expect(coupon(en)).toContain("couponEmailRestricted");
+    expect(coupon(de)).toEqual(coupon(en));
+  });
+
+  // The coupon lines of the checkout summary
+  it.each(["freeGifts", "freeShip", "discountCode"])("says checkout.%s in German", (key) => {
+    expect(typeof at(en, "checkout")[key]).toBe("string");
+    expect(typeof at(de, "checkout")[key]).toBe("string");
   });
 });

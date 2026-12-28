@@ -77,12 +77,12 @@ export async function OrderSummary({
             return (
               <li
                 key={c.code || b.label}
-                className={`flex justify-between gap-2 ${b.invalidatedReason ? "text-amber-700" : "text-emerald-700"}`}
+                className={`flex justify-between gap-2 ${b.invalidatedKey ? "text-amber-700" : "text-emerald-700"}`}
               >
                 <span className="min-w-0 truncate">
                   <span className={c.code ? "font-mono" : ""}>{b.label}</span>
-                  {b.invalidatedReason ? (
-                    <span className="text-muted-foreground">{t("noLongerValid", { reason: b.invalidatedReason })}</span>
+                  {b.invalidatedKey ? (
+                    <span className="text-muted-foreground">{t(`invalidated.${b.invalidatedKey}`)}</span>
                   ) : null}
                   {b.giftsInCart.length > 0 ? (
                     <span>{t("freeGifts", { gifts: giftSummary(b.giftsInCart) })}</span>

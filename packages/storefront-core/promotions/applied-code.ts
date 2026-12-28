@@ -35,6 +35,9 @@ const INVALIDATED_KEYS: Record<string, InvalidatedKey> = {
   NOT_QUALIFYING: "notQualifying",
 };
 
+// Every key a storefront's messages have to hold - a test over the message files keeps a language from missing one
+export const INVALIDATED_MESSAGE_KEYS: InvalidatedKey[] = [...Object.values(INVALIDATED_KEYS), "other"];
+
 // The backend says why a code stopped working as a code, and the page says it in its own language. Empty while the
 // code stands; a reason added to the backend after this was written gets the general line
 export function invalidatedMessageKey(invalidatedCode: string): InvalidatedKey | "" {
