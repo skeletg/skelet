@@ -222,6 +222,11 @@ input UpdatePromotionRuleInput {
   scheduleJson:       JSON
   maxUses:            Int
   perCustomerLimit:   Int
+  # A null date or cap above means "leave it as it is", so removing one is asked for by name. A clear wins over a value sent with it.
+  clearValidFrom:        Boolean
+  clearValidTo:          Boolean
+  clearMaxUses:          Boolean
+  clearPerCustomerLimit: Boolean
   isActive:           Boolean
   conditions:         [PromotionConditionInput!]
   actions:            [PromotionActionInput!]

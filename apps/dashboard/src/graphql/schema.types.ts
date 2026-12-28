@@ -12679,6 +12679,10 @@ export type UpdatePromotionRuleInput = {
   actions?: InputMaybe<Array<PromotionActionInput>>;
   bannerMediaId?: InputMaybe<Scalars['ID']['input']>;
   channelId?: InputMaybe<Scalars['ID']['input']>;
+  clearMaxUses?: InputMaybe<Scalars['Boolean']['input']>;
+  clearPerCustomerLimit?: InputMaybe<Scalars['Boolean']['input']>;
+  clearValidFrom?: InputMaybe<Scalars['Boolean']['input']>;
+  clearValidTo?: InputMaybe<Scalars['Boolean']['input']>;
   conditions?: InputMaybe<Array<PromotionConditionInput>>;
   description?: InputMaybe<Scalars['String']['input']>;
   exclusivityGroup?: InputMaybe<Scalars['String']['input']>;

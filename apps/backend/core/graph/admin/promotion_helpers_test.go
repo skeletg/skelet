@@ -242,3 +242,41 @@ func TestDefaultAnalyticsRangeHonorsSuppliedBounds(t *testing.T) {
 		t.Errorf("range = %v..%v, want epoch..%v", s, e, end)
 	}
 }
+
+// A null date or cap means "leave it", so an end date or a usage cap could never be taken off a rule once set
+func TestUpdateInputClearsDatesAndCaps(t *testing.T) {
+	from, to := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	yes, no, maxUses, perCustomer := true, false, int32(100), int32(1)
+	existing := promotion.Rule{ID: uuid.New(), ValidFrom: &from, ValidTo: &to, MaxUses: &maxUses, PerCustomerLimit: &perCustomer}
+
+	kept, err := updateInputToRule(existing, model.UpdatePromotionRuleInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.ValidFrom == nil || kept.ValidTo == nil || kept.MaxUses == nil || kept.PerCustomerLimit == nil {
+		t.Fatalf("an update that names none of them dropped one: %+v", kept)
+	}
+
+	cleared, err := updateInputToRule(existing, model.UpdatePromotionRuleInput{
+		ClearValidFrom: &yes, ClearValidTo: &yes, ClearMaxUses: &yes, ClearPerCustomerLimit: &yes,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.ValidFrom != nil || cleared.ValidTo != nil || cleared.MaxUses != nil || cleared.PerCustomerLimit != nil {
+		t.Errorf("cleared rule still has from=%v to=%v maxUses=%v perCustomer=%v", cleared.ValidFrom, cleared.ValidTo, cleared.MaxUses, cleared.PerCustomerLimit)
+	}
+
+	// A clear wins over a value sent with it, and a false flag is no clear at all
+	later := to.AddDate(0, 1, 0)
+	both, err := updateInputToRule(existing, model.UpdatePromotionRuleInput{ValidTo: &later, ClearValidTo: &yes, ClearMaxUses: &no})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if both.ValidTo != nil {
+		t.Errorf("validTo = %v with a value and a clear, want it removed", both.ValidTo)
+	}
+	if both.MaxUses == nil {
+		t.Error("clearMaxUses: false removed the cap")
+	}
+}

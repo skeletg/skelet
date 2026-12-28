@@ -42955,6 +42955,11 @@ input UpdatePromotionRuleInput {
   scheduleJson:       JSON
   maxUses:            Int
   perCustomerLimit:   Int
+  # A null date or cap above means "leave it as it is", so removing one is asked for by name. A clear wins over a value sent with it.
+  clearValidFrom:        Boolean
+  clearValidTo:          Boolean
+  clearMaxUses:          Boolean
+  clearPerCustomerLimit: Boolean
   isActive:           Boolean
   conditions:         [PromotionConditionInput!]
   actions:            [PromotionActionInput!]
@@ -198379,7 +198384,7 @@ func (ec *executionContext) unmarshalInputUpdatePromotionRuleInput(ctx context.C
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"id", "slug", "name", "description", "publicLabel", "channelId", "requiresCode", "priority", "stopAfterApply", "exclusivityGroup", "validFrom", "validTo", "scheduleJson", "maxUses", "perCustomerLimit", "isActive", "conditions", "actions", "labelMediaId", "bannerMediaId", "pillText", "pillTextColor", "pillBgColor"}
+	fieldsInOrder := [...]string{"id", "slug", "name", "description", "publicLabel", "channelId", "requiresCode", "priority", "stopAfterApply", "exclusivityGroup", "validFrom", "validTo", "scheduleJson", "maxUses", "perCustomerLimit", "clearValidFrom", "clearValidTo", "clearMaxUses", "clearPerCustomerLimit", "isActive", "conditions", "actions", "labelMediaId", "bannerMediaId", "pillText", "pillTextColor", "pillBgColor"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -198491,6 +198496,34 @@ func (ec *executionContext) unmarshalInputUpdatePromotionRuleInput(ctx context.C
 				return it, err
 			}
 			it.PerCustomerLimit = data
+		case "clearValidFrom":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("clearValidFrom"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ClearValidFrom = data
+		case "clearValidTo":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("clearValidTo"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ClearValidTo = data
+		case "clearMaxUses":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("clearMaxUses"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ClearMaxUses = data
+		case "clearPerCustomerLimit":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("clearPerCustomerLimit"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ClearPerCustomerLimit = data
 		case "isActive":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("isActive"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)

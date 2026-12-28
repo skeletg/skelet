@@ -82,6 +82,10 @@ export type UpdatePromotionRuleInput = {
   actions?: Array<PromotionActionInput> | null | undefined;
   bannerMediaId?: string | number | null | undefined;
   channelId?: string | number | null | undefined;
+  clearMaxUses?: boolean | null | undefined;
+  clearPerCustomerLimit?: boolean | null | undefined;
+  clearValidFrom?: boolean | null | undefined;
+  clearValidTo?: boolean | null | undefined;
   conditions?: Array<PromotionConditionInput> | null | undefined;
   description?: string | null | undefined;
   exclusivityGroup?: string | null | undefined;

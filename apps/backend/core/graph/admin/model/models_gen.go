@@ -6483,29 +6483,33 @@ type UpdatePromotionCodeInput struct {
 }
 
 type UpdatePromotionRuleInput struct {
-	ID               string                     `json:"id"`
-	Slug             *string                    `json:"slug,omitempty"`
-	Name             *string                    `json:"name,omitempty"`
-	Description      *string                    `json:"description,omitempty"`
-	PublicLabel      *string                    `json:"publicLabel,omitempty"`
-	ChannelID        *string                    `json:"channelId,omitempty"`
-	RequiresCode     *bool                      `json:"requiresCode,omitempty"`
-	Priority         *int32                     `json:"priority,omitempty"`
-	StopAfterApply   *PromotionStopMode         `json:"stopAfterApply,omitempty"`
-	ExclusivityGroup *string                    `json:"exclusivityGroup,omitempty"`
-	ValidFrom        *time.Time                 `json:"validFrom,omitempty"`
-	ValidTo          *time.Time                 `json:"validTo,omitempty"`
-	ScheduleJSON     any                        `json:"scheduleJson,omitempty"`
-	MaxUses          *int32                     `json:"maxUses,omitempty"`
-	PerCustomerLimit *int32                     `json:"perCustomerLimit,omitempty"`
-	IsActive         *bool                      `json:"isActive,omitempty"`
-	Conditions       []*PromotionConditionInput `json:"conditions,omitempty"`
-	Actions          []*PromotionActionInput    `json:"actions,omitempty"`
-	LabelMediaID     *string                    `json:"labelMediaId,omitempty"`
-	BannerMediaID    *string                    `json:"bannerMediaId,omitempty"`
-	PillText         *string                    `json:"pillText,omitempty"`
-	PillTextColor    *string                    `json:"pillTextColor,omitempty"`
-	PillBgColor      *string                    `json:"pillBgColor,omitempty"`
+	ID                    string                     `json:"id"`
+	Slug                  *string                    `json:"slug,omitempty"`
+	Name                  *string                    `json:"name,omitempty"`
+	Description           *string                    `json:"description,omitempty"`
+	PublicLabel           *string                    `json:"publicLabel,omitempty"`
+	ChannelID             *string                    `json:"channelId,omitempty"`
+	RequiresCode          *bool                      `json:"requiresCode,omitempty"`
+	Priority              *int32                     `json:"priority,omitempty"`
+	StopAfterApply        *PromotionStopMode         `json:"stopAfterApply,omitempty"`
+	ExclusivityGroup      *string                    `json:"exclusivityGroup,omitempty"`
+	ValidFrom             *time.Time                 `json:"validFrom,omitempty"`
+	ValidTo               *time.Time                 `json:"validTo,omitempty"`
+	ScheduleJSON          any                        `json:"scheduleJson,omitempty"`
+	MaxUses               *int32                     `json:"maxUses,omitempty"`
+	PerCustomerLimit      *int32                     `json:"perCustomerLimit,omitempty"`
+	ClearValidFrom        *bool                      `json:"clearValidFrom,omitempty"`
+	ClearValidTo          *bool                      `json:"clearValidTo,omitempty"`
+	ClearMaxUses          *bool                      `json:"clearMaxUses,omitempty"`
+	ClearPerCustomerLimit *bool                      `json:"clearPerCustomerLimit,omitempty"`
+	IsActive              *bool                      `json:"isActive,omitempty"`
+	Conditions            []*PromotionConditionInput `json:"conditions,omitempty"`
+	Actions               []*PromotionActionInput    `json:"actions,omitempty"`
+	LabelMediaID          *string                    `json:"labelMediaId,omitempty"`
+	BannerMediaID         *string                    `json:"bannerMediaId,omitempty"`
+	PillText              *string                    `json:"pillText,omitempty"`
+	PillTextColor         *string                    `json:"pillTextColor,omitempty"`
+	PillBgColor           *string                    `json:"pillBgColor,omitempty"`
 }
 
 type UpdateRemoteProviderInput struct {

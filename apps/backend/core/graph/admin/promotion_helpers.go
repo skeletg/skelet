@@ -198,6 +198,19 @@ func updateInputToRule(existing promotion.Rule, in model.UpdatePromotionRuleInpu
 	if in.PerCustomerLimit != nil {
 		r.PerCustomerLimit = in.PerCustomerLimit
 	}
+	// A null above means "leave it", so taking a date or a cap off a rule is asked for by name - after the values, so a clear wins
+	if ptr.Deref(in.ClearValidFrom) {
+		r.ValidFrom = nil
+	}
+	if ptr.Deref(in.ClearValidTo) {
+		r.ValidTo = nil
+	}
+	if ptr.Deref(in.ClearMaxUses) {
+		r.MaxUses = nil
+	}
+	if ptr.Deref(in.ClearPerCustomerLimit) {
+		r.PerCustomerLimit = nil
+	}
 	if in.IsActive != nil {
 		r.IsActive = *in.IsActive
 	}
