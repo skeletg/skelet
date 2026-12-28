@@ -117,6 +117,31 @@ describe('PromotionRuleForm', () => {
     )
   })
 
+  // The form sent null for an emptied date, which the API reads as "leave it" - a rule could not lose its start date
+  it('removes a start date that is emptied, and says so in the review', async () => {
+    const onUpdate = vi.fn()
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [
+        meMock(),
+        { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: rule } }, maxUsageCount: 3 },
+        { request: { query: UpdatePromotionRuleDocument, variables: captureInput(onUpdate) }, result: { data: { updatePromotionRule: { ...ruleFields, validFrom: null } } } },
+        codesMock(),
+      ],
+    })
+
+    fireEvent.change(await screen.findByLabelText('Valid from', {}, SLOW), { target: { value: '' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Valid from')).toBeDefined()
+    expect(within(dialog).getByText('no start')).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply 1 change/ }))
+    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalled(), SLOW)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', validFrom: null, clearValidFrom: true }))
+  })
+
   // The form never sent a channel, so every rule made here ran on every channel. A new rule starts on the header's
   it('creates a new rule on the channel the header is on', async () => {
     const onCreate = vi.fn()

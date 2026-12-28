@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { dateRangeIssues, isoToLocalInput, localInputToISO, numberText, wholeNumber } from '@/shared/schemas/fields'
 import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
-import { changed, fieldDiff } from '@/shared/saving/diff'
+import { changed, display, fieldDiff } from '@/shared/saving/diff'
 
 // Promotion rule - THE field list (docs/conventions.md, "Record forms"): identity, the channel it runs on, lifecycle,
 // creative, stacking, the condition and action rows, validity and limits, and the header locale's
@@ -203,6 +203,20 @@ export function toRuleInput(v: RuleValues) {
   }
 }
 
+// An update reads a null date or cap as "leave it as it is", so one that is empty is removed by name. The form states
+// the whole rule on every save - an empty field says "none", whether it was emptied now or was never set. The text
+// decides, not the parsed value: a date that fails to parse is not a request to remove it
+export function toRuleUpdateInput(id: string, v: RuleValues) {
+  return {
+    id,
+    ...toRuleInput(v),
+    clearValidFrom: v.validFrom.trim() === '',
+    clearValidTo: v.validTo.trim() === '',
+    clearMaxUses: v.maxUses.trim() === '',
+    clearPerCustomerLimit: v.perCustomerLimit.trim() === '',
+  }
+}
+
 // The storefront copy for the header locale - written only when it changed and has a label; clearing
 // the label is a removal, which the Remove translation action does
 export function contentChange(before: RuleValues, after: RuleValues) {
@@ -234,6 +248,14 @@ const RULE_FIELDS: (keyof RuleValues)[] = [
   'contentTerms',
 ]
 
+// What an empty date or cap means, said in the review - "Valid to: 31 March → no end" in place of a blank
+const WHEN_EMPTY: Partial<Record<keyof RuleValues, string>> = {
+  validFrom: 'no start',
+  validTo: 'no end',
+  maxUses: 'unlimited',
+  perCustomerLimit: 'unlimited',
+}
+
 // Rows read as their types in order - a params-only edit still shows, as the types plus "(edited)"
 function rowsEntry(label: string, before: RuleRow[], after: RuleRow[]): SectionDiffEntry | null {
   if (JSON.stringify(before) === JSON.stringify(after)) return null
@@ -255,7 +277,7 @@ export function ruleDiff(
     ...fieldDiff(
       original,
       draft,
-      RULE_FIELDS.map((k) => ({ label: RULE_LABELS[k], value: (v: RuleValues) => v[k] })),
+      RULE_FIELDS.map((k) => ({ label: RULE_LABELS[k], value: (v: RuleValues) => v[k], format: (v: unknown) => display(v) || (WHEN_EMPTY[k] ?? '') })),
     ),
     ...[rowsEntry(RULE_LABELS.conditions, original.conditions, draft.conditions), rowsEntry(RULE_LABELS.actions, original.actions, draft.actions)].filter(
       (e) => e !== null,

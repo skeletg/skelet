@@ -7,7 +7,7 @@ import { RestoredDraftBanner } from '@/shared/saving/RestoredDraftBanner'
 import { SaveConfirmDialog } from '@/shared/saving/SaveConfirmDialog'
 import { SaveRegistryContext } from '@/shared/saving/saveRegistry'
 import { useRecordForm } from '@/shared/saving/useRecordForm'
-import { ALL_CHANNELS, RULE_LABELS, contentChange, ruleDiff, ruleSchemaWith, toRuleInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
+import { ALL_CHANNELS, RULE_LABELS, contentChange, ruleDiff, ruleSchemaWith, toRuleInput, toRuleUpdateInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
 import { AMOUNT_NEEDS_CHANNEL, amountNeedsChannel, holdsMoney } from './money'
 import { MoneyContext, type MoneyContextValue } from './widgets/moneyContext'
 import { useMutation, useQuery } from '@apollo/client/react'
@@ -226,7 +226,7 @@ function RuleEditor({
         createdId.current = created.id
         return
       }
-      await updateRule({ variables: { input: { id: rule.id, ...toRuleInput(v) } } })
+      await updateRule({ variables: { input: toRuleUpdateInput(rule.id, v) } })
       const content = contentChange(baseline, v)
       if (contentLocale && content) await upsertContent({ variables: { input: { ruleId: rule.id, locale: contentLocale, ...content } } })
     },
