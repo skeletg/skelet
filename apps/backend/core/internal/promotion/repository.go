@@ -222,6 +222,10 @@ func (r *postgresRepository) UpdateRule(ctx context.Context, in Rule) (Rule, err
 		PillBgColor:      in.PillBgColor,
 	})
 	if err != nil {
+		// A rename, or a move to another channel, onto a slug that channel already has
+		if pgdb.IsUniqueViolation(err) {
+			return Rule{}, ErrSlugTaken
+		}
 		return Rule{}, fmt.Errorf("update rule: %w", err)
 	}
 	return toRule(row), nil

@@ -200,3 +200,33 @@ func TestCodeSearchNarrowsTheTotal(t *testing.T) {
 		}
 	}
 }
+
+// Renaming a rule onto a slug its channel already has, or moving it to a channel that has it, came back as an internal error - only
+// creating a rule knew the clash by name
+func TestUpdateRuleSlugClash(t *testing.T) {
+	conn := testdb.Require(t)
+	ctx := context.Background()
+	repo := NewRepository(db.New(conn))
+	svc := NewService(repo)
+	svc.SetTx(txrunner.New(conn))
+	here, there := seedChannel(t, conn), seedChannel(t, conn)
+	taken := seedRule(t, repo, &here)
+
+	renamed := seedRule(t, repo, &here)
+	renamed.Slug = taken.Slug
+	if _, err := svc.UpdateRule(ctx, UpdateRuleInput{Rule: renamed}); !errors.Is(err, ErrSlugTaken) {
+		t.Errorf("a rename onto a slug the channel has: err = %v, want ErrSlugTaken", err)
+	}
+
+	// The same slug on another channel is fine until the rule moves next to its namesake
+	moved := seedRule(t, repo, &there)
+	moved.Slug = taken.Slug
+	moved, err := svc.UpdateRule(ctx, UpdateRuleInput{Rule: moved})
+	if err != nil {
+		t.Fatalf("the same slug on another channel: %v", err)
+	}
+	moved.ChannelID = &here
+	if _, err := svc.UpdateRule(ctx, UpdateRuleInput{Rule: moved}); !errors.Is(err, ErrSlugTaken) {
+		t.Errorf("a move to a channel that has the slug: err = %v, want ErrSlugTaken", err)
+	}
+}
