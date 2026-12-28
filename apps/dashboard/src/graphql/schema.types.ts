@@ -8808,6 +8808,7 @@ export type PromotionRule = {
   actions: Array<PromotionAction>;
   bannerMedia?: Maybe<MediaAsset>;
   bannerMediaId?: Maybe<Scalars['ID']['output']>;
+  canManage: Scalars['Boolean']['output'];
   channelId?: Maybe<Scalars['ID']['output']>;
   codes: PromotionCodeList;
   conditions: Array<PromotionCondition>;
@@ -10138,12 +10139,14 @@ export type QueryProductsPagedArgs = {
 
 
 export type QueryPromotionAnalyticsArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   end?: InputMaybe<Scalars['Time']['input']>;
   start?: InputMaybe<Scalars['Time']['input']>;
 };
 
 
 export type QueryPromotionAnalyticsDailyArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   end?: InputMaybe<Scalars['Time']['input']>;
   ruleId?: InputMaybe<Scalars['ID']['input']>;
   start?: InputMaybe<Scalars['Time']['input']>;
@@ -10151,6 +10154,7 @@ export type QueryPromotionAnalyticsDailyArgs = {
 
 
 export type QueryPromotionAnalyticsTotalsArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   end?: InputMaybe<Scalars['Time']['input']>;
   start?: InputMaybe<Scalars['Time']['input']>;
 };
@@ -10162,6 +10166,7 @@ export type QueryPromotionRuleArgs = {
 
 
 export type QueryPromotionRulesArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   limit?: InputMaybe<Scalars['Int']['input']>;
   offset?: InputMaybe<Scalars['Int']['input']>;
 };

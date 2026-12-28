@@ -52,10 +52,15 @@ func promotionRuleToModel(r promotion.Rule) *model.PromotionRule {
 
 // hydratedRuleToModel is promotionRuleToModel for a rule read with its conditions and actions, which is what says whether it
 // holds a money amount without a channel to give it a currency
-func (r *Resolver) hydratedRuleToModel(rule promotion.Rule) *model.PromotionRule {
+func (r *Resolver) hydratedRuleToModel(ctx context.Context, rule promotion.Rule) (*model.PromotionRule, error) {
+	manage, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.manage")
+	if err != nil {
+		return nil, err
+	}
 	out := promotionRuleToModel(rule)
 	out.NeedsChannel = r.PromotionSvc.NeedsChannel(rule)
-	return out
+	out.CanManage = manage.AllowsOptional(rule.ChannelID)
+	return out, nil
 }
 
 func conditionsToModel(in []promotion.Condition) []*model.PromotionCondition {
@@ -467,10 +472,37 @@ func (r *mutationResolver) requirePromotionRuleContentManage(ctx context.Context
 	return auth.RequireChannelPermission(ctx, r.AdminSvc, "promotions.manage", *rule.ChannelID, &locale)
 }
 
-func (r *Resolver) promotionAnalyticsScope(ctx context.Context) (promotion.AnalyticsScope, error) {
+// What a promotions view reads: the rules list and the three analytics take the same one, so the page's parts agree
+type promotionViewScope struct {
+	rules     promotion.RuleFilter
+	analytics promotion.AnalyticsScope
+}
+
+// The channel in view is the argument, else the header's; one the caller may not view promotions on is refused rather than
+// emptied. With none, it is every channel they may. Global rules are in every scope - they run on each of those channels, so
+// whoever may view some channel's promotions may read them - and the analytics count the scope's orders only.
+// The caller has already been held to promotions.view at some scope
+func (r *Resolver) promotionViewScope(ctx context.Context, channelArg *string) (promotionViewScope, error) {
 	permitted, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.view")
 	if err != nil {
-		return promotion.AnalyticsScope{}, err
+		return promotionViewScope{}, err
 	}
-	return promotion.AnalyticsScope{All: permitted.Bypass(), ChannelIDs: permitted.IDs()}, nil
+	channelID, err := r.scopedChannelID(ctx, channelArg)
+	if err != nil {
+		return promotionViewScope{}, err
+	}
+	if channelID == nil {
+		return promotionViewScope{
+			rules:     promotion.RuleFilter{AllChannels: permitted.Bypass(), ChannelIDs: permitted.IDs(), IncludeGlobal: true},
+			analytics: promotion.AnalyticsScope{All: permitted.Bypass(), ChannelIDs: permitted.IDs()},
+		}, nil
+	}
+	if !permitted.Allows(*channelID) {
+		return promotionViewScope{}, &auth.ScopedDenial{Slug: "promotions.view", ChannelID: channelID}
+	}
+	only := []uuid.UUID{*channelID}
+	return promotionViewScope{
+		rules:     promotion.RuleFilter{ChannelIDs: only, IncludeGlobal: true},
+		analytics: promotion.AnalyticsScope{ChannelIDs: only},
+	}, nil
 }

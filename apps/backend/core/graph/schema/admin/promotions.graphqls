@@ -38,6 +38,8 @@ type PromotionRule {
   pillText:            String!
   pillTextColor:       String!
   pillBgColor:         String!
+  # Whether the caller may change this rule: promotions.manage on its channel, or the global grant for a rule on every channel. A channel admin reads the global rules that discount their channel, and this is false on them.
+  canManage:           Boolean!
   # True for a rule on every channel that holds a money amount - "10 off" with no currency. It keeps running, as 10 of whatever each channel sells in, until it is given a channel; the API refuses to create one, or to change such a rule's conditions or actions while it stays global.
   needsChannel:        Boolean!
   createdAt:           Time!
@@ -258,19 +260,21 @@ input UpdatePromotionCodeInput {
 }
 
 extend type Query {
-  promotionRules(limit: Int = 25, offset: Int = 0): PromotionRuleList!
+  # A channel's rules and the global ones, which run on it too. channelId wins, then the header's channel; with neither, every channel the caller may view promotions on - and the global rules, which anyone who may view some channel's promotions may read. A channel the caller may not view is refused.
+  promotionRules(limit: Int = 25, offset: Int = 0, channelId: ID): PromotionRuleList!
   promotionRule(id: ID!): PromotionRule
   # Type introspection for the dashboard's rule editor.
   promotionConditionTypes: [PromotionTypeDescriptor!]!
   promotionActionTypes:    [PromotionTypeDescriptor!]!
 
   # Analytics: redemption counts + discount totals + revenue impact per rule for a date range. Both bounds inclusive; leave start NULL for "all time".
-  promotionAnalytics(start: Time, end: Time): [PromotionRuleAnalytics!]!
-  promotionAnalyticsTotals(start: Time, end: Time): PromotionAnalyticsTotals!
+  # The three analytics follow a channel as promotionRules does: its rules and the global ones, counting only redemptions on that channel's orders.
+  promotionAnalytics(start: Time, end: Time, channelId: ID): [PromotionRuleAnalytics!]!
+  promotionAnalyticsTotals(start: Time, end: Time, channelId: ID): PromotionAnalyticsTotals!
 
   # Daily redemption + discount series for trend charts. ruleId is
   # optional: omit for the all-rules hub trend, set for one promotion.
-  promotionAnalyticsDaily(start: Time, end: Time, ruleId: ID): [PromotionAnalyticsDailyPoint!]!
+  promotionAnalyticsDaily(start: Time, end: Time, ruleId: ID, channelId: ID): [PromotionAnalyticsDailyPoint!]!
 
 }
 

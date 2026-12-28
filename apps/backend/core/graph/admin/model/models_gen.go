@@ -4574,6 +4574,7 @@ type PromotionRule struct {
 	PillText         string                  `json:"pillText"`
 	PillTextColor    string                  `json:"pillTextColor"`
 	PillBgColor      string                  `json:"pillBgColor"`
+	CanManage        bool                    `json:"canManage"`
 	NeedsChannel     bool                    `json:"needsChannel"`
 	CreatedAt        time.Time               `json:"createdAt"`
 	UpdatedAt        time.Time               `json:"updatedAt"`

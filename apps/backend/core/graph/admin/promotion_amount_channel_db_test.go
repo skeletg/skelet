@@ -84,7 +84,7 @@ func TestAmountNeedsChannel(t *testing.T) {
 	if err != nil || !read.NeedsChannel {
 		t.Fatalf("the old rule reads needsChannel %v (%v), want true", read != nil && read.NeedsChannel, err)
 	}
-	list, err := q.PromotionRules(admin, nil, nil)
+	list, err := q.PromotionRules(admin, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

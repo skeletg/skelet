@@ -51,7 +51,7 @@ func TestPromotionAnalyticsCountOnlyTheAdminsChannels(t *testing.T) {
 	q := &queryResolver{&Resolver{AdminSvc: f.svc, PromotionSvc: promotion.NewService(promotion.NewRepository(db.New(conn))), Queries: db.New(conn)}}
 	_, ctx := f.admin(t, f.role(t, adminpkg.RolePermissionScopeInput{PermissionSlug: "promotions.view", ChannelID: &own}))
 
-	rows, err := q.PromotionAnalytics(ctx, nil, nil)
+	rows, err := q.PromotionAnalytics(ctx, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,14 +63,14 @@ func TestPromotionAnalyticsCountOnlyTheAdminsChannels(t *testing.T) {
 			t.Errorf("the global rule counted %d redemptions, want only the admin's channel's one", r.RedemptionCount)
 		}
 	}
-	tot, err := q.PromotionAnalyticsTotals(ctx, nil, nil)
+	tot, err := q.PromotionAnalyticsTotals(ctx, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tot.RedemptionCount != 1 {
 		t.Errorf("totals counted %d redemptions, want only the admin's channel's", tot.RedemptionCount)
 	}
-	daily, err := q.PromotionAnalyticsDaily(ctx, nil, nil, nil)
+	daily, err := q.PromotionAnalyticsDaily(ctx, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestPromotionAnalyticsCountOnlyTheAdminsChannels(t *testing.T) {
 	}
 
 	everywhere := auth.WithAdmin(context.Background(), &auth.Claims{AdminID: uuid.New(), IsSuperuser: true})
-	rows, err = q.PromotionAnalytics(everywhere, nil, nil)
+	rows, err = q.PromotionAnalytics(everywhere, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

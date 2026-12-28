@@ -44,7 +44,7 @@ func (r *mutationResolver) CreatePromotionRule(ctx context.Context, input model.
 	if err != nil {
 		return nil, err
 	}
-	return r.hydratedRuleToModel(created), nil
+	return r.hydratedRuleToModel(ctx, created)
 }
 
 func (r *mutationResolver) UpdatePromotionRule(ctx context.Context, input model.UpdatePromotionRuleInput) (*model.PromotionRule, error) {
@@ -101,7 +101,7 @@ func (r *mutationResolver) UpdatePromotionRule(ctx context.Context, input model.
 	if err != nil {
 		return nil, err
 	}
-	return r.hydratedRuleToModel(updated), nil
+	return r.hydratedRuleToModel(ctx, updated)
 }
 
 func (r *mutationResolver) DeletePromotionRule(ctx context.Context, id string) (bool, error) {
@@ -359,20 +359,24 @@ func (r *promotionRuleResolver) BannerMedia(ctx context.Context, obj *model.Prom
 	return r.loadPromotionMedia(ctx, obj.BannerMediaID)
 }
 
-func (r *queryResolver) PromotionRules(ctx context.Context, limit *int32, offset *int32) (*model.PromotionRuleList, error) {
+func (r *queryResolver) PromotionRules(ctx context.Context, limit *int32, offset *int32, channelID *string) (*model.PromotionRuleList, error) {
 	if r.PromotionSvc == nil {
 		return &model.PromotionRuleList{Items: []*model.PromotionRule{}, TotalCount: 0}, nil
 	}
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
 		return nil, err
 	}
-	perm, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.view")
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	// Rules with ChannelID = nil ("global" - applies to every store) are hidden from scoped admins, who couldn't deactivate them against their own channel anyway - filtered in SQL so the page and its total match what they may see
-	filter := promotion.RuleFilter{AllChannels: perm.Bypass(), ChannelIDs: perm.IDs()}
-	rules, total, err := r.PromotionSvc.ListRules(ctx, filter, derefInt32Default(limit, 25), derefInt32Default(offset, 0))
+	// Scoped in SQL, so the page and its total are what the caller may see. A channel admin reads the global rules too - they
+	// discount that admin's channel - and each row says whether it is theirs to change
+	manage, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.manage")
+	if err != nil {
+		return nil, err
+	}
+	rules, total, err := r.PromotionSvc.ListRules(ctx, scope.rules, derefInt32Default(limit, 25), derefInt32Default(offset, 0))
 	if err != nil {
 		return nil, err
 	}
@@ -385,13 +389,13 @@ func (r *queryResolver) PromotionRules(ctx context.Context, limit *int32, offset
 	for i, rule := range rules {
 		items[i] = promotionRuleToModel(rule)
 		items[i].NeedsChannel = needsChannel[rule.ID]
+		items[i].CanManage = manage.AllowsOptional(rule.ChannelID)
 	}
-	displayTotal := total
-	return &model.PromotionRuleList{Items: items, TotalCount: displayTotal}, nil
+	return &model.PromotionRuleList{Items: items, TotalCount: total}, nil
 }
 
-// PromotionRule is the resolver for the promotionRule field. A scoped admin asking for a rule whose ChannelID isn't in
-// their permitted set (or for a global ChannelID=nil rule without global access) gets FORBIDDEN
+// PromotionRule is the resolver for the promotionRule field. A rule on a channel takes promotions.view on that channel; a
+// rule on every channel is open to anyone who may view some channel's promotions, since it discounts theirs
 func (r *queryResolver) PromotionRule(ctx context.Context, id string) (*model.PromotionRule, error) {
 	if r.PromotionSvc == nil {
 		return nil, nil
@@ -407,10 +411,12 @@ func (r *queryResolver) PromotionRule(ctx context.Context, id string) (*model.Pr
 	if err != nil {
 		return nil, err
 	}
-	if err := auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.view", rule.ChannelID); err != nil {
-		return nil, err
+	if rule.ChannelID != nil {
+		if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "promotions.view", *rule.ChannelID, nil); err != nil {
+			return nil, err
+		}
 	}
-	return r.hydratedRuleToModel(rule), nil
+	return r.hydratedRuleToModel(ctx, rule)
 }
 
 func (r *queryResolver) PromotionConditionTypes(ctx context.Context) ([]*model.PromotionTypeDescriptor, error) {
@@ -447,7 +453,7 @@ func (r *queryResolver) PromotionActionTypes(ctx context.Context) ([]*model.Prom
 	return out, nil
 }
 
-func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time, end *time.Time) ([]*model.PromotionRuleAnalytics, error) {
+func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time, end *time.Time, channelID *string) ([]*model.PromotionRuleAnalytics, error) {
 	if r.PromotionSvc == nil {
 		return nil, nil
 	}
@@ -455,11 +461,11 @@ func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time
 		return nil, err
 	}
 	s, e := defaultAnalyticsRange(start, end)
-	scope, err := r.promotionAnalyticsScope(ctx)
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.PromotionSvc.AnalyticsByRule(ctx, s, e, scope)
+	rows, err := r.PromotionSvc.AnalyticsByRule(ctx, s, e, scope.analytics)
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +484,7 @@ func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time
 	return out, nil
 }
 
-func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *time.Time, end *time.Time) (*model.PromotionAnalyticsTotals, error) {
+func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *time.Time, end *time.Time, channelID *string) (*model.PromotionAnalyticsTotals, error) {
 	if r.PromotionSvc == nil {
 		return &model.PromotionAnalyticsTotals{}, nil
 	}
@@ -486,11 +492,11 @@ func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *tim
 		return nil, err
 	}
 	s, e := defaultAnalyticsRange(start, end)
-	scope, err := r.promotionAnalyticsScope(ctx)
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	row, err := r.PromotionSvc.AnalyticsTotals(ctx, s, e, scope)
+	row, err := r.PromotionSvc.AnalyticsTotals(ctx, s, e, scope.analytics)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +507,7 @@ func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *tim
 	}, nil
 }
 
-func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time.Time, end *time.Time, ruleID *string) ([]*model.PromotionAnalyticsDailyPoint, error) {
+func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time.Time, end *time.Time, ruleID *string, channelID *string) ([]*model.PromotionAnalyticsDailyPoint, error) {
 	if r.PromotionSvc == nil {
 		return nil, nil
 	}
@@ -517,11 +523,11 @@ func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time
 		rid = &id
 	}
 	s, e := defaultAnalyticsRange(start, end)
-	scope, err := r.promotionAnalyticsScope(ctx)
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.PromotionSvc.AnalyticsDaily(ctx, s, e, rid, scope)
+	rows, err := r.PromotionSvc.AnalyticsDaily(ctx, s, e, rid, scope.analytics)
 	if err != nil {
 		return nil, err
 	}
