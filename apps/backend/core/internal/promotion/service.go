@@ -90,6 +90,9 @@ type LocaleChain func(ctx context.Context, locale string) []string
 // Optional, nil reads a translation in the asked locale only
 func (s *Service) SetLocaleChain(f LocaleChain) { s.localeChain = f }
 
+// Optional, nil leaves a schedule that names no timezone on UTC. Wired to the channel's store timezone setting
+func (s *Service) SetChannelTimezone(f ChannelTimezone) { s.engine.channelTZ = f }
+
 // Direct access for adjacent services - admin resolvers reach into repo for CRUD, order placement reaches into engine for evaluation
 func (s *Service) Repo() Repository { return s.repo }
 

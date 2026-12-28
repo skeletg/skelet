@@ -1206,6 +1206,17 @@ func NewPromotionLocaleChain(ch *channel.Service) promotion.LocaleChain {
 	}
 }
 
+// The clock a channel's schedule conditions run on - its store timezone setting. An unreadable setting is no timezone, which a schedule reads as UTC
+func NewPromotionChannelTimezone(cfg *config.Service) promotion.ChannelTimezone {
+	return func(ctx context.Context, channelID uuid.UUID) string {
+		tz, err := cfg.GetString(ctx, channel.ConfigTimezone, config.Scope{Kind: config.ScopeChannel, ChannelID: &channelID})
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(tz)
+	}
+}
+
 func NewCatalogInventoryEnsurer(inv *inventory.Service) CatalogInventoryEnsurer {
 	return CatalogInventoryEnsurer{svc: inv}
 }

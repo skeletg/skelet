@@ -16,6 +16,8 @@ type Engine struct {
 	cache    *rulesCache
 	// Fans invalidations out to the other replicas - nil leaves the TTL as the only staleness bound
 	bus *CacheBus
+	// The clock each channel keeps - nil leaves a schedule with no timezone of its own on UTC
+	channelTZ ChannelTimezone
 }
 
 func NewEngine(repo Repository, registry *Registry) *Engine {
@@ -36,6 +38,15 @@ func (e *Engine) SetCacheBus(b *CacheBus) {
 	if b != nil {
 		e.cache.ttl = rulesCacheTTLBroadcast
 	}
+}
+
+// The context a channel's rules are read in: its own timezone on board, for the conditions that read a clock. Everything that
+// evaluates conditions for a channel goes through here - a cart, an order, the offers list - so they keep the same hours
+func (e *Engine) onChannelClock(ctx context.Context, channelID *uuid.UUID) context.Context {
+	if e.channelTZ == nil || channelID == nil {
+		return ctx
+	}
+	return WithChannelTimezone(ctx, e.channelTZ(ctx, *channelID))
 }
 
 // Called from Service CRUD and Reorder, so the next Evaluate reads fresh state from the DB - locally at once, and on every other replica as soon as the broadcast lands
@@ -84,6 +95,7 @@ func tracing(ctx context.Context) bool {
 func (e *Engine) Evaluate(ctx context.Context, env Environment) (EvalResult, error) {
 	// Nested lookups (composite children, the matching actions' per-line conditions) resolve through the context, so they see THIS engine's registry rather than the global default
 	ctx = WithRegistry(ctx, e.registry)
+	ctx = e.onChannelClock(ctx, env.ChannelID())
 	rules, err := e.loadCandidates(ctx, env)
 	if err != nil {
 		return EvalResult{}, err

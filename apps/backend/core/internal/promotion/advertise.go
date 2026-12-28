@@ -44,7 +44,9 @@ func (s *Service) PublicPromotions(ctx context.Context, a Audience) ([]PublicPro
 	if err != nil {
 		return nil, err
 	}
-	live = slices.DeleteFunc(live, func(r Rule) bool { return !mightApply(ctx, s.engine.registry, r, env) })
+	// The store's own clock, as the engine reads it for a cart - a schedule that is on for the cart is on in the list
+	clock := s.engine.onChannelClock(ctx, &a.ChannelID)
+	live = slices.DeleteFunc(live, func(r Rule) bool { return !mightApply(clock, s.engine.registry, r, env) })
 	ids := make([]uuid.UUID, len(live))
 	for i, r := range live {
 		ids[i] = r.ID

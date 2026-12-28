@@ -11,7 +11,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 )
 
-// Matches when the request clock falls inside the rule's recurring window, from optional `days` (ISO weekday), optional `hours` ([startHour, endHour) pairs) and an IANA `timezone`
+// Matches when the request clock falls inside the rule's recurring window, from optional `days` (ISO weekday), optional `hours` ([startHour, endHour) pairs) and an IANA `timezone` - blank is the evaluating channel's, and UTC with no channel
 // A pair whose start is past its end is an overnight window evaluated against its own start day, both fields set means AND, an empty array matches nothing, and the clock is promotion.NowFunc()
 type schedule struct{}
 
@@ -48,7 +48,7 @@ func (schedule) ParamsSchema() json.RawMessage {
     },
     "timezone": {
       "type": "string",
-      "title": "IANA timezone (e.g. Europe/Berlin). Server TZ if blank."
+      "title": "IANA timezone (e.g. Europe/Berlin). The store's own timezone if blank."
     }
   },
   "additionalProperties": false
@@ -104,18 +104,26 @@ func cachedLocation(name string) (*time.Location, error) {
 	return l, nil
 }
 
+// The clock a schedule runs on: the timezone it names, else the channel's, else UTC - never the machine's, which says nothing
+// about when a store's Saturday starts. A name that won't load is skipped, so the next one down decides
+func scheduleLocation(ctx context.Context, own string) *time.Location {
+	for _, name := range []string{own, promotion.ChannelTimezoneFrom(ctx)} {
+		if name == "" {
+			continue
+		}
+		if l, err := cachedLocation(name); err == nil {
+			return l
+		}
+	}
+	return time.UTC
+}
+
 func (schedule) Evaluate(ctx context.Context, env promotion.Environment, raw json.RawMessage) (bool, error) {
 	var p scheduleParams
 	if err := unmarshalParams(raw, &p); err != nil {
 		return false, err
 	}
-	loc := time.Local
-	if p.Timezone != "" {
-		if l, err := cachedLocation(p.Timezone); err == nil {
-			loc = l
-		}
-	}
-	now := promotion.NowFunc().In(loc)
+	now := promotion.NowFunc().In(scheduleLocation(ctx, p.Timezone))
 	hour := now.Hour()
 	// time.Weekday(): 0=Sun..6=Sat - ISO: 1=Mon..7=Sun - Convert
 	today := isoWeekday(now)
