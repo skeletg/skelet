@@ -1048,7 +1048,7 @@ func (q *Queries) ListPromotionRedemptionsByOrder(ctx context.Context, orderID u
 }
 
 const listPromotionRuleContents = `-- name: ListPromotionRuleContents :many
-SELECT id, rule_id, locale, label, terms, created_at, updated_at FROM promotion_rule_contents
+SELECT id, rule_id, locale, label, terms, created_at, updated_at, pill_text FROM promotion_rule_contents
 WHERE rule_id = $1
 ORDER BY locale
 `
@@ -1070,6 +1070,7 @@ func (q *Queries) ListPromotionRuleContents(ctx context.Context, ruleID uuid.UUI
 			&i.Terms,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PillText,
 		); err != nil {
 			return nil, err
 		}
@@ -1085,7 +1086,7 @@ func (q *Queries) ListPromotionRuleContents(ctx context.Context, ruleID uuid.UUI
 }
 
 const listPromotionRuleContentsInLocales = `-- name: ListPromotionRuleContentsInLocales :many
-SELECT id, rule_id, locale, label, terms, created_at, updated_at FROM promotion_rule_contents
+SELECT id, rule_id, locale, label, terms, created_at, updated_at, pill_text FROM promotion_rule_contents
 WHERE rule_id = ANY($1::uuid[])
   AND locale = ANY($2::text[])
 `
@@ -1113,6 +1114,7 @@ func (q *Queries) ListPromotionRuleContentsInLocales(ctx context.Context, arg Li
 			&i.Terms,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PillText,
 		); err != nil {
 			return nil, err
 		}
@@ -1805,7 +1807,7 @@ ON CONFLICT (rule_id, locale) DO UPDATE
 SET label = EXCLUDED.label,
     terms = EXCLUDED.terms,
     updated_at = NOW()
-RETURNING id, rule_id, locale, label, terms, created_at, updated_at
+RETURNING id, rule_id, locale, label, terms, created_at, updated_at, pill_text
 `
 
 type UpsertPromotionRuleContentParams struct {
@@ -1832,6 +1834,7 @@ func (q *Queries) UpsertPromotionRuleContent(ctx context.Context, arg UpsertProm
 		&i.Terms,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PillText,
 	)
 	return i, err
 }

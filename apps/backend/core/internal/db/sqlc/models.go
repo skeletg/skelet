@@ -2421,6 +2421,7 @@ type PromotionRuleContent struct {
 	Terms     string    `json:"terms"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	PillText  string    `json:"pill_text"`
 }
 
 type Referral struct {
