@@ -94,19 +94,21 @@ func (r *mutationResolver) AdminTotpDisable(ctx context.Context, code string) (b
 	return true, nil
 }
 
+// Every refusal is the one unauthenticated answer - the dashboard ends a session only on that, and reads anything else as the server's
+// trouble and keeps a session that is already dead. One answer also doesn't say which check failed
 func (r *mutationResolver) RefreshToken(ctx context.Context, token string) (*model.AdminAuthPayload, error) {
 	adminID, err := r.RefreshStore.ValidateAndRevoke(ctx, token) // GETDEL, so a replayed or concurrent refresh of the same token can't mint two successor families
 	if err != nil {
-		return nil, errInvalidInput("refresh token", nil)
+		return nil, auth.ErrInvalidRefreshToken
 	}
 
 	user, err := r.AdminSvc.GetByID(ctx, adminID)
 	if err != nil {
-		return nil, errNotFound("admin")
+		return nil, auth.ErrInvalidRefreshToken
 	}
 
 	if !user.IsActive {
-		return nil, fmt.Errorf("account is disabled")
+		return nil, auth.ErrInvalidRefreshToken
 	}
 
 	ip, ua := clientMeta(ctx)
