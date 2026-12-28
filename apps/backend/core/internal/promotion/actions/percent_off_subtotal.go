@@ -29,7 +29,7 @@ func (percentOffSubtotal) ParamsSchema() json.RawMessage {
   "required": ["bps"],
   "properties": {
     "bps": {"type": "integer", "minimum": 1, "maximum": 10000, "title": "Discount (basis points; 1000 = 10%)"},
-    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum discount (cents)"}
+    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum discount (cents)", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

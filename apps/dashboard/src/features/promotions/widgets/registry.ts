@@ -3,6 +3,7 @@ import { AttributePicker } from './AttributePicker'
 import { CategoryPicker } from './CategoryPicker'
 import { CountryPicker } from './CountryPicker'
 import { CustomerGroupPicker } from './CustomerGroupPicker'
+import { MoneyAmount } from './MoneyAmount'
 import { NestedCondition } from './NestedCondition'
 import { SegmentPicker } from './SegmentPicker'
 import { SkuPicker } from './SkuPicker'
@@ -21,4 +22,5 @@ export const FORM_WIDGETS: WidgetRegistry = {
   'country-picker': CountryPicker,
   'attribute-picker': AttributePicker,
   'nested-condition': NestedCondition,
+  'money': MoneyAmount,
 }

@@ -27,7 +27,7 @@ func (fixedOffSubtotal) ParamsSchema() json.RawMessage {
   "type": "object",
   "required": ["cents"],
   "properties": {
-    "cents": {"type": "integer", "minimum": 1, "title": "Discount amount (cents)"}
+    "cents": {"type": "integer", "minimum": 1, "title": "Discount amount (cents)", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

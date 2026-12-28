@@ -4044,6 +4044,7 @@ type ComplexityRoot struct {
 		LabelMediaID     func(childComplexity int) int
 		MaxUses          func(childComplexity int) int
 		Name             func(childComplexity int) int
+		NeedsChannel     func(childComplexity int) int
 		PerCustomerLimit func(childComplexity int) int
 		PillBgColor      func(childComplexity int) int
 		PillText         func(childComplexity int) int
@@ -27144,6 +27145,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PromotionRule.Name(childComplexity), true
+	case "PromotionRule.needsChannel":
+		if e.ComplexityRoot.PromotionRule.NeedsChannel == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionRule.NeedsChannel(childComplexity), true
 	case "PromotionRule.perCustomerLimit":
 		if e.ComplexityRoot.PromotionRule.PerCustomerLimit == nil {
 			break
@@ -42778,6 +42785,8 @@ type PromotionRule {
   pillText:            String!
   pillTextColor:       String!
   pillBgColor:         String!
+  # True for a rule on every channel that holds a money amount - "10 off" with no currency. It keeps running, as 10 of whatever each channel sells in, until it is given a channel; the API refuses to create one, or to change such a rule's conditions or actions while it stays global.
+  needsChannel:        Boolean!
   createdAt:           Time!
   updatedAt:           Time!
 }
@@ -52824,6 +52833,8 @@ func (ec *executionContext) childFields_PromotionRule(ctx context.Context, field
 		return ec.fieldContext_PromotionRule_pillTextColor(ctx, field)
 	case "pillBgColor":
 		return ec.fieldContext_PromotionRule_pillBgColor(ctx, field)
+	case "needsChannel":
+		return ec.fieldContext_PromotionRule_needsChannel(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_PromotionRule_createdAt(ctx, field)
 	case "updatedAt":
@@ -152950,6 +152961,29 @@ func (ec *executionContext) fieldContext_PromotionRule_pillBgColor(_ context.Con
 	return graphql.NewScalarFieldContext("PromotionRule", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _PromotionRule_needsChannel(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionRule_needsChannel(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.NeedsChannel, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionRule_needsChannel(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PromotionRule", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _PromotionRule_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRule) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -229247,6 +229281,11 @@ func (ec *executionContext) _PromotionRule(ctx context.Context, sel ast.Selectio
 			}
 		case "pillBgColor":
 			out.Values[i] = ec._PromotionRule_pillBgColor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "needsChannel":
+			out.Values[i] = ec._PromotionRule_needsChannel(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}

@@ -115,6 +115,10 @@ func (s *Service) CreateRule(ctx context.Context, in CreateRuleInput) (Rule, err
 	if err := s.validateRuleInputs(in.Conditions, in.Actions); err != nil {
 		return Rule{}, err
 	}
+	// "10 off" on a rule every channel runs is 10 of whatever each one sells in
+	if in.Rule.ChannelID == nil && HoldsMoney(s.engine.registry, in.Conditions, in.Actions) {
+		return Rule{}, ErrAmountNeedsChannel
+	}
 	normalizeRule(&in.Rule)
 	var created Rule
 	err := s.inTx(ctx, func(repo Repository) error {
@@ -162,6 +166,9 @@ func (s *Service) UpdateRule(ctx context.Context, in UpdateRuleInput) (Rule, err
 	if err := s.validateRuleInputs(conds, acts); err != nil {
 		return Rule{}, err
 	}
+	if err := s.refuseAmountWithoutChannel(ctx, in); err != nil {
+		return Rule{}, err
+	}
 	err := s.inTx(ctx, func(repo Repository) error {
 		if _, err := repo.UpdateRule(ctx, in.Rule); err != nil {
 			return err
@@ -181,6 +188,87 @@ func (s *Service) UpdateRule(ctx context.Context, in UpdateRuleInput) (Rule, err
 	}
 	s.engine.InvalidateCache()
 	return s.GetRuleHydrated(ctx, in.Rule.ID)
+}
+
+// An update may not leave a global rule holding a money amount - unless it leaves the rule's channel, conditions and actions as
+// they were. Rules like that exist from before the check, and pausing, renaming or reordering one must keep working: it is the
+// way out. The editor sends both lists on every save, so "as they were" is a comparison with what is stored, not "was not sent"
+func (s *Service) refuseAmountWithoutChannel(ctx context.Context, in UpdateRuleInput) error {
+	if in.Rule.ChannelID != nil {
+		return nil
+	}
+	stored, err := s.GetRuleHydrated(ctx, in.Rule.ID)
+	if err != nil {
+		return err
+	}
+	conds, acts := stored.Conditions, stored.Actions
+	if in.Conditions != nil {
+		conds = *in.Conditions
+	}
+	if in.Actions != nil {
+		acts = *in.Actions
+	}
+	if !HoldsMoney(s.engine.registry, conds, acts) {
+		return nil
+	}
+	if stored.ChannelID == nil && sameConditions(stored.Conditions, conds) && sameActions(stored.Actions, acts) {
+		return nil
+	}
+	return ErrAmountNeedsChannel
+}
+
+// The same types with the same parameters in the same order - ids and sort positions are the store's, not the rule's meaning
+func sameConditions(a, b []Condition) bool {
+	return slices.EqualFunc(a, b, func(x, y Condition) bool { return x.Type == y.Type && sameJSON(x.Params, y.Params) })
+}
+
+func sameActions(a, b []Action) bool {
+	return slices.EqualFunc(a, b, func(x, y Action) bool { return x.Type == y.Type && sameJSON(x.Params, y.Params) })
+}
+
+// NeedsChannel says whether a rule, read with its conditions and actions, is global and holds a money amount - one that still
+// runs, in each channel's own currency, and that the dashboard flags until it is given a channel
+func (s *Service) NeedsChannel(r Rule) bool {
+	return r.ChannelID == nil && HoldsMoney(s.engine.registry, r.Conditions, r.Actions)
+}
+
+// RulesNeedingChannel is NeedsChannel for a page of rules read without their conditions and actions: one read of each for the
+// global ones, however many there are
+func (s *Service) RulesNeedingChannel(ctx context.Context, rules []Rule) (map[uuid.UUID]bool, error) {
+	var global []Rule
+	for _, r := range rules {
+		if r.ChannelID == nil {
+			r.Conditions, r.Actions = nil, nil
+			global = append(global, r)
+		}
+	}
+	if len(global) == 0 {
+		return nil, nil
+	}
+	global, err := s.withConditions(ctx, global)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(global))
+	for i, r := range global {
+		ids[i] = r.ID
+	}
+	actions, err := s.repo.ListActionsByRules(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("load actions: %w", err)
+	}
+	byRule := make(map[uuid.UUID][]Action, len(global))
+	for _, a := range actions {
+		byRule[a.RuleID] = append(byRule[a.RuleID], a)
+	}
+	out := make(map[uuid.UUID]bool, len(global))
+	for _, r := range global {
+		r.Actions = byRule[r.ID]
+		if s.NeedsChannel(r) {
+			out[r.ID] = true
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) DeleteRule(ctx context.Context, id uuid.UUID) error {
@@ -516,6 +604,7 @@ func init() {
 	apperr.RegisterSentinel(ErrCodeNotFound, "PROMOTION_CODE_NOT_FOUND", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrSlugTaken, "PROMOTION_SLUG_TAKEN", apperr.ClassConflict)
 	apperr.RegisterSentinel(ErrCodeTaken, "PROMOTION_CODE_TAKEN", apperr.ClassConflict)
+	apperr.RegisterSentinel(ErrAmountNeedsChannel, "PROMOTION_AMOUNT_NEEDS_CHANNEL", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrRuleNotFound, "PROMOTION_RULE_NOT_FOUND", apperr.ClassNotFound)
 	apperr.RegisterSentinel(ErrRuleInactive, "PROMOTION_RULE_INACTIVE", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrRuleMaxUses, "PROMOTION_RULE_MAX_USES", apperr.ClassValidation)

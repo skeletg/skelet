@@ -30,7 +30,7 @@ func (fixedOffMatching) ParamsSchema() json.RawMessage {
   "type": "object",
   "required": ["cents_per_unit", "condition"],
   "properties": {
-    "cents_per_unit": {"type": "integer", "minimum": 1, "title": "Discount per unit (cents)"},
+    "cents_per_unit": {"type": "integer", "minimum": 1, "title": "Discount per unit (cents)", "x-widget": "money"},
     "condition": {"type": "object", "x-widget": "nested-condition", "title": "Matching condition"},
     "max_qty": {"type": "integer", "minimum": 1, "title": "Max discounted units"}
   },

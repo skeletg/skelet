@@ -22,6 +22,8 @@ var (
 	ErrCodeNotFound = errors.New("promotion: code not found")
 	ErrSlugTaken    = errors.New("promotion: rule slug already exists")
 	ErrCodeTaken    = errors.New("promotion: code already exists")
+	// A money amount is in one currency, so the rule holding it must be one channel's
+	ErrAmountNeedsChannel = errors.New("promotion: a rule with a money amount must belong to a channel")
 )
 
 // Repository is the DB layer for the v2 engine - Mirrors the existing payment / catalog repos: interface for

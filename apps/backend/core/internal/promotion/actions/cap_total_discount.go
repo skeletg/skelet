@@ -27,7 +27,7 @@ func (capTotalDiscount) ParamsSchema() json.RawMessage {
   "type": "object",
   "required": ["max_cents"],
   "properties": {
-    "max_cents": {"type": "integer", "minimum": 1, "title": "Maximum aggregate discount (cents)"}
+    "max_cents": {"type": "integer", "minimum": 1, "title": "Maximum aggregate discount (cents)", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

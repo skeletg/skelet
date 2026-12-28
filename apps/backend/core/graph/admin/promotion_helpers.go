@@ -49,6 +49,14 @@ func promotionRuleToModel(r promotion.Rule) *model.PromotionRule {
 	return out
 }
 
+// hydratedRuleToModel is promotionRuleToModel for a rule read with its conditions and actions, which is what says whether it
+// holds a money amount without a channel to give it a currency
+func (r *Resolver) hydratedRuleToModel(rule promotion.Rule) *model.PromotionRule {
+	out := promotionRuleToModel(rule)
+	out.NeedsChannel = r.PromotionSvc.NeedsChannel(rule)
+	return out
+}
+
 func conditionsToModel(in []promotion.Condition) []*model.PromotionCondition {
 	out := make([]*model.PromotionCondition, len(in))
 	for i, c := range in {

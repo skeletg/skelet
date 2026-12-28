@@ -38,6 +38,8 @@ type PromotionRule {
   pillText:            String!
   pillTextColor:       String!
   pillBgColor:         String!
+  # True for a rule on every channel that holds a money amount - "10 off" with no currency. It keeps running, as 10 of whatever each channel sells in, until it is given a channel; the API refuses to create one, or to change such a rule's conditions or actions while it stays global.
+  needsChannel:        Boolean!
   createdAt:           Time!
   updatedAt:           Time!
 }

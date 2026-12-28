@@ -27,8 +27,8 @@ func (cartSubtotalRange) ParamsSchema() json.RawMessage {
 	return json.RawMessage(`{
   "type": "object",
   "properties": {
-    "min_cents": {"type": "integer", "minimum": 0, "title": "Minimum subtotal (cents)"},
-    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum subtotal (cents)"}
+    "min_cents": {"type": "integer", "minimum": 0, "title": "Minimum subtotal (cents)", "x-widget": "money"},
+    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum subtotal (cents)", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

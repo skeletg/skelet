@@ -43,7 +43,7 @@ func (r *mutationResolver) CreatePromotionRule(ctx context.Context, input model.
 	if err != nil {
 		return nil, err
 	}
-	return promotionRuleToModel(created), nil
+	return r.hydratedRuleToModel(created), nil
 }
 
 func (r *mutationResolver) UpdatePromotionRule(ctx context.Context, input model.UpdatePromotionRuleInput) (*model.PromotionRule, error) {
@@ -100,7 +100,7 @@ func (r *mutationResolver) UpdatePromotionRule(ctx context.Context, input model.
 	if err != nil {
 		return nil, err
 	}
-	return promotionRuleToModel(updated), nil
+	return r.hydratedRuleToModel(updated), nil
 }
 
 func (r *mutationResolver) DeletePromotionRule(ctx context.Context, id string) (bool, error) {
@@ -375,9 +375,15 @@ func (r *queryResolver) PromotionRules(ctx context.Context, limit *int32, offset
 	if err != nil {
 		return nil, err
 	}
+	// The list reads rules without their conditions and actions - the global ones get one batched read to say which hold an amount
+	needsChannel, err := r.PromotionSvc.RulesNeedingChannel(ctx, rules)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]*model.PromotionRule, len(rules))
 	for i, rule := range rules {
 		items[i] = promotionRuleToModel(rule)
+		items[i].NeedsChannel = needsChannel[rule.ID]
 	}
 	displayTotal := total
 	return &model.PromotionRuleList{Items: items, TotalCount: displayTotal}, nil
@@ -403,7 +409,7 @@ func (r *queryResolver) PromotionRule(ctx context.Context, id string) (*model.Pr
 	if err := auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.view", rule.ChannelID); err != nil {
 		return nil, err
 	}
-	return promotionRuleToModel(rule), nil
+	return r.hydratedRuleToModel(rule), nil
 }
 
 func (r *queryResolver) PromotionConditionTypes(ctx context.Context) ([]*model.PromotionTypeDescriptor, error) {

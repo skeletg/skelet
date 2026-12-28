@@ -8822,6 +8822,7 @@ export type PromotionRule = {
   labelMediaId?: Maybe<Scalars['ID']['output']>;
   maxUses?: Maybe<Scalars['Int']['output']>;
   name: Scalars['String']['output'];
+  needsChannel: Scalars['Boolean']['output'];
   perCustomerLimit?: Maybe<Scalars['Int']['output']>;
   pillBgColor: Scalars['String']['output'];
   pillText: Scalars['String']['output'];

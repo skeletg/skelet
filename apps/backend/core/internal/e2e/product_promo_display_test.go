@@ -77,12 +77,12 @@ func TestBadgeFollowsTheRulesChannel(t *testing.T) {
 	ts := httptest.NewServer(h.D.Root.Handler)
 	defer ts.Close()
 	slug := "e2e-store-pill-" + uuid.NewString()[:8]
-	// Global, so both stores load it - the condition is what keeps it to one
+	// Global, so both stores load it - the condition is what keeps it to one. A percentage: an amount needs a channel
 	h.newRule(t, promotion.CreateRuleInput{
 		Rule: promotion.Rule{Slug: slug, Name: "One store only", IsActive: true, PillText: "Sale"},
 		Conditions: []promotion.Condition{{Type: "core.channel_in",
 			Params: json.RawMessage(fmt.Sprintf(`{"slugs":[%q]}`, runs.Channel.Slug))}},
-		Actions: []promotion.Action{{Type: "core.fixed_off_subtotal", Params: json.RawMessage(`{"cents":100}`)}},
+		Actions: []promotion.Action{{Type: "core.percent_off_subtotal", Params: json.RawMessage(`{"bps":100}`)}},
 	})
 
 	badged := func(node any) bool {
