@@ -17,12 +17,18 @@ per-row error isolation, progress, and the file itself.
 | Customers | `customers` | both | `email` + the run's channel |
 | Stock levels | `inventory_levels` | both | `sku` + `location` |
 | Tax rates | `tax_rates` | both | nothing - every row creates a rule |
-| Promotion codes | `promotion_codes` | both | `code` |
+| Promotion codes | `promotion_codes` | both | `code` within the rule's channel |
 | Order lines | `order_lines` | export | - |
 | Audience (hashed) | `audience` | export | - |
 
 Order lines and audience are export-only on purpose: an order is never created from a
 spreadsheet, and a hashed email can't be turned back into a customer.
+
+**Promotion codes** run against one rule, picked as the run's option, and a code is unique
+within that rule's channel rather than across the install: a code another rule of the same
+channel has, or a global rule has - any rule at all, when the run's rule is global - is
+left out and listed in the error report with its line, and the rest import. See
+[channels.md](channels.md#promotions-per-channel-and-locale).
 
 ## How a run works
 

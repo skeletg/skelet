@@ -266,6 +266,16 @@ shared by the other lines, and line promotions (matching items, buy-X-get-Y)
 skip it. A discount given on the order itself - a plugin's at placement, a
 draft's - also goes to the open lines first (`order.splitDiscount`).
 
+**Promotions**: a rule (`promotion_rules`) is its conditions, its actions and
+optionally its codes. `channel_id` null means every channel; a rule holding a
+money amount must name one, since the amount is in that channel's currency.
+Codes are unique per channel (`promotion_codes.channel_id` follows the rule's,
+a global rule's code is taken everywhere), a per-customer limit counts the
+cart's channel only, and the label, terms and pill text are translated per
+locale in `promotion_rule_contents`. The cart says why an applied code stopped
+discounting as `invalidatedCode`, never as a sentence. All of it:
+[channels.md](channels.md#promotions-per-channel-and-locale).
+
 **Config**: paths always `section/group/field`. Scope is `default` or
 `channel`; all global values at `default/0`. Resolution:
 requested scope → default/0 → registry default. `Set` validates +

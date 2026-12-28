@@ -255,6 +255,68 @@ channel's rating counts every language. An aspect has one label per locale and f
 from the request's locale to its language to the channel's default. Refusals go out as
 codes the storefront words. All of it: [company-reviews.md](company-reviews.md).
 
+### Promotions per channel and locale
+
+A promotion rule belongs to one channel or to none, and none means it runs on every
+channel. What a rule keeps of the channel it runs on:
+
+- **A money amount is the channel's currency.** "Spend 50", "5 off" and a cap are numbers in
+  one currency, so a rule holding one has to name a channel: creating one with none, or
+  changing the channel, conditions or actions of one so it ends that way, is refused with
+  `PROMOTION_AMOUNT_NEEDS_CHANNEL`. Percentages, free shipping and gifts hold no amount and
+  can stay on every channel. Which parameters are amounts is the type's to say, in the schema
+  it publishes (`"x-widget": "money"`) - see [plugins.md](plugins.md). A rule on every
+  channel saved before this, amount and all, keeps firing; the dashboard marks it "Needs a
+  channel" and it has to be given one the next time those parts are edited.
+- **A coupon code is unique per channel.** Two channels can each run `WELCOME10`; a global
+  rule's code is taken on all of them. A clash answers `PROMOTION_CODE_TAKEN` - on creating,
+  renaming, generating and importing a code, and on moving a rule to a channel, or to every
+  channel, where one of its codes is already in use. A cart resolves a code to its own
+  channel's rule, else a global one; another channel's code reads as not found.
+  `promotion_codes.channel_id` follows the rule's, kept there by the database.
+- **A per-customer limit counts per channel.** "Once per customer" on a global rule is once
+  on each channel - only redemptions on orders of the cart's channel count, by the account
+  or the order's email.
+- **A badge follows the rule.** A product wears a rule's badge only on a channel the rule
+  runs on and inside its `core.schedule` window, decided the way the cart decides it,
+  `core.channel_in` and the nested `all_of` / `any_of` / `not` included.
+- **A schedule with no timezone runs on the channel's clock**
+  (`general/store_information/timezone`), UTC where there is no channel.
+- **A gift is offered where it can be given.** The cart lists a rule's free gift only when
+  the product is listed, purchasable and in stock on the cart's channel - what order
+  placement checks before adding it.
+
+In the dashboard the rule list, the performance figures and the home widget follow the
+channel picker; with none picked they cover every channel the admin may view. Money is
+totalled per currency and never added across two (`discountByCurrency`,
+`orderRevenueByCurrency`), so a view across a euro and a dollar channel reads
+`€43.00 · $7.00`. The simulator runs a cart on one channel - the one in view, else one it
+asks for - because a cart's rules and currency come from its channel.
+
+An admin holding `promotions.view` on any channel reads the global rules too, since they
+run on that channel. Changing one takes `promotions.manage` on every channel, and so does
+reordering, which renumbers every rule. A rule the admin may read but not change opens
+read-only (`PromotionRule.canManage`), and its codes show only to those who manage it.
+
+What follows the locale:
+
+- **The label, the terms and the pill text** each have one wording per locale, written in
+  the header's locale on the rule page. A read takes the first that is not empty of the
+  request's locale, its language (`de-at` reads `de`), the channel's default and the
+  install's default, and ends at the rule's own `publicLabel` and `pillText` - terms end at
+  none. Each of the three falls down on its own, and the cart, the product badges and
+  `storePromotions` read them the same way.
+- **A translation is saved for a registered locale only**, under its lowercase code, by an
+  admin whose `promotions.manage` grant reaches that locale on the rule's channel.
+- **A free gift is named in the page's language** - `PromotionFreeGift.name`, falling back
+  as product names do, the SKU only when the product has no name.
+- **Why a code stopped discounting a cart is a code, not a sentence:**
+  `AppliedPromotionCode.invalidatedCode` is `UNAVAILABLE`, `EXPIRED`, `USAGE_LIMIT_REACHED`,
+  `EMAIL_RESTRICTED` or `NOT_QUALIFYING`, and the storefront words it (`promotions/applied-code.ts`
+  in `@skelet/storefront-core`; `nextjs-vetrina` has it in English and German).
+  `invalidatedReason`, the English sentence, is deprecated. A refusal on applying a code
+  carries a `code` the same way, `PROMOTION_CODE_EMAIL_RESTRICTED` among them.
+
 ## Currency
 
 Each channel holds one currency, and that is what the cart charges and the order settles in.

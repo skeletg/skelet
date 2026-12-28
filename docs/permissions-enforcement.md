@@ -173,6 +173,19 @@ each caller doesn't re-derive the rule:
   whole installation when untargeted. Import/export uses it, and the GraphQL
   and HTTP surfaces share the one implementation so they can't drift.
 
+A null channel does not always mean "global grant or nothing". A promotion
+rule with no channel runs on every channel, so an admin holding
+`promotions.view` on any one of them reads it - in the list, by id, and in the
+analytics, which then count that admin's channels only (`promotionViewScope`
+in `promotion_helpers.go`). Writing it still takes the unscoped
+`promotions.manage`, and so does `reorderPromotionRules`, which renumbers every
+rule. The rule says which it is for the caller in `PromotionRule.canManage`,
+and the dashboard opens one it can't manage read-only. A rule's codes are
+worth money, so `PromotionRule.codes` is refused without `promotions.manage`
+on the rule's channel however the rule was reached. A translation is one
+locale's wording: `upsertPromotionRuleContent` and its delete pass the locale
+to the gate, so a grant held to a locale writes that locale only.
+
 ### 6. Global-only resources (currencies, countries, locales, admin users)
 
 These are not channel-scoped - they live above the channel layer. Use
@@ -284,7 +297,7 @@ to act on anything.
 | Customers | ✅ filtered | ✅ load-then-gate | ✅ via `requireCustomerManage` helper | `customer_helpers.go` |
 | Orders | ✅ filtered | ✅ load-then-gate | ✅ via `adminTransitionOrderStatus` | Status transitions check order's channel |
 | Reviews | ✅ filtered (TotalCount drops to filtered count) | ✅ load-then-gate | ✅ via `requireReviewModerate` | |
-| Promotions | ✅ filtered (rules with nil ChannelID are global) | ✅ via `RequireGlobalOrChannelPermission` | ✅ on Create/Update/Delete, both old + new channel checked on update | |
+| Promotions | ✅ filtered to the channels `promotions.view` reaches, plus the global rules (nil ChannelID) | ✅ a channel's rule on its channel; a global rule with `promotions.view` on any channel | ✅ on Create/Update/Delete, both old + new channel checked on update; a global rule takes the unscoped grant | `PromotionRule.codes` takes `promotions.manage`; `canManage` tells the dashboard which rules to open read-only. See below |
 | Blog channel listings | n/a | n/a | ✅ `Set/DeleteBlogPostChannelListing` | The post itself is global; listings are per-channel |
 | CMS channel listings | n/a | n/a | ✅ `Set/DeleteCMSPageChannelListing` | Same as blog |
 | Menus | n/a | n/a | ✅ `SetMenuStores` checks every assigned channel | Uses `catalog.manage` slug |
