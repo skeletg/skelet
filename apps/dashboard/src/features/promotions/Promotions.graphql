@@ -134,6 +134,7 @@ query PromotionsHub($start: Time, $end: Time) {
       id
       slug
       name
+      channelId
       priority
       requiresCode
       isActive

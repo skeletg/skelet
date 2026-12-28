@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SLOW, captureInput, meMock, renderPage } from '@/test/page-harness'
+import { SLOW, captureInput, globalScope, meMock, renderPage } from '@/test/page-harness'
+import type { ConfigScopeContextValue } from '@/lib/config-scope'
 import { PromotionRuleCreatePage, PromotionRuleEditPage } from './PromotionRuleForm'
 import { CreatePromotionRuleDocument, PromotionRuleCodesDocument, PromotionRuleDocument, UpdatePromotionRuleDocument } from './Promotions.gql'
 
@@ -44,6 +45,20 @@ const rule = {
 }
 
 afterEach(() => localStorage.clear())
+
+const US = { id: 'ch-us', name: 'US store', defaultLocale: 'en', locales: [{ code: 'en' }], isActive: true, currencyCode: 'USD' }
+const EU = { id: 'ch-eu', name: 'EU store', defaultLocale: 'en', locales: [{ code: 'en' }], isActive: true, currencyCode: 'EUR' }
+
+// The header on a channel, both channels in the picker
+const onChannel = (channel: typeof US): ConfigScopeContextValue => ({
+  ...globalScope,
+  scope: { mode: 'CHANNEL', channelId: channel.id, locale: '' },
+  channels: [US, EU],
+  selectedChannel: channel,
+  isGlobal: false,
+  isChannel: true,
+  effectiveChannelId: channel.id,
+})
 
 describe('PromotionRuleForm', () => {
   it('refuses an untyped condition before creating the rule', async () => {
@@ -91,6 +106,100 @@ describe('PromotionRuleForm', () => {
     expect(onUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'r1', exclusivityGroup: 'summer', validFrom: '2026-03-01T09:30:00.000Z', actions: [{ type: 'percent_off', params: { percent: 10 }, sortOrder: 0 }] }),
     )
+  })
+
+  // The form never sent a channel, so every rule made here ran on every channel. A new rule starts on the header's
+  it('creates a new rule on the channel the header is on', async () => {
+    const onCreate = vi.fn()
+    renderPage({
+      path: '/promotions/new',
+      adminId: 'admin-1',
+      scope: onChannel(EU),
+      routes: { '/promotions/new': <PromotionRuleCreatePage />, '/promotions/:id': <p>rule page</p> },
+      mocks: [
+        meMock(),
+        { request: { query: CreatePromotionRuleDocument, variables: captureInput(onCreate) }, result: { data: { createPromotionRule: { ...ruleFields, id: 'r9', channelId: 'ch-eu' } } } },
+      ],
+    })
+
+    expect((await screen.findByRole('combobox', { name: 'Channel' }, SLOW)).textContent).toContain('EU store')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Summer sale' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await screen.findByText('rule page', {}, SLOW)
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ slug: 'summer-sale', channelId: 'ch-eu' }))
+  })
+
+  it('starts on every channel when the header is on none', async () => {
+    const onCreate = vi.fn()
+    renderPage({
+      path: '/promotions/new',
+      adminId: 'admin-1',
+      scope: { ...globalScope, channels: [US, EU] },
+      routes: { '/promotions/new': <PromotionRuleCreatePage />, '/promotions/:id': <p>rule page</p> },
+      mocks: [
+        meMock(),
+        { request: { query: CreatePromotionRuleDocument, variables: captureInput(onCreate) }, result: { data: { createPromotionRule: { ...ruleFields, id: 'r9' } } } },
+      ],
+    })
+
+    expect((await screen.findByRole('combobox', { name: 'Channel' }, SLOW)).textContent).toContain('All channels')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Summer sale' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await screen.findByText('rule page', {}, SLOW)
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ channelId: '' }))
+  })
+
+  // "All channels" is the global grant's to give - an admin who manages promotions on some channels picks among those
+  it('offers a channel admin the channels they manage, and not every channel', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, writable: true, value: vi.fn() })
+    renderPage({
+      path: '/promotions/new',
+      adminId: 'admin-1',
+      scope: { ...onChannel(EU), restrictedToChannels: true },
+      routes: { '/promotions/new': <PromotionRuleCreatePage /> },
+      mocks: [meMock({ superuser: false, permissions: ['promotions.manage'], channelId: 'ch-eu' })],
+    })
+
+    const field = await screen.findByRole('combobox', { name: 'Channel' }, SLOW)
+    await vi.waitFor(() => expect(field.textContent).toContain('EU store'))
+    fireEvent.click(field)
+    expect(await screen.findByRole('option', { name: 'EU store' })).toBeDefined()
+    expect(screen.queryByRole('option', { name: 'US store' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'All channels' })).toBeNull()
+  })
+
+  it('moves a rule to another channel through Save, with the move listed', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, writable: true, value: vi.fn() })
+    const onUpdate = vi.fn()
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      scope: onChannel(US),
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [
+        meMock(),
+        { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: { ...rule, channelId: 'ch-us' } } }, maxUsageCount: 3 },
+        { request: { query: UpdatePromotionRuleDocument, variables: captureInput(onUpdate) }, result: { data: { updatePromotionRule: { ...ruleFields, channelId: 'ch-eu' } } } },
+        codesMock(),
+      ],
+    })
+
+    const field = await screen.findByRole('combobox', { name: 'Channel' }, SLOW)
+    expect(field.textContent).toContain('US store')
+    // The page says where the rule runs before anyone scrolls to the field
+    expect(screen.getByText('Runs on US store')).toBeDefined()
+    fireEvent.click(field)
+    fireEvent.click(await screen.findByRole('option', { name: 'EU store' }))
+    expect(onUpdate).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Channel')).toBeDefined()
+    expect(within(dialog).getByText('US store')).toBeDefined()
+    expect(within(dialog).getByText('EU store')).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply 1 change/ }))
+    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalled(), SLOW)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', channelId: 'ch-eu' }))
   })
 
   // A rule can hold thousands of generated codes - the table used to load the first 1000 and search those in the

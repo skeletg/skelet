@@ -33,6 +33,8 @@ import { ACCENT, formatCents } from './promoFormat'
 import { PromotionSimulatorDialog } from './PromotionSimulatorDialog'
 import { RedemptionsTrend } from './analyticsShared'
 import { usePermissions } from '@/shared/auth/usePermissions'
+import { useConfigScope } from '@/lib/config-scope'
+import { ALL_CHANNELS } from './schemas/rule'
 import { Panel, Tile } from '@/components/layout/panels'
 import { dayEndISO, dayStartISO } from '@/lib/format'
 
@@ -40,6 +42,8 @@ type HubRow = {
   id: string
   slug: string
   name: string
+  // The channel's name, ALL_CHANNELS for a rule with none
+  channel: string
   priority: number
   requiresCode: boolean
   isActive: boolean
@@ -58,6 +62,7 @@ export function PromotionsHome() {
   const urlState = useListUrlState()
   // Creating and deleting promotions need promotions.manage - a viewer's buttons only led to an access-restricted page or a refused delete
   const canManage = usePermissions().has('promotions.manage')
+  const { channels } = useConfigScope()
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const variables = useMemo(
@@ -96,12 +101,14 @@ export function PromotionsHome() {
 
   const rows = useMemo<HubRow[]>(() => {
     const byId = new Map((data?.promotionAnalytics ?? []).map((a) => [a.ruleId, a]))
+    const channelNames = new Map(channels.map((c) => [c.id, c.name]))
     return rules.map((r) => {
       const a = byId.get(r.id)
       return {
         id: r.id,
         slug: r.slug,
         name: r.name,
+        channel: r.channelId ? (channelNames.get(r.channelId) ?? 'Another channel') : ALL_CHANNELS,
         priority: r.priority,
         requiresCode: r.requiresCode,
         isActive: r.isActive,
@@ -113,7 +120,7 @@ export function PromotionsHome() {
         orderRevenueCents: a?.orderRevenueCents ?? 0,
       }
     })
-  }, [data?.promotionAnalytics, rules])
+  }, [data?.promotionAnalytics, rules, channels])
 
   const activeCount = rules.filter((r) => r.isActive).length
 
@@ -141,6 +148,12 @@ export function PromotionsHome() {
             <div className="font-mono text-xs text-muted-foreground">{row.original.slug}</div>
           </Link>
         ),
+      },
+      {
+        accessorKey: 'channel',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Channel" />,
+        // A rule on every channel reads quieter than one that names a channel
+        cell: ({ row }) => <span className={row.original.channel === ALL_CHANNELS ? 'text-muted-foreground' : undefined}>{row.original.channel}</span>,
       },
       {
         id: 'status',

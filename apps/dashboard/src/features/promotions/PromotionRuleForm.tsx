@@ -7,7 +7,7 @@ import { RestoredDraftBanner } from '@/shared/saving/RestoredDraftBanner'
 import { SaveConfirmDialog } from '@/shared/saving/SaveConfirmDialog'
 import { SaveRegistryContext } from '@/shared/saving/saveRegistry'
 import { useRecordForm } from '@/shared/saving/useRecordForm'
-import { RULE_LABELS, contentChange, ruleDiff, ruleSchema, toRuleInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
+import { ALL_CHANNELS, RULE_LABELS, contentChange, ruleDiff, ruleSchema, toRuleInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
 import { useMutation, useQuery } from '@apollo/client/react'
 import {
   ChevronDownIcon,
@@ -51,7 +51,7 @@ import { MediaPicker } from '@/components/MediaPicker'
 import type { ColumnDef } from '@/components/data-table/tanstack'
 
 import { TranslationLocales } from '@/components/TranslationLocales'
-import { useConfigScope } from '@/lib/config-scope'
+import { filterChannelsByAllowedScopes, useConfigScope } from '@/lib/config-scope'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import type { PromotionStopMode } from '@/graphql/schema.types'
 import {
@@ -161,8 +161,21 @@ function RuleEditor({
 }) {
   const isEdit = mode === 'edit' && !!rule
   const navigate = useNavigate()
-  const { has } = usePermissions()
+  const { has, allowedChannelScopes } = usePermissions()
   const canManage = has('promotions.manage')
+
+  // The channels a rule can be put on are the ones the admin manages promotions on; every channel takes the global grant
+  const { channels, effectiveChannelId } = useConfigScope()
+  const manageScopes = useMemo(() => allowedChannelScopes('promotions.manage'), [allowedChannelScopes])
+  const manageable = useMemo(() => filterChannelsByAllowedScopes(channels, manageScopes), [channels, manageScopes])
+  const channelName = useCallback(
+    (id: string) => (id ? (channels.find((c) => c.id === id)?.name ?? 'Another channel') : ALL_CHANNELS),
+    [channels],
+  )
+  // A new rule starts where the header is: its channel, or every channel in Global scope. An admin who cannot give
+  // every channel starts on one of theirs
+  const startChannelId =
+    effectiveChannelId && manageable.some((c) => c.id === effectiveChannelId) ? effectiveChannelId : manageScopes.allChannels ? '' : (manageable[0]?.id ?? '')
 
   // Type catalogs for the condition / action pickers
   const { data: condTypeData } = useQuery(PromotionConditionTypesDocument)
@@ -181,7 +194,7 @@ function RuleEditor({
   const [slugTouched, setSlugTouched] = useState(isEdit)
   const createdId = useRef('')
 
-  const baseline = useMemo(() => toRuleValues(rule, contentLocale), [rule, contentLocale])
+  const baseline = useMemo(() => toRuleValues(rule, contentLocale, startChannelId), [rule, contentLocale, startChannelId])
   const record = useRecordForm({
     id: 'promotion',
     title: 'Promotion',
@@ -189,7 +202,7 @@ function RuleEditor({
     isEdit,
     baseline,
     schema: ruleSchema,
-    diff: ruleDiff,
+    diff: (original, draft) => ruleDiff(original, draft, channelName),
     persist: { routeKey: `promotion:${rule?.id ?? 'new'}:${contentLocale}` },
     submit: async (v) => {
       if (!rule) {
@@ -211,6 +224,11 @@ function RuleEditor({
 
   const setRows = (field: 'conditions' | 'actions', update: (rows: RuleRow[]) => RuleRow[]) => form.setFieldValue(field, update)
   const contents = rule?.contents ?? []
+  // The rule's own channel stays in the list when it is not one the admin manages, so the field can say what it is
+  const channelOptions = [
+    ...(values.channelId && !manageable.some((c) => c.id === values.channelId) ? [{ value: values.channelId, label: channelName(values.channelId), disabled: true }] : []),
+    ...manageable.map((c) => ({ value: c.id, label: c.name })),
+  ]
 
   return (
     <SaveRegistryContext.Provider value={registry.contextValue}>
@@ -218,6 +236,7 @@ function RuleEditor({
         backTo="/promotions"
         backLabel="Back to promotions"
         title={rule?.name ?? 'New promotion'}
+        meta={<span>Runs on {channelName(values.channelId).replace(ALL_CHANNELS, 'all channels')}</span>}
         actions={
           canManage && (
             <Button type="button" size="sm" onClick={record.save} disabled={submitting || (isEdit && !registry.isDirty)}>
@@ -296,6 +315,19 @@ function RuleEditor({
                     placeholder="auto-derived from name"
                     onValueChange={() => setSlugTouched(true)}
                     hint="Stable identifier for URLs, logs, and the engine's audit trail. Auto-syncs from the name until you edit it."
+                  />
+                )}
+              </form.AppField>
+              <form.AppField name="channelId">
+                {(f) => (
+                  <f.SelectField
+                    id="channelId"
+                    label="Channel"
+                    className="md:col-span-2 md:max-w-sm"
+                    // Every channel is the global grant's to give - and stays listed on a rule that is already there
+                    noneLabel={manageScopes.allChannels || values.channelId === '' ? ALL_CHANNELS : undefined}
+                    options={channelOptions}
+                    hint="Where the rule runs. A rule on all channels discounts every storefront."
                   />
                 )}
               </form.AppField>

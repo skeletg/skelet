@@ -3,12 +3,15 @@ import { dateRangeIssues, isoToLocalInput, localInputToISO, numberText, wholeNum
 import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
 import { changed, fieldDiff } from '@/shared/saving/diff'
 
-// Promotion rule - THE field list (docs/conventions.md, "Record forms"): identity, lifecycle,
+// Promotion rule - THE field list (docs/conventions.md, "Record forms"): identity, the channel it runs on, lifecycle,
 // creative, stacking, the condition and action rows, validity and limits, and the header locale's
 // storefront copy. A row's `params` are shaped by its type's schema from the backend (SchemaForm), so
 // they're opaque here and validated by the service. Codes are rows with their own actions
 
 export type StopMode = 'NONE' | 'SAME_ACTION_TYPE' | 'ALL'
+
+// What a rule with no channel is called, wherever a channel is named
+export const ALL_CHANNELS = 'All channels'
 
 const subrow = z
   .object({
@@ -31,6 +34,7 @@ export const ruleSchema = z
     slug: z.string().trim().min(1, 'Slug is required').describe('Stable identifier of the rule'),
     description: z.string().describe('Internal description - empty string for none'),
     publicLabel: z.string().describe('Label shoppers see in the cart when no translated label exists'),
+    channelId: z.string().describe('ID of the channel the rule runs on - empty string for every channel'),
     requiresCode: z.boolean().describe("Apply only when the shopper enters one of the rule's codes"),
     isActive: z.boolean().describe('Whether the rule can apply'),
     priority: wholeNumber().describe('Evaluation order - lower runs first'),
@@ -79,6 +83,7 @@ export const RULE_LABELS: Record<keyof RuleValues, string> = {
   slug: 'Slug',
   description: 'Description',
   publicLabel: 'Public label',
+  channelId: 'Channel',
   requiresCode: 'Requires a code',
   isActive: 'Live',
   priority: 'Priority',
@@ -104,6 +109,7 @@ type ExistingRule = {
   name: string
   description: string
   publicLabel: string
+  channelId: string | null
   requiresCode: boolean
   priority: number
   stopAfterApply: StopMode
@@ -126,13 +132,15 @@ type ExistingRule = {
 const toRows = (rows: ExistingRule['conditions']): RuleRow[] =>
   rows.map((r) => ({ type: r.type, params: r.params ?? {}, paramsVersion: r.paramsVersion, sortOrder: r.sortOrder }))
 
-export function toRuleValues(rule: ExistingRule | undefined, locale: string): RuleValues {
+// A stored rule reads its own channel; a new one starts on `newRuleChannelId` - the header's channel, '' for every channel
+export function toRuleValues(rule: ExistingRule | undefined, locale: string, newRuleChannelId = ''): RuleValues {
   const content = rule?.contents.find((c) => c.locale === locale)
   return {
     name: rule?.name ?? '',
     slug: rule?.slug ?? '',
     description: rule?.description ?? '',
     publicLabel: rule?.publicLabel ?? '',
+    channelId: rule ? (rule.channelId ?? '') : newRuleChannelId,
     requiresCode: rule?.requiresCode ?? true,
     isActive: rule?.isActive ?? true,
     priority: rule?.priority ?? 0,
@@ -165,6 +173,8 @@ export function toRuleInput(v: RuleValues) {
     name: v.name.trim(),
     description: v.description,
     publicLabel: v.publicLabel,
+    // '' is every channel - on an update that is what clears the channel, where a null would leave it as it was
+    channelId: v.channelId,
     requiresCode: v.requiresCode,
     priority: v.priority,
     stopAfterApply: v.stopAfterApply,
@@ -225,8 +235,15 @@ function rowsEntry(label: string, before: RuleRow[], after: RuleRow[]): SectionD
   return changed(label, b, a === b ? `${a} (edited)` : a)
 }
 
-export function ruleDiff(original: RuleValues, draft: RuleValues): SectionDiffEntry[] {
+// A channel reads as its name in the review - the caller knows the names, an id is all the values hold
+export function ruleDiff(
+  original: RuleValues,
+  draft: RuleValues,
+  channelName: (id: string) => string = (id) => id || ALL_CHANNELS,
+): SectionDiffEntry[] {
+  const move = changed(RULE_LABELS.channelId, channelName(original.channelId), channelName(draft.channelId))
   return [
+    ...(original.channelId !== draft.channelId && move ? [move] : []),
     ...fieldDiff(
       original,
       draft,

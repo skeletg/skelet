@@ -25,9 +25,10 @@ export function captureInput(onInput: (input: Record<string, unknown>) => void) 
   }
 }
 
-// The `me` query usePermissions reads - a superuser passes every gate, or name the grants
-export function meMock(opts: { superuser?: boolean; permissions?: string[] } = {}): MockLink.MockedResponse {
-  const { superuser = true, permissions = [] } = opts
+// The `me` query usePermissions reads - a superuser passes every gate, or name the grants. The grants are for every
+// channel unless `channelId` holds them to one
+export function meMock(opts: { superuser?: boolean; permissions?: string[]; channelId?: string } = {}): MockLink.MockedResponse {
+  const { superuser = true, permissions = [], channelId = null } = opts
   return {
     request: { query: MeDocument },
     maxUsageCount: 20,
@@ -51,7 +52,7 @@ export function meMock(opts: { superuser?: boolean; permissions?: string[] } = {
               name: 'Test',
               scopes: permissions.map((slug, i) => ({
                 __typename: 'RolePermissionScope',
-                channelId: null,
+                channelId,
                 locale: null,
                 permission: { __typename: 'Permission', id: `p${i}`, slug, name: slug },
               })),
