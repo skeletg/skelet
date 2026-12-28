@@ -21,6 +21,8 @@ export function selectColumn<TData extends RowData>(): ColumnDef<TData> {
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
+        // A table that says which rows can be selected (enableRowSelection as a function) shows the others as not
+        disabled={!row.getCanSelect()}
         onCheckedChange={(v) => row.toggleSelected(!!v)}
         aria-label="Select row"
       />

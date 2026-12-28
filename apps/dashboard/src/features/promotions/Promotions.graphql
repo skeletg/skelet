@@ -126,17 +126,25 @@ mutation ReorderPromotionRules($ruleIds: [ID!]!) {
   reorderPromotionRules(ruleIds: $ruleIds)
 }
 
+fragment PromotionMoney on PromotionCurrencyAmount {
+  currency
+  cents
+}
+
 # Single query that powers the merged Promotions hub: the rule list (lean
 # selection for the table), KPI totals, per-rule analytics (joined to rules
-# by id), and the daily trend series.
-query PromotionsHub($start: Time, $end: Time) {
-  promotionRules(limit: 500, offset: 0) {
+# by id), and the daily trend series. All four take the channel in view, so
+# the page's parts agree: its rules and the global ones, counted on its orders.
+# Money comes back per currency and is never added across them.
+query PromotionsHub($start: Time, $end: Time, $channelId: ID) {
+  promotionRules(limit: 500, offset: 0, channelId: $channelId) {
     items {
       id
       slug
       name
       channelId
       needsChannel
+      canManage
       priority
       requiresCode
       isActive
@@ -151,39 +159,54 @@ query PromotionsHub($start: Time, $end: Time) {
     }
     totalCount
   }
-  promotionAnalyticsTotals(start: $start, end: $end) {
+  promotionAnalyticsTotals(start: $start, end: $end, channelId: $channelId) {
     redemptionCount
-    discountTotalCents
     uniqueCustomers
+    discountByCurrency {
+      ...PromotionMoney
+    }
   }
-  promotionAnalytics(start: $start, end: $end) {
+  promotionAnalytics(start: $start, end: $end, channelId: $channelId) {
     ruleId
     redemptionCount
-    discountTotalCents
     uniqueCustomers
-    orderRevenueCents
+    discountByCurrency {
+      ...PromotionMoney
+    }
+    orderRevenueByCurrency {
+      ...PromotionMoney
+    }
   }
-  promotionAnalyticsDaily(start: $start, end: $end) {
+  promotionAnalyticsDaily(start: $start, end: $end, channelId: $channelId) {
     date
     redemptionCount
-    discountTotalCents
+    discountByCurrency {
+      ...PromotionMoney
+    }
   }
 }
 
 # Per-promotion analytics for the standalone promotion page: the rule's
-# aggregate row (filtered client-side by ruleId) plus its daily trend.
-query PromotionDetailAnalytics($start: Time, $end: Time, $ruleId: ID) {
-  promotionAnalytics(start: $start, end: $end) {
+# aggregate row (filtered client-side by ruleId) plus its daily trend, on
+# the rule's own channel - or the one in view, for a rule on every channel.
+query PromotionDetailAnalytics($start: Time, $end: Time, $ruleId: ID, $channelId: ID) {
+  promotionAnalytics(start: $start, end: $end, channelId: $channelId) {
     ruleId
     redemptionCount
-    discountTotalCents
     uniqueCustomers
-    orderRevenueCents
+    discountByCurrency {
+      ...PromotionMoney
+    }
+    orderRevenueByCurrency {
+      ...PromotionMoney
+    }
   }
-  promotionAnalyticsDaily(start: $start, end: $end, ruleId: $ruleId) {
+  promotionAnalyticsDaily(start: $start, end: $end, ruleId: $ruleId, channelId: $channelId) {
     date
     redemptionCount
-    discountTotalCents
+    discountByCurrency {
+      ...PromotionMoney
+    }
   }
 }
 
@@ -246,11 +269,13 @@ mutation DeletePromotionCode($id: ID!) {
 
 # Just the KPI totals, for the dashboard section - PromotionsHub pulls 500 rules
 # alongside them, which is the wrong shape for a widget.
-query PromotionTotals($start: Time, $end: Time) {
-  promotionAnalyticsTotals(start: $start, end: $end) {
+query PromotionTotals($start: Time, $end: Time, $channelId: ID) {
+  promotionAnalyticsTotals(start: $start, end: $end, channelId: $channelId) {
     redemptionCount
-    discountTotalCents
     uniqueCustomers
+    discountByCurrency {
+      ...PromotionMoney
+    }
   }
 }
 

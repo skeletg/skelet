@@ -8,7 +8,7 @@ import {
   YAxis,
 } from 'recharts'
 
-import { ACCENT, fmtDay, formatCents, type DailyPoint } from './promoFormat'
+import { ACCENT, fmtDay, formatAmounts, type CurrencyAmount, type DailyPoint } from './promoFormat'
 
 // Redemptions-over-time area chart shared by the Promotions hub (full-width) and the per-promotion page (compact) -
 // Height + gradient id are configurable so two instances on one page don't collide
@@ -68,7 +68,7 @@ function TrendTooltip({
 }: {
   active?: boolean
   label?: string
-  payload?: Array<{ payload: { redemptionCount: number; discountTotalCents: number } }>
+  payload?: Array<{ payload: { redemptionCount: number; discountByCurrency: readonly CurrencyAmount[] } }>
 }) {
   if (!active || !payload?.length) return null
   const p = payload[0].payload
@@ -76,7 +76,8 @@ function TrendTooltip({
     <div className="rounded border bg-background px-2.5 py-1.5 text-xs shadow">
       <div className="font-medium">{label ? fmtDay(label) : ''}</div>
       <div className="text-muted-foreground">
-        {p.redemptionCount.toLocaleString()} redemptions · {formatCents(p.discountTotalCents)}
+        {p.redemptionCount.toLocaleString()} redemptions
+        {p.discountByCurrency.length > 0 ? ` · ${formatAmounts(p.discountByCurrency)}` : ''}
       </div>
     </div>
   )

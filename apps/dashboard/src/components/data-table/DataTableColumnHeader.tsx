@@ -29,6 +29,9 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
   if (!column.getCanSort() && !column.getCanHide()) {
     return <span className={cn(className)}>{title}</span>
   }
+  // The table leaves a column that cannot sort out of the sorting, even when the state names it - a default sort, or
+  // one kept in the URL from before the column stopped sorting - so the header does not show it as sorted
+  const sorted = column.getCanSort() ? column.getIsSorted() : false
 
   return (
     <div className={cn('flex items-center gap-1', className)}>
@@ -40,9 +43,9 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
             className="-ml-2 h-8 data-[state=open]:bg-accent"
           >
             <span>{title}</span>
-            {column.getIsSorted() === 'desc' ? (
+            {sorted === 'desc' ? (
               <ArrowDownIcon className="ml-1 size-3.5" />
-            ) : column.getIsSorted() === 'asc' ? (
+            ) : sorted === 'asc' ? (
               <ArrowUpIcon className="ml-1 size-3.5" />
             ) : (
               <ChevronsUpDownIcon className="ml-1 size-3.5 op-70" />

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '@tanstack/react-form'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -108,10 +108,11 @@ export function PromotionRuleCreatePage() {
   return <PromotionRuleEditor mode="create" />
 }
 
+// analyticsSlot is given the rule once it has loaded - its channel says whose orders to count
 export function PromotionRuleEditPage({
   ruleId,
   analyticsSlot,
-}: { ruleId?: string; analyticsSlot?: ReactNode } = {}) {
+}: { ruleId?: string; analyticsSlot?: (rule: ExistingRule) => ReactNode } = {}) {
   const params = useParams<{ id?: string }>()
   const id = ruleId ?? params.id ?? ''
   const { data, loading, error, refetch } = useQuery(PromotionRuleDocument, { variables: { id }, skip: !id, fetchPolicy: 'network-only' })
@@ -130,7 +131,7 @@ export function PromotionRuleEditPage({
       mode="edit"
       rule={data.promotionRule}
       onSaved={refetch}
-      analyticsSlot={analyticsSlot}
+      analyticsSlot={analyticsSlot?.(data.promotionRule)}
     />
   )
 }
@@ -727,7 +728,9 @@ function RuleSubrow({
   const current = types.find((t) => t.slug === row.type)
   const schema = current?.paramsSchema as JSONSchema | undefined
   const cat = row.type ? categorize(row.type, kind) : null
-  const summary = current ? summariseType(row.type, current.label, row.params) : ''
+  // The header strip names an amount in the rule's currency, like the input under it
+  const currency = useContext(MoneyContext)?.currency ?? ''
+  const summary = current ? summariseType(row.type, current.label, row.params, currency) : ''
 
   // Unpicked: the picker is the whole card - Once a type is selected,
   // the picker collapses into the header strip
