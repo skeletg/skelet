@@ -25,6 +25,7 @@ const ruleFields = {
   publicLabel: '',
   channelId: null,
   needsChannel: false,
+  canManage: true,
   requiresCode: true,
   priority: 10,
   stopAfterApply: 'NONE',
@@ -318,6 +319,55 @@ describe('PromotionRuleForm', () => {
     expect(await screen.findByText('SPRING-1', {}, SLOW)).toBeDefined()
     expect(asked).toHaveBeenCalledWith({ id: 'r1', search: 'spring', isActive: true, limit: 10, offset: 0 })
     expect(screen.getByText('45 rows')).toBeDefined()
+  })
+})
+
+// A channel admin reads the rules that run on every channel. The page offered them a Save the backend refused, and asked
+// for the codes - which take promotions.manage - so the section came back as an error
+describe('PromotionRuleForm on a rule the admin cannot manage', () => {
+  const channelAdmin = meMock({ superuser: false, permissions: ['promotions.manage'], channelId: 'ch-eu' })
+  const scope = { ...onChannel(EU), channels: [EU], restrictedToChannels: true }
+  const open = (stored: Omit<typeof rule, 'channelId'> & { channelId: string | null }, asked: Parameters<typeof codesMock>[0], me = channelAdmin) =>
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      scope,
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [me, { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: stored } }, maxUsageCount: 3 }, codesMock(asked, 1)],
+    })
+
+  it('opens a rule on every channel read-only, without Save or the codes', async () => {
+    const asked = vi.fn()
+    open({ ...rule, canManage: false }, asked)
+    const name = await screen.findByLabelText('Name', {}, SLOW)
+    expect(name.matches(':disabled')).toBe(true)
+    expect(screen.getByText('Read-only')).toBeDefined()
+    expect(screen.getByText('All channels', { selector: '[data-slot="badge"]' })).toBeDefined()
+    expect(screen.getByText(/takes the promotions permission on every channel/)).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /Codes$/ })).toBeNull()
+    expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('opens a channel’s rule read-only for an admin who only views promotions', async () => {
+    const asked = vi.fn()
+    open({ ...rule, channelId: 'ch-eu', canManage: false }, asked, meMock({ superuser: false, permissions: ['promotions.view'], channelId: 'ch-eu' }))
+    expect((await screen.findByLabelText('Name', {}, SLOW)).matches(':disabled')).toBe(true)
+    expect(screen.getByText('Read-only')).toBeDefined()
+    expect(screen.getByText(/takes the promotions permission on EU store/)).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('keeps the rule on the admin’s own channel editable, with its codes', async () => {
+    const asked = vi.fn()
+    open({ ...rule, channelId: 'ch-eu', canManage: true }, asked)
+    expect((await screen.findByLabelText('Name', {}, SLOW)).matches(':disabled')).toBe(false)
+    expect(screen.queryByText('Read-only')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDefined()
+    expect(screen.getByRole('heading', { name: /Codes$/ })).toBeDefined()
+    expect(await screen.findByText('SPRING-1', {}, SLOW)).toBeDefined()
+    expect(asked).toHaveBeenCalled()
   })
 })
 

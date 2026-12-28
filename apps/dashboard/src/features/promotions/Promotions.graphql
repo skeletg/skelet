@@ -37,6 +37,7 @@ fragment PromotionRuleFields on PromotionRule {
   publicLabel
   channelId
   needsChannel
+  canManage
   requiresCode
   priority
   stopAfterApply

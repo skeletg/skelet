@@ -586,7 +586,9 @@ const detailLeaves = [
     permission: 'promotions.view',
   },
   { title: 'New promotion', path: '/promotions/new', element: lazyPage(() => import('@/features/promotions/PromotionPage'), 'PromotionPage'), permission: 'promotions.manage' },
-  { title: 'Edit promotion', path: '/promotions/:id', element: lazyPage(() => import('@/features/promotions/PromotionPage'), 'PromotionPage'), permission: 'promotions.manage' },
+  // The rule page opens for anyone who reads promotions and says, rule by rule, whether it can be changed - a rule on every
+  // channel is read-only to a channel admin
+  { title: 'Edit promotion', path: '/promotions/:id', element: lazyPage(() => import('@/features/promotions/PromotionPage'), 'PromotionPage'), permission: 'promotions.view' },
   { title: 'New page', path: '/cms/pages/new', element: lazyPage(() => import('@/features/cms/CmsPageCreate'), 'CmsPageCreate') },
   { title: 'CMS page detail', path: '/cms/pages/:id', element: lazyPage(() => import('@/features/cms/CmsPageDetail'), 'CmsPageDetail') },
   { title: 'Search preview redirect', path: '/agentic/search', element: <Navigate to="/agentic/hybrid-search?tab=assistant" replace />, permission: 'catalog.view' },

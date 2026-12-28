@@ -165,7 +165,9 @@ function RuleEditor({
   const isEdit = mode === 'edit' && !!rule
   const navigate = useNavigate()
   const { has, allowedChannelScopes } = usePermissions()
-  const canManage = has('promotions.manage')
+  // An existing rule says whether it is the admin's to change - one on every channel takes the grant on every channel,
+  // so a channel admin reads it. A new rule is theirs to make with the grant anywhere
+  const canManage = isEdit ? rule.canManage : has('promotions.manage')
 
   // The channels a rule can be put on are the ones the admin manages promotions on; every channel takes the global grant
   const { channels, effectiveChannelId } = useConfigScope()
@@ -260,11 +262,15 @@ function RuleEditor({
         title={rule?.name ?? 'New promotion'}
         meta={<span>Runs on {channelName(values.channelId).replace(ALL_CHANNELS, 'all channels')}</span>}
         badges={
-          needsChannel ? (
-            <Badge variant="outline" className="border-warning/40 bg-warning-soft text-warning">
-              Needs a channel
-            </Badge>
-          ) : null
+          <>
+            {isEdit && !canManage ? <Badge variant="outline">Read-only</Badge> : null}
+            {isEdit && !canManage && values.channelId === '' ? <Badge variant="outline">{ALL_CHANNELS}</Badge> : null}
+            {needsChannel ? (
+              <Badge variant="outline" className="border-warning/40 bg-warning-soft text-warning">
+                Needs a channel
+              </Badge>
+            ) : null}
+          </>
         }
         actions={
           canManage && (
@@ -292,13 +298,26 @@ function RuleEditor({
           </div>
         ) : null}
 
+        {isEdit && !canManage ? (
+          <div className="px-6 py-4">
+            <Alert variant="info">
+              <AlertTitle>You can read this promotion, not change it</AlertTitle>
+              <AlertDescription>
+                {values.channelId === ''
+                  ? 'It runs on every channel, so changing it takes the promotions permission on every channel.'
+                  : `Changing it takes the promotions permission on ${channelName(values.channelId)}.`}
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+
         {needsChannel ? (
           <div className="px-6 py-4">
             <Alert variant="warning">
               <AlertTitle>This rule holds a money amount and runs on every channel</AlertTitle>
               <AlertDescription>
                 The amount is taken in each channel's own currency - the same number is dollars on one storefront and forints on another. It keeps
-                running as it is. Pick a channel under General to say which currency it is in.
+                running as it is.{canManage ? ' Pick a channel under General to say which currency it is in.' : ''}
               </AlertDescription>
             </Alert>
           </div>
@@ -564,7 +583,9 @@ function RuleEditor({
         </fieldset>
         </MoneyContext.Provider>
 
-        {isEdit ? <CodesSection ruleId={rule.id} /> : null}
+        {/* A code list mints discounts, so it takes promotions.manage on the rule - without it the field is refused, and
+            the section and its query stay out of the page */}
+        {isEdit && canManage ? <CodesSection ruleId={rule.id} /> : null}
         <PluginSections target="promotion" entity={rule ?? null} mode={isEdit ? 'edit' : 'create'} sideInBody />
       </DetailPageBody>
       <SaveConfirmDialog {...confirm.dialogProps} scopeLabel={record.label} sections={registry.dirtySections} />
