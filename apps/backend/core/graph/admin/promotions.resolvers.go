@@ -285,7 +285,16 @@ func (r *mutationResolver) DeletePromotionRuleContent(ctx context.Context, ruleI
 
 // Codes is the resolver for the codes field. Loads codes lazily so the list page (which doesn't ask for codes) doesn't
 // pay the join, and the detail page can paginate
+// A code is a secret - reading one is as good as holding it - so the field asks for what writing a code asks for: manage on the rule's
+// channel, or the unscoped grant for a global rule. It refuses rather than answering empty, which would read as "no codes"
 func (r *promotionRuleResolver) Codes(ctx context.Context, obj *model.PromotionRule, search *string, isActive *bool, limit *int32, offset *int32) (*model.PromotionCodeList, error) {
+	channelID, err := optionalUUID(obj.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.manage", channelID); err != nil {
+		return nil, err
+	}
 	if r.PromotionSvc == nil {
 		return &model.PromotionCodeList{Items: []*model.PromotionCode{}, TotalCount: 0}, nil
 	}

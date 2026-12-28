@@ -61,7 +61,6 @@ var parentGatedFieldResolvers = map[string]string{
 	"OptionTemplate.ProductTypes":        "the product types handing the parent template on - global configuration catalog.view lists",
 	"Product.TypeOptionTemplates":        "names and counts of the templates the parent product's type hands it",
 	"Product.PartOf":                     "reads memberships off the parent, no service call",
-	"PromotionRule.Codes":                "coupon codes belonging to the parent rule",
 	"PromotionRule.Contents":             "the parent rule's own localized copy",
 	"PromotionRule.LabelMedia":           "formats a URL from a field on the parent",
 	"PromotionRule.BannerMedia":          "formats a URL from a field on the parent",
