@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeAppliedCode, giftSummary } from "./applied-code";
+import { describeAppliedCode, giftSummary, invalidatedMessageKey } from "./applied-code";
 import type { AppliedPromotionCode } from "../cart/types";
 
 function code(over: Partial<AppliedPromotionCode> = {}): AppliedPromotionCode {
@@ -10,6 +10,7 @@ function code(over: Partial<AppliedPromotionCode> = {}): AppliedPromotionCode {
     publicLabel: "10% off",
     subtotalDiscount: 1000,
     freeShipping: false,
+    invalidatedCode: "",
     invalidatedReason: "",
     requiresCode: true,
     freeGifts: [],
@@ -42,7 +43,7 @@ describe("describeAppliedCode", () => {
       code({
         subtotalDiscount: 0,
         freeGifts: [
-          { productId: "p1", sku: "MUG", quantity: 1, inCart: true, href: "/p/mug" },
+          { productId: "p1", sku: "MUG", name: "Mug", quantity: 1, inCart: true, href: "/p/mug" },
         ],
       }),
     );
@@ -56,7 +57,7 @@ describe("describeAppliedCode", () => {
       code({
         subtotalDiscount: 0,
         freeGifts: [
-          { productId: "p1", sku: "MUG", quantity: 1, inCart: false, href: "/p/mug" },
+          { productId: "p1", sku: "MUG", name: "Mug", quantity: 1, inCart: false, href: "/p/mug" },
         ],
       }),
     );
@@ -68,11 +69,12 @@ describe("describeAppliedCode", () => {
   it("an invalidated code zeroes every benefit", () => {
     const b = describeAppliedCode(
       code({
+        invalidatedCode: "USAGE_LIMIT_REACHED",
         invalidatedReason: "usage limit reached",
         subtotalDiscount: 1000,
         freeShipping: true,
         freeGifts: [
-          { productId: "p1", sku: "MUG", quantity: 1, inCart: true, href: "/p/mug" },
+          { productId: "p1", sku: "MUG", name: "Mug", quantity: 1, inCart: true, href: "/p/mug" },
         ],
       }),
     );
@@ -80,7 +82,16 @@ describe("describeAppliedCode", () => {
     expect(b.freeShipping).toBe(false);
     expect(b.giftsInCart).toHaveLength(0);
     expect(b.hasVisibleBenefit).toBe(false);
-    expect(b.invalidatedReason).toBe("usage limit reached");
+    expect(b.invalidatedKey).toBe("usageLimitReached");
+  });
+
+  // The reason was an English sentence from the backend, printed inside a translated one. It is a code now, and the
+  // code - not the sentence - says whether the promotion still stands
+  it("goes by the code, not the sentence that came with it", () => {
+    expect(describeAppliedCode(code({ invalidatedCode: "EXPIRED" })).invalidatedKey).toBe("expired");
+    const valid = describeAppliedCode(code({ invalidatedCode: "", invalidatedReason: "left over" }));
+    expect(valid.invalidatedKey).toBe("");
+    expect(valid.discountCents).toBe(1000);
   });
 
   it("an auto-apply rule labels by its public label, with no duplicate description", () => {
@@ -95,13 +106,33 @@ describe("describeAppliedCode", () => {
   });
 });
 
+describe("invalidatedMessageKey", () => {
+  it("names each reason the backend gives", () => {
+    expect(invalidatedMessageKey("UNAVAILABLE")).toBe("unavailable");
+    expect(invalidatedMessageKey("EXPIRED")).toBe("expired");
+    expect(invalidatedMessageKey("USAGE_LIMIT_REACHED")).toBe("usageLimitReached");
+    expect(invalidatedMessageKey("EMAIL_RESTRICTED")).toBe("emailRestricted");
+    expect(invalidatedMessageKey("NOT_QUALIFYING")).toBe("notQualifying");
+  });
+
+  it("is empty while the code stands, and a general line for a reason it does not know", () => {
+    expect(invalidatedMessageKey("")).toBe("");
+    expect(invalidatedMessageKey("SOMETHING_NEWER")).toBe("other");
+  });
+});
+
+// A gift read as its SKU - "2× TOTE-BAG-BLK-01" - where the cart line beside it carried the product's name
 describe("giftSummary", () => {
-  it("prefixes a quantity only above one", () => {
+  it("names each gift, with a quantity only above one", () => {
     expect(
       giftSummary([
-        { productId: null, sku: "MUG", quantity: 1, inCart: true, href: "" },
-        { productId: null, sku: "TOTE", quantity: 2, inCart: true, href: "" },
+        { productId: null, sku: "MUG", name: "Tasse", quantity: 1, inCart: true, href: "" },
+        { productId: null, sku: "TOTE", name: "Tragetasche", quantity: 2, inCart: true, href: "" },
       ]),
-    ).toBe("MUG, 2× TOTE");
+    ).toBe("Tasse, 2× Tragetasche");
+  });
+
+  it("falls back to the SKU for a gift with no name", () => {
+    expect(giftSummary([{ productId: null, sku: "MUG", name: "", quantity: 1, inCart: true, href: "" }])).toBe("MUG");
   });
 });

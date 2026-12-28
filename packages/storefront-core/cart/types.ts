@@ -56,8 +56,11 @@ export type AppliedPromotionCode = {
   publicLabel: string;
   subtotalDiscount: number;
   freeShipping: boolean;
-  // Populated when a code was applied earlier but is no longer valid (max_uses hit,
-  // expired window, condition no longer matches)
+  // Why a code applied earlier no longer discounts this cart, empty while it does: UNAVAILABLE, EXPIRED,
+  // USAGE_LIMIT_REACHED, EMAIL_RESTRICTED or NOT_QUALIFYING. A code, so the page words it in its own
+  // language - invalidatedMessageKey (promotions/applied-code) turns it into a message key
+  invalidatedCode: string;
+  /** @deprecated The same reason as an English sentence, from before it was a code - a storefront forked earlier still prints it. Use invalidatedCode */
   invalidatedReason: string;
   requiresCode: boolean;
   freeGifts: PromotionFreeGift[];
@@ -67,6 +70,8 @@ export type PromotionFreeGift = {
   // Null when the SKU doesn't resolve to a product on the current store
   productId: string | null;
   sku: string;
+  // The product's name in the page's locale - the SKU only when it has none
+  name: string;
   quantity: number;
   inCart: boolean;
   href: string | null;

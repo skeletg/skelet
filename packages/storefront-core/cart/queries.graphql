@@ -20,11 +20,13 @@ fragment CartFull on Cart {
     publicLabel
     subtotalDiscount
     freeShipping
+    invalidatedCode
     invalidatedReason
     requiresCode
     freeGifts {
       productId
       sku
+      name
       quantity
       inCart
       href

@@ -10,7 +10,10 @@ export type AppliedCodeBenefit = {
   label: string;
   // Secondary line, empty when it would just repeat the label
   description: string;
-  // Non-empty when the code was valid at apply time but isn't now
+  // Non-empty when the code was valid at apply time but isn't now: which sentence to show, as a key the
+  // storefront's messages hold - "other" for a reason this version does not know
+  invalidatedKey: InvalidatedKey | "";
+  /** @deprecated The reason as the backend's English sentence, for a storefront forked before it was a code - use invalidatedKey */
   invalidatedReason: string;
   // 0 means "don't render a money line" - not "the discount is zero"
   discountCents: number;
@@ -22,9 +25,26 @@ export type AppliedCodeBenefit = {
   hasVisibleBenefit: boolean;
 };
 
+export type InvalidatedKey = "unavailable" | "expired" | "usageLimitReached" | "emailRestricted" | "notQualifying" | "other";
+
+const INVALIDATED_KEYS: Record<string, InvalidatedKey> = {
+  UNAVAILABLE: "unavailable",
+  EXPIRED: "expired",
+  USAGE_LIMIT_REACHED: "usageLimitReached",
+  EMAIL_RESTRICTED: "emailRestricted",
+  NOT_QUALIFYING: "notQualifying",
+};
+
+// The backend says why a code stopped working as a code, and the page says it in its own language. Empty while the
+// code stands; a reason added to the backend after this was written gets the general line
+export function invalidatedMessageKey(invalidatedCode: string): InvalidatedKey | "" {
+  if (!invalidatedCode) return "";
+  return INVALIDATED_KEYS[invalidatedCode] ?? "other";
+}
+
 export function describeAppliedCode(c: AppliedPromotionCode): AppliedCodeBenefit {
-  const invalidatedReason = c.invalidatedReason ?? "";
-  const invalidated = invalidatedReason !== "";
+  const invalidatedKey = invalidatedMessageKey(c.invalidatedCode ?? "");
+  const invalidated = invalidatedKey !== "";
   const giftsInCart = invalidated ? [] : c.freeGifts.filter((g) => g.inCart);
   const discountCents = invalidated ? 0 : c.subtotalDiscount;
   const freeShipping = !invalidated && c.freeShipping;
@@ -32,7 +52,8 @@ export function describeAppliedCode(c: AppliedPromotionCode): AppliedCodeBenefit
   return {
     label: c.code || fallback,
     description: c.code ? fallback : "",
-    invalidatedReason,
+    invalidatedKey,
+    invalidatedReason: invalidated ? c.invalidatedReason || c.invalidatedCode : "",
     discountCents,
     freeShipping,
     giftsInCart,
@@ -41,9 +62,9 @@ export function describeAppliedCode(c: AppliedPromotionCode): AppliedCodeBenefit
   };
 }
 
-// "2× TOTE-BAG, MUG" - the gifts a code actually put in the cart
+// "2× Tote bag, Mug" - the gifts a code actually put in the cart, by the name the cart line beside them carries
 export function giftSummary(gifts: PromotionFreeGift[]): string {
   return gifts
-    .map((g) => `${g.quantity > 1 ? `${g.quantity}× ` : ""}${g.sku}`)
+    .map((g) => `${g.quantity > 1 ? `${g.quantity}× ` : ""}${g.name || g.sku}`)
     .join(", ");
 }
