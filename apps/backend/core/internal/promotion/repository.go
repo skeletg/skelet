@@ -53,7 +53,8 @@ type Repository interface {
 	BulkInsertCodes(ctx context.Context, ruleID uuid.UUID, codes []string) ([]string, error)
 	IncrementCodeUsage(ctx context.Context, id uuid.UUID) error
 	// Redemptions by this shopper per rule and per code, for the per-customer limits - nil maps when the shopper is unknown
-	ShopperRedemptions(ctx context.Context, sh Shopper, ruleIDs, codeIDs []uuid.UUID) (byRule, byCode map[uuid.UUID]int32, err error)
+	// How often the shopper has redeemed each rule and code on this channel's orders - a nil channel counts every order
+	ShopperRedemptions(ctx context.Context, sh Shopper, channelID *uuid.UUID, ruleIDs, codeIDs []uuid.UUID) (byRule, byCode map[uuid.UUID]int32, err error)
 
 	// Conditions
 	ReplaceRuleConditions(ctx context.Context, ruleID uuid.UUID, conditions []Condition) error
@@ -102,7 +103,7 @@ type RuleFilter struct {
 	IncludeGlobal bool
 }
 
-// Who a per-customer limit counts against - the account when signed in, and the order email either way, so a guest checkout counts too
+// Who a per-customer limit counts against - the account when signed in, and the order email either way, so a guest checkout counts too. Where it counts is the cart's channel: each store keeps its own tally
 type Shopper struct {
 	CustomerID *uuid.UUID
 	Email      string
@@ -532,13 +533,14 @@ func (r *postgresRepository) IncrementCodeUsage(ctx context.Context, id uuid.UUI
 	return nil
 }
 
-func (r *postgresRepository) ShopperRedemptions(ctx context.Context, sh Shopper, ruleIDs, codeIDs []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
+func (r *postgresRepository) ShopperRedemptions(ctx context.Context, sh Shopper, channelID *uuid.UUID, ruleIDs, codeIDs []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
 	if !sh.known() || len(ruleIDs)+len(codeIDs) == 0 {
 		return nil, nil, nil
 	}
 	rows, err := r.queries.CountCustomerRedemptions(ctx, db.CountCustomerRedemptionsParams{
 		RuleIds:    ruleIDs,
 		CodeIds:    codeIDs,
+		ChannelID:  sqlnull.UUID(channelID),
 		CustomerID: sqlnull.UUID(sh.CustomerID),
 		Email:      sh.Email,
 	})

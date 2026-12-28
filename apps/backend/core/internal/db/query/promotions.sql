@@ -178,10 +178,13 @@ WHERE id = $1 AND (max_uses IS NULL OR used_count < max_uses);
 
 -- name: CountCustomerRedemptions :many
 -- A shopper is the account OR the order email, so a guest checkout can't reuse a once-per-customer code - email arrives lowercased and trimmed
+-- A limit is per channel: only redemptions on that channel's orders count, so a rule every channel runs is once per customer on each.
+-- The channel is the order's - a redemption whose order is gone has none and drops out. A NULL channel counts every order, as before
 SELECT r.rule_id, r.code_id, COUNT(*)::INTEGER AS n
 FROM   promotion_redemptions r
 LEFT JOIN orders o ON o.id = r.order_id
 WHERE  (r.rule_id = ANY(sqlc.arg(rule_ids)::uuid[]) OR r.code_id = ANY(sqlc.arg(code_ids)::uuid[]))
+  AND  (sqlc.narg(channel_id)::uuid IS NULL OR o.channel_id = sqlc.narg(channel_id)::uuid)
   AND  ((sqlc.narg(customer_id)::uuid IS NOT NULL AND r.customer_id = sqlc.narg(customer_id)::uuid)
         OR (sqlc.arg(email)::text <> '' AND lower(btrim(o.email)) = sqlc.arg(email)::text))
 GROUP BY r.rule_id, r.code_id;

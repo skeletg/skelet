@@ -185,7 +185,7 @@ func (f *fakeRepo) BulkInsertCodes(_ context.Context, _ uuid.UUID, codes []strin
 	return codes, nil
 }
 func (f *fakeRepo) IncrementCodeUsage(context.Context, uuid.UUID) error { return nil }
-func (f *fakeRepo) ShopperRedemptions(_ context.Context, sh promotion.Shopper, _, _ []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
+func (f *fakeRepo) ShopperRedemptions(_ context.Context, sh promotion.Shopper, _ *uuid.UUID, _, _ []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
 	if sh.CustomerID == nil && sh.Email == "" {
 		return nil, nil, nil
 	}

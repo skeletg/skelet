@@ -107,14 +107,16 @@ SELECT r.rule_id, r.code_id, COUNT(*)::INTEGER AS n
 FROM   promotion_redemptions r
 LEFT JOIN orders o ON o.id = r.order_id
 WHERE  (r.rule_id = ANY($1::uuid[]) OR r.code_id = ANY($2::uuid[]))
-  AND  (($3::uuid IS NOT NULL AND r.customer_id = $3::uuid)
-        OR ($4::text <> '' AND lower(btrim(o.email)) = $4::text))
+  AND  ($3::uuid IS NULL OR o.channel_id = $3::uuid)
+  AND  (($4::uuid IS NOT NULL AND r.customer_id = $4::uuid)
+        OR ($5::text <> '' AND lower(btrim(o.email)) = $5::text))
 GROUP BY r.rule_id, r.code_id
 `
 
 type CountCustomerRedemptionsParams struct {
 	RuleIds    []uuid.UUID   `json:"rule_ids"`
 	CodeIds    []uuid.UUID   `json:"code_ids"`
+	ChannelID  uuid.NullUUID `json:"channel_id"`
 	CustomerID uuid.NullUUID `json:"customer_id"`
 	Email      string        `json:"email"`
 }
@@ -126,10 +128,13 @@ type CountCustomerRedemptionsRow struct {
 }
 
 // A shopper is the account OR the order email, so a guest checkout can't reuse a once-per-customer code - email arrives lowercased and trimmed
+// A limit is per channel: only redemptions on that channel's orders count, so a rule every channel runs is once per customer on each.
+// The channel is the order's - a redemption whose order is gone has none and drops out. A NULL channel counts every order, as before
 func (q *Queries) CountCustomerRedemptions(ctx context.Context, arg CountCustomerRedemptionsParams) ([]CountCustomerRedemptionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, countCustomerRedemptions,
 		pq.Array(arg.RuleIds),
 		pq.Array(arg.CodeIds),
+		arg.ChannelID,
 		arg.CustomerID,
 		arg.Email,
 	)

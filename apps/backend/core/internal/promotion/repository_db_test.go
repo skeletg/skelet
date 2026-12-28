@@ -84,7 +84,7 @@ func TestShopperRedemptionsCountAGuestByOrderEmail(t *testing.T) {
 	if err := repo.RecordRedemption(ctx, rule.ID, &code.ID, nil, orderID, 500); err != nil {
 		t.Fatal(err)
 	}
-	byRule, byCode, err := repo.ShopperRedemptions(ctx, NewShopper(nil, "guest@example.TEST"), []uuid.UUID{rule.ID}, []uuid.UUID{code.ID})
+	byRule, byCode, err := repo.ShopperRedemptions(ctx, NewShopper(nil, "guest@example.TEST"), &ch, []uuid.UUID{rule.ID}, []uuid.UUID{code.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestShopperRedemptionsCountAGuestByOrderEmail(t *testing.T) {
 		t.Errorf("guest counts rule=%d code=%d, want 1 and 1", byRule[rule.ID], byCode[code.ID])
 	}
 	stranger := uuid.New()
-	byRule, _, err = repo.ShopperRedemptions(ctx, NewShopper(&stranger, "other@example.test"), []uuid.UUID{rule.ID}, nil)
+	byRule, _, err = repo.ShopperRedemptions(ctx, NewShopper(&stranger, "other@example.test"), &ch, []uuid.UUID{rule.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,5 +413,70 @@ func TestCodesPerChannel(t *testing.T) {
 	}
 	if stray != 0 {
 		t.Errorf("%d code rows disagree with their rule's channel", stray)
+	}
+}
+
+// A limit counted a guest's order email across every channel, so "once per customer" on a rule all stores run was once in total. It
+// counts the cart's channel's orders only - by the account or the order email, as before
+func TestShopperRedemptionsPerChannel(t *testing.T) {
+	conn := testdb.Require(t)
+	ctx := context.Background()
+	repo := NewRepository(db.New(conn))
+	here, there := seedChannel(t, conn), seedChannel(t, conn)
+	rule := seedRule(t, repo, nil)
+	code, err := repo.CreateCode(ctx, Code{RuleID: rule.ID, Code: "each-" + uuid.NewString()[:6], IsActive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groupID, customerID uuid.UUID
+	if err := conn.QueryRow(`SELECT id FROM customer_groups ORDER BY created_at LIMIT 1`).Scan(&groupID); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(`INSERT INTO customers (email, password_hash, customer_group_id, channel_id) VALUES ($1, 'x', $2, $3) RETURNING id`,
+		"member-"+uuid.NewString()[:8]+"@example.test", groupID, here).Scan(&customerID); err != nil {
+		t.Fatal(err)
+	}
+	order := func(channel uuid.UUID, email string, customer *uuid.UUID) uuid.UUID {
+		t.Helper()
+		var orderID uuid.UUID
+		if err := conn.QueryRow(`INSERT INTO orders (channel_id, currency_code, email, customer_id) VALUES ($1, 'USD', $2, $3) RETURNING id`, channel, email, customer).Scan(&orderID); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.RecordRedemption(ctx, rule.ID, &code.ID, customer, orderID, 500); err != nil {
+			t.Fatal(err)
+		}
+		return orderID
+	}
+	order(here, "Guest@Example.test", nil)
+	order(here, "guest@example.test", nil)
+	order(there, "guest@example.test", nil)
+	order(here, "member@example.test", &customerID)
+	// An order that is gone took its channel with it - its redemption stays, and counts for no channel
+	gone := order(here, "member@example.test", &customerID)
+	if _, err := conn.Exec(`DELETE FROM orders WHERE id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+
+	guest, member := NewShopper(nil, "guest@example.test"), NewShopper(&customerID, "")
+	for _, c := range []struct {
+		name    string
+		sh      Shopper
+		channel *uuid.UUID
+		want    int32
+	}{
+		{"a guest on the channel with two of their orders", guest, &here, 2},
+		{"the same guest on the other channel", guest, &there, 1},
+		{"the guest with no channel, every order", guest, nil, 3},
+		{"an account on its channel", member, &here, 1},
+		{"the account on a channel it never ordered on", member, &there, 0},
+		{"the account with no channel, the deleted order's redemption too", member, nil, 2},
+	} {
+		byRule, byCode, err := repo.ShopperRedemptions(ctx, c.sh, c.channel, []uuid.UUID{rule.ID}, []uuid.UUID{code.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if byRule[rule.ID] != c.want || byCode[code.ID] != c.want {
+			t.Errorf("%s: rule=%d code=%d, want %d each", c.name, byRule[rule.ID], byCode[code.ID], c.want)
+		}
 	}
 }

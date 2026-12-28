@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -374,7 +375,7 @@ func (s *Service) ApplyCode(ctx context.Context, cartID, channelID uuid.UUID, co
 		if err != nil {
 			return ApplyCodeResult{}, err
 		}
-		if err := checkShopperLimits(ctx, s.repo, NewShopper(customerID, email), rule, code); err != nil {
+		if err := checkShopperLimits(ctx, s.repo, NewShopper(customerID, email), &channelID, rule, code); err != nil {
 			return ApplyCodeResult{}, err
 		}
 	}
@@ -436,7 +437,7 @@ func (s *Service) Redeem(ctx context.Context, tx *sql.Tx, env Environment, appli
 		}
 	}
 	// ApplyCode and the engine checked per-customer limits already, but that's read-then-act - re-check inside the redemption tx, where the counts land after the locking UPDATEs above
-	if err := checkShopperLimits(ctx, repo, NewShopper(customerID, env.CustomerEmail()), rule, code); err != nil {
+	if err := checkShopperLimits(ctx, repo, NewShopper(customerID, env.CustomerEmail()), env.ChannelID(), rule, code); err != nil {
 		return err
 	}
 	if err := repo.RecordRedemption(ctx, applied.RuleID, applied.CodeID, customerID, orderID, applied.DiscountCents); err != nil {
@@ -459,8 +460,8 @@ func (s *Service) Redeem(ctx context.Context, tx *sql.Tx, env Environment, appli
 	return nil
 }
 
-// Refuses once the shopper - account or order email - has used up the rule's or the code's per-customer allowance - code is zero for an auto-apply rule
-func checkShopperLimits(ctx context.Context, repo Repository, sh Shopper, rule Rule, code Code) error {
+// Refuses once the shopper - account or order email - has used up the rule's or the code's per-customer allowance on this channel - code is zero for an auto-apply rule
+func checkShopperLimits(ctx context.Context, repo Repository, sh Shopper, channelID *uuid.UUID, rule Rule, code Code) error {
 	codeLimited := code.ID != uuid.Nil && code.PerCustomerLimit != nil
 	if !sh.known() || (rule.PerCustomerLimit == nil && !codeLimited) {
 		return nil
@@ -469,7 +470,7 @@ func checkShopperLimits(ctx context.Context, repo Repository, sh Shopper, rule R
 	if codeLimited {
 		codeIDs = []uuid.UUID{code.ID}
 	}
-	byRule, byCode, err := repo.ShopperRedemptions(ctx, sh, []uuid.UUID{rule.ID}, codeIDs)
+	byRule, byCode, err := repo.ShopperRedemptions(ctx, sh, channelID, []uuid.UUID{rule.ID}, codeIDs)
 	if err != nil {
 		return err
 	}
@@ -719,9 +720,11 @@ func (s *Service) EvaluateCart(ctx context.Context, in CartEvalInput) (CartEvalR
 			codeTexts = append(codeTexts, a.CodeText)
 		}
 	}
-	// Only a manually-applied code can be email-restricted, so carts with none skip the lookup entirely
+	// Who the shopper is matters to a code - it can be pinned to one address - and to any rule that counts per customer: the
+	// checkout counts the account and the order email, so the cart has to know the email too or it shows an offer the order
+	// then drops. A cart with neither skips the lookup entirely
 	email := in.CustomerEmail
-	if email == "" && len(codeTexts) > 0 {
+	if email == "" && (len(codeTexts) > 0 || s.countsPerCustomer(ctx, in.ChannelID)) {
 		email, err = s.repo.GetCartEmail(ctx, in.CartID)
 		if err != nil {
 			return CartEvalResult{}, fmt.Errorf("load cart email: %w", err)
@@ -794,6 +797,16 @@ func (s *Service) enrichCartEvalInput(ctx context.Context, in *CartEvalInput) {
 			in.Lines[i].AttributeKVs = a.AttributeKVs
 		}
 	}
+}
+
+// Whether a rule running on the channel without a code has a per-customer limit - read off the engine's cached rules, so a cart
+// costs no query to find out. A rule that needs a code is not asked: its code on the cart already triggers the email lookup
+func (s *Service) countsPerCustomer(ctx context.Context, channelID *uuid.UUID) bool {
+	rules, err := loadCachedActiveRules(ctx, s.engine.cache, s.repo, channelID)
+	if err != nil {
+		return false // the evaluation that follows reports it
+	}
+	return slices.ContainsFunc(rules, func(r Rule) bool { return !r.RequiresCode && r.PerCustomerLimit != nil })
 }
 
 // reconcileAppliedCodes stamps why onto applied codes whose rule no longer fires, so the shopper sees WHY the discount vanished instead of a silent zero. Terminal states (expired, disabled, used up) persist and stop refiring; a transient miss (the wrong email, a cart that no longer qualifies) is worked out again on every read, so the code refires once the shopper mends it

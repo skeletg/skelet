@@ -349,7 +349,7 @@ func (e *Engine) shopperLimitsReached(ctx context.Context, env Environment, rule
 	if len(ruleIDs)+len(codeIDs) == 0 {
 		return nil, nil
 	}
-	byRule, byCode, err := e.repo.ShopperRedemptions(ctx, sh, ruleIDs, codeIDs)
+	byRule, byCode, err := e.repo.ShopperRedemptions(ctx, sh, env.ChannelID(), ruleIDs, codeIDs)
 	if err != nil {
 		return nil, fmt.Errorf("per-customer limits: %w", err)
 	}
