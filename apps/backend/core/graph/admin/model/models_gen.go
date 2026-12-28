@@ -4603,6 +4603,7 @@ type PromotionRuleList struct {
 }
 
 type PromotionSimulationInput struct {
+	ChannelID            *string                         `json:"channelId,omitempty"`
 	SubtotalCents        int32                           `json:"subtotalCents"`
 	Currency             *string                         `json:"currency,omitempty"`
 	CountryCode          *string                         `json:"countryCode,omitempty"`

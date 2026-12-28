@@ -46,6 +46,7 @@ export type PromotionConditionInput = {
 
 export type PromotionSimulationInput = {
   appliedCodes?: Array<string> | null | undefined;
+  channelId?: string | number | null | undefined;
   countryCode?: string | null | undefined;
   currency?: string | null | undefined;
   customerGroupSlug?: string | null | undefined;

@@ -8876,6 +8876,7 @@ export type PromotionRuleList = {
 
 export type PromotionSimulationInput = {
   appliedCodes?: InputMaybe<Array<Scalars['String']['input']>>;
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   countryCode?: InputMaybe<Scalars['String']['input']>;
   currency?: InputMaybe<Scalars['String']['input']>;
   customerGroupSlug?: InputMaybe<Scalars['String']['input']>;

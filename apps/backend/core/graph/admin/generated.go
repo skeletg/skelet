@@ -42846,6 +42846,8 @@ type PromotionTraceEntry {
 }
 
 input PromotionSimulationInput {
+  # The channel to simulate on: its rules and the global ones are walked, with its id, slug and currency - so a rule that belongs to the channel, or names it in core.channel_in, shows in the trace. Needs promotions.view on that channel. Left out, only global rules are walked, with no channel, and the grant must be global.
+  channelId:         ID
   subtotalCents:     Int!
   currency:          String
   countryCode:       String
@@ -192557,13 +192559,20 @@ func (ec *executionContext) unmarshalInputPromotionSimulationInput(ctx context.C
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"subtotalCents", "currency", "countryCode", "customerGroupSlug", "customerSegmentSlugs", "appliedCodes", "lines"}
+	fieldsInOrder := [...]string{"channelId", "subtotalCents", "currency", "countryCode", "customerGroupSlug", "customerSegmentSlugs", "appliedCodes", "lines"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
 			continue
 		}
 		switch k {
+		case "channelId":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("channelId"))
+			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ChannelID = data
 		case "subtotalCents":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subtotalCents"))
 			data, err := ec.unmarshalNInt2int32(ctx, v)

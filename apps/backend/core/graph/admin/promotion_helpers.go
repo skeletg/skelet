@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
@@ -406,7 +407,9 @@ func defaultAnalyticsRange(start, end *time.Time) (time.Time, time.Time) {
 }
 
 // Synthetic payload only - the simulate path never touches a real cart or customer, so operators can what-if without persisting anything
-func simulationInputToEnv(in model.PromotionSimulationInput) (promotion.Environment, error) {
+// The synthetic cart a simulation runs on. Given a channel it is that channel's cart - its id and slug, and its currency, a
+// channel having one - so the engine loads the channel's rules and core.channel_in can match
+func simulationInputToEnv(in model.PromotionSimulationInput, ch *channel.Channel) (promotion.Environment, error) {
 	lines := make([]promotion.CartLineView, len(in.Lines))
 	for i, l := range in.Lines {
 		var categoryIDs []uuid.UUID
@@ -426,7 +429,7 @@ func simulationInputToEnv(in model.PromotionSimulationInput) (promotion.Environm
 			CategoryIDs:    categoryIDs,
 		}
 	}
-	return promotion.BuildEnvironment(promotion.EnvironmentInput{
+	env := promotion.EnvironmentInput{
 		SubtotalCents:        int64(in.SubtotalCents),
 		Currency:             ptr.Deref(in.Currency),
 		CountryCode:          ptr.Deref(in.CountryCode),
@@ -434,7 +437,11 @@ func simulationInputToEnv(in model.PromotionSimulationInput) (promotion.Environm
 		CustomerSegmentSlugs: in.CustomerSegmentSlugs,
 		Lines:                lines,
 		AppliedCodes:         in.AppliedCodes,
-	}), nil
+	}
+	if ch != nil {
+		env.ChannelID, env.ChannelSlug, env.Currency = &ch.ID, ch.Slug, ch.CurrencyCode
+	}
+	return promotion.BuildEnvironment(env), nil
 }
 
 // The promo-code, rule-content and import mutations all reach a rule by id - they need the same channel gate as the rule CRUD, and a nil channel means a global rule needing an unscoped grant

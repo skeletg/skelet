@@ -99,6 +99,8 @@ type PromotionTraceEntry {
 }
 
 input PromotionSimulationInput {
+  # The channel to simulate on: its rules and the global ones are walked, with its id, slug and currency - so a rule that belongs to the channel, or names it in core.channel_in, shows in the trace. Needs promotions.view on that channel. Left out, only global rules are walked, with no channel, and the grant must be global.
+  channelId:         ID
   subtotalCents:     Int!
   currency:          String
   countryCode:       String

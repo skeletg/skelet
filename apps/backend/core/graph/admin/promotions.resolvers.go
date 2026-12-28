@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
@@ -539,12 +540,31 @@ func (r *queryResolver) SimulatePromotion(ctx context.Context, input model.Promo
 	if r.PromotionSvc == nil {
 		return nil, errNotConfigured("promotions")
 	}
-	// Reveals which rules fire + discount amounts across rules; gate on
-	// the global promotions.view permission.
-	if err := auth.RequireGlobalPermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
-		return nil, err
+	// Reveals which rules fire and what they take off. Named a channel, it walks that channel's rules and the global ones, for
+	// anyone who may view that channel's promotions; with none it walks the global rules alone, which takes the global grant
+	channelID, err := optionalUUID(input.ChannelID)
+	if err != nil {
+		return nil, errInvalidID("channelId", err)
 	}
-	env, err := simulationInputToEnv(input)
+	var simulated *channel.Channel
+	if channelID == nil {
+		if err := auth.RequireGlobalPermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.view", channelID); err != nil {
+			return nil, err
+		}
+		if r.ChannelSvc == nil {
+			return nil, errNotConfigured("channels")
+		}
+		ch, err := r.ChannelSvc.GetByID(ctx, *channelID)
+		if err != nil {
+			return nil, err
+		}
+		simulated = &ch
+	}
+	env, err := simulationInputToEnv(input, simulated)
 	if err != nil {
 		return nil, err
 	}
