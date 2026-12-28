@@ -23,7 +23,9 @@ type Service struct {
 	// Optional enrichment capabilities EvaluateCart applies so no caller has to remember to - nil means the corresponding conditions just don't match
 	productAttrs ProductAttrsLookup
 	segments     CustomerSegmentsLookup
-	tx           *txrunner.Manager
+	// locales optional - nil accepts any locale code on a translation
+	locales LocaleValidator
+	tx      *txrunner.Manager
 }
 
 func NewService(repo Repository) *Service {
@@ -69,6 +71,14 @@ func (s *Service) SetProductAttrs(l ProductAttrsLookup) { s.productAttrs = l }
 
 // Optional, nil leaves core.customer_in_segment unable to match
 func (s *Service) SetCustomerSegments(l CustomerSegmentsLookup) { s.segments = l }
+
+// The slim view of locale.Service a translation write needs
+type LocaleValidator interface {
+	EnsureExists(ctx context.Context, code string) error
+}
+
+// Optional, nil accepts any locale code on a translation
+func (s *Service) SetLocaleValidator(v LocaleValidator) { s.locales = v }
 
 // Direct access for adjacent services - admin resolvers reach into repo for CRUD, order placement reaches into engine for evaluation
 func (s *Service) Repo() Repository { return s.repo }
@@ -513,9 +523,19 @@ func checkValidityWindow(rule Rule, code Code) error {
 
 // ---- i18n rule contents ----
 
+// The spelling a translation is stored, matched and deleted under - the locales table's own, which is also what a storefront asks in
+func NormalizeLocale(code string) string { return strings.ToLower(strings.TrimSpace(code)) }
+
 func (s *Service) UpsertRuleContent(ctx context.Context, ruleID uuid.UUID, locale, label, terms string) (RuleContent, error) {
+	locale = NormalizeLocale(locale)
 	if locale == "" {
 		return RuleContent{}, fmt.Errorf("locale is required")
+	}
+	// A row for a locale the install doesn't have is never read by anything
+	if s.locales != nil {
+		if err := s.locales.EnsureExists(ctx, locale); err != nil {
+			return RuleContent{}, err
+		}
 	}
 	return s.repo.UpsertRuleContent(ctx, RuleContent{
 		RuleID: ruleID,
@@ -530,7 +550,7 @@ func (s *Service) ListRuleContents(ctx context.Context, ruleID uuid.UUID) ([]Rul
 }
 
 func (s *Service) DeleteRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) error {
-	return s.repo.DeleteRuleContent(ctx, ruleID, locale)
+	return s.repo.DeleteRuleContent(ctx, ruleID, NormalizeLocale(locale))
 }
 
 // Batched form for DataLoader paths, scoped to a single per-request locale - a missing key means no row, and callers fall back to the rule's public_label

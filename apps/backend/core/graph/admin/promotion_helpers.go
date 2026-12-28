@@ -438,6 +438,20 @@ func (r *mutationResolver) requirePromotionRuleManage(ctx context.Context, ruleI
 	return auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.manage", rule.ChannelID)
 }
 
+// A translation is one locale's wording, so a grant held to a locale writes and deletes that locale only. A global rule is on every
+// channel, and takes the unscoped grant like the rest of its edits
+func (r *mutationResolver) requirePromotionRuleContentManage(ctx context.Context, ruleID uuid.UUID, locale string) error {
+	rule, err := r.PromotionSvc.Repo().GetRule(ctx, ruleID)
+	if err != nil {
+		return err
+	}
+	if rule.ChannelID == nil {
+		return auth.RequireGlobalPermission(ctx, r.AdminSvc, "promotions.manage")
+	}
+	locale = promotion.NormalizeLocale(locale) // the spelling the row is stored under, which is the one a grant names
+	return auth.RequireChannelPermission(ctx, r.AdminSvc, "promotions.manage", *rule.ChannelID, &locale)
+}
+
 func (r *Resolver) promotionAnalyticsScope(ctx context.Context) (promotion.AnalyticsScope, error) {
 	permitted, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.view")
 	if err != nil {

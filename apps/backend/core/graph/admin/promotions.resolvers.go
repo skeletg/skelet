@@ -247,7 +247,7 @@ func (r *mutationResolver) UpsertPromotionRuleContent(ctx context.Context, input
 	if err != nil {
 		return nil, errInvalidID("ruleId", err)
 	}
-	if err := r.requirePromotionRuleManage(ctx, rid); err != nil {
+	if err := r.requirePromotionRuleContentManage(ctx, rid, input.Locale); err != nil {
 		return nil, err
 	}
 	terms := ""
@@ -274,7 +274,7 @@ func (r *mutationResolver) DeletePromotionRuleContent(ctx context.Context, ruleI
 	if err != nil {
 		return false, errInvalidID("ruleId", err)
 	}
-	if err := r.requirePromotionRuleManage(ctx, rid); err != nil {
+	if err := r.requirePromotionRuleContentManage(ctx, rid, locale); err != nil {
 		return false, err
 	}
 	if err := r.PromotionSvc.DeleteRuleContent(ctx, rid, locale); err != nil {
