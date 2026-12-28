@@ -469,14 +469,15 @@ func (r *productResolver) PromotionalDisplays(ctx context.Context, obj *model.Pr
 	}
 	store, _ := channel.FromContext(ctx)
 	var storeID *uuid.UUID
+	var storeSlug string
 	if store != nil {
-		storeID = &store.ID
+		storeID, storeSlug = &store.ID, store.Slug
 	}
 	// With loaders mounted, a PLP with N cards collapses every per-rule lookup into one roundtrip each for conditions, content and asset
 	if loaders := dataloaders.For(ctx); loaders != nil {
-		return r.promotionalDisplaysViaLoaders(ctx, loaders, storeID, candidate)
+		return r.promotionalDisplaysViaLoaders(ctx, loaders, storeID, storeSlug, candidate)
 	}
-	displays, err := r.PromotionSvc.DisplaysForProduct(ctx, storeID, candidate, r.activeLocale(ctx))
+	displays, err := r.PromotionSvc.DisplaysForProduct(ctx, storeID, storeSlug, candidate, r.activeLocale(ctx))
 	if err != nil {
 		return nil, nil
 	}

@@ -952,12 +952,12 @@ func HasBadge(r Rule, pill string) bool {
 }
 
 // Rules whose product-level conditions match the candidate AND that have a badge to show on a page in this locale, priority ascending - the storefront's PLP/PDP promotional creative. Cart-level conditions are NOT evaluated: badges are informational, see MatchesProduct
-func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, p ProductCandidate, locale string) ([]ProductDisplay, error) {
+func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, channelSlug string, p ProductCandidate, locale string) ([]ProductDisplay, error) {
 	rules, err := loadCachedActiveRules(ctx, s.engine.cache, s.repo, channelID)
 	if err != nil {
 		return nil, err
 	}
-	// The cache only stores rules, so load conditions fresh - MatchesProduct needs them, and one batched query for every active rule is a single cheap roundtrip
+	// The cache only stores rules, so load conditions fresh - ShowsOn needs them, and one batched query for every active rule is a single cheap roundtrip
 	if len(rules) == 0 {
 		return nil, nil
 	}
@@ -986,7 +986,7 @@ func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, 
 			continue
 		}
 		r.Conditions = byRule[r.ID]
-		if !MatchesProduct(r, p) {
+		if !s.ShowsOn(ctx, r, p, channelID, channelSlug) {
 			continue
 		}
 		out = append(out, ProductDisplay{Rule: r, Label: label, PillText: pill})

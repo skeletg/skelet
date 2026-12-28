@@ -46,7 +46,8 @@ func (e *Engine) onChannelClock(ctx context.Context, channelID *uuid.UUID) conte
 	if e.channelTZ == nil || channelID == nil {
 		return ctx
 	}
-	return WithChannelTimezone(ctx, e.channelTZ(ctx, *channelID))
+	id := *channelID
+	return withChannelTimezoneLookup(ctx, func() string { return e.channelTZ(ctx, id) })
 }
 
 // Called from Service CRUD and Reorder, so the next Evaluate reads fresh state from the DB - locally at once, and on every other replica as soon as the broadcast lands

@@ -2,6 +2,7 @@ package promotion
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,11 +31,19 @@ func WithChannelTimezone(ctx context.Context, tz string) context.Context {
 	if tz == "" {
 		return ctx
 	}
-	return context.WithValue(ctx, channelTimezoneCtxKey{}, tz)
+	return withChannelTimezoneLookup(ctx, func() string { return tz })
+}
+
+// The same, with the timezone still to be read: the lookup runs when a condition first asks and once at most. Few rules ask, and
+// a listing reads its badges once per card
+func withChannelTimezoneLookup(ctx context.Context, lookup func() string) context.Context {
+	return context.WithValue(ctx, channelTimezoneCtxKey{}, sync.OnceValue(lookup))
 }
 
 // The channel's timezone for this evaluation - "" outside one, for a rule read with no channel, or when the channel has none
 func ChannelTimezoneFrom(ctx context.Context) string {
-	tz, _ := ctx.Value(channelTimezoneCtxKey{}).(string)
-	return tz
+	if lookup, ok := ctx.Value(channelTimezoneCtxKey{}).(func() string); ok {
+		return lookup()
+	}
+	return ""
 }

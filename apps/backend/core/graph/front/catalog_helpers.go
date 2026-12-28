@@ -195,7 +195,7 @@ func allTrue(m map[uuid.UUID]bool, ids []uuid.UUID) bool {
 
 // Loader-backed body of PromotionalDisplays - walks the in-process per-store rules cache and routes every per-rule lookup through a loader, so N sibling resolvers on a PLP cost one conditions batch, one i18n contents batch and one media batch total
 // The non-loader fallback in catalog.resolvers.go ran roughly N queries per product instead
-func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loaders *dataloaders.Loaders, storeID *uuid.UUID, candidate promotion.ProductCandidate) ([]*model1.PromotionalDisplay, error) {
+func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loaders *dataloaders.Loaders, storeID *uuid.UUID, storeSlug string, candidate promotion.ProductCandidate) ([]*model1.PromotionalDisplay, error) {
 	rules, err := r.PromotionSvc.ActiveRulesForChannel(ctx, storeID)
 	if err != nil || len(rules) == 0 {
 		return nil, nil
@@ -223,7 +223,8 @@ func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loa
 			continue
 		}
 		rule.Conditions = conds
-		if !promotion.MatchesProduct(rule, candidate) {
+		// The one answer DisplaysForProduct gives too - the product, and the store and hours the rule keeps to
+		if !r.PromotionSvc.ShowsOn(ctx, rule, candidate, storeID, storeSlug) {
 			continue
 		}
 		out = append(out, &model1.PromotionalDisplay{

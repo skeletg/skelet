@@ -167,7 +167,7 @@ func TestPromotionPillTextFollowsTheLocale(t *testing.T) {
 			row := d.(map[string]any)
 			wire[row["ruleSlug"].(string)] = row["pillText"].(string)
 		}
-		displays, err := h.D.Promotion.DisplaysForProduct(h.Ctx, &f.Channel.ID, promotion.ProductCandidate{ProductSKU: f.Product.SKU}, loc)
+		displays, err := h.D.Promotion.DisplaysForProduct(h.Ctx, &f.Channel.ID, f.Channel.Slug, promotion.ProductCandidate{ProductSKU: f.Product.SKU}, loc)
 		if err != nil {
 			t.Fatalf("%s displays: %v", loc, err)
 		}

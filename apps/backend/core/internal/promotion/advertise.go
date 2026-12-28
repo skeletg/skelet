@@ -46,7 +46,7 @@ func (s *Service) PublicPromotions(ctx context.Context, a Audience) ([]PublicPro
 	}
 	// The store's own clock, as the engine reads it for a cart - a schedule that is on for the cart is on in the list
 	clock := s.engine.onChannelClock(ctx, &a.ChannelID)
-	live = slices.DeleteFunc(live, func(r Rule) bool { return !mightApply(clock, s.engine.registry, r, env) })
+	live = slices.DeleteFunc(live, func(r Rule) bool { return !mightApply(clock, s.engine.registry, offerSettles, r, env) })
 	ids := make([]uuid.UUID, len(live))
 	for i, r := range live {
 		ids[i] = r.ID
@@ -96,10 +96,11 @@ func (s *Service) withConditions(ctx context.Context, rules []Rule) ([]Rule, err
 	return rules, nil
 }
 
-// mightApply says whether this shopper could get the rule. What a list of offers can settle without a cart - the store, the clock,
-// the customer's group and segments - is checked; what only a cart settles, like a minimum spend, is left to the cart
-func mightApply(ctx context.Context, reg *Registry, r Rule, env Environment) bool {
-	return !slices.ContainsFunc(r.Conditions, func(c Condition) bool { return offerVerdict(ctx, reg, env, c.Type, c.Params) == ruledOut })
+// mightApply says whether the rule could apply here. What can be settled without a cart is checked - for a list of offers the
+// store, the clock, the customer's group and segments; for a badge the store and the clock - and what only a cart settles, like a
+// minimum spend, is left to the cart
+func mightApply(ctx context.Context, reg *Registry, may settles, r Rule, env Environment) bool {
+	return !slices.ContainsFunc(r.Conditions, func(c Condition) bool { return conditionVerdict(ctx, reg, env, may, c.Type, c.Params) == ruledOut })
 }
 
 type verdict int
@@ -110,16 +111,34 @@ const (
 	ruledOut
 )
 
-// The conditions a shopper's list of offers can settle - each reads only the store, the clock or who the customer is
-var shopperConditions = map[string]bool{"core.channel_in": true, "core.schedule": true, "core.customer_group_in": true, "core.customer_in_segment": true}
+// settles is what a reader of conditions decides without a cart, and what it makes of a type nobody registered
+type settles struct {
+	conditions map[string]bool
+	unknown    verdict
+}
+
+// A shopper's list of offers settles what reads only the store, the clock or who the customer is. A type nobody registered rules
+// the promotion out, as the engine never applies it
+var offerSettles = settles{
+	conditions: map[string]bool{"core.channel_in": true, "core.schedule": true, "core.customer_group_in": true, "core.customer_in_segment": true},
+	unknown:    ruledOut,
+}
+
+// A badge is the same for every visitor, so it settles the store and the clock and leaves who is looking to the cart. A type
+// nobody registered - a plugin that is off - stays out of a badge's way, as it always did
+var badgeSettles = settles{
+	conditions: map[string]bool{"core.channel_in": true, "core.schedule": true},
+	unknown:    cartDecides,
+}
 
 type childCondition struct {
 	Type   string          `json:"type"`
 	Params json.RawMessage `json:"params"`
 }
 
-// offerVerdict reads one condition for the offers list. An unregistered type rules the promotion out, as the engine never applies it
-func offerVerdict(ctx context.Context, reg *Registry, env Environment, slug string, params json.RawMessage) verdict {
+// conditionVerdict reads one condition without a cart: it applies, it rules the rule out, or only a cart can say. Composites are
+// read through, so a store or a schedule nested in all_of, any_of or not counts as it does at the top
+func conditionVerdict(ctx context.Context, reg *Registry, env Environment, may settles, slug string, params json.RawMessage) verdict {
 	switch slug {
 	case "core.all_of", "core.any_of":
 		var p struct {
@@ -130,7 +149,7 @@ func offerVerdict(ctx context.Context, reg *Registry, env Environment, slug stri
 		}
 		seen := map[verdict]bool{}
 		for _, c := range p.Conditions {
-			seen[offerVerdict(ctx, reg, env, c.Type, c.Params)] = true
+			seen[conditionVerdict(ctx, reg, env, may, c.Type, c.Params)] = true
 		}
 		switch {
 		case slug == "core.all_of" && seen[ruledOut], slug == "core.any_of" && !seen[applies] && !seen[cartDecides]:
@@ -146,7 +165,7 @@ func offerVerdict(ctx context.Context, reg *Registry, env Environment, slug stri
 		if json.Unmarshal(params, &p) != nil {
 			return ruledOut
 		}
-		switch offerVerdict(ctx, reg, env, p.Condition.Type, p.Condition.Params) {
+		switch conditionVerdict(ctx, reg, env, may, p.Condition.Type, p.Condition.Params) {
 		case applies:
 			return ruledOut
 		case ruledOut:
@@ -157,8 +176,8 @@ func offerVerdict(ctx context.Context, reg *Registry, env Environment, slug stri
 	impl, ok := reg.LookupCondition(slug)
 	switch {
 	case !ok:
-		return ruledOut
-	case !shopperConditions[slug]:
+		return may.unknown
+	case !may.conditions[slug]:
 		return cartDecides
 	}
 	if match, err := impl.Evaluate(ctx, env, params); err != nil || !match {
