@@ -121,9 +121,39 @@ DELETE FROM promotion_codes WHERE id = $1;
 SELECT * FROM promotion_codes WHERE id = $1;
 
 -- name: GetPromotionCodeByCode :one
--- Hot path for applyCoupon - returns the code row OR no rows
+-- Hot path for applyCoupon - the channel's own code or a global rule's, else no rows. Another channel's code is no rows, and a NULL
+-- channel reads global codes only. The code writers keep a channel's code and a global one from sharing a word, so this is one row
 SELECT * FROM promotion_codes
-WHERE code = $1 AND is_active = TRUE;
+WHERE code = sqlc.arg(code) AND is_active = TRUE
+  AND (channel_id IS NULL OR channel_id = sqlc.narg(channel_id)::uuid)
+ORDER BY channel_id NULLS LAST
+LIMIT 1;
+
+-- name: LockPromotionCodes :exec
+-- Taken first by every transaction that writes a code or moves a rule between channels. The unique index holds "once per channel";
+-- that a global code blocks every channel, and any channel's code blocks a global one, is a read - true only while the writers
+-- take turns. These are admin writes: redeeming a code never takes it
+SELECT pg_advisory_xact_lock(hashtext('promotion_codes.scope'));
+
+-- name: ListTakenPromotionCodes :many
+-- Which of these codes the rule may not take: one on a rule of its channel or on a global rule - and, for a global rule, one on any
+-- rule at all. except_code_id leaves out the row being renamed
+SELECT DISTINCT t.code
+FROM promotion_codes t
+CROSS JOIN (SELECT channel_id FROM promotion_rules WHERE id = sqlc.arg(rule_id)::uuid) rule
+WHERE t.code = ANY(sqlc.arg(codes)::text[])
+  AND (rule.channel_id IS NULL OR t.channel_id IS NULL OR t.channel_id = rule.channel_id)
+  AND (sqlc.narg(except_code_id)::uuid IS NULL OR t.id <> sqlc.narg(except_code_id)::uuid);
+
+-- name: PromotionRuleCodesClashOnChannel :one
+-- Whether moving the rule to this channel (NULL is every channel) would put one of its codes beside the same code on another rule
+SELECT EXISTS (
+    SELECT 1
+    FROM promotion_codes mine
+    JOIN promotion_codes other ON other.code = mine.code AND other.rule_id <> mine.rule_id
+    WHERE mine.rule_id = sqlc.arg(rule_id)::uuid
+      AND (sqlc.narg(channel_id)::uuid IS NULL OR other.channel_id IS NULL OR other.channel_id = sqlc.narg(channel_id)::uuid)
+)::boolean AS clash;
 
 -- name: ListPromotionCodesByRule :many
 -- search matches the code; a NULL is_active keeps both. CountPromotionCodesByRule keeps the same WHERE
@@ -157,10 +187,19 @@ WHERE  (r.rule_id = ANY(sqlc.arg(rule_ids)::uuid[]) OR r.code_id = ANY(sqlc.arg(
 GROUP BY r.rule_id, r.code_id;
 
 -- name: BulkInsertPromotionCodes :many
--- Used by the batch-code generator - codes are passed as parallel arrays so a 10k-code batch fits in one round-trip - ON CONFLICT skips dupes - the generator regenerates collisions and retries
+-- Used by the batch-code generator and the import - codes are passed as an array so a 10k-code batch fits in one round-trip. A code
+-- the rule may not take (see ListTakenPromotionCodes) is left out, and ON CONFLICT skips a repeat inside the batch - the generator
+-- regenerates the shortfall and retries, the import reports each one
 INSERT INTO promotion_codes (rule_id, code)
-SELECT $1, unnest(sqlc.arg(codes)::TEXT[])
-ON CONFLICT (code) DO NOTHING
+SELECT sqlc.arg(rule_id)::uuid, c.code
+FROM unnest(sqlc.arg(codes)::text[]) AS c(code)
+CROSS JOIN (SELECT channel_id FROM promotion_rules WHERE id = sqlc.arg(rule_id)::uuid) rule
+WHERE NOT EXISTS (
+    SELECT 1 FROM promotion_codes t
+    WHERE t.code = c.code
+      AND (rule.channel_id IS NULL OR t.channel_id IS NULL OR t.channel_id = rule.channel_id)
+)
+ON CONFLICT (channel_id, code) DO NOTHING
 RETURNING code;
 
 -- ===== Conditions =====

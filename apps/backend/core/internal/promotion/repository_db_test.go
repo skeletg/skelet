@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -262,5 +263,155 @@ func TestAStoredSentenceReadsAsItsCode(t *testing.T) {
 		if err := conn.QueryRow(`SELECT invalidated_reason FROM cart_applied_codes WHERE cart_id = $1 AND rule_id = $2`, cartID, rule.ID).Scan(&stored); err != nil || stored != want {
 			t.Errorf("the row now holds %q (%v), want %s", stored, err, want)
 		}
+	}
+}
+
+// A code was unique across the install, so two markets could not each run WELCOME. It is unique per channel now - and a global
+// rule's code, which every channel can redeem, still shares a word with nobody
+func TestCodesPerChannel(t *testing.T) {
+	conn := testdb.Require(t)
+	ctx := context.Background()
+	repo := NewRepository(db.New(conn))
+	svc := NewService(repo)
+	svc.SetTx(txrunner.New(conn))
+	chA, chB, chC := seedChannel(t, conn), seedChannel(t, conn), seedChannel(t, conn)
+	onA, alsoOnA, onB := seedRule(t, repo, &chA), seedRule(t, repo, &chA), seedRule(t, repo, &chB)
+	global, alsoGlobal := seedRule(t, repo, nil), seedRule(t, repo, nil)
+	sfx := "-" + strings.ToUpper(uuid.NewString()[:6])
+	welcome, everywhere, fresh, spare := "WELCOME"+sfx, "EVERYWHERE"+sfx, "FRESH"+sfx, "SPARE"+sfx
+
+	create := func(r Rule, code string) (Code, error) {
+		return svc.CreateCode(ctx, Code{RuleID: r.ID, Code: code, IsActive: true})
+	}
+	mustCreate := func(r Rule, code string) Code {
+		t.Helper()
+		c, err := create(r, code)
+		if err != nil {
+			t.Fatalf("create %s: %v", code, err)
+		}
+		return c
+	}
+	refused := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrCodeTaken) {
+			t.Errorf("%s: err = %v, want ErrCodeTaken", what, err)
+		}
+	}
+
+	// The same word on two channels, and each channel reads its own
+	a := mustCreate(onA, welcome)
+	b := mustCreate(onB, strings.ToLower(welcome))
+	for _, c := range []struct {
+		name    string
+		channel *uuid.UUID
+		want    uuid.UUID
+	}{{"channel A", &chA, a.ID}, {"channel B", &chB, b.ID}} {
+		got, err := repo.GetCodeByCode(ctx, c.channel, welcome)
+		if err != nil || got.ID != c.want {
+			t.Errorf("%s reads %s as %v (%v), want its own code", c.name, welcome, got.ID, err)
+		}
+	}
+	for name, channel := range map[string]*uuid.UUID{"a channel with no such code": &chC, "no channel": nil} {
+		if _, err := repo.GetCodeByCode(ctx, channel, welcome); !errors.Is(err, ErrCodeNotFound) {
+			t.Errorf("%s reads another channel's code: err = %v, want ErrCodeNotFound", name, err)
+		}
+	}
+
+	// Refused within one channel, on the same rule and on its neighbour
+	_, err := create(onA, welcome)
+	refused("the same code twice on one rule", err)
+	_, err = create(alsoOnA, welcome)
+	refused("the same code on another rule of the channel", err)
+
+	// A global rule's code is every channel's, so it blocks them all - and any channel's code blocks a global rule
+	_, err = create(global, welcome)
+	refused("a global rule taking a channel's code", err)
+	g := mustCreate(global, everywhere)
+	_, err = create(onA, everywhere)
+	refused("a channel taking a global rule's code", err)
+	_, err = create(alsoGlobal, everywhere)
+	refused("two global rules sharing a code", err)
+	for name, channel := range map[string]*uuid.UUID{"channel A": &chA, "channel C": &chC, "no channel": nil} {
+		if got, err := repo.GetCodeByCode(ctx, channel, everywhere); err != nil || got.ID != g.ID {
+			t.Errorf("%s reads the global code as %v (%v), want it", name, got.ID, err)
+		}
+	}
+
+	// A rename is held to the same rule, and leaves its own row out of the question
+	other := mustCreate(alsoOnA, spare)
+	other.Code = welcome
+	_, err = svc.UpdateCode(ctx, other)
+	refused("a rename onto the channel's code", err)
+	other.Code = everywhere
+	_, err = svc.UpdateCode(ctx, other)
+	refused("a rename onto a global code", err)
+	other.Code = spare
+	once := int32(1)
+	other.MaxUses = &once
+	if _, err := svc.UpdateCode(ctx, other); err != nil {
+		t.Errorf("an edit that keeps the code: %v", err)
+	}
+	onlyB := mustCreate(onB, "ONLYB"+sfx)
+	other.Code = onlyB.Code
+	if _, err := svc.UpdateCode(ctx, other); err != nil {
+		t.Errorf("a rename onto a word only another channel has: %v", err)
+	}
+	other.Code = spare
+	if _, err := svc.UpdateCode(ctx, other); err != nil {
+		t.Fatalf("rename back: %v", err)
+	}
+
+	// The generator and the import insert in batches, and skip what the rule may not take instead of failing the batch
+	got, err := svc.insertCodes(ctx, alsoOnA.ID, []string{welcome, everywhere, fresh, fresh})
+	if err != nil || !slices.Equal(got, []string{fresh}) {
+		t.Errorf("a channel rule's batch inserted %v (%v), want only %s", got, err, fresh)
+	}
+	got, err = svc.insertCodes(ctx, alsoGlobal.ID, []string{welcome, onlyB.Code, everywhere, "G" + fresh})
+	if err != nil || !slices.Equal(got, []string{"G" + fresh}) {
+		t.Errorf("a global rule's batch inserted %v (%v), want only G%s", got, err, fresh)
+	}
+	im := &codeImporter{svc: svc, rule: onB}
+	for i, c := range []string{welcome, everywhere, fresh} { // B has the first, a global rule the second; the third is only A's
+		row := dataio.NewRow()
+		row.Line = i + 2
+		row.Set(colCode, c)
+		if _, err := im.Row(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rowErrs, err := im.Finish(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rowErrs) != 2 || rowErrs[0].Line != 2 || rowErrs[1].Line != 3 {
+		t.Errorf("import errors %+v, want lines 2 and 3 - the two taken codes", rowErrs)
+	}
+
+	// A rule takes its codes along when it changes channel, so the move is refused where one of them is taken
+	move := func(r Rule, to *uuid.UUID) error {
+		r.ChannelID = to
+		_, err := svc.UpdateRule(ctx, UpdateRuleInput{Rule: r})
+		return err
+	}
+	refused("moving a rule to a channel that has its code", move(onB, &chA))
+	refused("moving a rule to every channel while a channel has its code", move(onA, nil))
+	if err := move(global, &chC); err != nil {
+		t.Errorf("moving a rule where none of its codes is taken: %v", err)
+	}
+	if moved, err := repo.GetCodeByCode(ctx, &chC, everywhere); err != nil || moved.ID != g.ID {
+		t.Errorf("after the move channel C reads the code as %v (%v), want it", moved.ID, err)
+	}
+	if _, err := repo.GetCodeByCode(ctx, &chA, everywhere); !errors.Is(err, ErrCodeNotFound) {
+		t.Errorf("after the move channel A still reads the code: err = %v", err)
+	}
+	// The word is free on the other channels again
+	mustCreate(onA, everywhere)
+
+	var stray int
+	if err := conn.QueryRow(`SELECT count(*) FROM promotion_codes c JOIN promotion_rules r ON r.id = c.rule_id WHERE c.channel_id IS DISTINCT FROM r.channel_id`).Scan(&stray); err != nil {
+		t.Fatal(err)
+	}
+	if stray != 0 {
+		t.Errorf("%d code rows disagree with their rule's channel", stray)
 	}
 }

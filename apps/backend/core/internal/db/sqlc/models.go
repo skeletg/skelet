@@ -2362,6 +2362,7 @@ type PromotionCode struct {
 	IsActive          bool           `json:"is_active"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
+	ChannelID         uuid.NullUUID  `json:"channel_id"`
 }
 
 type PromotionCondition struct {

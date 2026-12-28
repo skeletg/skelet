@@ -304,7 +304,8 @@ func buildCodeIndex(ctx context.Context, repo Repository, env Environment) (map[
 	now := nowFunc()
 	email := env.CustomerEmail()
 	for _, code := range env.AppliedCodes() {
-		row, err := repo.GetCodeByCode(ctx, code)
+		// Within the cart's channel: the same word on another channel is another rule's code
+		row, err := repo.GetCodeByCode(ctx, env.ChannelID(), code)
 		if err != nil {
 			continue
 		}

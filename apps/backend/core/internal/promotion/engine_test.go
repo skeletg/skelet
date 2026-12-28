@@ -88,12 +88,18 @@ func (f *fakeRepo) ListActionsByRules(_ context.Context, _ []uuid.UUID) ([]promo
 	return out, nil
 }
 
-// Like the real query, a code that is switched off is not found by its text
-func (f *fakeRepo) GetCodeByCode(_ context.Context, code string) (promotion.Code, error) {
-	if c, ok := f.codes[code]; ok && c.IsActive {
-		return c, nil
+// Like the real query, a code that is switched off is not found by its text, and neither is another channel's
+func (f *fakeRepo) GetCodeByCode(_ context.Context, channelID *uuid.UUID, code string) (promotion.Code, error) {
+	c, ok := f.codes[code]
+	if !ok || !c.IsActive {
+		return promotion.Code{}, promotion.ErrCodeNotFound
 	}
-	return promotion.Code{}, promotion.ErrCodeNotFound
+	for _, r := range f.rules {
+		if r.ID == c.RuleID && r.ChannelID != nil && (channelID == nil || *r.ChannelID != *channelID) {
+			return promotion.Code{}, promotion.ErrCodeNotFound
+		}
+	}
+	return c, nil
 }
 
 // ---- Stubs for the rest of the Repository surface - Engine tests

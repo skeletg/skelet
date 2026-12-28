@@ -45,7 +45,8 @@ type Repository interface {
 	UpdateCode(ctx context.Context, c Code) (Code, error)
 	DeleteCode(ctx context.Context, id uuid.UUID) error
 	GetCode(ctx context.Context, id uuid.UUID) (Code, error)
-	GetCodeByCode(ctx context.Context, code string) (Code, error)
+	// The channel's own code or a global rule's - another channel's is ErrCodeNotFound, and a nil channel reads global codes only
+	GetCodeByCode(ctx context.Context, channelID *uuid.UUID, code string) (Code, error)
 	// search matches the code and a nil active keeps both; the total counts every match, not just this page
 	ListCodesByRule(ctx context.Context, ruleID uuid.UUID, search string, active *bool, limit, offset int32) ([]Code, int32, error)
 	// The codes actually inserted - a collision with an existing code is skipped, so this can be fewer and in any order
@@ -198,6 +199,9 @@ func (r *postgresRepository) CreateRule(ctx context.Context, in Rule) (Rule, err
 }
 
 func (r *postgresRepository) UpdateRule(ctx context.Context, in Rule) (Rule, error) {
+	if err := r.refuseCodeClashOnMove(ctx, in); err != nil {
+		return Rule{}, err
+	}
 	row, err := r.queries.UpdatePromotionRule(ctx, db.UpdatePromotionRuleParams{
 		ID:               in.ID,
 		Slug:             in.Slug,
@@ -223,13 +227,73 @@ func (r *postgresRepository) UpdateRule(ctx context.Context, in Rule) (Rule, err
 		PillBgColor:      in.PillBgColor,
 	})
 	if err != nil {
-		// A rename, or a move to another channel, onto a slug that channel already has
 		if pgdb.IsUniqueViolation(err) {
+			// The rule's codes follow it to its new channel, so a clash on their index is a code's - what refuseCodeClashOnMove
+			// answers first, and this catches for a writer that raced it outside a transaction
+			if pgdb.ConstraintName(err) == codesUniqueIndex {
+				return Rule{}, ErrCodeTaken
+			}
+			// A rename, or a move to another channel, onto a slug that channel already has
 			return Rule{}, ErrSlugTaken
 		}
 		return Rule{}, fmt.Errorf("update rule: %w", err)
 	}
 	return toRule(row), nil
+}
+
+// The unique index a code sits on: once per channel, and once among the global rules
+const codesUniqueIndex = "promotion_codes_channel_id_code_key"
+
+// lockCodes makes the code writers take turns - see LockPromotionCodes. The lock lasts to the end of the caller's transaction,
+// which is what keeps a "not taken" answer true until the write; Service.inTx gives every writer one
+func (r *postgresRepository) lockCodes(ctx context.Context) error {
+	if err := r.queries.LockPromotionCodes(ctx); err != nil {
+		return fmt.Errorf("lock codes: %w", err)
+	}
+	return nil
+}
+
+// A rule that changes channel takes its codes with it, so the move is refused where one of them is taken: on the channel it moves
+// to or on a global rule, and on any rule at all when it moves to every channel
+func (r *postgresRepository) refuseCodeClashOnMove(ctx context.Context, in Rule) error {
+	stored, err := r.queries.GetPromotionRule(ctx, in.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // the update itself says there is no such rule
+		}
+		return fmt.Errorf("get rule: %w", err)
+	}
+	if stored.ChannelID == sqlnull.UUID(in.ChannelID) {
+		return nil
+	}
+	if err := r.lockCodes(ctx); err != nil {
+		return err
+	}
+	clash, err := r.queries.PromotionRuleCodesClashOnChannel(ctx, db.PromotionRuleCodesClashOnChannelParams{RuleID: in.ID, ChannelID: sqlnull.UUID(in.ChannelID)})
+	if err != nil {
+		return fmt.Errorf("check the rule's codes: %w", err)
+	}
+	if clash {
+		return ErrCodeTaken
+	}
+	return nil
+}
+
+// refuseTakenCode answers ErrCodeTaken when the rule may not have this code: a rule of its channel has it, a global rule has it,
+// or - for a global rule - any rule has it. except leaves out the code row being renamed. It names no channel and no rule: the
+// admin asking may not be allowed to know of either
+func (r *postgresRepository) refuseTakenCode(ctx context.Context, ruleID uuid.UUID, code string, except *uuid.UUID) error {
+	if err := r.lockCodes(ctx); err != nil {
+		return err
+	}
+	taken, err := r.queries.ListTakenPromotionCodes(ctx, db.ListTakenPromotionCodesParams{RuleID: ruleID, Codes: []string{code}, ExceptCodeID: sqlnull.UUID(except)})
+	if err != nil {
+		return fmt.Errorf("check code: %w", err)
+	}
+	if len(taken) > 0 {
+		return ErrCodeTaken
+	}
+	return nil
 }
 
 func (r *postgresRepository) DeleteRule(ctx context.Context, id uuid.UUID) error {
@@ -329,6 +393,9 @@ func (r *postgresRepository) ReorderRules(ctx context.Context, orderedIDs []uuid
 // ---- Codes ----
 
 func (r *postgresRepository) CreateCode(ctx context.Context, in Code) (Code, error) {
+	if err := r.refuseTakenCode(ctx, in.RuleID, normalizeCode(in.Code), nil); err != nil {
+		return Code{}, err
+	}
 	row, err := r.queries.CreatePromotionCode(ctx, db.CreatePromotionCodeParams{
 		RuleID:            in.RuleID,
 		Code:              normalizeCode(in.Code),
@@ -349,6 +416,17 @@ func (r *postgresRepository) CreateCode(ctx context.Context, in Code) (Code, err
 }
 
 func (r *postgresRepository) UpdateCode(ctx context.Context, in Code) (Code, error) {
+	// The stored row says which rule the code is on - an update never moves it, whatever the caller filled in
+	stored, err := r.queries.GetPromotionCode(ctx, in.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Code{}, ErrCodeNotFound
+		}
+		return Code{}, fmt.Errorf("get code: %w", err)
+	}
+	if err := r.refuseTakenCode(ctx, stored.RuleID, normalizeCode(in.Code), &in.ID); err != nil {
+		return Code{}, err
+	}
 	row, err := r.queries.UpdatePromotionCode(ctx, db.UpdatePromotionCodeParams{
 		ID:                in.ID,
 		Code:              normalizeCode(in.Code),
@@ -383,8 +461,8 @@ func (r *postgresRepository) GetCode(ctx context.Context, id uuid.UUID) (Code, e
 	return toCode(row), nil
 }
 
-func (r *postgresRepository) GetCodeByCode(ctx context.Context, code string) (Code, error) {
-	row, err := r.queries.GetPromotionCodeByCode(ctx, code)
+func (r *postgresRepository) GetCodeByCode(ctx context.Context, channelID *uuid.UUID, code string) (Code, error) {
+	row, err := r.queries.GetPromotionCodeByCode(ctx, db.GetPromotionCodeByCodeParams{Code: code, ChannelID: sqlnull.UUID(channelID)})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Code{}, ErrCodeNotFound
@@ -427,6 +505,10 @@ func (r *postgresRepository) BulkInsertCodes(ctx context.Context, ruleID uuid.UU
 	clean := make([]string, len(codes))
 	for i, c := range codes {
 		clean[i] = normalizeCode(c)
+	}
+	// The insert leaves out what the rule may not take, and the lock keeps that answer true while it writes
+	if err := r.lockCodes(ctx); err != nil {
+		return nil, err
 	}
 	inserted, err := r.queries.BulkInsertPromotionCodes(ctx, db.BulkInsertPromotionCodesParams{
 		RuleID: ruleID,

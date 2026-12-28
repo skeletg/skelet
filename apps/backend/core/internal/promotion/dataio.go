@@ -163,7 +163,7 @@ func (im *codeImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome,
 	return dataio.OutcomeCreated, nil
 }
 
-// A code another rule already owns is skipped by the insert - it was counted as created when its row was read, so it comes back here as that row's error
+// A code the rule may not take - its channel or a global rule already has it - is skipped by the insert. It was counted as created when its row was read, so it comes back here as that row's error
 func (im *codeImporter) Finish(ctx context.Context) ([]dataio.RowError, error) {
 	if err := im.flush(ctx); err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func (im *codeImporter) flush(ctx context.Context) error {
 	for i, p := range im.pending {
 		codes[i] = p.code
 	}
-	inserted, err := im.svc.Repo().BulkInsertCodes(ctx, im.rule.ID, codes)
+	inserted, err := im.svc.insertCodes(ctx, im.rule.ID, codes)
 	if err != nil {
 		return err
 	}

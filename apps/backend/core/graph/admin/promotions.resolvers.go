@@ -140,10 +140,15 @@ func (r *mutationResolver) GeneratePromotionCodes(ctx context.Context, ruleID st
 		return nil, err
 	}
 	// Hydrate back the inserted code rows so the dashboard can show the full per-code state. GenerateCodes returned the strings that were
-	// inserted (post-collision filter), so a single GetCodeByCode loop is fine for typical batch sizes (<10k)
+	// inserted (post-collision filter), so a single GetCodeByCode loop is fine for typical batch sizes (<10k). A code is read within
+	// its rule's channel - the same word may be another channel's code
+	rule, err := r.PromotionSvc.Repo().GetRule(ctx, rid)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*model.PromotionCode, 0, len(codes))
 	for _, c := range codes {
-		row, err := r.PromotionSvc.Repo().GetCodeByCode(ctx, c)
+		row, err := r.PromotionSvc.Repo().GetCodeByCode(ctx, rule.ChannelID, c)
 		if err != nil {
 			continue
 		}
@@ -188,7 +193,7 @@ func (r *mutationResolver) UpdatePromotionCode(ctx context.Context, input model.
 	if input.IsActive != nil {
 		existing.IsActive = *input.IsActive
 	}
-	updated, err := r.PromotionSvc.Repo().UpdateCode(ctx, existing)
+	updated, err := r.PromotionSvc.UpdateCode(ctx, existing)
 	if err != nil {
 		return nil, err
 	}

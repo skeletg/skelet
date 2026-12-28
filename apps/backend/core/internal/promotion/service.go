@@ -247,6 +247,40 @@ func (s *Service) validateRuleInputs(conds []Condition, actions []Action) error 
 
 // ---- Code management ----
 
+// A code is written in a transaction: the repository takes the code writers' lock, asks whether the code is taken in the rule's
+// channel, then writes - and the lock only outlasts the question inside one
+func (s *Service) CreateCode(ctx context.Context, c Code) (Code, error) {
+	var created Code
+	err := s.inTx(ctx, func(repo Repository) error {
+		var err error
+		created, err = repo.CreateCode(ctx, c)
+		return err
+	})
+	return created, err
+}
+
+func (s *Service) UpdateCode(ctx context.Context, c Code) (Code, error) {
+	var updated Code
+	err := s.inTx(ctx, func(repo Repository) error {
+		var err error
+		updated, err = repo.UpdateCode(ctx, c)
+		return err
+	})
+	return updated, err
+}
+
+// One batch for the generator or the import, in a transaction for the same reason. What comes back is what was inserted - a code
+// the rule may not take is left out
+func (s *Service) insertCodes(ctx context.Context, ruleID uuid.UUID, codes []string) ([]string, error) {
+	var inserted []string
+	err := s.inTx(ctx, func(repo Repository) error {
+		var err error
+		inserted, err = repo.BulkInsertCodes(ctx, ruleID, codes)
+		return err
+	})
+	return inserted, err
+}
+
 func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern string, count int, prefix, suffix string) ([]string, error) {
 	if count <= 0 || count > 100000 {
 		return nil, fmt.Errorf("count must be 1..100000")
@@ -262,10 +296,10 @@ func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern s
 	if gen.Space() < float64(count)*minCodeSpaceFactor {
 		return nil, &ValidationError{Reason: fmt.Sprintf("pattern %q can produce about %.0f codes - too few to keep %d unguessable; add placeholders", pattern, gen.Space(), count)}
 	}
-	// The bulk insert's ON CONFLICT DO NOTHING only commits unique codes, so retry the shortfall
+	// The bulk insert only commits codes the rule may take - not one its channel or a global rule already has - so retry the shortfall
 	all := make([]string, 0, count)
 	for attempt := 0; attempt < 5 && len(all) < count; attempt++ {
-		inserted, err := s.repo.BulkInsertCodes(ctx, ruleID, gen.Batch(count-len(all)))
+		inserted, err := s.insertCodes(ctx, ruleID, gen.Batch(count-len(all)))
 		if err != nil {
 			return nil, err
 		}
@@ -296,7 +330,8 @@ func (s *Service) ApplyCode(ctx context.Context, cartID, channelID uuid.UUID, co
 	if codeText == "" {
 		return ApplyCodeResult{}, ErrCodeNotFound
 	}
-	code, err := s.repo.GetCodeByCode(ctx, codeText)
+	// The cart's channel's code, else a global rule's - the same word may be another channel's code too
+	code, err := s.repo.GetCodeByCode(ctx, &channelID, codeText)
 	if err != nil {
 		return ApplyCodeResult{}, err
 	}
@@ -709,7 +744,7 @@ func (s *Service) EvaluateCart(ctx context.Context, in CartEvalInput) (CartEvalR
 	if err != nil {
 		return CartEvalResult{}, fmt.Errorf("promotion engine: %w", err)
 	}
-	s.reconcileAppliedCodes(ctx, in.CartID, email, applied, res)
+	s.reconcileAppliedCodes(ctx, in.CartID, in.ChannelID, email, applied, res)
 	return CartEvalResult{Result: res, ManuallyApplied: applied}, nil
 }
 
@@ -762,7 +797,7 @@ func (s *Service) enrichCartEvalInput(ctx context.Context, in *CartEvalInput) {
 }
 
 // reconcileAppliedCodes stamps why onto applied codes whose rule no longer fires, so the shopper sees WHY the discount vanished instead of a silent zero. Terminal states (expired, disabled, used up) persist and stop refiring; a transient miss (the wrong email, a cart that no longer qualifies) is worked out again on every read, so the code refires once the shopper mends it
-func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, email string, applied []AppliedCodeRecord, res EvalResult) {
+func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, channelID *uuid.UUID, email string, applied []AppliedCodeRecord, res EvalResult) {
 	fired := make(map[uuid.UUID]bool, len(res.Applied))
 	for _, ar := range res.Applied {
 		fired[ar.RuleID] = true
@@ -772,7 +807,7 @@ func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, e
 		if a.CodeText == "" || a.InvalidatedCode != "" || fired[a.RuleID] {
 			continue
 		}
-		code, terminal := s.appliedFailureCode(ctx, *a, email)
+		code, terminal := s.appliedFailureCode(ctx, *a, channelID, email)
 		a.InvalidatedCode = code
 		if terminal {
 			// Best-effort - a failed write just re-derives the code on the next eval
@@ -784,12 +819,16 @@ func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, e
 }
 
 // One of the Invalid* codes - the storefront words it, so nothing here is copy
-func (s *Service) appliedFailureCode(ctx context.Context, a AppliedCodeRecord, email string) (code string, terminal bool) {
+func (s *Service) appliedFailureCode(ctx context.Context, a AppliedCodeRecord, channelID *uuid.UUID, email string) (code string, terminal bool) {
 	rule, err := s.repo.GetRule(ctx, a.RuleID)
 	if err != nil {
 		return InvalidUnavailable, true
 	}
 	if !rule.IsActive {
+		return InvalidUnavailable, true
+	}
+	// The rule was moved to another channel after the code went onto this cart - here it is no longer a code at all
+	if rule.ChannelID != nil && (channelID == nil || *rule.ChannelID != *channelID) {
 		return InvalidUnavailable, true
 	}
 	var applied Code

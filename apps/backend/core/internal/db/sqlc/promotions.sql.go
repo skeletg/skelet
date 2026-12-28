@@ -50,8 +50,15 @@ func (q *Queries) ApplyCodeToCart(ctx context.Context, arg ApplyCodeToCartParams
 
 const bulkInsertPromotionCodes = `-- name: BulkInsertPromotionCodes :many
 INSERT INTO promotion_codes (rule_id, code)
-SELECT $1, unnest($2::TEXT[])
-ON CONFLICT (code) DO NOTHING
+SELECT $1::uuid, c.code
+FROM unnest($2::text[]) AS c(code)
+CROSS JOIN (SELECT channel_id FROM promotion_rules WHERE id = $1::uuid) rule
+WHERE NOT EXISTS (
+    SELECT 1 FROM promotion_codes t
+    WHERE t.code = c.code
+      AND (rule.channel_id IS NULL OR t.channel_id IS NULL OR t.channel_id = rule.channel_id)
+)
+ON CONFLICT (channel_id, code) DO NOTHING
 RETURNING code
 `
 
@@ -60,7 +67,9 @@ type BulkInsertPromotionCodesParams struct {
 	Codes  []string  `json:"codes"`
 }
 
-// Used by the batch-code generator - codes are passed as parallel arrays so a 10k-code batch fits in one round-trip - ON CONFLICT skips dupes - the generator regenerates collisions and retries
+// Used by the batch-code generator and the import - codes are passed as an array so a 10k-code batch fits in one round-trip. A code
+// the rule may not take (see ListTakenPromotionCodes) is left out, and ON CONFLICT skips a repeat inside the batch - the generator
+// regenerates the shortfall and retries, the import reports each one
 func (q *Queries) BulkInsertPromotionCodes(ctx context.Context, arg BulkInsertPromotionCodesParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, bulkInsertPromotionCodes, arg.RuleID, pq.Array(arg.Codes))
 	if err != nil {
@@ -229,7 +238,7 @@ INSERT INTO promotion_codes (
     rule_id, code, max_uses, per_customer_limit,
     valid_from, valid_to, restricted_to_email, is_active
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at
+RETURNING id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at, channel_id
 `
 
 type CreatePromotionCodeParams struct {
@@ -269,6 +278,7 @@ func (q *Queries) CreatePromotionCode(ctx context.Context, arg CreatePromotionCo
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ChannelID,
 	)
 	return i, err
 }
@@ -478,7 +488,7 @@ func (q *Queries) GetCartEmailForPromotions(ctx context.Context, id uuid.UUID) (
 }
 
 const getPromotionCode = `-- name: GetPromotionCode :one
-SELECT id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at FROM promotion_codes WHERE id = $1
+SELECT id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at, channel_id FROM promotion_codes WHERE id = $1
 `
 
 func (q *Queries) GetPromotionCode(ctx context.Context, id uuid.UUID) (PromotionCode, error) {
@@ -497,18 +507,28 @@ func (q *Queries) GetPromotionCode(ctx context.Context, id uuid.UUID) (Promotion
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ChannelID,
 	)
 	return i, err
 }
 
 const getPromotionCodeByCode = `-- name: GetPromotionCodeByCode :one
-SELECT id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at FROM promotion_codes
+SELECT id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at, channel_id FROM promotion_codes
 WHERE code = $1 AND is_active = TRUE
+  AND (channel_id IS NULL OR channel_id = $2::uuid)
+ORDER BY channel_id NULLS LAST
+LIMIT 1
 `
 
-// Hot path for applyCoupon - returns the code row OR no rows
-func (q *Queries) GetPromotionCodeByCode(ctx context.Context, code string) (PromotionCode, error) {
-	row := q.db.QueryRowContext(ctx, getPromotionCodeByCode, code)
+type GetPromotionCodeByCodeParams struct {
+	Code      string        `json:"code"`
+	ChannelID uuid.NullUUID `json:"channel_id"`
+}
+
+// Hot path for applyCoupon - the channel's own code or a global rule's, else no rows. Another channel's code is no rows, and a NULL
+// channel reads global codes only. The code writers keep a channel's code and a global one from sharing a word, so this is one row
+func (q *Queries) GetPromotionCodeByCode(ctx context.Context, arg GetPromotionCodeByCodeParams) (PromotionCode, error) {
+	row := q.db.QueryRowContext(ctx, getPromotionCodeByCode, arg.Code, arg.ChannelID)
 	var i PromotionCode
 	err := row.Scan(
 		&i.ID,
@@ -523,6 +543,7 @@ func (q *Queries) GetPromotionCodeByCode(ctx context.Context, code string) (Prom
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ChannelID,
 	)
 	return i, err
 }
@@ -930,7 +951,7 @@ func (q *Queries) ListConditionsByRules(ctx context.Context, ruleIds []uuid.UUID
 }
 
 const listPromotionCodesByRule = `-- name: ListPromotionCodesByRule :many
-SELECT id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at FROM promotion_codes
+SELECT id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at, channel_id FROM promotion_codes
 WHERE rule_id = $1
   AND ($2::text = '' OR code ILIKE '%' || $2::text || '%')
   AND ($3::boolean IS NULL OR is_active = $3::boolean)
@@ -975,6 +996,7 @@ func (q *Queries) ListPromotionCodesByRule(ctx context.Context, arg ListPromotio
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ChannelID,
 		); err != nil {
 			return nil, err
 		}
@@ -1255,6 +1277,58 @@ func (q *Queries) ListPromotionRulesByIDs(ctx context.Context, ids []uuid.UUID) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTakenPromotionCodes = `-- name: ListTakenPromotionCodes :many
+SELECT DISTINCT t.code
+FROM promotion_codes t
+CROSS JOIN (SELECT channel_id FROM promotion_rules WHERE id = $1::uuid) rule
+WHERE t.code = ANY($2::text[])
+  AND (rule.channel_id IS NULL OR t.channel_id IS NULL OR t.channel_id = rule.channel_id)
+  AND ($3::uuid IS NULL OR t.id <> $3::uuid)
+`
+
+type ListTakenPromotionCodesParams struct {
+	RuleID       uuid.UUID     `json:"rule_id"`
+	Codes        []string      `json:"codes"`
+	ExceptCodeID uuid.NullUUID `json:"except_code_id"`
+}
+
+// Which of these codes the rule may not take: one on a rule of its channel or on a global rule - and, for a global rule, one on any
+// rule at all. except_code_id leaves out the row being renamed
+func (q *Queries) ListTakenPromotionCodes(ctx context.Context, arg ListTakenPromotionCodesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTakenPromotionCodes, arg.RuleID, pq.Array(arg.Codes), arg.ExceptCodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockPromotionCodes = `-- name: LockPromotionCodes :exec
+SELECT pg_advisory_xact_lock(hashtext('promotion_codes.scope'))
+`
+
+// Taken first by every transaction that writes a code or moves a rule between channels. The unique index holds "once per channel";
+// that a global code blocks every channel, and any channel's code blocks a global one, is a read - true only while the writers
+// take turns. These are admin writes: redeeming a code never takes it
+func (q *Queries) LockPromotionCodes(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, lockPromotionCodes)
+	return err
 }
 
 const markCartCodeInvalidated = `-- name: MarkCartCodeInvalidated :exec
@@ -1574,6 +1648,29 @@ func (q *Queries) PromotionAnalyticsTotalsForChannels(ctx context.Context, arg P
 	return i, err
 }
 
+const promotionRuleCodesClashOnChannel = `-- name: PromotionRuleCodesClashOnChannel :one
+SELECT EXISTS (
+    SELECT 1
+    FROM promotion_codes mine
+    JOIN promotion_codes other ON other.code = mine.code AND other.rule_id <> mine.rule_id
+    WHERE mine.rule_id = $1::uuid
+      AND ($2::uuid IS NULL OR other.channel_id IS NULL OR other.channel_id = $2::uuid)
+)::boolean AS clash
+`
+
+type PromotionRuleCodesClashOnChannelParams struct {
+	RuleID    uuid.UUID     `json:"rule_id"`
+	ChannelID uuid.NullUUID `json:"channel_id"`
+}
+
+// Whether moving the rule to this channel (NULL is every channel) would put one of its codes beside the same code on another rule
+func (q *Queries) PromotionRuleCodesClashOnChannel(ctx context.Context, arg PromotionRuleCodesClashOnChannelParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, promotionRuleCodesClashOnChannel, arg.RuleID, arg.ChannelID)
+	var clash bool
+	err := row.Scan(&clash)
+	return clash, err
+}
+
 const recordPromotionRedemption = `-- name: RecordPromotionRedemption :exec
 
 INSERT INTO promotion_redemptions (
@@ -1646,7 +1743,7 @@ SET code                = $2,
     is_active           = $8,
     updated_at          = NOW()
 WHERE id = $1
-RETURNING id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at
+RETURNING id, rule_id, code, max_uses, per_customer_limit, valid_from, valid_to, restricted_to_email, used_count, is_active, created_at, updated_at, channel_id
 `
 
 type UpdatePromotionCodeParams struct {
@@ -1685,6 +1782,7 @@ func (q *Queries) UpdatePromotionCode(ctx context.Context, arg UpdatePromotionCo
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ChannelID,
 	)
 	return i, err
 }
