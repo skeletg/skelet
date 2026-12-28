@@ -316,11 +316,13 @@ ORDER BY 1;
 -- ===== i18n rule contents =====
 
 -- name: UpsertPromotionRuleContent :one
-INSERT INTO promotion_rule_contents (rule_id, locale, label, terms)
-VALUES ($1, $2, $3, $4)
+-- A null pill_text leaves the stored pill as it is - a caller that knows only the label and the terms doesn't blank it
+INSERT INTO promotion_rule_contents (rule_id, locale, label, terms, pill_text)
+VALUES (sqlc.arg(rule_id), sqlc.arg(locale), sqlc.arg(label), sqlc.arg(terms), COALESCE(sqlc.narg(pill_text)::text, ''))
 ON CONFLICT (rule_id, locale) DO UPDATE
 SET label = EXCLUDED.label,
     terms = EXCLUDED.terms,
+    pill_text = COALESCE(sqlc.narg(pill_text)::text, promotion_rule_contents.pill_text),
     updated_at = NOW()
 RETURNING *;
 

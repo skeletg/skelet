@@ -17,11 +17,11 @@ func TestPromotionTranslationLocale(t *testing.T) {
 	h.EnsureLocale(t, "de")
 	rule := h.newRule(t, promotion.CreateRuleInput{Rule: promotion.Rule{Slug: "tr-" + uuid.NewString()[:8], Name: "Translated", PublicLabel: "Summer sale", IsActive: true}})
 
-	if _, err := h.D.Promotion.UpsertRuleContent(h.Ctx, rule.ID, "xx-nope", "nope", ""); !errors.Is(err, locale.ErrLocaleNotFound) {
+	if _, err := h.D.Promotion.UpsertRuleContent(h.Ctx, promotion.RuleContentInput{RuleID: rule.ID, Locale: "xx-nope", Label: "nope"}); !errors.Is(err, locale.ErrLocaleNotFound) {
 		t.Errorf("a translation for an unregistered locale: err = %v, want ErrLocaleNotFound", err)
 	}
 
-	row, err := h.D.Promotion.UpsertRuleContent(h.Ctx, rule.ID, " DE ", "Sommerschluss", "")
+	row, err := h.D.Promotion.UpsertRuleContent(h.Ctx, promotion.RuleContentInput{RuleID: rule.ID, Locale: " DE ", Label: "Sommerschluss"})
 	if err != nil {
 		t.Fatalf("write DE: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestPromotionTranslationLocale(t *testing.T) {
 		t.Errorf("DE was stored as %q, want de", row.Locale)
 	}
 	// Another spelling is the same row, not a second one beside it
-	if _, err := h.D.Promotion.UpsertRuleContent(h.Ctx, rule.ID, "De", "Sommerschlussverkauf", ""); err != nil {
+	if _, err := h.D.Promotion.UpsertRuleContent(h.Ctx, promotion.RuleContentInput{RuleID: rule.ID, Locale: "De", Label: "Sommerschlussverkauf"}); err != nil {
 		t.Fatalf("write De: %v", err)
 	}
 	rows, err := h.D.Promotion.ListRuleContents(h.Ctx, rule.ID)

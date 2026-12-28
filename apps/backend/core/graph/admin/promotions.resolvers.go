@@ -254,7 +254,9 @@ func (r *mutationResolver) UpsertPromotionRuleContent(ctx context.Context, input
 	if input.Terms != nil {
 		terms = *input.Terms
 	}
-	row, err := r.PromotionSvc.UpsertRuleContent(ctx, rid, input.Locale, input.Label, terms)
+	row, err := r.PromotionSvc.UpsertRuleContent(ctx, promotion.RuleContentInput{
+		RuleID: rid, Locale: input.Locale, Label: input.Label, Terms: terms, PillText: input.PillText,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -262,6 +264,7 @@ func (r *mutationResolver) UpsertPromotionRuleContent(ctx context.Context, input
 		Locale:    row.Locale,
 		Label:     row.Label,
 		Terms:     row.Terms,
+		PillText:  row.PillText,
 		UpdatedAt: row.UpdatedAt,
 	}, nil
 }
@@ -333,6 +336,7 @@ func (r *promotionRuleResolver) Contents(ctx context.Context, obj *model.Promoti
 			Locale:    row.Locale,
 			Label:     row.Label,
 			Terms:     row.Terms,
+			PillText:  row.PillText,
 			UpdatedAt: row.UpdatedAt,
 		}
 	}

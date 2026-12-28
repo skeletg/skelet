@@ -1,7 +1,6 @@
 package front
 
 import (
-	"cmp"
 	"sort"
 
 	"context"
@@ -201,11 +200,22 @@ func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loa
 	if err != nil || len(rules) == 0 {
 		return nil, nil
 	}
+	ids := make([]uuid.UUID, len(rules))
+	for i := range rules {
+		ids[i] = rules[i].ID
+	}
+	// Every rule's wording in one batch - a loader error leaves the zero values, and each rule shows its own
+	contents, _ := loaders.PromotionRuleContent.LoadMany(ctx, ids)()
 	out := make([]*model1.PromotionalDisplay, 0, len(rules))
 	for i := range rules {
 		rule := rules[i]
-		// Drop rules with no creative - same filter as DisplaysForProduct
-		if rule.LabelMediaID == nil && rule.BannerMediaID == nil && rule.PillText == "" {
+		var content promotion.LocalizedContent
+		if i < len(contents) {
+			content = contents[i]
+		}
+		label, pill := promotion.BadgeWording(rule, content)
+		// Drop rules with nothing to show - the same test as DisplaysForProduct, after the wording so a pill written only as a translation still badges
+		if !promotion.HasBadge(rule, pill) {
 			continue
 		}
 		conds, err := loaders.PromotionConditions.Load(ctx, rule.ID)()
@@ -216,15 +226,13 @@ func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loa
 		if !promotion.MatchesProduct(rule, candidate) {
 			continue
 		}
-		// A loader error leaves the zero value, and the rule shows its own label
-		content, _ := loaders.PromotionRuleContent.Load(ctx, rule.ID)()
 		out = append(out, &model1.PromotionalDisplay{
 			RuleID:        rule.ID.String(),
 			RuleSlug:      rule.Slug,
-			PublicLabel:   cmp.Or(content.Label, rule.PublicLabel),
+			PublicLabel:   label,
 			LabelMedia:    r.loadPromotionMediaViaLoader(ctx, loaders, rule.LabelMediaID),
 			BannerMedia:   r.loadPromotionMediaViaLoader(ctx, loaders, rule.BannerMediaID),
-			PillText:      rule.PillText,
+			PillText:      pill,
 			PillTextColor: rule.PillTextColor,
 			PillBgColor:   rule.PillBgColor,
 		})

@@ -42,11 +42,14 @@ type PromotionRule {
   updatedAt:           Time!
 }
 
-# Per-locale storefront-visible label + terms text. Cart UI resolves label by the request's Locale header; empty rows fall back to the rule's own public_label.
+# One locale's storefront wording: the label, the terms and the badge's pill text. The storefront reads each of the three down one
+# ladder - the page's locale, its language, the channel's default locale, the install's - and an empty one falls to the next step,
+# ending at the rule's own publicLabel and pillText.
 type PromotionRuleContent {
   locale:    String!
   label:     String!
   terms:     String!
+  pillText:  String!
   updatedAt: Time!
 }
 
@@ -116,6 +119,8 @@ input UpsertPromotionRuleContentInput {
   locale: String!
   label:  String!
   terms:  String
+  # Left out, the locale's stored pill text stays as it is; an empty string removes it.
+  pillText: String
 }
 
 type PromotionCondition {

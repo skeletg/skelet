@@ -4074,6 +4074,7 @@ type ComplexityRoot struct {
 	PromotionRuleContent struct {
 		Label     func(childComplexity int) int
 		Locale    func(childComplexity int) int
+		PillText  func(childComplexity int) int
 		Terms     func(childComplexity int) int
 		UpdatedAt func(childComplexity int) int
 	}
@@ -27289,6 +27290,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PromotionRuleContent.Locale(childComplexity), true
+	case "PromotionRuleContent.pillText":
+		if e.ComplexityRoot.PromotionRuleContent.PillText == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionRuleContent.PillText(childComplexity), true
 	case "PromotionRuleContent.terms":
 		if e.ComplexityRoot.PromotionRuleContent.Terms == nil {
 			break
@@ -42775,11 +42782,14 @@ type PromotionRule {
   updatedAt:           Time!
 }
 
-# Per-locale storefront-visible label + terms text. Cart UI resolves label by the request's Locale header; empty rows fall back to the rule's own public_label.
+# One locale's storefront wording: the label, the terms and the badge's pill text. The storefront reads each of the three down one
+# ladder - the page's locale, its language, the channel's default locale, the install's - and an empty one falls to the next step,
+# ending at the rule's own publicLabel and pillText.
 type PromotionRuleContent {
   locale:    String!
   label:     String!
   terms:     String!
+  pillText:  String!
   updatedAt: Time!
 }
 
@@ -42849,6 +42859,8 @@ input UpsertPromotionRuleContentInput {
   locale: String!
   label:  String!
   terms:  String
+  # Left out, the locale's stored pill text stays as it is; an empty string removes it.
+  pillText: String
 }
 
 type PromotionCondition {
@@ -52848,6 +52860,8 @@ func (ec *executionContext) childFields_PromotionRuleContent(ctx context.Context
 		return ec.fieldContext_PromotionRuleContent_label(ctx, field)
 	case "terms":
 		return ec.fieldContext_PromotionRuleContent_terms(ctx, field)
+	case "pillText":
+		return ec.fieldContext_PromotionRuleContent_pillText(ctx, field)
 	case "updatedAt":
 		return ec.fieldContext_PromotionRuleContent_updatedAt(ctx, field)
 	}
@@ -153212,6 +153226,29 @@ func (ec *executionContext) fieldContext_PromotionRuleContent_terms(_ context.Co
 	return graphql.NewScalarFieldContext("PromotionRuleContent", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _PromotionRuleContent_pillText(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRuleContent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionRuleContent_pillText(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PillText, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionRuleContent_pillText(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PromotionRuleContent", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _PromotionRuleContent_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRuleContent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -200154,7 +200191,7 @@ func (ec *executionContext) unmarshalInputUpsertPromotionRuleContentInput(ctx co
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"ruleId", "locale", "label", "terms"}
+	fieldsInOrder := [...]string{"ruleId", "locale", "label", "terms", "pillText"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -200189,6 +200226,13 @@ func (ec *executionContext) unmarshalInputUpsertPromotionRuleContentInput(ctx co
 				return it, err
 			}
 			it.Terms = data
+		case "pillText":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pillText"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.PillText = data
 		}
 	}
 	return it, nil
@@ -229329,6 +229373,11 @@ func (ec *executionContext) _PromotionRuleContent(ctx context.Context, sel ast.S
 			}
 		case "terms":
 			out.Values[i] = ec._PromotionRuleContent_terms(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pillText":
+			out.Values[i] = ec._PromotionRuleContent_pillText(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

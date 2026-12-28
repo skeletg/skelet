@@ -8862,6 +8862,7 @@ export type PromotionRuleContent = {
   __typename?: 'PromotionRuleContent';
   label: Scalars['String']['output'];
   locale: Scalars['String']['output'];
+  pillText: Scalars['String']['output'];
   terms: Scalars['String']['output'];
   updatedAt: Scalars['Time']['output'];
 };
@@ -12924,6 +12925,7 @@ export type UpsertProductContentInput = {
 export type UpsertPromotionRuleContentInput = {
   label: Scalars['String']['input'];
   locale: Scalars['String']['input'];
+  pillText?: InputMaybe<Scalars['String']['input']>;
   ruleId: Scalars['ID']['input'];
   terms?: InputMaybe<Scalars['String']['input']>;
 };

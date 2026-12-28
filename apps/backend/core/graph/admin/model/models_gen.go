@@ -4592,6 +4592,7 @@ type PromotionRuleContent struct {
 	Locale    string    `json:"locale"`
 	Label     string    `json:"label"`
 	Terms     string    `json:"terms"`
+	PillText  string    `json:"pillText"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
@@ -6729,10 +6730,11 @@ type UpsertProductContentInput struct {
 }
 
 type UpsertPromotionRuleContentInput struct {
-	RuleID string  `json:"ruleId"`
-	Locale string  `json:"locale"`
-	Label  string  `json:"label"`
-	Terms  *string `json:"terms,omitempty"`
+	RuleID   string  `json:"ruleId"`
+	Locale   string  `json:"locale"`
+	Label    string  `json:"label"`
+	Terms    *string `json:"terms,omitempty"`
+	PillText *string `json:"pillText,omitempty"`
 }
 
 type UpsertReviewQuestionContentInput struct {

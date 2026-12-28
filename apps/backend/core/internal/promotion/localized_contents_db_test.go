@@ -10,8 +10,8 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
 
-// A translation is often half filled in - a label and no terms. Read row by row, the Austrian page then showed its own label over
-// empty terms while German had them; read field by field, each comes from the first rung of the ladder that has it
+// A translation is often half filled in - a label and no terms, or no pill. Read row by row, the Austrian page then showed its own
+// label over empty terms while German had them; read field by field, each comes from the first rung of the ladder that has it
 func TestLocalizedContentsPicksPerField(t *testing.T) {
 	conn := testdb.Require(t)
 	ctx := context.Background()
@@ -20,26 +20,26 @@ func TestLocalizedContentsPicksPerField(t *testing.T) {
 	ladder := []string{"de-at", "de", "fr", "en"}
 	svc.SetLocaleChain(func(context.Context, string) []string { return ladder })
 
-	write := func(rule Rule, locale, label, terms string) {
+	write := func(rule Rule, locale, label, terms, pill string) {
 		t.Helper()
-		if _, err := repo.UpsertRuleContent(ctx, RuleContent{RuleID: rule.ID, Locale: locale, Label: label, Terms: terms}); err != nil {
+		if _, err := repo.UpsertRuleContent(ctx, RuleContentInput{RuleID: rule.ID, Locale: locale, Label: label, Terms: terms, PillText: &pill}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	split := seedRule(t, repo, nil)
-	write(split, "de-at", "Aktion", "")
-	write(split, "de", "Angebot", "Solange der Vorrat reicht")
-	write(split, "en", "Offer", "While stocks last")
+	write(split, "de-at", "Aktion", "", "")
+	write(split, "de", "Angebot", "Solange der Vorrat reicht", "")
+	write(split, "en", "Offer", "While stocks last", "Sale")
 
 	blank := seedRule(t, repo, nil)
-	write(blank, "de-at", "   ", "")
-	write(blank, "fr", "Offre", "")
+	write(blank, "de-at", "   ", "", " ")
+	write(blank, "fr", "Offre", "", "Soldes")
 
 	lastRung := seedRule(t, repo, nil)
-	write(lastRung, "en", "Clearance", "Ends Sunday")
+	write(lastRung, "en", "Clearance", "Ends Sunday", "")
 
 	offLadder := seedRule(t, repo, nil)
-	write(offLadder, "it", "Offerta", "Fino a esaurimento")
+	write(offLadder, "it", "Offerta", "Fino a esaurimento", "Saldi")
 
 	unworded := seedRule(t, repo, nil)
 
@@ -52,8 +52,8 @@ func TestLocalizedContentsPicksPerField(t *testing.T) {
 		rule Rule
 		want LocalizedContent
 	}{
-		{"the label from the first rung, the terms from the next one that has them", split, LocalizedContent{Label: "Aktion", Terms: "Solange der Vorrat reicht"}},
-		{"a blank label is no label", blank, LocalizedContent{Label: "Offre"}},
+		{"the label from the first rung, the terms from the next one that has them, the pill from the last", split, LocalizedContent{Label: "Aktion", Terms: "Solange der Vorrat reicht", PillText: "Sale"}},
+		{"a blank label or pill is none", blank, LocalizedContent{Label: "Offre", PillText: "Soldes"}},
 		{"only the last rung has wording", lastRung, LocalizedContent{Label: "Clearance", Terms: "Ends Sunday"}},
 		{"wording in a locale off the ladder", offLadder, LocalizedContent{}},
 		{"no wording at all", unworded, LocalizedContent{}},

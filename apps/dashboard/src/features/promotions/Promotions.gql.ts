@@ -111,6 +111,7 @@ export type UpdatePromotionRuleInput = {
 export type UpsertPromotionRuleContentInput = {
   label: string;
   locale: string;
+  pillText?: string | null | undefined;
   ruleId: string | number;
   terms?: string | null | undefined;
 };

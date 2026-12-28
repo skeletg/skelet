@@ -536,23 +536,18 @@ func checkValidityWindow(rule Rule, code Code) error {
 // The spelling a translation is stored, matched and deleted under - the locales table's own, which is also what a storefront asks in
 func NormalizeLocale(code string) string { return strings.ToLower(strings.TrimSpace(code)) }
 
-func (s *Service) UpsertRuleContent(ctx context.Context, ruleID uuid.UUID, locale, label, terms string) (RuleContent, error) {
-	locale = NormalizeLocale(locale)
-	if locale == "" {
+func (s *Service) UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error) {
+	in.Locale = NormalizeLocale(in.Locale)
+	if in.Locale == "" {
 		return RuleContent{}, fmt.Errorf("locale is required")
 	}
 	// A row for a locale the install doesn't have is never read by anything
 	if s.locales != nil {
-		if err := s.locales.EnsureExists(ctx, locale); err != nil {
+		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
 			return RuleContent{}, err
 		}
 	}
-	return s.repo.UpsertRuleContent(ctx, RuleContent{
-		RuleID: ruleID,
-		Locale: locale,
-		Label:  label,
-		Terms:  terms,
-	})
+	return s.repo.UpsertRuleContent(ctx, in)
 }
 
 func (s *Service) ListRuleContents(ctx context.Context, ruleID uuid.UUID) ([]RuleContent, error) {
@@ -565,7 +560,8 @@ func (s *Service) DeleteRuleContent(ctx context.Context, ruleID uuid.UUID, local
 
 // LocalizedContents is each rule's wording for a page in this locale, read down one ladder wherever a shopper sees it - the cart, a
 // product's badges, the list of offers. Each field is the first non-empty one down the ladder, so a German row with a label and no
-// terms takes its terms from the next rung. A rule worded on no rung is absent, and its own public_label is the caller's last step
+// terms takes its terms from the next rung. A rule worded on no rung is absent, and its own public_label and pill_text are the
+// caller's last step
 func (s *Service) LocalizedContents(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]LocalizedContent, error) {
 	chain := s.localeLadder(ctx, locale)
 	if len(ruleIDs) == 0 || len(chain) == 0 {
@@ -607,6 +603,9 @@ func pickLocalized(have []RuleContent, chain []string) LocalizedContent {
 			}
 			if out.Terms == "" && strings.TrimSpace(row.Terms) != "" {
 				out.Terms = row.Terms
+			}
+			if out.PillText == "" && strings.TrimSpace(row.PillText) != "" {
+				out.PillText = row.PillText
 			}
 		}
 	}
@@ -928,8 +927,26 @@ func (s *Service) freeGiftOffersForRules(ctx context.Context, ruleIDs []uuid.UUI
 
 // ---- Display ----
 
-// Rules whose product-level conditions match the candidate AND that carry a label or banner, priority ascending - the storefront's PLP/PDP promotional creative Cart-level conditions are NOT evaluated: badges are informational, not enforcement - Validity windows and is_active ARE honoured so expired or paused rules stay hidden The rule list comes from the engine's cache but conditions are queried per call - listing pages go through the batched dataloader path instead
-func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, p ProductCandidate) ([]Rule, error) {
+// A rule as it badges one product on a page in one locale - Label and PillText are already read down the locale ladder to the rule's own
+type ProductDisplay struct {
+	Rule     Rule
+	Label    string
+	PillText string
+}
+
+// BadgeWording is what a rule's badge says on a page: the label and the pill in the page's language, each ending at the rule's own
+func BadgeWording(r Rule, c LocalizedContent) (label, pill string) {
+	return cmp.Or(c.Label, r.PublicLabel), cmp.Or(c.PillText, r.PillText)
+}
+
+// HasBadge says whether a rule has anything to put on a product: a label image (PLP sticker), a banner (PDP hero), or a pill. It
+// takes the pill BadgeWording gave, so a pill written only as a translation still badges on the pages in that language
+func HasBadge(r Rule, pill string) bool {
+	return r.LabelMediaID != nil || r.BannerMediaID != nil || pill != ""
+}
+
+// Rules whose product-level conditions match the candidate AND that have a badge to show on a page in this locale, priority ascending - the storefront's PLP/PDP promotional creative. Cart-level conditions are NOT evaluated: badges are informational, see MatchesProduct
+func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, p ProductCandidate, locale string) ([]ProductDisplay, error) {
 	rules, err := loadCachedActiveRules(ctx, s.engine.cache, s.repo, channelID)
 	if err != nil {
 		return nil, err
@@ -950,18 +967,23 @@ func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, 
 	for _, c := range conds {
 		byRule[c.RuleID] = append(byRule[c.RuleID], c)
 	}
-	out := make([]Rule, 0, len(rules))
+	// A badge still renders when the wording can't be read - each rule shows its own
+	contents, err := s.LocalizedContents(ctx, ids, locale)
+	if err != nil {
+		slog.WarnContext(ctx, "promotion: localized badge wording", "locale", locale, "err", err)
+	}
+	out := make([]ProductDisplay, 0, len(rules))
 	for i := range rules {
 		r := rules[i]
-		// A rule qualifies for display with at least one of: media label (PLP sticker), banner (PDP hero), or pill text
-		if r.LabelMediaID == nil && r.BannerMediaID == nil && r.PillText == "" {
+		label, pill := BadgeWording(r, contents[r.ID])
+		if !HasBadge(r, pill) {
 			continue
 		}
 		r.Conditions = byRule[r.ID]
 		if !MatchesProduct(r, p) {
 			continue
 		}
-		out = append(out, r)
+		out = append(out, ProductDisplay{Rule: r, Label: label, PillText: pill})
 	}
 	return out, nil
 }

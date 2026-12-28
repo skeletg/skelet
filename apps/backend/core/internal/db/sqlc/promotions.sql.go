@@ -1801,29 +1801,33 @@ func (q *Queries) UpdatePromotionRule(ctx context.Context, arg UpdatePromotionRu
 
 const upsertPromotionRuleContent = `-- name: UpsertPromotionRuleContent :one
 
-INSERT INTO promotion_rule_contents (rule_id, locale, label, terms)
-VALUES ($1, $2, $3, $4)
+INSERT INTO promotion_rule_contents (rule_id, locale, label, terms, pill_text)
+VALUES ($1, $2, $3, $4, COALESCE($5::text, ''))
 ON CONFLICT (rule_id, locale) DO UPDATE
 SET label = EXCLUDED.label,
     terms = EXCLUDED.terms,
+    pill_text = COALESCE($5::text, promotion_rule_contents.pill_text),
     updated_at = NOW()
 RETURNING id, rule_id, locale, label, terms, created_at, updated_at, pill_text
 `
 
 type UpsertPromotionRuleContentParams struct {
-	RuleID uuid.UUID `json:"rule_id"`
-	Locale string    `json:"locale"`
-	Label  string    `json:"label"`
-	Terms  string    `json:"terms"`
+	RuleID   uuid.UUID      `json:"rule_id"`
+	Locale   string         `json:"locale"`
+	Label    string         `json:"label"`
+	Terms    string         `json:"terms"`
+	PillText sql.NullString `json:"pill_text"`
 }
 
 // ===== i18n rule contents =====
+// A null pill_text leaves the stored pill as it is - a caller that knows only the label and the terms doesn't blank it
 func (q *Queries) UpsertPromotionRuleContent(ctx context.Context, arg UpsertPromotionRuleContentParams) (PromotionRuleContent, error) {
 	row := q.db.QueryRowContext(ctx, upsertPromotionRuleContent,
 		arg.RuleID,
 		arg.Locale,
 		arg.Label,
 		arg.Terms,
+		arg.PillText,
 	)
 	var i PromotionRuleContent
 	err := row.Scan(

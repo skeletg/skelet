@@ -130,7 +130,7 @@ func (f *fakeRepo) ListRules(context.Context, promotion.RuleFilter, int32, int32
 func (f *fakeRepo) IncrementRuleUsage(context.Context, uuid.UUID) error { return nil }
 func (f *fakeRepo) ReorderRules(context.Context, []uuid.UUID) error     { return nil }
 
-func (f *fakeRepo) UpsertRuleContent(context.Context, promotion.RuleContent) (promotion.RuleContent, error) {
+func (f *fakeRepo) UpsertRuleContent(context.Context, promotion.RuleContentInput) (promotion.RuleContent, error) {
 	return promotion.RuleContent{}, nil
 }
 func (f *fakeRepo) ListRuleContents(context.Context, uuid.UUID) ([]promotion.RuleContent, error) {

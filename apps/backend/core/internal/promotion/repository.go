@@ -81,7 +81,7 @@ type Repository interface {
 	PromotionLineAttrs(ctx context.Context, skus []string) (map[string]LineProductAttrs, error)
 
 	// i18n contents
-	UpsertRuleContent(ctx context.Context, c RuleContent) (RuleContent, error)
+	UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error)
 	ListRuleContents(ctx context.Context, ruleID uuid.UUID) ([]RuleContent, error)
 	DeleteRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) error
 	// Every translation these rules have in any of the locales, grouped by rule
@@ -782,12 +782,13 @@ func toAction(row db.PromotionAction) Action {
 
 // ---- i18n rule contents ----
 
-func (r *postgresRepository) UpsertRuleContent(ctx context.Context, in RuleContent) (RuleContent, error) {
+func (r *postgresRepository) UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error) {
 	row, err := r.queries.UpsertPromotionRuleContent(ctx, db.UpsertPromotionRuleContentParams{
-		RuleID: in.RuleID,
-		Locale: in.Locale,
-		Label:  in.Label,
-		Terms:  in.Terms,
+		RuleID:   in.RuleID,
+		Locale:   in.Locale,
+		Label:    in.Label,
+		Terms:    in.Terms,
+		PillText: sqlnull.String(in.PillText),
 	})
 	if err != nil {
 		return RuleContent{}, fmt.Errorf("upsert rule content: %w", err)
@@ -839,6 +840,7 @@ func toRuleContent(row db.PromotionRuleContent) RuleContent {
 		Locale:    row.Locale,
 		Label:     row.Label,
 		Terms:     row.Terms,
+		PillText:  row.PillText,
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,
 	}

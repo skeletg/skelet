@@ -107,22 +107,34 @@ type FreeGift struct {
 	Quantity   float64
 }
 
-// One locale's storefront label and terms, as stored
+// One locale's storefront wording, as stored: the label, the terms and the badge's pill text
 type RuleContent struct {
 	ID        uuid.UUID
 	RuleID    uuid.UUID
 	Locale    string
 	Label     string
 	Terms     string
+	PillText  string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
+// One locale's wording as it is written. The label and the terms are always written; a nil PillText leaves the stored pill as it
+// is, so a caller that knows only the first two doesn't blank the third
+type RuleContentInput struct {
+	RuleID   uuid.UUID
+	Locale   string
+	Label    string
+	Terms    string
+	PillText *string
+}
+
 // A rule's wording for one page: each field from the first locale down the page's ladder that has it. Not a stored row - the label
-// and the terms can come from different locales. An empty Label means no locale has one, and the rule's own public_label stands
+// and the terms can come from different locales. An empty Label or PillText means no locale has one, and the rule's own stands
 type LocalizedContent struct {
-	Label string
-	Terms string
+	Label    string
+	Terms    string
+	PillText string
 }
 
 type AppliedCodeRecord struct {

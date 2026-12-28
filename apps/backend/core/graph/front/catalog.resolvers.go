@@ -1,7 +1,6 @@
 package front
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -477,25 +476,20 @@ func (r *productResolver) PromotionalDisplays(ctx context.Context, obj *model.Pr
 	if loaders := dataloaders.For(ctx); loaders != nil {
 		return r.promotionalDisplaysViaLoaders(ctx, loaders, storeID, candidate)
 	}
-	rules, err := r.PromotionSvc.DisplaysForProduct(ctx, storeID, candidate)
+	displays, err := r.PromotionSvc.DisplaysForProduct(ctx, storeID, candidate, r.activeLocale(ctx))
 	if err != nil {
 		return nil, nil
 	}
-	ids := make([]uuid.UUID, len(rules))
-	for i, rule := range rules {
-		ids[i] = rule.ID
-	}
-	// A badge still renders when the wording can't be read - each rule shows its own label
-	contents, _ := r.PromotionSvc.LocalizedContents(ctx, ids, r.activeLocale(ctx))
-	out := make([]*model1.PromotionalDisplay, 0, len(rules))
-	for _, rule := range rules {
+	out := make([]*model1.PromotionalDisplay, 0, len(displays))
+	for _, d := range displays {
+		rule := d.Rule
 		out = append(out, &model1.PromotionalDisplay{
 			RuleID:        rule.ID.String(),
 			RuleSlug:      rule.Slug,
-			PublicLabel:   cmp.Or(contents[rule.ID].Label, rule.PublicLabel),
+			PublicLabel:   d.Label,
 			LabelMedia:    r.loadPromotionMedia(ctx, rule.LabelMediaID),
 			BannerMedia:   r.loadPromotionMedia(ctx, rule.BannerMediaID),
-			PillText:      rule.PillText,
+			PillText:      d.PillText,
 			PillTextColor: rule.PillTextColor,
 			PillBgColor:   rule.PillBgColor,
 		})
