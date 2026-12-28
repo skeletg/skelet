@@ -472,6 +472,15 @@ func (r *mutationResolver) requirePromotionRuleContentManage(ctx context.Context
 	return auth.RequireChannelPermission(ctx, r.AdminSvc, "promotions.manage", *rule.ChannelID, &locale)
 }
 
+// Never null - a figure nobody redeemed toward is an empty list, not a zero in some currency
+func currencyAmountsToModel(in []promotion.CurrencyAmount) []*model.PromotionCurrencyAmount {
+	out := make([]*model.PromotionCurrencyAmount, len(in))
+	for i, a := range in {
+		out[i] = &model.PromotionCurrencyAmount{Currency: a.Currency, Cents: int(a.Cents)}
+	}
+	return out
+}
+
 // What a promotions view reads: the rules list and the three analytics take the same one, so the page's parts agree
 type promotionViewScope struct {
 	rules     promotion.RuleFilter

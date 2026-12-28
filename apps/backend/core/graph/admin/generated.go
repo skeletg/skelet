@@ -3988,11 +3988,13 @@ type ComplexityRoot struct {
 
 	PromotionAnalyticsDailyPoint struct {
 		Date               func(childComplexity int) int
+		DiscountByCurrency func(childComplexity int) int
 		DiscountTotalCents func(childComplexity int) int
 		RedemptionCount    func(childComplexity int) int
 	}
 
 	PromotionAnalyticsTotals struct {
+		DiscountByCurrency func(childComplexity int) int
 		DiscountTotalCents func(childComplexity int) int
 		RedemptionCount    func(childComplexity int) int
 		UniqueCustomers    func(childComplexity int) int
@@ -4024,6 +4026,11 @@ type ComplexityRoot struct {
 		ParamsVersion func(childComplexity int) int
 		SortOrder     func(childComplexity int) int
 		Type          func(childComplexity int) int
+	}
+
+	PromotionCurrencyAmount struct {
+		Cents    func(childComplexity int) int
+		Currency func(childComplexity int) int
 	}
 
 	PromotionRule struct {
@@ -4064,13 +4071,15 @@ type ComplexityRoot struct {
 	}
 
 	PromotionRuleAnalytics struct {
-		DiscountTotalCents func(childComplexity int) int
-		OrderRevenueCents  func(childComplexity int) int
-		RedemptionCount    func(childComplexity int) int
-		RuleID             func(childComplexity int) int
-		RuleName           func(childComplexity int) int
-		RuleSlug           func(childComplexity int) int
-		UniqueCustomers    func(childComplexity int) int
+		DiscountByCurrency     func(childComplexity int) int
+		DiscountTotalCents     func(childComplexity int) int
+		OrderRevenueByCurrency func(childComplexity int) int
+		OrderRevenueCents      func(childComplexity int) int
+		RedemptionCount        func(childComplexity int) int
+		RuleID                 func(childComplexity int) int
+		RuleName               func(childComplexity int) int
+		RuleSlug               func(childComplexity int) int
+		UniqueCustomers        func(childComplexity int) int
 	}
 
 	PromotionRuleContent struct {
@@ -26890,6 +26899,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PromotionAnalyticsDailyPoint.Date(childComplexity), true
+	case "PromotionAnalyticsDailyPoint.discountByCurrency":
+		if e.ComplexityRoot.PromotionAnalyticsDailyPoint.DiscountByCurrency == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionAnalyticsDailyPoint.DiscountByCurrency(childComplexity), true
 	case "PromotionAnalyticsDailyPoint.discountTotalCents":
 		if e.ComplexityRoot.PromotionAnalyticsDailyPoint.DiscountTotalCents == nil {
 			break
@@ -26903,6 +26918,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PromotionAnalyticsDailyPoint.RedemptionCount(childComplexity), true
 
+	case "PromotionAnalyticsTotals.discountByCurrency":
+		if e.ComplexityRoot.PromotionAnalyticsTotals.DiscountByCurrency == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionAnalyticsTotals.DiscountByCurrency(childComplexity), true
 	case "PromotionAnalyticsTotals.discountTotalCents":
 		if e.ComplexityRoot.PromotionAnalyticsTotals.DiscountTotalCents == nil {
 			break
@@ -27038,6 +27059,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PromotionCondition.Type(childComplexity), true
+
+	case "PromotionCurrencyAmount.cents":
+		if e.ComplexityRoot.PromotionCurrencyAmount.Cents == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionCurrencyAmount.Cents(childComplexity), true
+	case "PromotionCurrencyAmount.currency":
+		if e.ComplexityRoot.PromotionCurrencyAmount.Currency == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionCurrencyAmount.Currency(childComplexity), true
 
 	case "PromotionRule.actions":
 		if e.ComplexityRoot.PromotionRule.Actions == nil {
@@ -27249,12 +27283,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PromotionRule.ValidTo(childComplexity), true
 
+	case "PromotionRuleAnalytics.discountByCurrency":
+		if e.ComplexityRoot.PromotionRuleAnalytics.DiscountByCurrency == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionRuleAnalytics.DiscountByCurrency(childComplexity), true
 	case "PromotionRuleAnalytics.discountTotalCents":
 		if e.ComplexityRoot.PromotionRuleAnalytics.DiscountTotalCents == nil {
 			break
 		}
 
 		return e.ComplexityRoot.PromotionRuleAnalytics.DiscountTotalCents(childComplexity), true
+	case "PromotionRuleAnalytics.orderRevenueByCurrency":
+		if e.ComplexityRoot.PromotionRuleAnalytics.OrderRevenueByCurrency == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromotionRuleAnalytics.OrderRevenueByCurrency(childComplexity), true
 	case "PromotionRuleAnalytics.orderRevenueCents":
 		if e.ComplexityRoot.PromotionRuleAnalytics.OrderRevenueCents == nil {
 			break
@@ -42812,20 +42858,29 @@ type PromotionRuleContent {
 }
 
 # Per-rule redemption analytics. Backed by promotion_redemptions joined to orders for revenue accumulation. Date range filter on the query scopes the count and totals. Money fields are int64 cents via the Int64 scalar - a lifetime discount or revenue total overflows the 32-bit Int scalar, same as the sales reports.
+# An amount of money in one currency. The analytics never add across currencies - a discount in dollars and one in forints do not make a number - so a money figure is a list of these, one per currency the orders were placed in, ordered by currency code. A redemption whose order has since been deleted has no currency and is in none of them.
+type PromotionCurrencyAmount {
+  currency: String!
+  cents:    Int64!
+}
+
 type PromotionRuleAnalytics {
-  ruleId:             ID!
-  ruleSlug:           String!
-  ruleName:           String!
-  redemptionCount:    Int!
-  discountTotalCents: Int64!
-  uniqueCustomers:    Int!
-  orderRevenueCents:  Int64!
+  ruleId:                 ID!
+  ruleSlug:               String!
+  ruleName:               String!
+  redemptionCount:        Int!
+  discountTotalCents:     Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
+  uniqueCustomers:        Int!
+  orderRevenueCents:      Int64! @deprecated(reason: "Adds across currencies - use orderRevenueByCurrency")
+  discountByCurrency:     [PromotionCurrencyAmount!]!
+  orderRevenueByCurrency: [PromotionCurrencyAmount!]!
 }
 
 type PromotionAnalyticsTotals {
   redemptionCount:    Int!
-  discountTotalCents: Int64!
+  discountTotalCents: Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
   uniqueCustomers:    Int!
+  discountByCurrency: [PromotionCurrencyAmount!]!
 }
 
 # One day's redemption + discount bucket. Powers the promotions hub
@@ -42833,7 +42888,8 @@ type PromotionAnalyticsTotals {
 type PromotionAnalyticsDailyPoint {
   date:               String!
   redemptionCount:    Int!
-  discountTotalCents: Int64!
+  discountTotalCents: Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
+  discountByCurrency: [PromotionCurrencyAmount!]!
 }
 
 # Result of the simulatePromotion admin query. Carries the engine's trace so operators can see exactly which rules matched / skipped / shadowed for a hypothetical cart.
@@ -52712,6 +52768,8 @@ func (ec *executionContext) childFields_PromotionAnalyticsDailyPoint(ctx context
 		return ec.fieldContext_PromotionAnalyticsDailyPoint_redemptionCount(ctx, field)
 	case "discountTotalCents":
 		return ec.fieldContext_PromotionAnalyticsDailyPoint_discountTotalCents(ctx, field)
+	case "discountByCurrency":
+		return ec.fieldContext_PromotionAnalyticsDailyPoint_discountByCurrency(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PromotionAnalyticsDailyPoint", field.Name)
 }
@@ -52724,6 +52782,8 @@ func (ec *executionContext) childFields_PromotionAnalyticsTotals(ctx context.Con
 		return ec.fieldContext_PromotionAnalyticsTotals_discountTotalCents(ctx, field)
 	case "uniqueCustomers":
 		return ec.fieldContext_PromotionAnalyticsTotals_uniqueCustomers(ctx, field)
+	case "discountByCurrency":
+		return ec.fieldContext_PromotionAnalyticsTotals_discountByCurrency(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PromotionAnalyticsTotals", field.Name)
 }
@@ -52782,6 +52842,16 @@ func (ec *executionContext) childFields_PromotionCondition(ctx context.Context, 
 		return ec.fieldContext_PromotionCondition_sortOrder(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PromotionCondition", field.Name)
+}
+
+func (ec *executionContext) childFields_PromotionCurrencyAmount(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "currency":
+		return ec.fieldContext_PromotionCurrencyAmount_currency(ctx, field)
+	case "cents":
+		return ec.fieldContext_PromotionCurrencyAmount_cents(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type PromotionCurrencyAmount", field.Name)
 }
 
 func (ec *executionContext) childFields_PromotionRule(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -52874,6 +52944,10 @@ func (ec *executionContext) childFields_PromotionRuleAnalytics(ctx context.Conte
 		return ec.fieldContext_PromotionRuleAnalytics_uniqueCustomers(ctx, field)
 	case "orderRevenueCents":
 		return ec.fieldContext_PromotionRuleAnalytics_orderRevenueCents(ctx, field)
+	case "discountByCurrency":
+		return ec.fieldContext_PromotionRuleAnalytics_discountByCurrency(ctx, field)
+	case "orderRevenueByCurrency":
+		return ec.fieldContext_PromotionRuleAnalytics_orderRevenueByCurrency(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PromotionRuleAnalytics", field.Name)
 }
@@ -151737,6 +151811,38 @@ func (ec *executionContext) fieldContext_PromotionAnalyticsDailyPoint_discountTo
 	return graphql.NewScalarFieldContext("PromotionAnalyticsDailyPoint", field, false, false, errors.New("field of type Int64 does not have child fields"))
 }
 
+func (ec *executionContext) _PromotionAnalyticsDailyPoint_discountByCurrency(ctx context.Context, field graphql.CollectedField, obj *model.PromotionAnalyticsDailyPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionAnalyticsDailyPoint_discountByCurrency(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DiscountByCurrency, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.PromotionCurrencyAmount) graphql.Marshaler {
+			return ec.marshalNPromotionCurrencyAmount2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionCurrencyAmountᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionAnalyticsDailyPoint_discountByCurrency(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PromotionAnalyticsDailyPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PromotionCurrencyAmount(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PromotionAnalyticsTotals_redemptionCount(ctx context.Context, field graphql.CollectedField, obj *model.PromotionAnalyticsTotals) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -151804,6 +151910,38 @@ func (ec *executionContext) _PromotionAnalyticsTotals_uniqueCustomers(ctx contex
 }
 func (ec *executionContext) fieldContext_PromotionAnalyticsTotals_uniqueCustomers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("PromotionAnalyticsTotals", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _PromotionAnalyticsTotals_discountByCurrency(ctx context.Context, field graphql.CollectedField, obj *model.PromotionAnalyticsTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionAnalyticsTotals_discountByCurrency(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DiscountByCurrency, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.PromotionCurrencyAmount) graphql.Marshaler {
+			return ec.marshalNPromotionCurrencyAmount2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionCurrencyAmountᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionAnalyticsTotals_discountByCurrency(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PromotionAnalyticsTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PromotionCurrencyAmount(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _PromotionCode_id(ctx context.Context, field graphql.CollectedField, obj *model.PromotionCode) (ret graphql.Marshaler) {
@@ -152250,6 +152388,52 @@ func (ec *executionContext) _PromotionCondition_sortOrder(ctx context.Context, f
 }
 func (ec *executionContext) fieldContext_PromotionCondition_sortOrder(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("PromotionCondition", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _PromotionCurrencyAmount_currency(ctx context.Context, field graphql.CollectedField, obj *model.PromotionCurrencyAmount) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionCurrencyAmount_currency(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Currency, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionCurrencyAmount_currency(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PromotionCurrencyAmount", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _PromotionCurrencyAmount_cents(ctx context.Context, field graphql.CollectedField, obj *model.PromotionCurrencyAmount) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionCurrencyAmount_cents(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cents, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt642int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionCurrencyAmount_cents(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PromotionCurrencyAmount", field, false, false, errors.New("field of type Int64 does not have child fields"))
 }
 
 func (ec *executionContext) _PromotionRule_id(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRule) (ret graphql.Marshaler) {
@@ -153259,6 +153443,70 @@ func (ec *executionContext) _PromotionRuleAnalytics_orderRevenueCents(ctx contex
 }
 func (ec *executionContext) fieldContext_PromotionRuleAnalytics_orderRevenueCents(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("PromotionRuleAnalytics", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
+func (ec *executionContext) _PromotionRuleAnalytics_discountByCurrency(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRuleAnalytics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionRuleAnalytics_discountByCurrency(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DiscountByCurrency, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.PromotionCurrencyAmount) graphql.Marshaler {
+			return ec.marshalNPromotionCurrencyAmount2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionCurrencyAmountᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionRuleAnalytics_discountByCurrency(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PromotionRuleAnalytics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PromotionCurrencyAmount(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PromotionRuleAnalytics_orderRevenueByCurrency(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRuleAnalytics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromotionRuleAnalytics_orderRevenueByCurrency(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OrderRevenueByCurrency, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.PromotionCurrencyAmount) graphql.Marshaler {
+			return ec.marshalNPromotionCurrencyAmount2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionCurrencyAmountᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromotionRuleAnalytics_orderRevenueByCurrency(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PromotionRuleAnalytics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PromotionCurrencyAmount(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _PromotionRuleContent_locale(ctx context.Context, field graphql.CollectedField, obj *model.PromotionRuleContent) (ret graphql.Marshaler) {
@@ -228804,6 +229052,11 @@ func (ec *executionContext) _PromotionAnalyticsDailyPoint(ctx context.Context, s
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "discountByCurrency":
+			out.Values[i] = ec._PromotionAnalyticsDailyPoint_discountByCurrency(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -228849,6 +229102,11 @@ func (ec *executionContext) _PromotionAnalyticsTotals(ctx context.Context, sel a
 			}
 		case "uniqueCustomers":
 			out.Values[i] = ec._PromotionAnalyticsTotals_uniqueCustomers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "discountByCurrency":
+			out.Values[i] = ec._PromotionAnalyticsTotals_discountByCurrency(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -229043,6 +229301,49 @@ func (ec *executionContext) _PromotionCondition(ctx context.Context, sel ast.Sel
 			}
 		case "sortOrder":
 			out.Values[i] = ec._PromotionCondition_sortOrder(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var promotionCurrencyAmountImplementors = []string{"PromotionCurrencyAmount"}
+
+func (ec *executionContext) _PromotionCurrencyAmount(ctx context.Context, sel ast.SelectionSet, obj *model.PromotionCurrencyAmount) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, promotionCurrencyAmountImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PromotionCurrencyAmount")
+		case "currency":
+			out.Values[i] = ec._PromotionCurrencyAmount_currency(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cents":
+			out.Values[i] = ec._PromotionCurrencyAmount_cents(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -229446,6 +229747,16 @@ func (ec *executionContext) _PromotionRuleAnalytics(ctx context.Context, sel ast
 			}
 		case "orderRevenueCents":
 			out.Values[i] = ec._PromotionRuleAnalytics_orderRevenueCents(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "discountByCurrency":
+			out.Values[i] = ec._PromotionRuleAnalytics_discountByCurrency(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "orderRevenueByCurrency":
+			out.Values[i] = ec._PromotionRuleAnalytics_orderRevenueByCurrency(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -254068,6 +254379,32 @@ func (ec *executionContext) marshalNPromotionCondition2ᚖgithubᚗcomᚋskeletg
 func (ec *executionContext) unmarshalNPromotionConditionInput2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionConditionInput(ctx context.Context, v any) (*model.PromotionConditionInput, error) {
 	res, err := ec.unmarshalInputPromotionConditionInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPromotionCurrencyAmount2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionCurrencyAmountᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.PromotionCurrencyAmount) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNPromotionCurrencyAmount2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionCurrencyAmount(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPromotionCurrencyAmount2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionCurrencyAmount(ctx context.Context, sel ast.SelectionSet, v *model.PromotionCurrencyAmount) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PromotionCurrencyAmount(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNPromotionRule2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐPromotionRule(ctx context.Context, sel ast.SelectionSet, v model.PromotionRule) graphql.Marshaler {

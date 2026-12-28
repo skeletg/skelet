@@ -1653,6 +1653,186 @@ func (q *Queries) PromotionAnalyticsTotalsForChannels(ctx context.Context, arg P
 	return i, err
 }
 
+const promotionDiscountByCurrency = `-- name: PromotionDiscountByCurrency :many
+
+SELECT
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.redeemed_at >= $1
+  AND rd.redeemed_at <= $2
+  AND ($3::boolean OR o.channel_id = ANY($4::uuid[]))
+GROUP BY o.currency_code
+ORDER BY o.currency_code
+`
+
+type PromotionDiscountByCurrencyParams struct {
+	StartTime   time.Time   `json:"start_time"`
+	EndTime     time.Time   `json:"end_time"`
+	AllChannels bool        `json:"all_channels"`
+	ChannelIds  []uuid.UUID `json:"channel_ids"`
+}
+
+type PromotionDiscountByCurrencyRow struct {
+	Currency      string `json:"currency"`
+	DiscountCents int64  `json:"discount_cents"`
+}
+
+// ===== money per currency =====
+// Money is never added across currencies: these three give the figures the analytics above return as one number, one row per
+// currency the orders were placed in. A redemption whose order is gone has no currency and is in none of them. Scoped like
+// ListPromotionRules - every channel, or a set
+func (q *Queries) PromotionDiscountByCurrency(ctx context.Context, arg PromotionDiscountByCurrencyParams) ([]PromotionDiscountByCurrencyRow, error) {
+	rows, err := q.db.QueryContext(ctx, promotionDiscountByCurrency,
+		arg.StartTime,
+		arg.EndTime,
+		arg.AllChannels,
+		pq.Array(arg.ChannelIds),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PromotionDiscountByCurrencyRow{}
+	for rows.Next() {
+		var i PromotionDiscountByCurrencyRow
+		if err := rows.Scan(&i.Currency, &i.DiscountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const promotionDiscountByDayAndCurrency = `-- name: PromotionDiscountByDayAndCurrency :many
+SELECT
+    date_trunc('day', rd.redeemed_at)::timestamptz   AS day,
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.redeemed_at >= $1
+  AND rd.redeemed_at <= $2
+  AND ($3::uuid IS NULL OR rd.rule_id = $3::uuid)
+  AND ($4::boolean OR o.channel_id = ANY($5::uuid[]))
+GROUP BY 1, o.currency_code
+ORDER BY 1, o.currency_code
+`
+
+type PromotionDiscountByDayAndCurrencyParams struct {
+	StartTime   time.Time     `json:"start_time"`
+	EndTime     time.Time     `json:"end_time"`
+	RuleID      uuid.NullUUID `json:"rule_id"`
+	AllChannels bool          `json:"all_channels"`
+	ChannelIds  []uuid.UUID   `json:"channel_ids"`
+}
+
+type PromotionDiscountByDayAndCurrencyRow struct {
+	Day           time.Time `json:"day"`
+	Currency      string    `json:"currency"`
+	DiscountCents int64     `json:"discount_cents"`
+}
+
+// The same days PromotionAnalyticsDaily buckets by, so a point and its money line up
+func (q *Queries) PromotionDiscountByDayAndCurrency(ctx context.Context, arg PromotionDiscountByDayAndCurrencyParams) ([]PromotionDiscountByDayAndCurrencyRow, error) {
+	rows, err := q.db.QueryContext(ctx, promotionDiscountByDayAndCurrency,
+		arg.StartTime,
+		arg.EndTime,
+		arg.RuleID,
+		arg.AllChannels,
+		pq.Array(arg.ChannelIds),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PromotionDiscountByDayAndCurrencyRow{}
+	for rows.Next() {
+		var i PromotionDiscountByDayAndCurrencyRow
+		if err := rows.Scan(&i.Day, &i.Currency, &i.DiscountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const promotionMoneyByRuleAndCurrency = `-- name: PromotionMoneyByRuleAndCurrency :many
+SELECT
+    rd.rule_id::uuid                                  AS rule_id,
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents,
+    COALESCE(SUM(o.total_amount), 0)::BIGINT          AS order_revenue_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.rule_id IS NOT NULL
+  AND rd.redeemed_at >= $1
+  AND rd.redeemed_at <= $2
+  AND ($3::boolean OR o.channel_id = ANY($4::uuid[]))
+GROUP BY rd.rule_id, o.currency_code
+ORDER BY rd.rule_id, o.currency_code
+`
+
+type PromotionMoneyByRuleAndCurrencyParams struct {
+	StartTime   time.Time   `json:"start_time"`
+	EndTime     time.Time   `json:"end_time"`
+	AllChannels bool        `json:"all_channels"`
+	ChannelIds  []uuid.UUID `json:"channel_ids"`
+}
+
+type PromotionMoneyByRuleAndCurrencyRow struct {
+	RuleID            uuid.UUID `json:"rule_id"`
+	Currency          string    `json:"currency"`
+	DiscountCents     int64     `json:"discount_cents"`
+	OrderRevenueCents int64     `json:"order_revenue_cents"`
+}
+
+func (q *Queries) PromotionMoneyByRuleAndCurrency(ctx context.Context, arg PromotionMoneyByRuleAndCurrencyParams) ([]PromotionMoneyByRuleAndCurrencyRow, error) {
+	rows, err := q.db.QueryContext(ctx, promotionMoneyByRuleAndCurrency,
+		arg.StartTime,
+		arg.EndTime,
+		arg.AllChannels,
+		pq.Array(arg.ChannelIds),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PromotionMoneyByRuleAndCurrencyRow{}
+	for rows.Next() {
+		var i PromotionMoneyByRuleAndCurrencyRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.Currency,
+			&i.DiscountCents,
+			&i.OrderRevenueCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const promotionRuleCodesClashOnChannel = `-- name: PromotionRuleCodesClashOnChannel :one
 SELECT EXISTS (
     SELECT 1

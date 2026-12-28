@@ -126,14 +126,25 @@ type AnalyticsScope struct {
 	ChannelIDs []uuid.UUID
 }
 
+// An amount in one currency. The analytics hand money back as a list of these, ordered by currency code, one per currency the
+// orders were placed in - a discount in dollars and one in forints do not add up to a number. A redemption whose order is gone
+// has no currency and is in none
+type CurrencyAmount struct {
+	Currency string
+	Cents    int64
+}
+
+// DiscountTotalCents and OrderRevenueCents add across currencies, and are kept for the callers that read one channel
 type RuleAnalytics struct {
-	RuleID             uuid.UUID
-	RuleSlug           string
-	RuleName           string
-	RedemptionCount    int32
-	DiscountTotalCents int64
-	UniqueCustomers    int32
-	OrderRevenueCents  int64
+	RuleID                 uuid.UUID
+	RuleSlug               string
+	RuleName               string
+	RedemptionCount        int32
+	DiscountTotalCents     int64
+	UniqueCustomers        int32
+	OrderRevenueCents      int64
+	DiscountByCurrency     []CurrencyAmount
+	OrderRevenueByCurrency []CurrencyAmount
 }
 
 // AnalyticsTotals is the dashboard's "all promotions combined" tile
@@ -141,6 +152,7 @@ type AnalyticsTotals struct {
 	RedemptionCount    int32
 	DiscountTotalCents int64
 	UniqueCustomers    int32
+	DiscountByCurrency []CurrencyAmount
 }
 
 // AnalyticsDailyPoint is one day's redemption + discount bucket - Used for the
@@ -149,6 +161,7 @@ type AnalyticsDailyPoint struct {
 	Day                time.Time
 	RedemptionCount    int32
 	DiscountTotalCents int64
+	DiscountByCurrency []CurrencyAmount
 }
 
 type postgresRepository struct {
@@ -951,16 +964,29 @@ func (r *postgresRepository) AnalyticsByRule(ctx context.Context, start, end tim
 	if err != nil {
 		return nil, fmt.Errorf("analytics by rule: %w", err)
 	}
+	money, err := r.queries.PromotionMoneyByRuleAndCurrency(ctx, db.PromotionMoneyByRuleAndCurrencyParams{
+		StartTime: start, EndTime: end, AllChannels: scope.All, ChannelIds: scope.ChannelIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("analytics by rule and currency: %w", err)
+	}
+	discount, revenue := map[uuid.UUID][]CurrencyAmount{}, map[uuid.UUID][]CurrencyAmount{}
+	for _, m := range money {
+		discount[m.RuleID] = append(discount[m.RuleID], CurrencyAmount{Currency: m.Currency, Cents: m.DiscountCents})
+		revenue[m.RuleID] = append(revenue[m.RuleID], CurrencyAmount{Currency: m.Currency, Cents: m.OrderRevenueCents})
+	}
 	out := make([]RuleAnalytics, len(rows))
 	for i, row := range rows {
 		out[i] = RuleAnalytics{
-			RuleID:             row.RuleID,
-			RuleSlug:           row.RuleSlug,
-			RuleName:           row.RuleName,
-			RedemptionCount:    row.RedemptionCount,
-			DiscountTotalCents: row.DiscountTotalCents,
-			UniqueCustomers:    row.UniqueCustomers,
-			OrderRevenueCents:  row.OrderRevenueCents,
+			RuleID:                 row.RuleID,
+			RuleSlug:               row.RuleSlug,
+			RuleName:               row.RuleName,
+			RedemptionCount:        row.RedemptionCount,
+			DiscountTotalCents:     row.DiscountTotalCents,
+			UniqueCustomers:        row.UniqueCustomers,
+			OrderRevenueCents:      row.OrderRevenueCents,
+			DiscountByCurrency:     discount[row.RuleID],
+			OrderRevenueByCurrency: revenue[row.RuleID],
 		}
 	}
 	return out, nil
@@ -979,10 +1005,21 @@ func (r *postgresRepository) AnalyticsTotals(ctx context.Context, start, end tim
 	if err != nil {
 		return AnalyticsTotals{}, fmt.Errorf("analytics totals: %w", err)
 	}
+	money, err := r.queries.PromotionDiscountByCurrency(ctx, db.PromotionDiscountByCurrencyParams{
+		StartTime: start, EndTime: end, AllChannels: scope.All, ChannelIds: scope.ChannelIDs,
+	})
+	if err != nil {
+		return AnalyticsTotals{}, fmt.Errorf("analytics totals by currency: %w", err)
+	}
+	byCurrency := make([]CurrencyAmount, len(money))
+	for i, m := range money {
+		byCurrency[i] = CurrencyAmount{Currency: m.Currency, Cents: m.DiscountCents}
+	}
 	return AnalyticsTotals{
 		RedemptionCount:    row.RedemptionCount,
 		DiscountTotalCents: row.DiscountTotalCents,
 		UniqueCustomers:    row.UniqueCustomers,
+		DiscountByCurrency: byCurrency,
 	}, nil
 }
 
@@ -1006,12 +1043,23 @@ func (r *postgresRepository) AnalyticsDaily(ctx context.Context, start, end time
 	if err != nil {
 		return nil, fmt.Errorf("analytics daily: %w", err)
 	}
+	money, err := r.queries.PromotionDiscountByDayAndCurrency(ctx, db.PromotionDiscountByDayAndCurrencyParams{
+		StartTime: start, EndTime: end, RuleID: rid, AllChannels: scope.All, ChannelIds: scope.ChannelIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("analytics daily by currency: %w", err)
+	}
+	byDay := map[int64][]CurrencyAmount{} // keyed by the instant: the two queries bucket by the same day
+	for _, m := range money {
+		byDay[m.Day.Unix()] = append(byDay[m.Day.Unix()], CurrencyAmount{Currency: m.Currency, Cents: m.DiscountCents})
+	}
 	out := make([]AnalyticsDailyPoint, len(rows))
 	for i, row := range rows {
 		out[i] = AnalyticsDailyPoint{
 			Day:                row.Day,
 			RedemptionCount:    row.RedemptionCount,
 			DiscountTotalCents: row.DiscountTotalCents,
+			DiscountByCurrency: byDay[row.Day.Unix()],
 		}
 	}
 	return out, nil

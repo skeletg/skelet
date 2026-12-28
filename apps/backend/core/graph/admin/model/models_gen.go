@@ -4497,15 +4497,17 @@ type PromotionActionInput struct {
 }
 
 type PromotionAnalyticsDailyPoint struct {
-	Date               string `json:"date"`
-	RedemptionCount    int32  `json:"redemptionCount"`
-	DiscountTotalCents int    `json:"discountTotalCents"`
+	Date               string                     `json:"date"`
+	RedemptionCount    int32                      `json:"redemptionCount"`
+	DiscountTotalCents int                        `json:"discountTotalCents"`
+	DiscountByCurrency []*PromotionCurrencyAmount `json:"discountByCurrency"`
 }
 
 type PromotionAnalyticsTotals struct {
-	RedemptionCount    int32 `json:"redemptionCount"`
-	DiscountTotalCents int   `json:"discountTotalCents"`
-	UniqueCustomers    int32 `json:"uniqueCustomers"`
+	RedemptionCount    int32                      `json:"redemptionCount"`
+	DiscountTotalCents int                        `json:"discountTotalCents"`
+	UniqueCustomers    int32                      `json:"uniqueCustomers"`
+	DiscountByCurrency []*PromotionCurrencyAmount `json:"discountByCurrency"`
 }
 
 type PromotionCode struct {
@@ -4541,6 +4543,11 @@ type PromotionConditionInput struct {
 	Params        any    `json:"params"`
 	ParamsVersion *int32 `json:"paramsVersion,omitempty"`
 	SortOrder     *int32 `json:"sortOrder,omitempty"`
+}
+
+type PromotionCurrencyAmount struct {
+	Currency string `json:"currency"`
+	Cents    int    `json:"cents"`
 }
 
 type PromotionRule struct {
@@ -4581,13 +4588,15 @@ type PromotionRule struct {
 }
 
 type PromotionRuleAnalytics struct {
-	RuleID             string `json:"ruleId"`
-	RuleSlug           string `json:"ruleSlug"`
-	RuleName           string `json:"ruleName"`
-	RedemptionCount    int32  `json:"redemptionCount"`
-	DiscountTotalCents int    `json:"discountTotalCents"`
-	UniqueCustomers    int32  `json:"uniqueCustomers"`
-	OrderRevenueCents  int    `json:"orderRevenueCents"`
+	RuleID                 string                     `json:"ruleId"`
+	RuleSlug               string                     `json:"ruleSlug"`
+	RuleName               string                     `json:"ruleName"`
+	RedemptionCount        int32                      `json:"redemptionCount"`
+	DiscountTotalCents     int                        `json:"discountTotalCents"`
+	UniqueCustomers        int32                      `json:"uniqueCustomers"`
+	OrderRevenueCents      int                        `json:"orderRevenueCents"`
+	DiscountByCurrency     []*PromotionCurrencyAmount `json:"discountByCurrency"`
+	OrderRevenueByCurrency []*PromotionCurrencyAmount `json:"orderRevenueByCurrency"`
 }
 
 type PromotionRuleContent struct {

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"testing"
@@ -18,9 +19,10 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
-// Two channels of their own and a rule on each, a global rule, and the admins who read them
+// Two channels of their own - one selling in dollars, one in euros - with a rule on each, a global rule, and the admins who read them
 type promotionScopeFixture struct {
 	t                      *testing.T
+	conn                   *sql.DB
 	f                      escalationFixture
 	q                      *queryResolver
 	m                      *mutationResolver
@@ -36,10 +38,10 @@ func newPromotionScopeFixture(t *testing.T) promotionScopeFixture {
 	svc := promotion.NewService(promotion.NewRepository(queries))
 	svc.SetTx(txrunner.New(conn))
 	res := &Resolver{AdminSvc: f.svc, PromotionSvc: svc, ChannelSvc: channel.NewService(channel.NewRepository(queries, txrunner.New(conn)))}
-	s := promotionScopeFixture{t: t, f: f, q: &queryResolver{res}, m: &mutationResolver{res}}
-	newChannel := func() uuid.UUID {
+	s := promotionScopeFixture{t: t, conn: conn, f: f, q: &queryResolver{res}, m: &mutationResolver{res}}
+	newChannel := func(currency string) uuid.UUID {
 		var id uuid.UUID
-		if err := conn.QueryRow(`INSERT INTO channels (slug, name, currency_code) VALUES ($1, $1, 'USD') RETURNING id`, "ps-"+uuid.NewString()[:8]).Scan(&id); err != nil {
+		if err := conn.QueryRow(`INSERT INTO channels (slug, name, currency_code) VALUES ($1, $1, $2) RETURNING id`, "ps-"+uuid.NewString()[:8], currency).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM channels WHERE id = $1`, id) })
@@ -54,7 +56,7 @@ func newPromotionScopeFixture(t *testing.T) promotionScopeFixture {
 		t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM promotion_rules WHERE id = $1`, id) })
 		return id
 	}
-	s.mine, s.theirs = newChannel(), newChannel()
+	s.mine, s.theirs = newChannel("USD"), newChannel("EUR")
 	s.onMine, s.onTheirs, s.glob = rule(&s.mine), rule(&s.theirs), rule(nil)
 	return s
 }
@@ -63,6 +65,21 @@ func (s promotionScopeFixture) admin(scopes ...adminpkg.RolePermissionScopeInput
 	s.t.Helper()
 	_, ctx := s.f.admin(s.t, s.f.role(s.t, scopes...))
 	return ctx
+}
+
+// An order of 100.00 on the channel, in the channel's currency, that the rule took cents off
+func (s promotionScopeFixture) redeem(rule, ch uuid.UUID, cents int) uuid.UUID {
+	s.t.Helper()
+	var orderID uuid.UUID
+	if err := s.conn.QueryRow(`INSERT INTO orders (channel_id, currency_code, email, total_amount)
+		SELECT id, currency_code, 'a@example.test', 10000 FROM channels WHERE id = $1 RETURNING id`, ch).Scan(&orderID); err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { _, _ = s.conn.Exec(`DELETE FROM orders WHERE id = $1`, orderID) })
+	if _, err := s.conn.Exec(`INSERT INTO promotion_redemptions (rule_id, order_id, discount_cents) VALUES ($1, $2, $3)`, rule, orderID, cents); err != nil {
+		s.t.Fatal(err)
+	}
+	return orderID
 }
 
 func channelArg(id uuid.UUID) *string {
@@ -218,22 +235,10 @@ func TestPromotionRulesScope(t *testing.T) {
 // The analytics take the same scope as the list: a channel's rules and the global ones, counting that channel's orders only
 func TestPromotionAnalyticsScope(t *testing.T) {
 	s := newPromotionScopeFixture(t)
-	conn := testdb.Require(t)
-	redeem := func(rule, ch uuid.UUID, cents int) {
-		t.Helper()
-		var orderID uuid.UUID
-		if err := conn.QueryRow(`INSERT INTO orders (channel_id, currency_code, email, total_amount) VALUES ($1, 'USD', 'a@example.test', 10000) RETURNING id`, ch).Scan(&orderID); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM orders WHERE id = $1`, orderID) })
-		if _, err := conn.Exec(`INSERT INTO promotion_redemptions (rule_id, order_id, discount_cents) VALUES ($1, $2, $3)`, rule, orderID, cents); err != nil {
-			t.Fatal(err)
-		}
-	}
-	redeem(s.onMine, s.mine, 100)
-	redeem(s.glob, s.mine, 20)
-	redeem(s.glob, s.theirs, 3)
-	redeem(s.onTheirs, s.theirs, 4000)
+	s.redeem(s.onMine, s.mine, 100)
+	s.redeem(s.glob, s.mine, 20)
+	s.redeem(s.glob, s.theirs, 3)
+	s.redeem(s.onTheirs, s.theirs, 4000)
 
 	viewMine := s.admin(adminpkg.RolePermissionScopeInput{PermissionSlug: "promotions.view", ChannelID: &s.mine})
 	everywhere := s.admin(adminpkg.RolePermissionScopeInput{PermissionSlug: "promotions.view"})

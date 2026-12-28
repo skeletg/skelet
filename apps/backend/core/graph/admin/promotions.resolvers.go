@@ -472,13 +472,15 @@ func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time
 	out := make([]*model.PromotionRuleAnalytics, len(rows))
 	for i, row := range rows {
 		out[i] = &model.PromotionRuleAnalytics{
-			RuleID:             row.RuleID.String(),
-			RuleSlug:           row.RuleSlug,
-			RuleName:           row.RuleName,
-			RedemptionCount:    row.RedemptionCount,
-			DiscountTotalCents: int(row.DiscountTotalCents),
-			UniqueCustomers:    row.UniqueCustomers,
-			OrderRevenueCents:  int(row.OrderRevenueCents),
+			RuleID:                 row.RuleID.String(),
+			RuleSlug:               row.RuleSlug,
+			RuleName:               row.RuleName,
+			RedemptionCount:        row.RedemptionCount,
+			DiscountTotalCents:     int(row.DiscountTotalCents),
+			UniqueCustomers:        row.UniqueCustomers,
+			OrderRevenueCents:      int(row.OrderRevenueCents),
+			DiscountByCurrency:     currencyAmountsToModel(row.DiscountByCurrency),
+			OrderRevenueByCurrency: currencyAmountsToModel(row.OrderRevenueByCurrency),
 		}
 	}
 	return out, nil
@@ -486,7 +488,7 @@ func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time
 
 func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *time.Time, end *time.Time, channelID *string) (*model.PromotionAnalyticsTotals, error) {
 	if r.PromotionSvc == nil {
-		return &model.PromotionAnalyticsTotals{}, nil
+		return &model.PromotionAnalyticsTotals{DiscountByCurrency: []*model.PromotionCurrencyAmount{}}, nil
 	}
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
 		return nil, err
@@ -504,6 +506,7 @@ func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *tim
 		RedemptionCount:    row.RedemptionCount,
 		DiscountTotalCents: int(row.DiscountTotalCents),
 		UniqueCustomers:    row.UniqueCustomers,
+		DiscountByCurrency: currencyAmountsToModel(row.DiscountByCurrency),
 	}, nil
 }
 
@@ -537,6 +540,7 @@ func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time
 			Date:               row.Day.Format("2006-01-02"),
 			RedemptionCount:    row.RedemptionCount,
 			DiscountTotalCents: int(row.DiscountTotalCents),
+			DiscountByCurrency: currencyAmountsToModel(row.DiscountByCurrency),
 		}
 	}
 	return out, nil

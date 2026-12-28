@@ -8754,12 +8754,16 @@ export type PromotionActionInput = {
 export type PromotionAnalyticsDailyPoint = {
   __typename?: 'PromotionAnalyticsDailyPoint';
   date: Scalars['String']['output'];
+  discountByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use discountByCurrency */
   discountTotalCents: Scalars['Int64']['output'];
   redemptionCount: Scalars['Int']['output'];
 };
 
 export type PromotionAnalyticsTotals = {
   __typename?: 'PromotionAnalyticsTotals';
+  discountByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use discountByCurrency */
   discountTotalCents: Scalars['Int64']['output'];
   redemptionCount: Scalars['Int']['output'];
   uniqueCustomers: Scalars['Int']['output'];
@@ -8801,6 +8805,12 @@ export type PromotionConditionInput = {
   paramsVersion?: InputMaybe<Scalars['Int']['input']>;
   sortOrder?: InputMaybe<Scalars['Int']['input']>;
   type: Scalars['String']['input'];
+};
+
+export type PromotionCurrencyAmount = {
+  __typename?: 'PromotionCurrencyAmount';
+  cents: Scalars['Int64']['output'];
+  currency: Scalars['String']['output'];
 };
 
 export type PromotionRule = {
@@ -8851,7 +8861,11 @@ export type PromotionRuleCodesArgs = {
 
 export type PromotionRuleAnalytics = {
   __typename?: 'PromotionRuleAnalytics';
+  discountByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use discountByCurrency */
   discountTotalCents: Scalars['Int64']['output'];
+  orderRevenueByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use orderRevenueByCurrency */
   orderRevenueCents: Scalars['Int64']['output'];
   redemptionCount: Scalars['Int']['output'];
   ruleId: Scalars['ID']['output'];

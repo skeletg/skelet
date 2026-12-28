@@ -58,20 +58,29 @@ type PromotionRuleContent {
 }
 
 # Per-rule redemption analytics. Backed by promotion_redemptions joined to orders for revenue accumulation. Date range filter on the query scopes the count and totals. Money fields are int64 cents via the Int64 scalar - a lifetime discount or revenue total overflows the 32-bit Int scalar, same as the sales reports.
+# An amount of money in one currency. The analytics never add across currencies - a discount in dollars and one in forints do not make a number - so a money figure is a list of these, one per currency the orders were placed in, ordered by currency code. A redemption whose order has since been deleted has no currency and is in none of them.
+type PromotionCurrencyAmount {
+  currency: String!
+  cents:    Int64!
+}
+
 type PromotionRuleAnalytics {
-  ruleId:             ID!
-  ruleSlug:           String!
-  ruleName:           String!
-  redemptionCount:    Int!
-  discountTotalCents: Int64!
-  uniqueCustomers:    Int!
-  orderRevenueCents:  Int64!
+  ruleId:                 ID!
+  ruleSlug:               String!
+  ruleName:               String!
+  redemptionCount:        Int!
+  discountTotalCents:     Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
+  uniqueCustomers:        Int!
+  orderRevenueCents:      Int64! @deprecated(reason: "Adds across currencies - use orderRevenueByCurrency")
+  discountByCurrency:     [PromotionCurrencyAmount!]!
+  orderRevenueByCurrency: [PromotionCurrencyAmount!]!
 }
 
 type PromotionAnalyticsTotals {
   redemptionCount:    Int!
-  discountTotalCents: Int64!
+  discountTotalCents: Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
   uniqueCustomers:    Int!
+  discountByCurrency: [PromotionCurrencyAmount!]!
 }
 
 # One day's redemption + discount bucket. Powers the promotions hub
@@ -79,7 +88,8 @@ type PromotionAnalyticsTotals {
 type PromotionAnalyticsDailyPoint {
   date:               String!
   redemptionCount:    Int!
-  discountTotalCents: Int64!
+  discountTotalCents: Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
+  discountByCurrency: [PromotionCurrencyAmount!]!
 }
 
 # Result of the simulatePromotion admin query. Carries the engine's trace so operators can see exactly which rules matched / skipped / shadowed for a hypothetical cart.

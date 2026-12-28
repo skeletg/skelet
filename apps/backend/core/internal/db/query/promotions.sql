@@ -461,3 +461,50 @@ WHERE rd.redeemed_at >= sqlc.arg(start_time)
   AND o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[])
 GROUP BY 1
 ORDER BY 1;
+
+-- ===== money per currency =====
+-- Money is never added across currencies: these three give the figures the analytics above return as one number, one row per
+-- currency the orders were placed in. A redemption whose order is gone has no currency and is in none of them. Scoped like
+-- ListPromotionRules - every channel, or a set
+
+-- name: PromotionDiscountByCurrency :many
+SELECT
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.redeemed_at >= sqlc.arg(start_time)
+  AND rd.redeemed_at <= sqlc.arg(end_time)
+  AND (sqlc.arg(all_channels)::boolean OR o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[]))
+GROUP BY o.currency_code
+ORDER BY o.currency_code;
+
+-- name: PromotionMoneyByRuleAndCurrency :many
+SELECT
+    rd.rule_id::uuid                                  AS rule_id,
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents,
+    COALESCE(SUM(o.total_amount), 0)::BIGINT          AS order_revenue_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.rule_id IS NOT NULL
+  AND rd.redeemed_at >= sqlc.arg(start_time)
+  AND rd.redeemed_at <= sqlc.arg(end_time)
+  AND (sqlc.arg(all_channels)::boolean OR o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[]))
+GROUP BY rd.rule_id, o.currency_code
+ORDER BY rd.rule_id, o.currency_code;
+
+-- name: PromotionDiscountByDayAndCurrency :many
+-- The same days PromotionAnalyticsDaily buckets by, so a point and its money line up
+SELECT
+    date_trunc('day', rd.redeemed_at)::timestamptz   AS day,
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.redeemed_at >= sqlc.arg(start_time)
+  AND rd.redeemed_at <= sqlc.arg(end_time)
+  AND (sqlc.narg(rule_id)::uuid IS NULL OR rd.rule_id = sqlc.narg(rule_id)::uuid)
+  AND (sqlc.arg(all_channels)::boolean OR o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[]))
+GROUP BY 1, o.currency_code
+ORDER BY 1, o.currency_code;
