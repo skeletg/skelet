@@ -84,8 +84,8 @@ type Repository interface {
 	UpsertRuleContent(ctx context.Context, c RuleContent) (RuleContent, error)
 	ListRuleContents(ctx context.Context, ruleID uuid.UUID) ([]RuleContent, error)
 	DeleteRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) error
-	GetRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) (RuleContent, error)
-	GetRuleContentsByIDs(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]RuleContent, error)
+	// Every translation these rules have in any of the locales, grouped by rule
+	ListRuleContentsInLocales(ctx context.Context, ruleIDs []uuid.UUID, locales []string) (map[uuid.UUID][]RuleContent, error)
 
 	// Analytics
 	AnalyticsByRule(ctx context.Context, start, end time.Time, scope AnalyticsScope) ([]RuleAnalytics, error)
@@ -814,34 +814,20 @@ func (r *postgresRepository) DeleteRuleContent(ctx context.Context, ruleID uuid.
 	})
 }
 
-func (r *postgresRepository) GetRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) (RuleContent, error) {
-	row, err := r.queries.GetPromotionRuleContent(ctx, db.GetPromotionRuleContentParams{
-		RuleID: ruleID,
-		Locale: locale,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return RuleContent{}, sql.ErrNoRows
-		}
-		return RuleContent{}, fmt.Errorf("get rule content: %w", err)
+func (r *postgresRepository) ListRuleContentsInLocales(ctx context.Context, ruleIDs []uuid.UUID, locales []string) (map[uuid.UUID][]RuleContent, error) {
+	if len(ruleIDs) == 0 || len(locales) == 0 {
+		return map[uuid.UUID][]RuleContent{}, nil
 	}
-	return toRuleContent(row), nil
-}
-
-func (r *postgresRepository) GetRuleContentsByIDs(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]RuleContent, error) {
-	if len(ruleIDs) == 0 || locale == "" {
-		return map[uuid.UUID]RuleContent{}, nil
-	}
-	rows, err := r.queries.GetPromotionRuleContentsByIDs(ctx, db.GetPromotionRuleContentsByIDsParams{
+	rows, err := r.queries.ListPromotionRuleContentsInLocales(ctx, db.ListPromotionRuleContentsInLocalesParams{
 		RuleIds: ruleIDs,
-		Locale:  locale,
+		Locales: locales,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("get rule contents by ids: %w", err)
+		return nil, fmt.Errorf("list rule contents in locales: %w", err)
 	}
-	out := make(map[uuid.UUID]RuleContent, len(rows))
+	out := make(map[uuid.UUID][]RuleContent, len(ruleIDs))
 	for _, row := range rows {
-		out[row.RuleID] = toRuleContent(row)
+		out[row.RuleID] = append(out[row.RuleID], toRuleContent(row))
 	}
 	return out, nil
 }

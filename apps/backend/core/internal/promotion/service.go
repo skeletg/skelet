@@ -1,6 +1,7 @@
 package promotion
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -25,7 +26,9 @@ type Service struct {
 	segments     CustomerSegmentsLookup
 	// locales optional - nil accepts any locale code on a translation
 	locales LocaleValidator
-	tx      *txrunner.Manager
+	// localeChain optional - nil reads a translation in the asked locale only
+	localeChain LocaleChain
+	tx          *txrunner.Manager
 }
 
 func NewService(repo Repository) *Service {
@@ -79,6 +82,13 @@ type LocaleValidator interface {
 
 // Optional, nil accepts any locale code on a translation
 func (s *Service) SetLocaleValidator(v LocaleValidator) { s.locales = v }
+
+// Where a locale's wording is looked for, most wanted first - the locale, its language, the request channel's default, the install's.
+// A function rather than an import, so this package depends on neither channel nor locale
+type LocaleChain func(ctx context.Context, locale string) []string
+
+// Optional, nil reads a translation in the asked locale only
+func (s *Service) SetLocaleChain(f LocaleChain) { s.localeChain = f }
 
 // Direct access for adjacent services - admin resolvers reach into repo for CRUD, order placement reaches into engine for evaluation
 func (s *Service) Repo() Repository { return s.repo }
@@ -553,9 +563,54 @@ func (s *Service) DeleteRuleContent(ctx context.Context, ruleID uuid.UUID, local
 	return s.repo.DeleteRuleContent(ctx, ruleID, NormalizeLocale(locale))
 }
 
-// Batched form for DataLoader paths, scoped to a single per-request locale - a missing key means no row, and callers fall back to the rule's public_label
-func (s *Service) GetRuleContentsByIDs(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]RuleContent, error) {
-	return s.repo.GetRuleContentsByIDs(ctx, ruleIDs, locale)
+// LocalizedContents is each rule's wording for a page in this locale, read down one ladder wherever a shopper sees it - the cart, a
+// product's badges, the list of offers. Each field is the first non-empty one down the ladder, so a German row with a label and no
+// terms takes its terms from the next rung. A rule worded on no rung is absent, and its own public_label is the caller's last step
+func (s *Service) LocalizedContents(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]LocalizedContent, error) {
+	chain := s.localeLadder(ctx, locale)
+	if len(ruleIDs) == 0 || len(chain) == 0 {
+		return map[uuid.UUID]LocalizedContent{}, nil
+	}
+	rows, err := s.repo.ListRuleContentsInLocales(ctx, ruleIDs, chain)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]LocalizedContent, len(rows))
+	for ruleID, have := range rows {
+		if c := pickLocalized(have, chain); c != (LocalizedContent{}) {
+			out[ruleID] = c
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) localeLadder(ctx context.Context, locale string) []string {
+	if s.localeChain != nil {
+		return s.localeChain(ctx, locale)
+	}
+	if locale = NormalizeLocale(locale); locale != "" {
+		return []string{locale}
+	}
+	return nil
+}
+
+// Field by field, the first locale of the chain whose row has something in it - blanks count as nothing
+func pickLocalized(have []RuleContent, chain []string) LocalizedContent {
+	var out LocalizedContent
+	for _, code := range chain {
+		for _, row := range have {
+			if NormalizeLocale(row.Locale) != code {
+				continue
+			}
+			if out.Label == "" && strings.TrimSpace(row.Label) != "" {
+				out.Label = row.Label
+			}
+			if out.Terms == "" && strings.TrimSpace(row.Terms) != "" {
+				out.Terms = row.Terms
+			}
+		}
+	}
+	return out
 }
 
 // Batched form for DataLoader paths - one Condition per row for the caller to group by RuleID, one SQL roundtrip no matter how many rules
@@ -566,18 +621,6 @@ func (s *Service) ListConditionsByRules(ctx context.Context, ruleIDs []uuid.UUID
 // Reads the engine's in-process cache, exposed so storefront resolvers can iterate rules themselves and route per-rule lookups through DataLoaders
 func (s *Service) ActiveRulesForChannel(ctx context.Context, channelID *uuid.UUID) ([]Rule, error) {
 	return loadCachedActiveRules(ctx, s.engine.cache, s.repo, channelID)
-}
-
-// Falls back to the rule's own public_label when the locale has no content row - storefront cart helpers use it when projecting AppliedPromotionCode
-func (s *Service) ResolvePublicLabel(ctx context.Context, ruleID uuid.UUID, locale, fallback string) string {
-	if locale == "" {
-		return fallback
-	}
-	row, err := s.repo.GetRuleContent(ctx, ruleID, locale)
-	if err != nil || row.Label == "" {
-		return fallback
-	}
-	return row.Label
 }
 
 // ---- Analytics ----
@@ -793,7 +836,8 @@ type FreeGiftOffer struct {
 
 // Manually-applied rows first in cart-row order, then auto-apply rules that fired without a code
 // A rule that fails to look up is dropped silently - rare, and it shouldn't break the rest of the display
-func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []AppliedRuleSummary {
+// PublicLabel is the wording for a page in locale, down LocalizedContents' ladder to the rule's own label
+func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult, locale string) []AppliedRuleSummary {
 	ruleDiscount := map[uuid.UUID]int64{}
 	ids := make([]uuid.UUID, 0, len(in.ManuallyApplied)+len(in.Result.Applied))
 	for _, ar := range in.Result.Applied {
@@ -809,6 +853,11 @@ func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []
 		slog.WarnContext(ctx, "promotion: load applied rules", "err", err)
 		return nil
 	}
+	// A cart still renders when the wording can't be read - each rule shows its own label
+	contents, err := s.LocalizedContents(ctx, ids, locale)
+	if err != nil {
+		slog.WarnContext(ctx, "promotion: localized applied labels", "locale", locale, "err", err)
+	}
 	gifts := s.freeGiftOffersForRules(ctx, ids)
 	freeShip := in.Result.Ledger.FreeShipping()
 	seen := map[uuid.UUID]bool{}
@@ -823,7 +872,7 @@ func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []
 			Code:              a.CodeText,
 			RuleID:            rule.ID,
 			RuleName:          rule.Name,
-			PublicLabel:       rule.PublicLabel,
+			PublicLabel:       cmp.Or(contents[rule.ID].Label, rule.PublicLabel),
 			SubtotalDiscount:  ruleDiscount[rule.ID],
 			FreeShipping:      freeShip,
 			InvalidatedReason: a.InvalidatedReason,
@@ -839,7 +888,7 @@ func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []
 		out = append(out, AppliedRuleSummary{
 			RuleID:           rule.ID,
 			RuleName:         rule.Name,
-			PublicLabel:      rule.PublicLabel,
+			PublicLabel:      cmp.Or(contents[rule.ID].Label, rule.PublicLabel),
 			SubtotalDiscount: ar.DiscountCents,
 			FreeShipping:     freeShip,
 			RequiresCode:     rule.RequiresCode,

@@ -107,7 +107,7 @@ type FreeGift struct {
 	Quantity   float64
 }
 
-// The locale-specific storefront label and terms - the rule's own public_label is the fallback when the request's locale has no row
+// One locale's storefront label and terms, as stored
 type RuleContent struct {
 	ID        uuid.UUID
 	RuleID    uuid.UUID
@@ -116,6 +116,13 @@ type RuleContent struct {
 	Terms     string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// A rule's wording for one page: each field from the first locale down the page's ladder that has it. Not a stored row - the label
+// and the terms can come from different locales. An empty Label means no locale has one, and the rule's own public_label stands
+type LocalizedContent struct {
+	Label string
+	Terms string
 }
 
 type AppliedCodeRecord struct {

@@ -377,7 +377,7 @@ func (r *Resolver) HydrateCartPromotions(ctx context.Context, m *frontmodel.Cart
 	if err != nil {
 		return
 	}
-	summary := r.PromotionSvc.BuildAppliedSummary(ctx, res)
+	summary := r.PromotionSvc.BuildAppliedSummary(ctx, res, r.activeLocale(ctx))
 	// Bundle component SKUs count too - a customer who added a bundle containing the gift SKU has in effect already received it
 	cartSkus := make(map[string]struct{}, len(c.Lines))
 	for _, l := range c.Lines {

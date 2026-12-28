@@ -640,75 +640,6 @@ func (q *Queries) GetPromotionRule(ctx context.Context, id uuid.UUID) (Promotion
 	return i, err
 }
 
-const getPromotionRuleContent = `-- name: GetPromotionRuleContent :one
-SELECT id, rule_id, locale, label, terms, created_at, updated_at FROM promotion_rule_contents
-WHERE rule_id = $1 AND locale = $2
-`
-
-type GetPromotionRuleContentParams struct {
-	RuleID uuid.UUID `json:"rule_id"`
-	Locale string    `json:"locale"`
-}
-
-// Used by the storefront's locale-resolved label lookup - returns no rows when the requested locale doesn't have content; caller falls back to the rule's own public_label
-func (q *Queries) GetPromotionRuleContent(ctx context.Context, arg GetPromotionRuleContentParams) (PromotionRuleContent, error) {
-	row := q.db.QueryRowContext(ctx, getPromotionRuleContent, arg.RuleID, arg.Locale)
-	var i PromotionRuleContent
-	err := row.Scan(
-		&i.ID,
-		&i.RuleID,
-		&i.Locale,
-		&i.Label,
-		&i.Terms,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getPromotionRuleContentsByIDs = `-- name: GetPromotionRuleContentsByIDs :many
-SELECT id, rule_id, locale, label, terms, created_at, updated_at FROM promotion_rule_contents
-WHERE rule_id = ANY($1::uuid[])
-  AND locale = $2::text
-`
-
-type GetPromotionRuleContentsByIDsParams struct {
-	RuleIds []uuid.UUID `json:"rule_ids"`
-	Locale  string      `json:"locale"`
-}
-
-// DataLoader-style batched lookup - returns one row per (rule_id, locale) pair that exists; missing rules / locales are absent from the result - caller falls back to the rule's own public_label
-func (q *Queries) GetPromotionRuleContentsByIDs(ctx context.Context, arg GetPromotionRuleContentsByIDsParams) ([]PromotionRuleContent, error) {
-	rows, err := q.db.QueryContext(ctx, getPromotionRuleContentsByIDs, pq.Array(arg.RuleIds), arg.Locale)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []PromotionRuleContent{}
-	for rows.Next() {
-		var i PromotionRuleContent
-		if err := rows.Scan(
-			&i.ID,
-			&i.RuleID,
-			&i.Locale,
-			&i.Label,
-			&i.Terms,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const incrementCodeUsage = `-- name: IncrementCodeUsage :execrows
 UPDATE promotion_codes SET used_count = used_count + 1, updated_at = NOW()
 WHERE id = $1 AND (max_uses IS NULL OR used_count < max_uses)
@@ -1124,6 +1055,49 @@ ORDER BY locale
 
 func (q *Queries) ListPromotionRuleContents(ctx context.Context, ruleID uuid.UUID) ([]PromotionRuleContent, error) {
 	rows, err := q.db.QueryContext(ctx, listPromotionRuleContents, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PromotionRuleContent{}
+	for rows.Next() {
+		var i PromotionRuleContent
+		if err := rows.Scan(
+			&i.ID,
+			&i.RuleID,
+			&i.Locale,
+			&i.Label,
+			&i.Terms,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPromotionRuleContentsInLocales = `-- name: ListPromotionRuleContentsInLocales :many
+SELECT id, rule_id, locale, label, terms, created_at, updated_at FROM promotion_rule_contents
+WHERE rule_id = ANY($1::uuid[])
+  AND locale = ANY($2::text[])
+`
+
+type ListPromotionRuleContentsInLocalesParams struct {
+	RuleIds []uuid.UUID `json:"rule_ids"`
+	Locales []string    `json:"locales"`
+}
+
+// The wording of several rules in several locales at once - the caller asks for the locale and everything it falls back to, and picks per rule and per field
+func (q *Queries) ListPromotionRuleContentsInLocales(ctx context.Context, arg ListPromotionRuleContentsInLocalesParams) ([]PromotionRuleContent, error) {
+	rows, err := q.db.QueryContext(ctx, listPromotionRuleContentsInLocales, pq.Array(arg.RuleIds), pq.Array(arg.Locales))
 	if err != nil {
 		return nil, err
 	}

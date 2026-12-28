@@ -103,6 +103,7 @@ func wireValidators(d validatorDeps) {
 	d.Locale.SetCountryValidator(d.Country)
 	d.Channel.SetLocaleValidator(d.Locale)
 	d.Promotion.SetLocaleValidator(d.Locale) // a rule's translation is stored under a locale the install has
+	d.Promotion.SetLocaleChain(NewPromotionLocaleChain(d.Channel))
 	d.Channel.SetLocationAssigner(d.Inventory)
 	d.Channel.SetCurrencyValidator(d.Currency)
 }

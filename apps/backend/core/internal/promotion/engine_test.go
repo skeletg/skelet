@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -136,11 +137,14 @@ func (f *fakeRepo) ListRuleContents(context.Context, uuid.UUID) ([]promotion.Rul
 	return nil, nil
 }
 func (f *fakeRepo) DeleteRuleContent(context.Context, uuid.UUID, string) error { return nil }
-func (f *fakeRepo) GetRuleContent(context.Context, uuid.UUID, string) (promotion.RuleContent, error) {
-	return promotion.RuleContent{}, nil
-}
-func (f *fakeRepo) GetRuleContentsByIDs(context.Context, []uuid.UUID, string) (map[uuid.UUID]promotion.RuleContent, error) {
-	return f.contents, nil
+func (f *fakeRepo) ListRuleContentsInLocales(_ context.Context, _ []uuid.UUID, locales []string) (map[uuid.UUID][]promotion.RuleContent, error) {
+	out := map[uuid.UUID][]promotion.RuleContent{}
+	for id, c := range f.contents {
+		if slices.Contains(locales, c.Locale) {
+			out[id] = append(out[id], c)
+		}
+	}
+	return out, nil
 }
 func (f *fakeRepo) AnalyticsByRule(context.Context, time.Time, time.Time, promotion.AnalyticsScope) ([]promotion.RuleAnalytics, error) {
 	return nil, nil

@@ -200,7 +200,7 @@ func TestBuildAppliedSummary_ManualBeforeAuto(t *testing.T) {
 		t.Fatalf("evaluate cart: %v", err)
 	}
 
-	summary := svc.BuildAppliedSummary(context.Background(), res)
+	summary := svc.BuildAppliedSummary(context.Background(), res, "")
 	if len(summary) != 2 {
 		t.Fatalf("summary rows = %d, want 2 (one manual + one auto)", len(summary))
 	}
@@ -248,7 +248,7 @@ func TestBuildAppliedSummary_InvalidatedCodePreserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("evaluate cart: %v", err)
 	}
-	summary := svc.BuildAppliedSummary(context.Background(), res)
+	summary := svc.BuildAppliedSummary(context.Background(), res, "")
 	if len(summary) != 1 {
 		t.Fatalf("summary rows = %d, want 1 (invalidated row should still appear)", len(summary))
 	}

@@ -1,6 +1,7 @@
 package front
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -480,17 +481,18 @@ func (r *productResolver) PromotionalDisplays(ctx context.Context, obj *model.Pr
 	if err != nil {
 		return nil, nil
 	}
-	locale := r.activeLocale(ctx)
+	ids := make([]uuid.UUID, len(rules))
+	for i, rule := range rules {
+		ids[i] = rule.ID
+	}
+	// A badge still renders when the wording can't be read - each rule shows its own label
+	contents, _ := r.PromotionSvc.LocalizedContents(ctx, ids, r.activeLocale(ctx))
 	out := make([]*model1.PromotionalDisplay, 0, len(rules))
 	for _, rule := range rules {
-		label := rule.PublicLabel
-		if locale != "" {
-			label = r.PromotionSvc.ResolvePublicLabel(ctx, rule.ID, locale, rule.PublicLabel)
-		}
 		out = append(out, &model1.PromotionalDisplay{
 			RuleID:        rule.ID.String(),
 			RuleSlug:      rule.Slug,
-			PublicLabel:   label,
+			PublicLabel:   cmp.Or(contents[rule.ID].Label, rule.PublicLabel),
 			LabelMedia:    r.loadPromotionMedia(ctx, rule.LabelMediaID),
 			BannerMedia:   r.loadPromotionMedia(ctx, rule.BannerMediaID),
 			PillText:      rule.PillText,

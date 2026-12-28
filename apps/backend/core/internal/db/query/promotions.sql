@@ -332,16 +332,11 @@ ORDER BY locale;
 -- name: DeletePromotionRuleContent :exec
 DELETE FROM promotion_rule_contents WHERE rule_id = $1 AND locale = $2;
 
--- name: GetPromotionRuleContent :one
--- Used by the storefront's locale-resolved label lookup - returns no rows when the requested locale doesn't have content; caller falls back to the rule's own public_label
-SELECT * FROM promotion_rule_contents
-WHERE rule_id = $1 AND locale = $2;
-
--- name: GetPromotionRuleContentsByIDs :many
--- DataLoader-style batched lookup - returns one row per (rule_id, locale) pair that exists; missing rules / locales are absent from the result - caller falls back to the rule's own public_label
+-- name: ListPromotionRuleContentsInLocales :many
+-- The wording of several rules in several locales at once - the caller asks for the locale and everything it falls back to, and picks per rule and per field
 SELECT * FROM promotion_rule_contents
 WHERE rule_id = ANY(sqlc.arg(rule_ids)::uuid[])
-  AND locale = sqlc.arg(locale)::text;
+  AND locale = ANY(sqlc.arg(locales)::text[]);
 
 -- name: GetPromotionLineAttrsBySKUs :many
 -- The catalog facts core.product_kind, core.product_in_category and core.product_has_attribute gate on - cart lines carry only sku, price and quantity, so without this enrichment those three conditions never matched a real cart - they only appeared to work in the admin simulator, which is fed kind and category ids by hand One round-trip for the whole cart - selectable attribute values come back as slug -> comma-joined value slugs; free-text scalars ride along in the product's own attributes bag, already keyed by attribute slug

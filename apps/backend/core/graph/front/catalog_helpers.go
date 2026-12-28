@@ -1,6 +1,7 @@
 package front
 
 import (
+	"cmp"
 	"sort"
 
 	"context"
@@ -215,14 +216,12 @@ func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loa
 		if !promotion.MatchesProduct(rule, candidate) {
 			continue
 		}
-		label := rule.PublicLabel
-		if content, err := loaders.PromotionRuleContent.Load(ctx, rule.ID)(); err == nil && content.Label != "" {
-			label = content.Label
-		}
+		// A loader error leaves the zero value, and the rule shows its own label
+		content, _ := loaders.PromotionRuleContent.Load(ctx, rule.ID)()
 		out = append(out, &model1.PromotionalDisplay{
 			RuleID:        rule.ID.String(),
 			RuleSlug:      rule.Slug,
-			PublicLabel:   label,
+			PublicLabel:   cmp.Or(content.Label, rule.PublicLabel),
 			LabelMedia:    r.loadPromotionMediaViaLoader(ctx, loaders, rule.LabelMediaID),
 			BannerMedia:   r.loadPromotionMediaViaLoader(ctx, loaders, rule.BannerMediaID),
 			PillText:      rule.PillText,

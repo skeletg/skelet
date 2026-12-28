@@ -36,6 +36,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/paymentvault"
 	"github.com/skeletg/skelet/apps/backend/core/internal/plugin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
+	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
 	"github.com/skeletg/skelet/apps/backend/core/internal/storecredit"
@@ -1192,6 +1193,17 @@ func NewCustomerStoreLookup(ch *channel.Service, cfg *config.Service) CustomerSt
 
 func NewCatalogDefaultLocaleProvider(ch *channel.Service) CatalogDefaultLocaleProvider {
 	return CatalogDefaultLocaleProvider{channels: ch}
+}
+
+// The ladder a promotion's wording is read down: the page's locale, its language, the request channel's default, the install's
+func NewPromotionLocaleChain(ch *channel.Service) promotion.LocaleChain {
+	return func(ctx context.Context, requested string) []string {
+		var channelDefault string
+		if sv, ok := channel.FromContext(ctx); ok && sv != nil {
+			channelDefault = sv.DefaultLocale
+		}
+		return locale.Chain(requested, channelDefault, ch.InstallDefaultLocale(ctx))
+	}
 }
 
 func NewCatalogInventoryEnsurer(inv *inventory.Service) CatalogInventoryEnsurer {

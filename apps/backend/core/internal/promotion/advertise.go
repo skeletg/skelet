@@ -45,15 +45,14 @@ func (s *Service) PublicPromotions(ctx context.Context, a Audience) ([]PublicPro
 		return nil, err
 	}
 	live = slices.DeleteFunc(live, func(r Rule) bool { return !mightApply(ctx, s.engine.registry, r, env) })
-	content := map[uuid.UUID]RuleContent{}
-	if a.Locale != "" && len(live) > 0 {
-		ids := make([]uuid.UUID, len(live))
-		for i, r := range live {
-			ids[i] = r.ID
-		}
-		if content, err = s.repo.GetRuleContentsByIDs(ctx, ids, a.Locale); err != nil {
-			slog.WarnContext(ctx, "promotion: localized promotion labels", "locale", a.Locale, "err", err)
-		}
+	ids := make([]uuid.UUID, len(live))
+	for i, r := range live {
+		ids[i] = r.ID
+	}
+	// The list still answers when the wording can't be read - each rule shows its own label
+	content, err := s.LocalizedContents(ctx, ids, a.Locale)
+	if err != nil {
+		slog.WarnContext(ctx, "promotion: localized promotion labels", "locale", a.Locale, "err", err)
 	}
 	var out []PublicPromotion
 	for _, r := range live {
