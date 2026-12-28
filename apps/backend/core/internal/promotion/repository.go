@@ -69,7 +69,8 @@ type Repository interface {
 	RemoveCodeFromCartByCode(ctx context.Context, cartID uuid.UUID, code string) error
 	ClearCartAppliedCodes(ctx context.Context, cartID uuid.UUID) error
 	ListCartAppliedCodes(ctx context.Context, cartID uuid.UUID) ([]AppliedCodeRecord, error)
-	MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, reason string) error
+	// Stores one of the Invalid* codes on the cart's row
+	MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, code string) error
 	// The shopper's email for the restricted_to_email code gate - empty for a guest cart with no checkout email yet
 	GetCartEmail(ctx context.Context, cartID uuid.UUID) (string, error)
 
@@ -601,12 +602,12 @@ func (r *postgresRepository) ListCartAppliedCodes(ctx context.Context, cartID uu
 	out := make([]AppliedCodeRecord, len(rows))
 	for i, row := range rows {
 		out[i] = AppliedCodeRecord{
-			CartID:            row.CartID,
-			RuleID:            row.RuleID,
-			CodeID:            sqlnull.UUIDPtr(row.CodeID),
-			CodeText:          sqlnull.StringValue(row.CodeText),
-			AppliedAt:         row.AppliedAt,
-			InvalidatedReason: sqlnull.StringValue(row.InvalidatedReason),
+			CartID:          row.CartID,
+			RuleID:          row.RuleID,
+			CodeID:          sqlnull.UUIDPtr(row.CodeID),
+			CodeText:        sqlnull.StringValue(row.CodeText),
+			AppliedAt:       row.AppliedAt,
+			InvalidatedCode: InvalidCodeOf(sqlnull.StringValue(row.InvalidatedReason)),
 		}
 	}
 	return out, nil
@@ -624,11 +625,11 @@ func (r *postgresRepository) GetCartEmail(ctx context.Context, cartID uuid.UUID)
 	return email, nil
 }
 
-func (r *postgresRepository) MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, reason string) error {
+func (r *postgresRepository) MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, code string) error {
 	return r.queries.MarkCartCodeInvalidated(ctx, db.MarkCartCodeInvalidatedParams{
 		CartID:            cartID,
 		RuleID:            ruleID,
-		InvalidatedReason: sqlnull.StringValueNonEmpty(reason),
+		InvalidatedReason: sqlnull.StringValueNonEmpty(code),
 	})
 }
 

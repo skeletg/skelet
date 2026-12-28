@@ -65,6 +65,7 @@ type AppliedPromotionCode struct {
 	PublicLabel       string               `json:"publicLabel"`
 	SubtotalDiscount  int32                `json:"subtotalDiscount"`
 	FreeShipping      bool                 `json:"freeShipping"`
+	InvalidatedCode   string               `json:"invalidatedCode"`
 	InvalidatedReason string               `json:"invalidatedReason"`
 	RequiresCode      bool                 `json:"requiresCode"`
 	FreeGifts         []*PromotionFreeGift `json:"freeGifts"`

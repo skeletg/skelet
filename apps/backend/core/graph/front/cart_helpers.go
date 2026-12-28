@@ -394,6 +394,7 @@ func (r *Resolver) HydrateCartPromotions(ctx context.Context, m *frontmodel.Cart
 			PublicLabel:       s.PublicLabel,
 			SubtotalDiscount:  int32(s.SubtotalDiscount),
 			FreeShipping:      s.FreeShipping,
+			InvalidatedCode:   s.InvalidatedCode,
 			InvalidatedReason: s.InvalidatedReason,
 			RequiresCode:      s.RequiresCode,
 			FreeGifts:         r.resolveFreeGifts(ctx, s.FreeGiftOffers, cartSkus),

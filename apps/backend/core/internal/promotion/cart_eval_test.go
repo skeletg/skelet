@@ -71,7 +71,7 @@ func TestEvaluateCart_LoadsAppliedCodes_FromRepo(t *testing.T) {
 	}
 }
 
-// A code with InvalidatedReason set must NOT reach the engine - the admin "remove code" flow leaves the row in place, so re-firing would double-count
+// A code with InvalidatedCode set must NOT reach the engine - the admin "remove code" flow leaves the row in place, so re-firing would double-count
 func TestEvaluateCart_SkipsInvalidatedCodes(t *testing.T) {
 	repo := newFakeRepo()
 	ruleID := uuid.New()
@@ -87,7 +87,7 @@ func TestEvaluateCart_SkipsInvalidatedCodes(t *testing.T) {
 	repo.codes["save10"] = promotion.Code{ID: codeID, RuleID: ruleID, Code: "save10", IsActive: true}
 	repo.applied[cartID] = []promotion.AppliedCodeRecord{{
 		CartID: cartID, RuleID: ruleID, CodeID: &codeID, CodeText: "save10",
-		InvalidatedReason: "rule_disabled_after_apply",
+		InvalidatedCode: promotion.InvalidUnavailable,
 	}}
 
 	svc := promotion.NewService(repo)
@@ -236,7 +236,7 @@ func TestBuildAppliedSummary_InvalidatedCodePreserved(t *testing.T) {
 	repo.codes["X"] = promotion.Code{ID: codeID, RuleID: ruleID, Code: "X", IsActive: true}
 	repo.applied[cartID] = []promotion.AppliedCodeRecord{{
 		CartID: cartID, RuleID: ruleID, CodeID: &codeID, CodeText: "X",
-		InvalidatedReason: "expired",
+		InvalidatedCode: promotion.InvalidExpired,
 	}}
 
 	svc := promotion.NewService(repo)
@@ -252,8 +252,8 @@ func TestBuildAppliedSummary_InvalidatedCodePreserved(t *testing.T) {
 	if len(summary) != 1 {
 		t.Fatalf("summary rows = %d, want 1 (invalidated row should still appear)", len(summary))
 	}
-	if summary[0].InvalidatedReason != "expired" {
-		t.Errorf("summary[0].InvalidatedReason = %q, want \"expired\"", summary[0].InvalidatedReason)
+	if summary[0].InvalidatedCode != promotion.InvalidExpired || summary[0].InvalidatedReason != "expired" {
+		t.Errorf("summary[0] says %q / %q, want EXPIRED and its sentence", summary[0].InvalidatedCode, summary[0].InvalidatedReason)
 	}
 	if summary[0].SubtotalDiscount != 0 {
 		t.Errorf("invalidated row discount = %d, want 0", summary[0].SubtotalDiscount)
@@ -291,15 +291,15 @@ func TestEvaluateCart_ReconcileStampsInvalidation(t *testing.T) {
 		if got := res.Result.Ledger.SubtotalDiscountCents(); got != 0 {
 			t.Fatalf("discount = %d, want 0", got)
 		}
-		if got := res.ManuallyApplied[0].InvalidatedReason; got != "expired" {
-			t.Fatalf("reason = %q, want expired", got)
+		if got := res.ManuallyApplied[0].InvalidatedCode; got != promotion.InvalidExpired {
+			t.Fatalf("code = %q, want EXPIRED", got)
 		}
-		if got := repo.invalidated[ruleID]; got != "expired" {
-			t.Fatalf("persisted reason = %q, want expired (terminal states must persist)", got)
+		if got := repo.invalidated[ruleID]; got != promotion.InvalidExpired {
+			t.Fatalf("persisted code = %q, want EXPIRED (terminal states must persist)", got)
 		}
 	})
 
-	t.Run("disabled rule stamps no longer available", func(t *testing.T) {
+	t.Run("disabled rule stamps unavailable", func(t *testing.T) {
 		repo := newFakeRepo()
 		ruleID, codeID, cartID := uuid.New(), uuid.New(), uuid.New()
 		repo.rules = []promotion.Rule{{
@@ -315,11 +315,11 @@ func TestEvaluateCart_ReconcileStampsInvalidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("evaluate cart: %v", err)
 		}
-		if got := res.ManuallyApplied[0].InvalidatedReason; got != "no longer available" {
-			t.Fatalf("reason = %q, want no longer available", got)
+		if got := res.ManuallyApplied[0].InvalidatedCode; got != promotion.InvalidUnavailable {
+			t.Fatalf("code = %q, want UNAVAILABLE", got)
 		}
-		if got := repo.invalidated[ruleID]; got != "no longer available" {
-			t.Fatalf("persisted reason = %q, want no longer available", got)
+		if got := repo.invalidated[ruleID]; got != promotion.InvalidUnavailable {
+			t.Fatalf("persisted code = %q, want UNAVAILABLE", got)
 		}
 	})
 
@@ -344,8 +344,8 @@ func TestEvaluateCart_ReconcileStampsInvalidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("evaluate cart: %v", err)
 		}
-		if got := res.ManuallyApplied[0].InvalidatedReason; got != "cart no longer qualifies" {
-			t.Fatalf("reason = %q, want cart no longer qualifies", got)
+		if got := res.ManuallyApplied[0].InvalidatedCode; got != promotion.InvalidNotQualifying {
+			t.Fatalf("code = %q, want NOT_QUALIFYING", got)
 		}
 		if got, ok := repo.invalidated[ruleID]; ok {
 			t.Fatalf("transient miss persisted %q - the code could never refire", got)
@@ -375,7 +375,7 @@ func TestEvaluateCart_ReconcileStampsInvalidation(t *testing.T) {
 		if got := res.Result.Ledger.SubtotalDiscountCents(); got != 1000 {
 			t.Fatalf("discount = %d, want 1000", got)
 		}
-		if got := res.ManuallyApplied[0].InvalidatedReason; got != "" {
+		if got := res.ManuallyApplied[0].InvalidatedCode; got != "" {
 			t.Fatalf("firing rule got stamped %q", got)
 		}
 	})

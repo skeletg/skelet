@@ -138,10 +138,11 @@ type LocalizedContent struct {
 }
 
 type AppliedCodeRecord struct {
-	CartID            uuid.UUID
-	RuleID            uuid.UUID
-	CodeID            *uuid.UUID
-	CodeText          string // empty when code_id is nil (auto-apply)
-	AppliedAt         time.Time
-	InvalidatedReason string
+	CartID    uuid.UUID
+	RuleID    uuid.UUID
+	CodeID    *uuid.UUID
+	CodeText  string // empty when code_id is nil (auto-apply)
+	AppliedAt time.Time
+	// Empty while the code still counts, else one of the Invalid* codes - the engine leaves an invalidated code out
+	InvalidatedCode string
 }

@@ -353,8 +353,10 @@ type AppliedPromotionCode {
   publicLabel:   String!
   subtotalDiscount:  Int!
   freeShipping:      Boolean!
-  # When the code was applied earlier but is no longer valid for this cart (e.g. max_uses reached after another customer used the last available redemption). UI shows this without failing the rest of the cart.
-  invalidatedReason: String!
+  # Why a code applied earlier no longer discounts this cart - empty while it still does. One of UNAVAILABLE (the promotion or the code was switched off or removed), EXPIRED, USAGE_LIMIT_REACHED (e.g. another customer used the last redemption), EMAIL_RESTRICTED (the code is reserved for another email address) and NOT_QUALIFYING (the cart no longer meets its conditions). The storefront words it in the page's language, with a general line for a value it doesn't know - the set can grow. UI shows this without failing the rest of the cart.
+  invalidatedCode:   String!
+  # The same reason as an English sentence, from before it was a code.
+  invalidatedReason: String! @deprecated(reason: "Use invalidatedCode, and word it in the page's language.")
   # False for auto-applied rules (no code entered). The storefront hides the "Remove" affordance for these - auto rules can't be removed from the cart, only invalidated by changing the cart.
   requiresCode:      Boolean!
   # Free-gift offers attached to this rule's add_free_gift actions. Each entry tells the storefront which SKU is on offer and whether the customer's cart already contains it; the UI renders the offer as an informational nudge (with a link) when inCart is false, and as an "applied" tile when true.

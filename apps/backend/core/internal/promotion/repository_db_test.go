@@ -230,3 +230,37 @@ func TestUpdateRuleSlugClash(t *testing.T) {
 		t.Errorf("a move to a channel that has the slug: err = %v, want ErrSlugTaken", err)
 	}
 }
+
+// A cart that had a code go stale before the codes existed still has the sentence in its row - no migration rewrites it
+func TestAStoredSentenceReadsAsItsCode(t *testing.T) {
+	conn := testdb.Require(t)
+	ctx := context.Background()
+	repo := NewRepository(db.New(conn))
+	ch := seedChannel(t, conn)
+	var cartID uuid.UUID
+	if err := conn.QueryRow(`INSERT INTO carts (channel_id) VALUES ($1) RETURNING id`, ch).Scan(&cartID); err != nil {
+		t.Fatal(err)
+	}
+	for sentence, want := range map[string]string{"usage limit reached": InvalidUsageLimitReached, "expired": InvalidExpired} {
+		rule := seedRule(t, repo, &ch)
+		if _, err := conn.Exec(`INSERT INTO cart_applied_codes (cart_id, rule_id, invalidated_reason) VALUES ($1, $2, $3)`, cartID, rule.ID, sentence); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := repo.ListCartAppliedCodes(ctx, cartID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(rows, func(r AppliedCodeRecord) bool { return r.RuleID == rule.ID })
+		if i < 0 || rows[i].InvalidatedCode != want {
+			t.Errorf("a row holding %q reads as %+v, want %s", sentence, rows, want)
+		}
+		// From here on the row is written with the code
+		if err := repo.MarkCartCodeInvalidated(ctx, cartID, rule.ID, want); err != nil {
+			t.Fatal(err)
+		}
+		var stored string
+		if err := conn.QueryRow(`SELECT invalidated_reason FROM cart_applied_codes WHERE cart_id = $1 AND rule_id = $2`, cartID, rule.ID).Scan(&stored); err != nil || stored != want {
+			t.Errorf("the row now holds %q (%v), want %s", stored, err, want)
+		}
+	}
+}

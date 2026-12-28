@@ -86,6 +86,7 @@ type ComplexityRoot struct {
 		Code              func(childComplexity int) int
 		FreeGifts         func(childComplexity int) int
 		FreeShipping      func(childComplexity int) int
+		InvalidatedCode   func(childComplexity int) int
 		InvalidatedReason func(childComplexity int) int
 		PublicLabel       func(childComplexity int) int
 		RequiresCode      func(childComplexity int) int
@@ -2229,6 +2230,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AppliedPromotionCode.FreeShipping(childComplexity), true
+	case "AppliedPromotionCode.invalidatedCode":
+		if e.ComplexityRoot.AppliedPromotionCode.InvalidatedCode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AppliedPromotionCode.InvalidatedCode(childComplexity), true
 	case "AppliedPromotionCode.invalidatedReason":
 		if e.ComplexityRoot.AppliedPromotionCode.InvalidatedReason == nil {
 			break
@@ -10982,8 +10989,10 @@ type AppliedPromotionCode {
   publicLabel:   String!
   subtotalDiscount:  Int!
   freeShipping:      Boolean!
-  # When the code was applied earlier but is no longer valid for this cart (e.g. max_uses reached after another customer used the last available redemption). UI shows this without failing the rest of the cart.
-  invalidatedReason: String!
+  # Why a code applied earlier no longer discounts this cart - empty while it still does. One of UNAVAILABLE (the promotion or the code was switched off or removed), EXPIRED, USAGE_LIMIT_REACHED (e.g. another customer used the last redemption), EMAIL_RESTRICTED (the code is reserved for another email address) and NOT_QUALIFYING (the cart no longer meets its conditions). The storefront words it in the page's language, with a general line for a value it doesn't know - the set can grow. UI shows this without failing the rest of the cart.
+  invalidatedCode:   String!
+  # The same reason as an English sentence, from before it was a code.
+  invalidatedReason: String! @deprecated(reason: "Use invalidatedCode, and word it in the page's language.")
   # False for auto-applied rules (no code entered). The storefront hides the "Remove" affordance for these - auto rules can't be removed from the cart, only invalidated by changing the cart.
   requiresCode:      Boolean!
   # Free-gift offers attached to this rule's add_free_gift actions. Each entry tells the storefront which SKU is on offer and whether the customer's cart already contains it; the UI renders the offer as an informational nudge (with a link) when inCart is false, and as an "applied" tile when true.
@@ -13493,6 +13502,8 @@ func (ec *executionContext) childFields_AppliedPromotionCode(ctx context.Context
 		return ec.fieldContext_AppliedPromotionCode_subtotalDiscount(ctx, field)
 	case "freeShipping":
 		return ec.fieldContext_AppliedPromotionCode_freeShipping(ctx, field)
+	case "invalidatedCode":
+		return ec.fieldContext_AppliedPromotionCode_invalidatedCode(ctx, field)
 	case "invalidatedReason":
 		return ec.fieldContext_AppliedPromotionCode_invalidatedReason(ctx, field)
 	case "requiresCode":
@@ -19988,6 +19999,29 @@ func (ec *executionContext) _AppliedPromotionCode_freeShipping(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_AppliedPromotionCode_freeShipping(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AppliedPromotionCode", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _AppliedPromotionCode_invalidatedCode(ctx context.Context, field graphql.CollectedField, obj *model1.AppliedPromotionCode) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AppliedPromotionCode_invalidatedCode(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InvalidatedCode, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AppliedPromotionCode_invalidatedCode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AppliedPromotionCode", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _AppliedPromotionCode_invalidatedReason(ctx context.Context, field graphql.CollectedField, obj *model1.AppliedPromotionCode) (ret graphql.Marshaler) {
@@ -55029,6 +55063,11 @@ func (ec *executionContext) _AppliedPromotionCode(ctx context.Context, sel ast.S
 			}
 		case "freeShipping":
 			out.Values[i] = ec._AppliedPromotionCode_freeShipping(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "invalidatedCode":
+			out.Values[i] = ec._AppliedPromotionCode_invalidatedCode(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

@@ -677,7 +677,7 @@ func (s *Service) EvaluateCart(ctx context.Context, in CartEvalInput) (CartEvalR
 	}
 	codeTexts := make([]string, 0, len(applied))
 	for _, a := range applied {
-		if a.CodeText != "" && a.InvalidatedReason == "" {
+		if a.CodeText != "" && a.InvalidatedCode == "" {
 			codeTexts = append(codeTexts, a.CodeText)
 		}
 	}
@@ -758,7 +758,7 @@ func (s *Service) enrichCartEvalInput(ctx context.Context, in *CartEvalInput) {
 	}
 }
 
-// reconcileAppliedCodes stamps a reason onto applied codes whose rule no longer fires, so the shopper sees WHY the discount vanished instead of a silent zero Terminal states (expired, disabled, used up) persist and stop refiring; a transient conditions miss stays in-memory only so the code refires when the cart qualifies again
+// reconcileAppliedCodes stamps why onto applied codes whose rule no longer fires, so the shopper sees WHY the discount vanished instead of a silent zero. Terminal states (expired, disabled, used up) persist and stop refiring; a transient miss (the wrong email, a cart that no longer qualifies) is worked out again on every read, so the code refires once the shopper mends it
 func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, email string, applied []AppliedCodeRecord, res EvalResult) {
 	fired := make(map[uuid.UUID]bool, len(res.Applied))
 	for _, ar := range res.Applied {
@@ -766,60 +766,62 @@ func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, e
 	}
 	for i := range applied {
 		a := &applied[i]
-		if a.CodeText == "" || a.InvalidatedReason != "" || fired[a.RuleID] {
+		if a.CodeText == "" || a.InvalidatedCode != "" || fired[a.RuleID] {
 			continue
 		}
-		reason, terminal := s.appliedFailureReason(ctx, *a, email)
-		a.InvalidatedReason = reason
+		code, terminal := s.appliedFailureCode(ctx, *a, email)
+		a.InvalidatedCode = code
 		if terminal {
-			// Best-effort - a failed write just re-derives the reason on the next eval
-			if err := s.repo.MarkCartCodeInvalidated(ctx, cartID, a.RuleID, reason); err != nil {
+			// Best-effort - a failed write just re-derives the code on the next eval
+			if err := s.repo.MarkCartCodeInvalidated(ctx, cartID, a.RuleID, code); err != nil {
 				slog.WarnContext(ctx, "promotion: mark code invalidated", "cart", cartID, "rule", a.RuleID, "err", err)
 			}
 		}
 	}
 }
 
-// The reasons render verbatim on the storefront ("No longer valid: ..."), so they read as UX copy
-func (s *Service) appliedFailureReason(ctx context.Context, a AppliedCodeRecord, email string) (reason string, terminal bool) {
+// One of the Invalid* codes - the storefront words it, so nothing here is copy
+func (s *Service) appliedFailureCode(ctx context.Context, a AppliedCodeRecord, email string) (code string, terminal bool) {
 	rule, err := s.repo.GetRule(ctx, a.RuleID)
 	if err != nil {
-		return "no longer available", true
+		return InvalidUnavailable, true
 	}
 	if !rule.IsActive {
-		return "no longer available", true
+		return InvalidUnavailable, true
 	}
-	var code Code
+	var applied Code
 	if a.CodeID != nil {
 		if c, err := s.repo.GetCode(ctx, *a.CodeID); err == nil {
-			code = c
+			applied = c
 		}
 	}
-	if err := checkValidityWindow(rule, code); err != nil {
-		return "expired", true
+	if err := checkValidityWindow(rule, applied); err != nil {
+		return InvalidExpired, true
 	}
 	if (rule.MaxUses != nil && rule.UsedCount >= *rule.MaxUses) ||
-		(code.MaxUses != nil && code.UsedCount >= *code.MaxUses) {
-		return "usage limit reached", true
+		(applied.MaxUses != nil && applied.UsedCount >= *applied.MaxUses) {
+		return InvalidUsageLimitReached, true
 	}
-	if code.ID != uuid.Nil && !code.IsActive {
-		return "no longer available", true
+	if applied.ID != uuid.Nil && !applied.IsActive {
+		return InvalidUnavailable, true
 	}
 	// Not terminal - the shopper can still put the right address in the checkout email field and have the code refire
-	if !codeEmailAllows(code, email) {
-		return "reserved for a different email address", false
+	if !codeEmailAllows(applied, email) {
+		return InvalidEmailRestricted, false
 	}
-	return "cart no longer qualifies", false
+	return InvalidNotQualifying, false
 }
 
 // One row per applied rule - SubtotalDiscount is that rule's contribution, and FreeShipping repeats the whole-cart flag for caller convenience
 type AppliedRuleSummary struct {
-	Code              string // empty for auto-apply rules
-	RuleID            uuid.UUID
-	RuleName          string
-	PublicLabel       string
-	SubtotalDiscount  int64
-	FreeShipping      bool
+	Code             string // empty for auto-apply rules
+	RuleID           uuid.UUID
+	RuleName         string
+	PublicLabel      string
+	SubtotalDiscount int64
+	FreeShipping     bool
+	// Empty while the code counts, else one of the Invalid* codes, with the English sentence it stands for beside it for a storefront that still prints that
+	InvalidatedCode   string
 	InvalidatedReason string
 	// False means the rule auto-applied, so the storefront hides "Remove" - auto rules can only be invalidated by changing the cart
 	RequiresCode bool
@@ -874,7 +876,8 @@ func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult, lo
 			PublicLabel:       cmp.Or(contents[rule.ID].Label, rule.PublicLabel),
 			SubtotalDiscount:  ruleDiscount[rule.ID],
 			FreeShipping:      freeShip,
-			InvalidatedReason: a.InvalidatedReason,
+			InvalidatedCode:   a.InvalidatedCode,
+			InvalidatedReason: InvalidReasonText(a.InvalidatedCode),
 			RequiresCode:      rule.RequiresCode,
 			FreeGiftOffers:    gifts[rule.ID],
 		})

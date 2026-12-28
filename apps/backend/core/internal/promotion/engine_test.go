@@ -88,8 +88,9 @@ func (f *fakeRepo) ListActionsByRules(_ context.Context, _ []uuid.UUID) ([]promo
 	return out, nil
 }
 
+// Like the real query, a code that is switched off is not found by its text
 func (f *fakeRepo) GetCodeByCode(_ context.Context, code string) (promotion.Code, error) {
-	if c, ok := f.codes[code]; ok {
+	if c, ok := f.codes[code]; ok && c.IsActive {
 		return c, nil
 	}
 	return promotion.Code{}, promotion.ErrCodeNotFound
