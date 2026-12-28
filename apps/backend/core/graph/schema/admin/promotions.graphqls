@@ -38,33 +38,49 @@ type PromotionRule {
   pillText:            String!
   pillTextColor:       String!
   pillBgColor:         String!
+  # Whether the caller may change this rule: promotions.manage on its channel, or the global grant for a rule on every channel. A channel admin reads the global rules that discount their channel, and this is false on them.
+  canManage:           Boolean!
+  # True for a rule on every channel that holds a money amount - "10 off" with no currency. It keeps running, as 10 of whatever each channel sells in, until it is given a channel; the API refuses to create one, or to change such a rule's conditions or actions while it stays global.
+  needsChannel:        Boolean!
   createdAt:           Time!
   updatedAt:           Time!
 }
 
-# Per-locale storefront-visible label + terms text. Cart UI resolves label by the request's Locale header; empty rows fall back to the rule's own public_label.
+# One locale's storefront wording: the label, the terms and the badge's pill text. The storefront reads each of the three down one
+# ladder - the page's locale, its language, the channel's default locale, the install's - and an empty one falls to the next step,
+# ending at the rule's own publicLabel and pillText.
 type PromotionRuleContent {
   locale:    String!
   label:     String!
   terms:     String!
+  pillText:  String!
   updatedAt: Time!
 }
 
 # Per-rule redemption analytics. Backed by promotion_redemptions joined to orders for revenue accumulation. Date range filter on the query scopes the count and totals. Money fields are int64 cents via the Int64 scalar - a lifetime discount or revenue total overflows the 32-bit Int scalar, same as the sales reports.
+# An amount of money in one currency. The analytics never add across currencies - a discount in dollars and one in forints do not make a number - so a money figure is a list of these, one per currency the orders were placed in, ordered by currency code. A redemption whose order has since been deleted has no currency and is in none of them.
+type PromotionCurrencyAmount {
+  currency: String!
+  cents:    Int64!
+}
+
 type PromotionRuleAnalytics {
-  ruleId:             ID!
-  ruleSlug:           String!
-  ruleName:           String!
-  redemptionCount:    Int!
-  discountTotalCents: Int64!
-  uniqueCustomers:    Int!
-  orderRevenueCents:  Int64!
+  ruleId:                 ID!
+  ruleSlug:               String!
+  ruleName:               String!
+  redemptionCount:        Int!
+  discountTotalCents:     Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
+  uniqueCustomers:        Int!
+  orderRevenueCents:      Int64! @deprecated(reason: "Adds across currencies - use orderRevenueByCurrency")
+  discountByCurrency:     [PromotionCurrencyAmount!]!
+  orderRevenueByCurrency: [PromotionCurrencyAmount!]!
 }
 
 type PromotionAnalyticsTotals {
   redemptionCount:    Int!
-  discountTotalCents: Int64!
+  discountTotalCents: Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
   uniqueCustomers:    Int!
+  discountByCurrency: [PromotionCurrencyAmount!]!
 }
 
 # One day's redemption + discount bucket. Powers the promotions hub
@@ -72,7 +88,8 @@ type PromotionAnalyticsTotals {
 type PromotionAnalyticsDailyPoint {
   date:               String!
   redemptionCount:    Int!
-  discountTotalCents: Int64!
+  discountTotalCents: Int64! @deprecated(reason: "Adds across currencies - use discountByCurrency")
+  discountByCurrency: [PromotionCurrencyAmount!]!
 }
 
 # Result of the simulatePromotion admin query. Carries the engine's trace so operators can see exactly which rules matched / skipped / shadowed for a hypothetical cart.
@@ -94,6 +111,8 @@ type PromotionTraceEntry {
 }
 
 input PromotionSimulationInput {
+  # The channel to simulate on: its rules and the global ones are walked, with its id, slug and currency - so a rule that belongs to the channel, or names it in core.channel_in, shows in the trace. Needs promotions.view on that channel. Left out, only global rules are walked, with no channel, and the grant must be global.
+  channelId:         ID
   subtotalCents:     Int!
   currency:          String
   countryCode:       String
@@ -116,6 +135,8 @@ input UpsertPromotionRuleContentInput {
   locale: String!
   label:  String!
   terms:  String
+  # Left out, the locale's stored pill text stays as it is; an empty string removes it.
+  pillText: String
 }
 
 type PromotionCondition {
@@ -222,6 +243,11 @@ input UpdatePromotionRuleInput {
   scheduleJson:       JSON
   maxUses:            Int
   perCustomerLimit:   Int
+  # A null date or cap above means "leave it as it is", so removing one is asked for by name. A clear wins over a value sent with it.
+  clearValidFrom:        Boolean
+  clearValidTo:          Boolean
+  clearMaxUses:          Boolean
+  clearPerCustomerLimit: Boolean
   isActive:           Boolean
   conditions:         [PromotionConditionInput!]
   actions:            [PromotionActionInput!]
@@ -244,19 +270,21 @@ input UpdatePromotionCodeInput {
 }
 
 extend type Query {
-  promotionRules(limit: Int = 25, offset: Int = 0): PromotionRuleList!
+  # A channel's rules and the global ones, which run on it too. channelId wins, then the header's channel; with neither, every channel the caller may view promotions on - and the global rules, which anyone who may view some channel's promotions may read. A channel the caller may not view is refused.
+  promotionRules(limit: Int = 25, offset: Int = 0, channelId: ID): PromotionRuleList!
   promotionRule(id: ID!): PromotionRule
   # Type introspection for the dashboard's rule editor.
   promotionConditionTypes: [PromotionTypeDescriptor!]!
   promotionActionTypes:    [PromotionTypeDescriptor!]!
 
   # Analytics: redemption counts + discount totals + revenue impact per rule for a date range. Both bounds inclusive; leave start NULL for "all time".
-  promotionAnalytics(start: Time, end: Time): [PromotionRuleAnalytics!]!
-  promotionAnalyticsTotals(start: Time, end: Time): PromotionAnalyticsTotals!
+  # The three analytics follow a channel as promotionRules does: its rules and the global ones, counting only redemptions on that channel's orders.
+  promotionAnalytics(start: Time, end: Time, channelId: ID): [PromotionRuleAnalytics!]!
+  promotionAnalyticsTotals(start: Time, end: Time, channelId: ID): PromotionAnalyticsTotals!
 
   # Daily redemption + discount series for trend charts. ruleId is
   # optional: omit for the all-rules hub trend, set for one promotion.
-  promotionAnalyticsDaily(start: Time, end: Time, ruleId: ID): [PromotionAnalyticsDailyPoint!]!
+  promotionAnalyticsDaily(start: Time, end: Time, ruleId: ID, channelId: ID): [PromotionAnalyticsDailyPoint!]!
 
 }
 

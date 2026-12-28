@@ -92,6 +92,7 @@ type validatorDeps struct {
 	Channel   *channel.Service
 	Inventory *inventory.Service
 	Currency  *currency.Service
+	Promotion *promotion.Service
 }
 
 // Config sources and the cross-domain validators - most domains declare config from init(), these read through a service
@@ -101,6 +102,9 @@ func wireValidators(d validatorDeps) {
 	RegisterConfigSources(d.Customer, d.Inventory, d.Currency)
 	d.Locale.SetCountryValidator(d.Country)
 	d.Channel.SetLocaleValidator(d.Locale)
+	d.Promotion.SetLocaleValidator(d.Locale) // a rule's translation is stored under a locale the install has
+	d.Promotion.SetLocaleChain(NewPromotionLocaleChain(d.Channel))
+	d.Promotion.SetChannelTimezone(NewPromotionChannelTimezone(d.Config))
 	d.Channel.SetLocationAssigner(d.Inventory)
 	d.Channel.SetCurrencyValidator(d.Currency)
 }

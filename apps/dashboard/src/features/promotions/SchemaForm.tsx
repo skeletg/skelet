@@ -40,6 +40,8 @@ export type JSONSchema = {
   description?: string
   // Skelet custom keyword - falls through to the type's standard widget when unregistered
   'x-widget'?: string
+  // Beside x-widget "money": the sibling values that must all hold for the property to be an amount
+  'x-money-when'?: Record<string, unknown>
   additionalProperties?: boolean
 }
 
@@ -50,6 +52,8 @@ export type WidgetProps = {
   required?: boolean
   // Widgets that render their own label can ignore it
   label?: string
+  // The object the property sits in - for a widget whose meaning turns on a sibling's value
+  siblings?: Record<string, unknown>
 }
 
 export type WidgetRegistry = Record<string, React.ComponentType<WidgetProps>>
@@ -86,6 +90,7 @@ function FieldRenderer({
   widgets,
   label,
   required,
+  siblings,
 }: {
   schema: JSONSchema
   value: unknown
@@ -93,12 +98,13 @@ function FieldRenderer({
   widgets: WidgetRegistry
   label?: string
   required?: boolean
+  siblings?: Record<string, unknown>
 }) {
   // Overrides everything below, so a plugin shipping a unique x-widget needs no change here
   const widgetSlug = schema['x-widget']
   if (widgetSlug && widgets[widgetSlug]) {
     const Widget = widgets[widgetSlug]
-    return <Widget schema={schema} value={value} onChange={onChange} required={required} label={label} />
+    return <Widget schema={schema} value={value} onChange={onChange} required={required} label={label} siblings={siblings} />
   }
 
   // Object: recursively render each property
@@ -131,6 +137,7 @@ function FieldRenderer({
               widgets={widgets}
               label={labelFor(key, subSchema)}
               required={requiredSet.has(key)}
+              siblings={obj}
             />
             {subSchema.description ? (
               <p className="text-xs text-muted-foreground">{subSchema.description}</p>

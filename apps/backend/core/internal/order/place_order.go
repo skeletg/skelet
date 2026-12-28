@@ -757,15 +757,11 @@ func (s *Service) appendFreeGiftLines(ctx context.Context, c cart.Cart, channelI
 		if _, dup := present[g.ProductSKU]; dup {
 			continue
 		}
-		pricing, err := s.pricer.ResolveSimplePricing(ctx, channelID, g.ProductSKU)
-		if err != nil {
-			log.Printf("[promotion] free gift %q not grantable: %v", g.ProductSKU, err)
-			continue
-		}
 		// Drop rather than block: appending a line inventory can't reserve would abort the whole placement off OrderPlacing,
 		// so a promo offering a sold-out gift would lock every matching shopper out of checkout
-		if s.giftStock != nil && !s.giftStock.CanFulfillSKU(ctx, channelID, g.ProductSKU, g.Quantity) {
-			log.Printf("[promotion] free gift %q skipped: not salable", g.ProductSKU)
+		pricing, err := s.grantableGift(ctx, channelID, g.ProductSKU, g.Quantity)
+		if err != nil {
+			log.Printf("[promotion] free gift %q skipped: %v", g.ProductSKU, err)
 			continue
 		}
 		lineID, err := uuid.NewV7()
@@ -785,6 +781,34 @@ func (s *Service) appendFreeGiftLines(ctx context.Context, c cart.Cart, channelI
 		})
 	}
 	return c
+}
+
+var errGiftNotSalable = errors.New("not salable")
+
+// What a gift needs before an order can carry it: the product is listed and purchasable on the channel, and there is stock for the
+// quantity. One answer for placement, which adds the line, and for the cart, which offers the gift - so the two can't disagree
+func (s *Service) grantableGift(ctx context.Context, channelID uuid.UUID, sku string, qty float64) (SimplePricing, error) {
+	if s.pricer == nil {
+		return SimplePricing{}, errors.New("no product pricer")
+	}
+	pricing, err := s.pricer.ResolveSimplePricing(ctx, channelID, sku)
+	if err != nil {
+		return SimplePricing{}, fmt.Errorf("not grantable: %w", err)
+	}
+	if s.giftStock != nil && !s.giftStock.CanFulfillSKU(ctx, channelID, sku, qty) {
+		return SimplePricing{}, errGiftNotSalable
+	}
+	return pricing, nil
+}
+
+// GiftGrantable says whether placing an order on this channel would add this free gift. The cart asks before it tells a shopper
+// about one - a gift the order then leaves out is a promise the store didn't keep
+func (s *Service) GiftGrantable(ctx context.Context, channelID uuid.UUID, sku string, qty float64) bool {
+	if sku == "" || qty <= 0 {
+		return false
+	}
+	_, err := s.grantableGift(ctx, channelID, sku, qty)
+	return err == nil
 }
 
 // Increments usage counters, writes the audit row, fires the applied rules' RedemptionHooks and clears the cart's codes - all in the placement tx, so a failed order rolls the ledger debit back

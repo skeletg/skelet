@@ -19,7 +19,7 @@ type capTotalDiscountParams struct {
 func (capTotalDiscount) Slug() string  { return "core.cap_total_discount" }
 func (capTotalDiscount) Label() string { return "Cap total discount" }
 func (capTotalDiscount) Description() string {
-	return "Clamps the running subtotal discount to max_cents. Place on a high-priority rule that fires after every other stackable rule."
+	return "Clamps the running subtotal discount to a maximum amount. Place on a high-priority rule that fires after every other stackable rule."
 }
 
 func (capTotalDiscount) ParamsSchema() json.RawMessage {
@@ -27,7 +27,7 @@ func (capTotalDiscount) ParamsSchema() json.RawMessage {
   "type": "object",
   "required": ["max_cents"],
   "properties": {
-    "max_cents": {"type": "integer", "minimum": 1, "title": "Maximum aggregate discount (cents)"}
+    "max_cents": {"type": "integer", "minimum": 1, "title": "Maximum aggregate discount", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

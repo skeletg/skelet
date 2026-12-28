@@ -377,7 +377,7 @@ func (r *Resolver) HydrateCartPromotions(ctx context.Context, m *frontmodel.Cart
 	if err != nil {
 		return
 	}
-	summary := r.PromotionSvc.BuildAppliedSummary(ctx, res)
+	summary := r.PromotionSvc.BuildAppliedSummary(ctx, res, r.activeLocale(ctx))
 	// Bundle component SKUs count too - a customer who added a bundle containing the gift SKU has in effect already received it
 	cartSkus := make(map[string]struct{}, len(c.Lines))
 	for _, l := range c.Lines {
@@ -394,18 +394,23 @@ func (r *Resolver) HydrateCartPromotions(ctx context.Context, m *frontmodel.Cart
 			PublicLabel:       s.PublicLabel,
 			SubtotalDiscount:  int32(s.SubtotalDiscount),
 			FreeShipping:      s.FreeShipping,
+			InvalidatedCode:   s.InvalidatedCode,
 			InvalidatedReason: s.InvalidatedReason,
 			RequiresCode:      s.RequiresCode,
-			FreeGifts:         r.resolveFreeGifts(ctx, s.FreeGiftOffers, cartSkus),
+			FreeGifts:         r.resolveFreeGifts(ctx, storeID, s.FreeGiftOffers, cartSkus),
 		}
 	}
 	m.AppliedCodes = out
 	m.TotalDiscount = int32(res.Result.Ledger.SubtotalDiscountCents())
 }
 
-// Lookups are best-effort - a missing product yields a minimal entry with no id and no href, so the offer still surfaces
+// A gift is offered only when placing the order would grant it - the product is sold on this channel and in stock, which is
+// what order.Service.GiftGrantable checks for both sides. One the shopper already holds stays listed whatever its stock: that row
+// says "you have it", not "you'll get it". Each is named as its product is in the page's language, and by its SKU only when the
+// product has no name. The product lookup is best-effort - a missing one leaves the entry with no id and no href
 func (r *Resolver) resolveFreeGifts(
 	ctx context.Context,
+	channelID *uuid.UUID,
 	offers []promotion.FreeGiftOffer,
 	cartSkus map[string]struct{},
 ) []*frontmodel.PromotionFreeGift {
@@ -413,27 +418,56 @@ func (r *Resolver) resolveFreeGifts(
 		return nil
 	}
 	out := make([]*frontmodel.PromotionFreeGift, 0, len(offers))
+	skus := make([]string, 0, len(offers))
 	for _, o := range offers {
+		_, inCart := cartSkus[o.ProductSKU]
+		if !inCart && !r.giftGrantable(ctx, channelID, o) {
+			continue
+		}
 		gift := &frontmodel.PromotionFreeGift{
 			Sku:      o.ProductSKU,
 			Name:     o.ProductSKU,
 			Quantity: o.Quantity,
-		}
-		if _, ok := cartSkus[o.ProductSKU]; ok {
-			gift.InCart = true
+			InCart:   inCart,
 		}
 		if r.CatalogSvc != nil {
 			if p, err := r.CatalogSvc.GetProductBySKU(ctx, o.ProductSKU); err == nil {
 				idStr := p.ID.String()
 				gift.ProductID = &idStr
-				// The id route over a prettier url-rewriter slug - it's always available and keeps this catalog-svc-only, and display name isn't resolved at this layer at all (locale-keyed content rows), so the storefront uses the rule's PublicLabel and falls back to the SKU
+				// The id route over a prettier url-rewriter slug - it's always available and keeps this catalog-svc-only
 				href := "/products/" + idStr
 				gift.Href = &href
 			}
 		}
 		out = append(out, gift)
+		skus = append(skus, o.ProductSKU)
+	}
+	if r.CatalogSvc == nil || len(skus) == 0 {
+		return out
+	}
+	// One read for every gift's name, the one cart lines are named by - a SKU with no name is absent and keeps the SKU
+	names, err := r.CatalogSvc.ProductNamesBySKUs(ctx, skus, r.activeLocale(ctx))
+	if err != nil {
+		return out
+	}
+	for _, gift := range out {
+		if name := names[gift.Sku]; name != "" {
+			gift.Name = name
+		}
 	}
 	return out
+}
+
+// With no channel there is no listing to sell the gift from, so it isn't offered. With no order service wired there is nobody to
+// ask, and the offer stands as it did before the check existed
+func (r *Resolver) giftGrantable(ctx context.Context, channelID *uuid.UUID, o promotion.FreeGiftOffer) bool {
+	if channelID == nil {
+		return false
+	}
+	if r.OrderSvc == nil {
+		return true
+	}
+	return r.OrderSvc.GiftGrantable(ctx, *channelID, o.ProductSKU, o.Quantity)
 }
 
 // Static group slug only - segment slugs moved to promotion.Service.EvaluateCart so this resolver and order placement can't disagree, and a lookup error leaves the slug empty so a missing row means rules don't fire rather than cart pricing breaking

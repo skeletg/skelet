@@ -39,7 +39,7 @@ func (bogo) ParamsSchema() json.RawMessage {
     "get_qty": {"type": "integer", "minimum": 1, "title": "Get quantity"},
     "target_condition": {"type": "object", "x-widget": "nested-condition", "title": "Matching condition"},
     "get_kind": {"type": "string", "enum": ["free", "percent", "fixed"], "title": "Discount on the get-units"},
-    "value": {"type": "integer", "minimum": 0, "title": "Discount value (bps for percent, cents for fixed)"}
+    "value": {"type": "integer", "minimum": 0, "title": "Discount value", "description": "Basis points for a percentage (1000 is 10%), an amount for a fixed discount", "x-widget": "money", "x-money-when": {"get_kind": "fixed"}}
   },
   "additionalProperties": false
 }`)

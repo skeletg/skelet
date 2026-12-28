@@ -69,7 +69,7 @@ type Loaders struct {
 	BundleMemberships    *dataloader.Loader[uuid.UUID, []catalog.BundleSelectionLink]
 	GroupedMemberships   *dataloader.Loader[uuid.UUID, []catalog.GroupedMemberLink]
 	PromotionConditions  *dataloader.Loader[uuid.UUID, []promotion.Condition]
-	PromotionRuleContent *dataloader.Loader[uuid.UUID, promotion.RuleContent]
+	PromotionRuleContent *dataloader.Loader[uuid.UUID, promotion.LocalizedContent]
 	MediaAsset           *dataloader.Loader[uuid.UUID, medialibrary.Asset]
 
 	productFieldLoaders
@@ -156,8 +156,8 @@ func New(d Deps) *Loaders {
 		),
 		PromotionRuleContent: dataloader.NewBatchedLoader(
 			promotionRuleContentBatchFn(d.Promotion),
-			dataloader.WithWait[uuid.UUID, promotion.RuleContent](loaderWait),
-			dataloader.WithCache[uuid.UUID, promotion.RuleContent](dataloader.NewCache[uuid.UUID, promotion.RuleContent]()),
+			dataloader.WithWait[uuid.UUID, promotion.LocalizedContent](loaderWait),
+			dataloader.WithCache[uuid.UUID, promotion.LocalizedContent](dataloader.NewCache[uuid.UUID, promotion.LocalizedContent]()),
 		),
 		MediaAsset: dataloader.NewBatchedLoader(
 			mediaAssetBatchFn(d.MediaLibrary),
@@ -477,27 +477,19 @@ func promotionConditionsBatchFn(svc *promotion.Service) dataloader.BatchFunc[uui
 	}
 }
 
-// A rule with no row for the active locale gets a zero RuleContent, not an error, and the caller falls back to its own public_label - the active locale comes from request context, so every key in one batch shares it
-func promotionRuleContentBatchFn(svc *promotion.Service) dataloader.BatchFunc[uuid.UUID, promotion.RuleContent] {
-	return func(ctx context.Context, keys []uuid.UUID) []*dataloader.Result[promotion.RuleContent] {
-		out := make([]*dataloader.Result[promotion.RuleContent], len(keys))
-		loc := locale.FromContext(ctx)
-		if loc == "" {
-			// No locale, so every key resolves to a zero RuleContent and the resolver renders the rule's own public_label
-			for i := range keys {
-				out[i] = &dataloader.Result[promotion.RuleContent]{Data: promotion.RuleContent{}}
-			}
-			return out
-		}
-		byID, err := svc.GetRuleContentsByIDs(ctx, keys, loc)
+// Each rule's wording down the request's locale ladder - a rule worded on no rung gets a zero LocalizedContent, not an error, and the caller falls back to its own public_label. The locale comes from request context, so every key in one batch shares it
+func promotionRuleContentBatchFn(svc *promotion.Service) dataloader.BatchFunc[uuid.UUID, promotion.LocalizedContent] {
+	return func(ctx context.Context, keys []uuid.UUID) []*dataloader.Result[promotion.LocalizedContent] {
+		out := make([]*dataloader.Result[promotion.LocalizedContent], len(keys))
+		byID, err := svc.LocalizedContents(ctx, keys, locale.FromContext(ctx))
 		if err != nil {
 			for i := range keys {
-				out[i] = &dataloader.Result[promotion.RuleContent]{Error: err}
+				out[i] = &dataloader.Result[promotion.LocalizedContent]{Error: err}
 			}
 			return out
 		}
 		for i, key := range keys {
-			out[i] = &dataloader.Result[promotion.RuleContent]{Data: byID[key]}
+			out[i] = &dataloader.Result[promotion.LocalizedContent]{Data: byID[key]}
 		}
 		return out
 	}

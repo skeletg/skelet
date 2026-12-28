@@ -1,12 +1,14 @@
 package promotion
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +25,11 @@ type Service struct {
 	// Optional enrichment capabilities EvaluateCart applies so no caller has to remember to - nil means the corresponding conditions just don't match
 	productAttrs ProductAttrsLookup
 	segments     CustomerSegmentsLookup
-	tx           *txrunner.Manager
+	// locales optional - nil accepts any locale code on a translation
+	locales LocaleValidator
+	// localeChain optional - nil reads a translation in the asked locale only
+	localeChain LocaleChain
+	tx          *txrunner.Manager
 }
 
 func NewService(repo Repository) *Service {
@@ -70,6 +76,24 @@ func (s *Service) SetProductAttrs(l ProductAttrsLookup) { s.productAttrs = l }
 // Optional, nil leaves core.customer_in_segment unable to match
 func (s *Service) SetCustomerSegments(l CustomerSegmentsLookup) { s.segments = l }
 
+// The slim view of locale.Service a translation write needs
+type LocaleValidator interface {
+	EnsureExists(ctx context.Context, code string) error
+}
+
+// Optional, nil accepts any locale code on a translation
+func (s *Service) SetLocaleValidator(v LocaleValidator) { s.locales = v }
+
+// Where a locale's wording is looked for, most wanted first - the locale, its language, the request channel's default, the install's.
+// A function rather than an import, so this package depends on neither channel nor locale
+type LocaleChain func(ctx context.Context, locale string) []string
+
+// Optional, nil reads a translation in the asked locale only
+func (s *Service) SetLocaleChain(f LocaleChain) { s.localeChain = f }
+
+// Optional, nil leaves a schedule that names no timezone on UTC. Wired to the channel's store timezone setting
+func (s *Service) SetChannelTimezone(f ChannelTimezone) { s.engine.channelTZ = f }
+
 // Direct access for adjacent services - admin resolvers reach into repo for CRUD, order placement reaches into engine for evaluation
 func (s *Service) Repo() Repository { return s.repo }
 
@@ -90,6 +114,10 @@ type CreateRuleInput struct {
 func (s *Service) CreateRule(ctx context.Context, in CreateRuleInput) (Rule, error) {
 	if err := s.validateRuleInputs(in.Conditions, in.Actions); err != nil {
 		return Rule{}, err
+	}
+	// "10 off" on a rule every channel runs is 10 of whatever each one sells in
+	if in.Rule.ChannelID == nil && HoldsMoney(s.engine.registry, in.Conditions, in.Actions) {
+		return Rule{}, ErrAmountNeedsChannel
 	}
 	normalizeRule(&in.Rule)
 	var created Rule
@@ -138,6 +166,9 @@ func (s *Service) UpdateRule(ctx context.Context, in UpdateRuleInput) (Rule, err
 	if err := s.validateRuleInputs(conds, acts); err != nil {
 		return Rule{}, err
 	}
+	if err := s.refuseAmountWithoutChannel(ctx, in); err != nil {
+		return Rule{}, err
+	}
 	err := s.inTx(ctx, func(repo Repository) error {
 		if _, err := repo.UpdateRule(ctx, in.Rule); err != nil {
 			return err
@@ -157,6 +188,87 @@ func (s *Service) UpdateRule(ctx context.Context, in UpdateRuleInput) (Rule, err
 	}
 	s.engine.InvalidateCache()
 	return s.GetRuleHydrated(ctx, in.Rule.ID)
+}
+
+// An update may not leave a global rule holding a money amount - unless it leaves the rule's channel, conditions and actions as
+// they were. Rules like that exist from before the check, and pausing, renaming or reordering one must keep working: it is the
+// way out. The editor sends both lists on every save, so "as they were" is a comparison with what is stored, not "was not sent"
+func (s *Service) refuseAmountWithoutChannel(ctx context.Context, in UpdateRuleInput) error {
+	if in.Rule.ChannelID != nil {
+		return nil
+	}
+	stored, err := s.GetRuleHydrated(ctx, in.Rule.ID)
+	if err != nil {
+		return err
+	}
+	conds, acts := stored.Conditions, stored.Actions
+	if in.Conditions != nil {
+		conds = *in.Conditions
+	}
+	if in.Actions != nil {
+		acts = *in.Actions
+	}
+	if !HoldsMoney(s.engine.registry, conds, acts) {
+		return nil
+	}
+	if stored.ChannelID == nil && sameConditions(stored.Conditions, conds) && sameActions(stored.Actions, acts) {
+		return nil
+	}
+	return ErrAmountNeedsChannel
+}
+
+// The same types with the same parameters in the same order - ids and sort positions are the store's, not the rule's meaning
+func sameConditions(a, b []Condition) bool {
+	return slices.EqualFunc(a, b, func(x, y Condition) bool { return x.Type == y.Type && sameJSON(x.Params, y.Params) })
+}
+
+func sameActions(a, b []Action) bool {
+	return slices.EqualFunc(a, b, func(x, y Action) bool { return x.Type == y.Type && sameJSON(x.Params, y.Params) })
+}
+
+// NeedsChannel says whether a rule, read with its conditions and actions, is global and holds a money amount - one that still
+// runs, in each channel's own currency, and that the dashboard flags until it is given a channel
+func (s *Service) NeedsChannel(r Rule) bool {
+	return r.ChannelID == nil && HoldsMoney(s.engine.registry, r.Conditions, r.Actions)
+}
+
+// RulesNeedingChannel is NeedsChannel for a page of rules read without their conditions and actions: one read of each for the
+// global ones, however many there are
+func (s *Service) RulesNeedingChannel(ctx context.Context, rules []Rule) (map[uuid.UUID]bool, error) {
+	var global []Rule
+	for _, r := range rules {
+		if r.ChannelID == nil {
+			r.Conditions, r.Actions = nil, nil
+			global = append(global, r)
+		}
+	}
+	if len(global) == 0 {
+		return nil, nil
+	}
+	global, err := s.withConditions(ctx, global)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(global))
+	for i, r := range global {
+		ids[i] = r.ID
+	}
+	actions, err := s.repo.ListActionsByRules(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("load actions: %w", err)
+	}
+	byRule := make(map[uuid.UUID][]Action, len(global))
+	for _, a := range actions {
+		byRule[a.RuleID] = append(byRule[a.RuleID], a)
+	}
+	out := make(map[uuid.UUID]bool, len(global))
+	for _, r := range global {
+		r.Actions = byRule[r.ID]
+		if s.NeedsChannel(r) {
+			out[r.ID] = true
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) DeleteRule(ctx context.Context, id uuid.UUID) error {
@@ -224,6 +336,40 @@ func (s *Service) validateRuleInputs(conds []Condition, actions []Action) error 
 
 // ---- Code management ----
 
+// A code is written in a transaction: the repository takes the code writers' lock, asks whether the code is taken in the rule's
+// channel, then writes - and the lock only outlasts the question inside one
+func (s *Service) CreateCode(ctx context.Context, c Code) (Code, error) {
+	var created Code
+	err := s.inTx(ctx, func(repo Repository) error {
+		var err error
+		created, err = repo.CreateCode(ctx, c)
+		return err
+	})
+	return created, err
+}
+
+func (s *Service) UpdateCode(ctx context.Context, c Code) (Code, error) {
+	var updated Code
+	err := s.inTx(ctx, func(repo Repository) error {
+		var err error
+		updated, err = repo.UpdateCode(ctx, c)
+		return err
+	})
+	return updated, err
+}
+
+// One batch for the generator or the import, in a transaction for the same reason. What comes back is what was inserted - a code
+// the rule may not take is left out
+func (s *Service) insertCodes(ctx context.Context, ruleID uuid.UUID, codes []string) ([]string, error) {
+	var inserted []string
+	err := s.inTx(ctx, func(repo Repository) error {
+		var err error
+		inserted, err = repo.BulkInsertCodes(ctx, ruleID, codes)
+		return err
+	})
+	return inserted, err
+}
+
 func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern string, count int, prefix, suffix string) ([]string, error) {
 	if count <= 0 || count > 100000 {
 		return nil, fmt.Errorf("count must be 1..100000")
@@ -239,10 +385,10 @@ func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern s
 	if gen.Space() < float64(count)*minCodeSpaceFactor {
 		return nil, &ValidationError{Reason: fmt.Sprintf("pattern %q can produce about %.0f codes - too few to keep %d unguessable; add placeholders", pattern, gen.Space(), count)}
 	}
-	// The bulk insert's ON CONFLICT DO NOTHING only commits unique codes, so retry the shortfall
+	// The bulk insert only commits codes the rule may take - not one its channel or a global rule already has - so retry the shortfall
 	all := make([]string, 0, count)
 	for attempt := 0; attempt < 5 && len(all) < count; attempt++ {
-		inserted, err := s.repo.BulkInsertCodes(ctx, ruleID, gen.Batch(count-len(all)))
+		inserted, err := s.insertCodes(ctx, ruleID, gen.Batch(count-len(all)))
 		if err != nil {
 			return nil, err
 		}
@@ -273,7 +419,8 @@ func (s *Service) ApplyCode(ctx context.Context, cartID, channelID uuid.UUID, co
 	if codeText == "" {
 		return ApplyCodeResult{}, ErrCodeNotFound
 	}
-	code, err := s.repo.GetCodeByCode(ctx, codeText)
+	// The cart's channel's code, else a global rule's - the same word may be another channel's code too
+	code, err := s.repo.GetCodeByCode(ctx, &channelID, codeText)
 	if err != nil {
 		return ApplyCodeResult{}, err
 	}
@@ -316,7 +463,7 @@ func (s *Service) ApplyCode(ctx context.Context, cartID, channelID uuid.UUID, co
 		if err != nil {
 			return ApplyCodeResult{}, err
 		}
-		if err := checkShopperLimits(ctx, s.repo, NewShopper(customerID, email), rule, code); err != nil {
+		if err := checkShopperLimits(ctx, s.repo, NewShopper(customerID, email), &channelID, rule, code); err != nil {
 			return ApplyCodeResult{}, err
 		}
 	}
@@ -378,7 +525,7 @@ func (s *Service) Redeem(ctx context.Context, tx *sql.Tx, env Environment, appli
 		}
 	}
 	// ApplyCode and the engine checked per-customer limits already, but that's read-then-act - re-check inside the redemption tx, where the counts land after the locking UPDATEs above
-	if err := checkShopperLimits(ctx, repo, NewShopper(customerID, env.CustomerEmail()), rule, code); err != nil {
+	if err := checkShopperLimits(ctx, repo, NewShopper(customerID, env.CustomerEmail()), env.ChannelID(), rule, code); err != nil {
 		return err
 	}
 	if err := repo.RecordRedemption(ctx, applied.RuleID, applied.CodeID, customerID, orderID, applied.DiscountCents); err != nil {
@@ -401,8 +548,8 @@ func (s *Service) Redeem(ctx context.Context, tx *sql.Tx, env Environment, appli
 	return nil
 }
 
-// Refuses once the shopper - account or order email - has used up the rule's or the code's per-customer allowance - code is zero for an auto-apply rule
-func checkShopperLimits(ctx context.Context, repo Repository, sh Shopper, rule Rule, code Code) error {
+// Refuses once the shopper - account or order email - has used up the rule's or the code's per-customer allowance on this channel - code is zero for an auto-apply rule
+func checkShopperLimits(ctx context.Context, repo Repository, sh Shopper, channelID *uuid.UUID, rule Rule, code Code) error {
 	codeLimited := code.ID != uuid.Nil && code.PerCustomerLimit != nil
 	if !sh.known() || (rule.PerCustomerLimit == nil && !codeLimited) {
 		return nil
@@ -411,7 +558,7 @@ func checkShopperLimits(ctx context.Context, repo Repository, sh Shopper, rule R
 	if codeLimited {
 		codeIDs = []uuid.UUID{code.ID}
 	}
-	byRule, byCode, err := repo.ShopperRedemptions(ctx, sh, []uuid.UUID{rule.ID}, codeIDs)
+	byRule, byCode, err := repo.ShopperRedemptions(ctx, sh, channelID, []uuid.UUID{rule.ID}, codeIDs)
 	if err != nil {
 		return err
 	}
@@ -457,6 +604,7 @@ func init() {
 	apperr.RegisterSentinel(ErrCodeNotFound, "PROMOTION_CODE_NOT_FOUND", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrSlugTaken, "PROMOTION_SLUG_TAKEN", apperr.ClassConflict)
 	apperr.RegisterSentinel(ErrCodeTaken, "PROMOTION_CODE_TAKEN", apperr.ClassConflict)
+	apperr.RegisterSentinel(ErrAmountNeedsChannel, "PROMOTION_AMOUNT_NEEDS_CHANNEL", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrRuleNotFound, "PROMOTION_RULE_NOT_FOUND", apperr.ClassNotFound)
 	apperr.RegisterSentinel(ErrRuleInactive, "PROMOTION_RULE_INACTIVE", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrRuleMaxUses, "PROMOTION_RULE_MAX_USES", apperr.ClassValidation)
@@ -513,16 +661,21 @@ func checkValidityWindow(rule Rule, code Code) error {
 
 // ---- i18n rule contents ----
 
-func (s *Service) UpsertRuleContent(ctx context.Context, ruleID uuid.UUID, locale, label, terms string) (RuleContent, error) {
-	if locale == "" {
+// The spelling a translation is stored, matched and deleted under - the locales table's own, which is also what a storefront asks in
+func NormalizeLocale(code string) string { return strings.ToLower(strings.TrimSpace(code)) }
+
+func (s *Service) UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error) {
+	in.Locale = NormalizeLocale(in.Locale)
+	if in.Locale == "" {
 		return RuleContent{}, fmt.Errorf("locale is required")
 	}
-	return s.repo.UpsertRuleContent(ctx, RuleContent{
-		RuleID: ruleID,
-		Locale: locale,
-		Label:  label,
-		Terms:  terms,
-	})
+	// A row for a locale the install doesn't have is never read by anything
+	if s.locales != nil {
+		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
+			return RuleContent{}, err
+		}
+	}
+	return s.repo.UpsertRuleContent(ctx, in)
 }
 
 func (s *Service) ListRuleContents(ctx context.Context, ruleID uuid.UUID) ([]RuleContent, error) {
@@ -530,12 +683,61 @@ func (s *Service) ListRuleContents(ctx context.Context, ruleID uuid.UUID) ([]Rul
 }
 
 func (s *Service) DeleteRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) error {
-	return s.repo.DeleteRuleContent(ctx, ruleID, locale)
+	return s.repo.DeleteRuleContent(ctx, ruleID, NormalizeLocale(locale))
 }
 
-// Batched form for DataLoader paths, scoped to a single per-request locale - a missing key means no row, and callers fall back to the rule's public_label
-func (s *Service) GetRuleContentsByIDs(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]RuleContent, error) {
-	return s.repo.GetRuleContentsByIDs(ctx, ruleIDs, locale)
+// LocalizedContents is each rule's wording for a page in this locale, read down one ladder wherever a shopper sees it - the cart, a
+// product's badges, the list of offers. Each field is the first non-empty one down the ladder, so a German row with a label and no
+// terms takes its terms from the next rung. A rule worded on no rung is absent, and its own public_label and pill_text are the
+// caller's last step
+func (s *Service) LocalizedContents(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]LocalizedContent, error) {
+	chain := s.localeLadder(ctx, locale)
+	if len(ruleIDs) == 0 || len(chain) == 0 {
+		return map[uuid.UUID]LocalizedContent{}, nil
+	}
+	rows, err := s.repo.ListRuleContentsInLocales(ctx, ruleIDs, chain)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]LocalizedContent, len(rows))
+	for ruleID, have := range rows {
+		if c := pickLocalized(have, chain); c != (LocalizedContent{}) {
+			out[ruleID] = c
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) localeLadder(ctx context.Context, locale string) []string {
+	if s.localeChain != nil {
+		return s.localeChain(ctx, locale)
+	}
+	if locale = NormalizeLocale(locale); locale != "" {
+		return []string{locale}
+	}
+	return nil
+}
+
+// Field by field, the first locale of the chain whose row has something in it - blanks count as nothing
+func pickLocalized(have []RuleContent, chain []string) LocalizedContent {
+	var out LocalizedContent
+	for _, code := range chain {
+		for _, row := range have {
+			if NormalizeLocale(row.Locale) != code {
+				continue
+			}
+			if out.Label == "" && strings.TrimSpace(row.Label) != "" {
+				out.Label = row.Label
+			}
+			if out.Terms == "" && strings.TrimSpace(row.Terms) != "" {
+				out.Terms = row.Terms
+			}
+			if out.PillText == "" && strings.TrimSpace(row.PillText) != "" {
+				out.PillText = row.PillText
+			}
+		}
+	}
+	return out
 }
 
 // Batched form for DataLoader paths - one Condition per row for the caller to group by RuleID, one SQL roundtrip no matter how many rules
@@ -546,18 +748,6 @@ func (s *Service) ListConditionsByRules(ctx context.Context, ruleIDs []uuid.UUID
 // Reads the engine's in-process cache, exposed so storefront resolvers can iterate rules themselves and route per-rule lookups through DataLoaders
 func (s *Service) ActiveRulesForChannel(ctx context.Context, channelID *uuid.UUID) ([]Rule, error) {
 	return loadCachedActiveRules(ctx, s.engine.cache, s.repo, channelID)
-}
-
-// Falls back to the rule's own public_label when the locale has no content row - storefront cart helpers use it when projecting AppliedPromotionCode
-func (s *Service) ResolvePublicLabel(ctx context.Context, ruleID uuid.UUID, locale, fallback string) string {
-	if locale == "" {
-		return fallback
-	}
-	row, err := s.repo.GetRuleContent(ctx, ruleID, locale)
-	if err != nil || row.Label == "" {
-		return fallback
-	}
-	return row.Label
 }
 
 // ---- Analytics ----
@@ -615,13 +805,15 @@ func (s *Service) EvaluateCart(ctx context.Context, in CartEvalInput) (CartEvalR
 	}
 	codeTexts := make([]string, 0, len(applied))
 	for _, a := range applied {
-		if a.CodeText != "" && a.InvalidatedReason == "" {
+		if a.CodeText != "" && a.InvalidatedCode == "" {
 			codeTexts = append(codeTexts, a.CodeText)
 		}
 	}
-	// Only a manually-applied code can be email-restricted, so carts with none skip the lookup entirely
+	// Who the shopper is matters to a code - it can be pinned to one address - and to any rule that counts per customer: the
+	// checkout counts the account and the order email, so the cart has to know the email too or it shows an offer the order
+	// then drops. A cart with neither skips the lookup entirely
 	email := in.CustomerEmail
-	if email == "" && len(codeTexts) > 0 {
+	if email == "" && (len(codeTexts) > 0 || s.countsPerCustomer(ctx, in.ChannelID)) {
 		email, err = s.repo.GetCartEmail(ctx, in.CartID)
 		if err != nil {
 			return CartEvalResult{}, fmt.Errorf("load cart email: %w", err)
@@ -644,7 +836,7 @@ func (s *Service) EvaluateCart(ctx context.Context, in CartEvalInput) (CartEvalR
 	if err != nil {
 		return CartEvalResult{}, fmt.Errorf("promotion engine: %w", err)
 	}
-	s.reconcileAppliedCodes(ctx, in.CartID, email, applied, res)
+	s.reconcileAppliedCodes(ctx, in.CartID, in.ChannelID, email, applied, res)
 	return CartEvalResult{Result: res, ManuallyApplied: applied}, nil
 }
 
@@ -696,68 +888,84 @@ func (s *Service) enrichCartEvalInput(ctx context.Context, in *CartEvalInput) {
 	}
 }
 
-// reconcileAppliedCodes stamps a reason onto applied codes whose rule no longer fires, so the shopper sees WHY the discount vanished instead of a silent zero Terminal states (expired, disabled, used up) persist and stop refiring; a transient conditions miss stays in-memory only so the code refires when the cart qualifies again
-func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, email string, applied []AppliedCodeRecord, res EvalResult) {
+// Whether a rule running on the channel without a code has a per-customer limit - read off the engine's cached rules, so a cart
+// costs no query to find out. A rule that needs a code is not asked: its code on the cart already triggers the email lookup
+func (s *Service) countsPerCustomer(ctx context.Context, channelID *uuid.UUID) bool {
+	rules, err := loadCachedActiveRules(ctx, s.engine.cache, s.repo, channelID)
+	if err != nil {
+		return false // the evaluation that follows reports it
+	}
+	return slices.ContainsFunc(rules, func(r Rule) bool { return !r.RequiresCode && r.PerCustomerLimit != nil })
+}
+
+// reconcileAppliedCodes stamps why onto applied codes whose rule no longer fires, so the shopper sees WHY the discount vanished instead of a silent zero. Terminal states (expired, disabled, used up) persist and stop refiring; a transient miss (the wrong email, a cart that no longer qualifies) is worked out again on every read, so the code refires once the shopper mends it
+func (s *Service) reconcileAppliedCodes(ctx context.Context, cartID uuid.UUID, channelID *uuid.UUID, email string, applied []AppliedCodeRecord, res EvalResult) {
 	fired := make(map[uuid.UUID]bool, len(res.Applied))
 	for _, ar := range res.Applied {
 		fired[ar.RuleID] = true
 	}
 	for i := range applied {
 		a := &applied[i]
-		if a.CodeText == "" || a.InvalidatedReason != "" || fired[a.RuleID] {
+		if a.CodeText == "" || a.InvalidatedCode != "" || fired[a.RuleID] {
 			continue
 		}
-		reason, terminal := s.appliedFailureReason(ctx, *a, email)
-		a.InvalidatedReason = reason
+		code, terminal := s.appliedFailureCode(ctx, *a, channelID, email)
+		a.InvalidatedCode = code
 		if terminal {
-			// Best-effort - a failed write just re-derives the reason on the next eval
-			if err := s.repo.MarkCartCodeInvalidated(ctx, cartID, a.RuleID, reason); err != nil {
+			// Best-effort - a failed write just re-derives the code on the next eval
+			if err := s.repo.MarkCartCodeInvalidated(ctx, cartID, a.RuleID, code); err != nil {
 				slog.WarnContext(ctx, "promotion: mark code invalidated", "cart", cartID, "rule", a.RuleID, "err", err)
 			}
 		}
 	}
 }
 
-// The reasons render verbatim on the storefront ("No longer valid: ..."), so they read as UX copy
-func (s *Service) appliedFailureReason(ctx context.Context, a AppliedCodeRecord, email string) (reason string, terminal bool) {
+// One of the Invalid* codes - the storefront words it, so nothing here is copy
+func (s *Service) appliedFailureCode(ctx context.Context, a AppliedCodeRecord, channelID *uuid.UUID, email string) (code string, terminal bool) {
 	rule, err := s.repo.GetRule(ctx, a.RuleID)
 	if err != nil {
-		return "no longer available", true
+		return InvalidUnavailable, true
 	}
 	if !rule.IsActive {
-		return "no longer available", true
+		return InvalidUnavailable, true
 	}
-	var code Code
+	// The rule was moved to another channel after the code went onto this cart - here it is no longer a code at all
+	if rule.ChannelID != nil && (channelID == nil || *rule.ChannelID != *channelID) {
+		return InvalidUnavailable, true
+	}
+	var applied Code
 	if a.CodeID != nil {
 		if c, err := s.repo.GetCode(ctx, *a.CodeID); err == nil {
-			code = c
+			applied = c
 		}
 	}
-	if err := checkValidityWindow(rule, code); err != nil {
-		return "expired", true
+	if err := checkValidityWindow(rule, applied); err != nil {
+		return InvalidExpired, true
 	}
 	if (rule.MaxUses != nil && rule.UsedCount >= *rule.MaxUses) ||
-		(code.MaxUses != nil && code.UsedCount >= *code.MaxUses) {
-		return "usage limit reached", true
+		(applied.MaxUses != nil && applied.UsedCount >= *applied.MaxUses) {
+		return InvalidUsageLimitReached, true
 	}
-	if code.ID != uuid.Nil && !code.IsActive {
-		return "no longer available", true
+	if applied.ID != uuid.Nil && !applied.IsActive {
+		return InvalidUnavailable, true
 	}
 	// Not terminal - the shopper can still put the right address in the checkout email field and have the code refire
-	if !codeEmailAllows(code, email) {
-		return "reserved for a different email address", false
+	if !codeEmailAllows(applied, email) {
+		return InvalidEmailRestricted, false
 	}
-	return "cart no longer qualifies", false
+	return InvalidNotQualifying, false
 }
 
 // One row per applied rule - SubtotalDiscount is that rule's contribution, and FreeShipping repeats the whole-cart flag for caller convenience
 type AppliedRuleSummary struct {
-	Code              string // empty for auto-apply rules
-	RuleID            uuid.UUID
-	RuleName          string
-	PublicLabel       string
-	SubtotalDiscount  int64
-	FreeShipping      bool
+	Code             string // empty for auto-apply rules
+	RuleID           uuid.UUID
+	RuleName         string
+	PublicLabel      string
+	SubtotalDiscount int64
+	FreeShipping     bool
+	// Empty while the code counts, else one of the Invalid* codes, with the English sentence it stands for beside it for a storefront that still prints that
+	InvalidatedCode   string
 	InvalidatedReason string
 	// False means the rule auto-applied, so the storefront hides "Remove" - auto rules can only be invalidated by changing the cart
 	RequiresCode bool
@@ -773,7 +981,8 @@ type FreeGiftOffer struct {
 
 // Manually-applied rows first in cart-row order, then auto-apply rules that fired without a code
 // A rule that fails to look up is dropped silently - rare, and it shouldn't break the rest of the display
-func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []AppliedRuleSummary {
+// PublicLabel is the wording for a page in locale, down LocalizedContents' ladder to the rule's own label
+func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult, locale string) []AppliedRuleSummary {
 	ruleDiscount := map[uuid.UUID]int64{}
 	ids := make([]uuid.UUID, 0, len(in.ManuallyApplied)+len(in.Result.Applied))
 	for _, ar := range in.Result.Applied {
@@ -789,6 +998,11 @@ func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []
 		slog.WarnContext(ctx, "promotion: load applied rules", "err", err)
 		return nil
 	}
+	// A cart still renders when the wording can't be read - each rule shows its own label
+	contents, err := s.LocalizedContents(ctx, ids, locale)
+	if err != nil {
+		slog.WarnContext(ctx, "promotion: localized applied labels", "locale", locale, "err", err)
+	}
 	gifts := s.freeGiftOffersForRules(ctx, ids)
 	freeShip := in.Result.Ledger.FreeShipping()
 	seen := map[uuid.UUID]bool{}
@@ -803,10 +1017,11 @@ func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []
 			Code:              a.CodeText,
 			RuleID:            rule.ID,
 			RuleName:          rule.Name,
-			PublicLabel:       rule.PublicLabel,
+			PublicLabel:       cmp.Or(contents[rule.ID].Label, rule.PublicLabel),
 			SubtotalDiscount:  ruleDiscount[rule.ID],
 			FreeShipping:      freeShip,
-			InvalidatedReason: a.InvalidatedReason,
+			InvalidatedCode:   a.InvalidatedCode,
+			InvalidatedReason: InvalidReasonText(a.InvalidatedCode),
 			RequiresCode:      rule.RequiresCode,
 			FreeGiftOffers:    gifts[rule.ID],
 		})
@@ -819,7 +1034,7 @@ func (s *Service) BuildAppliedSummary(ctx context.Context, in CartEvalResult) []
 		out = append(out, AppliedRuleSummary{
 			RuleID:           rule.ID,
 			RuleName:         rule.Name,
-			PublicLabel:      rule.PublicLabel,
+			PublicLabel:      cmp.Or(contents[rule.ID].Label, rule.PublicLabel),
 			SubtotalDiscount: ar.DiscountCents,
 			FreeShipping:     freeShip,
 			RequiresCode:     rule.RequiresCode,
@@ -859,13 +1074,31 @@ func (s *Service) freeGiftOffersForRules(ctx context.Context, ruleIDs []uuid.UUI
 
 // ---- Display ----
 
-// Rules whose product-level conditions match the candidate AND that carry a label or banner, priority ascending - the storefront's PLP/PDP promotional creative Cart-level conditions are NOT evaluated: badges are informational, not enforcement - Validity windows and is_active ARE honoured so expired or paused rules stay hidden The rule list comes from the engine's cache but conditions are queried per call - listing pages go through the batched dataloader path instead
-func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, p ProductCandidate) ([]Rule, error) {
+// A rule as it badges one product on a page in one locale - Label and PillText are already read down the locale ladder to the rule's own
+type ProductDisplay struct {
+	Rule     Rule
+	Label    string
+	PillText string
+}
+
+// BadgeWording is what a rule's badge says on a page: the label and the pill in the page's language, each ending at the rule's own
+func BadgeWording(r Rule, c LocalizedContent) (label, pill string) {
+	return cmp.Or(c.Label, r.PublicLabel), cmp.Or(c.PillText, r.PillText)
+}
+
+// HasBadge says whether a rule has anything to put on a product: a label image (PLP sticker), a banner (PDP hero), or a pill. It
+// takes the pill BadgeWording gave, so a pill written only as a translation still badges on the pages in that language
+func HasBadge(r Rule, pill string) bool {
+	return r.LabelMediaID != nil || r.BannerMediaID != nil || pill != ""
+}
+
+// Rules whose product-level conditions match the candidate AND that have a badge to show on a page in this locale, priority ascending - the storefront's PLP/PDP promotional creative. Cart-level conditions are NOT evaluated: badges are informational, see MatchesProduct
+func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, channelSlug string, p ProductCandidate, locale string) ([]ProductDisplay, error) {
 	rules, err := loadCachedActiveRules(ctx, s.engine.cache, s.repo, channelID)
 	if err != nil {
 		return nil, err
 	}
-	// The cache only stores rules, so load conditions fresh - MatchesProduct needs them, and one batched query for every active rule is a single cheap roundtrip
+	// The cache only stores rules, so load conditions fresh - ShowsOn needs them, and one batched query for every active rule is a single cheap roundtrip
 	if len(rules) == 0 {
 		return nil, nil
 	}
@@ -881,18 +1114,23 @@ func (s *Service) DisplaysForProduct(ctx context.Context, channelID *uuid.UUID, 
 	for _, c := range conds {
 		byRule[c.RuleID] = append(byRule[c.RuleID], c)
 	}
-	out := make([]Rule, 0, len(rules))
+	// A badge still renders when the wording can't be read - each rule shows its own
+	contents, err := s.LocalizedContents(ctx, ids, locale)
+	if err != nil {
+		slog.WarnContext(ctx, "promotion: localized badge wording", "locale", locale, "err", err)
+	}
+	out := make([]ProductDisplay, 0, len(rules))
 	for i := range rules {
 		r := rules[i]
-		// A rule qualifies for display with at least one of: media label (PLP sticker), banner (PDP hero), or pill text
-		if r.LabelMediaID == nil && r.BannerMediaID == nil && r.PillText == "" {
+		label, pill := BadgeWording(r, contents[r.ID])
+		if !HasBadge(r, pill) {
 			continue
 		}
 		r.Conditions = byRule[r.ID]
-		if !MatchesProduct(r, p) {
+		if !s.ShowsOn(ctx, r, p, channelID, channelSlug) {
 			continue
 		}
-		out = append(out, r)
+		out = append(out, ProductDisplay{Rule: r, Label: label, PillText: pill})
 	}
 	return out, nil
 }

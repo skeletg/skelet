@@ -37,12 +37,12 @@ func TestEvaluateCart_CodeGates(t *testing.T) {
 		{
 			name:       "code-level valid_to in the past drops the discount",
 			code:       promotion.Code{ValidTo: &past},
-			wantReason: "expired",
+			wantReason: promotion.InvalidExpired,
 		},
 		{
 			name:       "code-level valid_from in the future drops the discount",
 			code:       promotion.Code{ValidFrom: &future},
-			wantReason: "expired",
+			wantReason: promotion.InvalidExpired,
 		},
 		{
 			name:      "matching email fires",
@@ -60,12 +60,12 @@ func TestEvaluateCart_CodeGates(t *testing.T) {
 			name:       "wrong email drops the discount",
 			code:       promotion.Code{RestrictedToEmail: "vip@example.com"},
 			cartEmail:  "someone.else@example.com",
-			wantReason: "reserved for a different email address",
+			wantReason: promotion.InvalidEmailRestricted,
 		},
 		{
 			name:       "unknown email fails a restricted code closed",
 			code:       promotion.Code{RestrictedToEmail: "vip@example.com"},
-			wantReason: "reserved for a different email address",
+			wantReason: promotion.InvalidEmailRestricted,
 		},
 		{
 			name:       "the caller's email wins over the cart's",
@@ -110,8 +110,8 @@ func TestEvaluateCart_CodeGates(t *testing.T) {
 			if len(res.ManuallyApplied) != 1 {
 				t.Fatalf("manually applied = %+v, want 1 row", res.ManuallyApplied)
 			}
-			if got := res.ManuallyApplied[0].InvalidatedReason; got != tc.wantReason {
-				t.Errorf("reason = %q, want %q", got, tc.wantReason)
+			if got := res.ManuallyApplied[0].InvalidatedCode; got != tc.wantReason {
+				t.Errorf("code = %q, want %q", got, tc.wantReason)
 			}
 		})
 	}

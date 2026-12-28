@@ -392,3 +392,40 @@ func mustTime(t *testing.T, s string) time.Time {
 	}
 	return v
 }
+
+// A "Saturdays only" rule with no timezone of its own ran on the server's clock, so a Berlin store's Saturday began whenever the
+// machine's did. It runs on the timezone the rule names, else the channel's, else UTC - never the machine's
+func TestScheduleTimezoneOrder(t *testing.T) {
+	// Friday 23:30 in UTC, Friday 19:30 in New York, already Saturday 01:30 in Berlin
+	defer promotion.PinNowForTest(mustTime(t, "2026-08-07T23:30:00Z"))()
+	// A machine far from UTC, so an answer read off its clock shows: it is Saturday morning there
+	machine := time.Local
+	time.Local = time.FixedZone("far", 10*3600)
+	defer func() { time.Local = machine }()
+
+	for _, tt := range []struct {
+		name    string
+		own     string
+		channel string
+		want    bool
+	}{
+		{"no timezone anywhere is UTC, not the machine's", "", "", false},
+		{"the channel's when the rule names none", "", "Europe/Berlin", true},
+		{"the rule's own before the channel's", "America/New_York", "Europe/Berlin", false},
+		{"the rule's own with no channel", "Europe/Berlin", "", true},
+		{"a timezone of its own that won't load falls to the channel's", "Mars/Olympus", "Europe/Berlin", true},
+		{"a channel timezone that won't load falls to UTC", "", "Mars/Olympus", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			params, _ := json.Marshal(scheduleParams{Days: []int{6}, Timezone: tt.own})
+			ctx := promotion.WithChannelTimezone(context.Background(), tt.channel)
+			got, err := (schedule{}).Evaluate(ctx, env(promotion.EnvironmentInput{}), params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("a Saturdays-only rule matches = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

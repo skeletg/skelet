@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
@@ -43,7 +44,7 @@ func (r *mutationResolver) CreatePromotionRule(ctx context.Context, input model.
 	if err != nil {
 		return nil, err
 	}
-	return promotionRuleToModel(created), nil
+	return r.hydratedRuleToModel(ctx, created)
 }
 
 func (r *mutationResolver) UpdatePromotionRule(ctx context.Context, input model.UpdatePromotionRuleInput) (*model.PromotionRule, error) {
@@ -100,7 +101,7 @@ func (r *mutationResolver) UpdatePromotionRule(ctx context.Context, input model.
 	if err != nil {
 		return nil, err
 	}
-	return promotionRuleToModel(updated), nil
+	return r.hydratedRuleToModel(ctx, updated)
 }
 
 func (r *mutationResolver) DeletePromotionRule(ctx context.Context, id string) (bool, error) {
@@ -140,10 +141,15 @@ func (r *mutationResolver) GeneratePromotionCodes(ctx context.Context, ruleID st
 		return nil, err
 	}
 	// Hydrate back the inserted code rows so the dashboard can show the full per-code state. GenerateCodes returned the strings that were
-	// inserted (post-collision filter), so a single GetCodeByCode loop is fine for typical batch sizes (<10k)
+	// inserted (post-collision filter), so a single GetCodeByCode loop is fine for typical batch sizes (<10k). A code is read within
+	// its rule's channel - the same word may be another channel's code
+	rule, err := r.PromotionSvc.Repo().GetRule(ctx, rid)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*model.PromotionCode, 0, len(codes))
 	for _, c := range codes {
-		row, err := r.PromotionSvc.Repo().GetCodeByCode(ctx, c)
+		row, err := r.PromotionSvc.Repo().GetCodeByCode(ctx, rule.ChannelID, c)
 		if err != nil {
 			continue
 		}
@@ -188,7 +194,7 @@ func (r *mutationResolver) UpdatePromotionCode(ctx context.Context, input model.
 	if input.IsActive != nil {
 		existing.IsActive = *input.IsActive
 	}
-	updated, err := r.PromotionSvc.Repo().UpdateCode(ctx, existing)
+	updated, err := r.PromotionSvc.UpdateCode(ctx, existing)
 	if err != nil {
 		return nil, err
 	}
@@ -247,14 +253,16 @@ func (r *mutationResolver) UpsertPromotionRuleContent(ctx context.Context, input
 	if err != nil {
 		return nil, errInvalidID("ruleId", err)
 	}
-	if err := r.requirePromotionRuleManage(ctx, rid); err != nil {
+	if err := r.requirePromotionRuleContentManage(ctx, rid, input.Locale); err != nil {
 		return nil, err
 	}
 	terms := ""
 	if input.Terms != nil {
 		terms = *input.Terms
 	}
-	row, err := r.PromotionSvc.UpsertRuleContent(ctx, rid, input.Locale, input.Label, terms)
+	row, err := r.PromotionSvc.UpsertRuleContent(ctx, promotion.RuleContentInput{
+		RuleID: rid, Locale: input.Locale, Label: input.Label, Terms: terms, PillText: input.PillText,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -262,6 +270,7 @@ func (r *mutationResolver) UpsertPromotionRuleContent(ctx context.Context, input
 		Locale:    row.Locale,
 		Label:     row.Label,
 		Terms:     row.Terms,
+		PillText:  row.PillText,
 		UpdatedAt: row.UpdatedAt,
 	}, nil
 }
@@ -274,7 +283,7 @@ func (r *mutationResolver) DeletePromotionRuleContent(ctx context.Context, ruleI
 	if err != nil {
 		return false, errInvalidID("ruleId", err)
 	}
-	if err := r.requirePromotionRuleManage(ctx, rid); err != nil {
+	if err := r.requirePromotionRuleContentManage(ctx, rid, locale); err != nil {
 		return false, err
 	}
 	if err := r.PromotionSvc.DeleteRuleContent(ctx, rid, locale); err != nil {
@@ -285,7 +294,16 @@ func (r *mutationResolver) DeletePromotionRuleContent(ctx context.Context, ruleI
 
 // Codes is the resolver for the codes field. Loads codes lazily so the list page (which doesn't ask for codes) doesn't
 // pay the join, and the detail page can paginate
+// A code is a secret - reading one is as good as holding it - so the field asks for what writing a code asks for: manage on the rule's
+// channel, or the unscoped grant for a global rule. It refuses rather than answering empty, which would read as "no codes"
 func (r *promotionRuleResolver) Codes(ctx context.Context, obj *model.PromotionRule, search *string, isActive *bool, limit *int32, offset *int32) (*model.PromotionCodeList, error) {
+	channelID, err := optionalUUID(obj.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.manage", channelID); err != nil {
+		return nil, err
+	}
 	if r.PromotionSvc == nil {
 		return &model.PromotionCodeList{Items: []*model.PromotionCode{}, TotalCount: 0}, nil
 	}
@@ -324,6 +342,7 @@ func (r *promotionRuleResolver) Contents(ctx context.Context, obj *model.Promoti
 			Locale:    row.Locale,
 			Label:     row.Label,
 			Terms:     row.Terms,
+			PillText:  row.PillText,
 			UpdatedAt: row.UpdatedAt,
 		}
 	}
@@ -340,33 +359,43 @@ func (r *promotionRuleResolver) BannerMedia(ctx context.Context, obj *model.Prom
 	return r.loadPromotionMedia(ctx, obj.BannerMediaID)
 }
 
-func (r *queryResolver) PromotionRules(ctx context.Context, limit *int32, offset *int32) (*model.PromotionRuleList, error) {
+func (r *queryResolver) PromotionRules(ctx context.Context, limit *int32, offset *int32, channelID *string) (*model.PromotionRuleList, error) {
 	if r.PromotionSvc == nil {
 		return &model.PromotionRuleList{Items: []*model.PromotionRule{}, TotalCount: 0}, nil
 	}
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
 		return nil, err
 	}
-	perm, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.view")
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	// Rules with ChannelID = nil ("global" - applies to every store) are hidden from scoped admins, who couldn't deactivate them against their own channel anyway - filtered in SQL so the page and its total match what they may see
-	filter := promotion.RuleFilter{AllChannels: perm.Bypass(), ChannelIDs: perm.IDs()}
-	rules, total, err := r.PromotionSvc.ListRules(ctx, filter, derefInt32Default(limit, 25), derefInt32Default(offset, 0))
+	// Scoped in SQL, so the page and its total are what the caller may see. A channel admin reads the global rules too - they
+	// discount that admin's channel - and each row says whether it is theirs to change
+	manage, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.manage")
+	if err != nil {
+		return nil, err
+	}
+	rules, total, err := r.PromotionSvc.ListRules(ctx, scope.rules, derefInt32Default(limit, 25), derefInt32Default(offset, 0))
+	if err != nil {
+		return nil, err
+	}
+	// The list reads rules without their conditions and actions - the global ones get one batched read to say which hold an amount
+	needsChannel, err := r.PromotionSvc.RulesNeedingChannel(ctx, rules)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]*model.PromotionRule, len(rules))
 	for i, rule := range rules {
 		items[i] = promotionRuleToModel(rule)
+		items[i].NeedsChannel = needsChannel[rule.ID]
+		items[i].CanManage = manage.AllowsOptional(rule.ChannelID)
 	}
-	displayTotal := total
-	return &model.PromotionRuleList{Items: items, TotalCount: displayTotal}, nil
+	return &model.PromotionRuleList{Items: items, TotalCount: total}, nil
 }
 
-// PromotionRule is the resolver for the promotionRule field. A scoped admin asking for a rule whose ChannelID isn't in
-// their permitted set (or for a global ChannelID=nil rule without global access) gets FORBIDDEN
+// PromotionRule is the resolver for the promotionRule field. A rule on a channel takes promotions.view on that channel; a
+// rule on every channel is open to anyone who may view some channel's promotions, since it discounts theirs
 func (r *queryResolver) PromotionRule(ctx context.Context, id string) (*model.PromotionRule, error) {
 	if r.PromotionSvc == nil {
 		return nil, nil
@@ -382,10 +411,12 @@ func (r *queryResolver) PromotionRule(ctx context.Context, id string) (*model.Pr
 	if err != nil {
 		return nil, err
 	}
-	if err := auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.view", rule.ChannelID); err != nil {
-		return nil, err
+	if rule.ChannelID != nil {
+		if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "promotions.view", *rule.ChannelID, nil); err != nil {
+			return nil, err
+		}
 	}
-	return promotionRuleToModel(rule), nil
+	return r.hydratedRuleToModel(ctx, rule)
 }
 
 func (r *queryResolver) PromotionConditionTypes(ctx context.Context) ([]*model.PromotionTypeDescriptor, error) {
@@ -422,7 +453,7 @@ func (r *queryResolver) PromotionActionTypes(ctx context.Context) ([]*model.Prom
 	return out, nil
 }
 
-func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time, end *time.Time) ([]*model.PromotionRuleAnalytics, error) {
+func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time, end *time.Time, channelID *string) ([]*model.PromotionRuleAnalytics, error) {
 	if r.PromotionSvc == nil {
 		return nil, nil
 	}
@@ -430,42 +461,44 @@ func (r *queryResolver) PromotionAnalytics(ctx context.Context, start *time.Time
 		return nil, err
 	}
 	s, e := defaultAnalyticsRange(start, end)
-	scope, err := r.promotionAnalyticsScope(ctx)
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.PromotionSvc.AnalyticsByRule(ctx, s, e, scope)
+	rows, err := r.PromotionSvc.AnalyticsByRule(ctx, s, e, scope.analytics)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]*model.PromotionRuleAnalytics, len(rows))
 	for i, row := range rows {
 		out[i] = &model.PromotionRuleAnalytics{
-			RuleID:             row.RuleID.String(),
-			RuleSlug:           row.RuleSlug,
-			RuleName:           row.RuleName,
-			RedemptionCount:    row.RedemptionCount,
-			DiscountTotalCents: int(row.DiscountTotalCents),
-			UniqueCustomers:    row.UniqueCustomers,
-			OrderRevenueCents:  int(row.OrderRevenueCents),
+			RuleID:                 row.RuleID.String(),
+			RuleSlug:               row.RuleSlug,
+			RuleName:               row.RuleName,
+			RedemptionCount:        row.RedemptionCount,
+			DiscountTotalCents:     int(row.DiscountTotalCents),
+			UniqueCustomers:        row.UniqueCustomers,
+			OrderRevenueCents:      int(row.OrderRevenueCents),
+			DiscountByCurrency:     currencyAmountsToModel(row.DiscountByCurrency),
+			OrderRevenueByCurrency: currencyAmountsToModel(row.OrderRevenueByCurrency),
 		}
 	}
 	return out, nil
 }
 
-func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *time.Time, end *time.Time) (*model.PromotionAnalyticsTotals, error) {
+func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *time.Time, end *time.Time, channelID *string) (*model.PromotionAnalyticsTotals, error) {
 	if r.PromotionSvc == nil {
-		return &model.PromotionAnalyticsTotals{}, nil
+		return &model.PromotionAnalyticsTotals{DiscountByCurrency: []*model.PromotionCurrencyAmount{}}, nil
 	}
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
 		return nil, err
 	}
 	s, e := defaultAnalyticsRange(start, end)
-	scope, err := r.promotionAnalyticsScope(ctx)
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	row, err := r.PromotionSvc.AnalyticsTotals(ctx, s, e, scope)
+	row, err := r.PromotionSvc.AnalyticsTotals(ctx, s, e, scope.analytics)
 	if err != nil {
 		return nil, err
 	}
@@ -473,10 +506,11 @@ func (r *queryResolver) PromotionAnalyticsTotals(ctx context.Context, start *tim
 		RedemptionCount:    row.RedemptionCount,
 		DiscountTotalCents: int(row.DiscountTotalCents),
 		UniqueCustomers:    row.UniqueCustomers,
+		DiscountByCurrency: currencyAmountsToModel(row.DiscountByCurrency),
 	}, nil
 }
 
-func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time.Time, end *time.Time, ruleID *string) ([]*model.PromotionAnalyticsDailyPoint, error) {
+func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time.Time, end *time.Time, ruleID *string, channelID *string) ([]*model.PromotionAnalyticsDailyPoint, error) {
 	if r.PromotionSvc == nil {
 		return nil, nil
 	}
@@ -492,11 +526,11 @@ func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time
 		rid = &id
 	}
 	s, e := defaultAnalyticsRange(start, end)
-	scope, err := r.promotionAnalyticsScope(ctx)
+	scope, err := r.promotionViewScope(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.PromotionSvc.AnalyticsDaily(ctx, s, e, rid, scope)
+	rows, err := r.PromotionSvc.AnalyticsDaily(ctx, s, e, rid, scope.analytics)
 	if err != nil {
 		return nil, err
 	}
@@ -506,6 +540,7 @@ func (r *queryResolver) PromotionAnalyticsDaily(ctx context.Context, start *time
 			Date:               row.Day.Format("2006-01-02"),
 			RedemptionCount:    row.RedemptionCount,
 			DiscountTotalCents: int(row.DiscountTotalCents),
+			DiscountByCurrency: currencyAmountsToModel(row.DiscountByCurrency),
 		}
 	}
 	return out, nil
@@ -515,12 +550,31 @@ func (r *queryResolver) SimulatePromotion(ctx context.Context, input model.Promo
 	if r.PromotionSvc == nil {
 		return nil, errNotConfigured("promotions")
 	}
-	// Reveals which rules fire + discount amounts across rules; gate on
-	// the global promotions.view permission.
-	if err := auth.RequireGlobalPermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
-		return nil, err
+	// Reveals which rules fire and what they take off. Named a channel, it walks that channel's rules and the global ones, for
+	// anyone who may view that channel's promotions; with none it walks the global rules alone, which takes the global grant
+	channelID, err := optionalUUID(input.ChannelID)
+	if err != nil {
+		return nil, errInvalidID("channelId", err)
 	}
-	env, err := simulationInputToEnv(input)
+	var simulated *channel.Channel
+	if channelID == nil {
+		if err := auth.RequireGlobalPermission(ctx, r.AdminSvc, "promotions.view"); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.view", channelID); err != nil {
+			return nil, err
+		}
+		if r.ChannelSvc == nil {
+			return nil, errNotConfigured("channels")
+		}
+		ch, err := r.ChannelSvc.GetByID(ctx, *channelID)
+		if err != nil {
+			return nil, err
+		}
+		simulated = &ch
+	}
+	env, err := simulationInputToEnv(input, simulated)
 	if err != nil {
 		return nil, err
 	}

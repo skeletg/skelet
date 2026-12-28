@@ -8754,12 +8754,16 @@ export type PromotionActionInput = {
 export type PromotionAnalyticsDailyPoint = {
   __typename?: 'PromotionAnalyticsDailyPoint';
   date: Scalars['String']['output'];
+  discountByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use discountByCurrency */
   discountTotalCents: Scalars['Int64']['output'];
   redemptionCount: Scalars['Int']['output'];
 };
 
 export type PromotionAnalyticsTotals = {
   __typename?: 'PromotionAnalyticsTotals';
+  discountByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use discountByCurrency */
   discountTotalCents: Scalars['Int64']['output'];
   redemptionCount: Scalars['Int']['output'];
   uniqueCustomers: Scalars['Int']['output'];
@@ -8803,11 +8807,18 @@ export type PromotionConditionInput = {
   type: Scalars['String']['input'];
 };
 
+export type PromotionCurrencyAmount = {
+  __typename?: 'PromotionCurrencyAmount';
+  cents: Scalars['Int64']['output'];
+  currency: Scalars['String']['output'];
+};
+
 export type PromotionRule = {
   __typename?: 'PromotionRule';
   actions: Array<PromotionAction>;
   bannerMedia?: Maybe<MediaAsset>;
   bannerMediaId?: Maybe<Scalars['ID']['output']>;
+  canManage: Scalars['Boolean']['output'];
   channelId?: Maybe<Scalars['ID']['output']>;
   codes: PromotionCodeList;
   conditions: Array<PromotionCondition>;
@@ -8822,6 +8833,7 @@ export type PromotionRule = {
   labelMediaId?: Maybe<Scalars['ID']['output']>;
   maxUses?: Maybe<Scalars['Int']['output']>;
   name: Scalars['String']['output'];
+  needsChannel: Scalars['Boolean']['output'];
   perCustomerLimit?: Maybe<Scalars['Int']['output']>;
   pillBgColor: Scalars['String']['output'];
   pillText: Scalars['String']['output'];
@@ -8849,7 +8861,11 @@ export type PromotionRuleCodesArgs = {
 
 export type PromotionRuleAnalytics = {
   __typename?: 'PromotionRuleAnalytics';
+  discountByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use discountByCurrency */
   discountTotalCents: Scalars['Int64']['output'];
+  orderRevenueByCurrency: Array<PromotionCurrencyAmount>;
+  /** @deprecated Adds across currencies - use orderRevenueByCurrency */
   orderRevenueCents: Scalars['Int64']['output'];
   redemptionCount: Scalars['Int']['output'];
   ruleId: Scalars['ID']['output'];
@@ -8862,6 +8878,7 @@ export type PromotionRuleContent = {
   __typename?: 'PromotionRuleContent';
   label: Scalars['String']['output'];
   locale: Scalars['String']['output'];
+  pillText: Scalars['String']['output'];
   terms: Scalars['String']['output'];
   updatedAt: Scalars['Time']['output'];
 };
@@ -8874,6 +8891,7 @@ export type PromotionRuleList = {
 
 export type PromotionSimulationInput = {
   appliedCodes?: InputMaybe<Array<Scalars['String']['input']>>;
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   countryCode?: InputMaybe<Scalars['String']['input']>;
   currency?: InputMaybe<Scalars['String']['input']>;
   customerGroupSlug?: InputMaybe<Scalars['String']['input']>;
@@ -10135,12 +10153,14 @@ export type QueryProductsPagedArgs = {
 
 
 export type QueryPromotionAnalyticsArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   end?: InputMaybe<Scalars['Time']['input']>;
   start?: InputMaybe<Scalars['Time']['input']>;
 };
 
 
 export type QueryPromotionAnalyticsDailyArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   end?: InputMaybe<Scalars['Time']['input']>;
   ruleId?: InputMaybe<Scalars['ID']['input']>;
   start?: InputMaybe<Scalars['Time']['input']>;
@@ -10148,6 +10168,7 @@ export type QueryPromotionAnalyticsDailyArgs = {
 
 
 export type QueryPromotionAnalyticsTotalsArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   end?: InputMaybe<Scalars['Time']['input']>;
   start?: InputMaybe<Scalars['Time']['input']>;
 };
@@ -10159,6 +10180,7 @@ export type QueryPromotionRuleArgs = {
 
 
 export type QueryPromotionRulesArgs = {
+  channelId?: InputMaybe<Scalars['ID']['input']>;
   limit?: InputMaybe<Scalars['Int']['input']>;
   offset?: InputMaybe<Scalars['Int']['input']>;
 };
@@ -12679,6 +12701,10 @@ export type UpdatePromotionRuleInput = {
   actions?: InputMaybe<Array<PromotionActionInput>>;
   bannerMediaId?: InputMaybe<Scalars['ID']['input']>;
   channelId?: InputMaybe<Scalars['ID']['input']>;
+  clearMaxUses?: InputMaybe<Scalars['Boolean']['input']>;
+  clearPerCustomerLimit?: InputMaybe<Scalars['Boolean']['input']>;
+  clearValidFrom?: InputMaybe<Scalars['Boolean']['input']>;
+  clearValidTo?: InputMaybe<Scalars['Boolean']['input']>;
   conditions?: InputMaybe<Array<PromotionConditionInput>>;
   description?: InputMaybe<Scalars['String']['input']>;
   exclusivityGroup?: InputMaybe<Scalars['String']['input']>;
@@ -12920,6 +12946,7 @@ export type UpsertProductContentInput = {
 export type UpsertPromotionRuleContentInput = {
   label: Scalars['String']['input'];
   locale: Scalars['String']['input'];
+  pillText?: InputMaybe<Scalars['String']['input']>;
   ruleId: Scalars['ID']['input'];
   terms?: InputMaybe<Scalars['String']['input']>;
 };

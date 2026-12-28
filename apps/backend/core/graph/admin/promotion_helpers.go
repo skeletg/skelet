@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
@@ -47,6 +48,19 @@ func promotionRuleToModel(r promotion.Rule) *model.PromotionRule {
 		UpdatedAt:        r.UpdatedAt,
 	}
 	return out
+}
+
+// hydratedRuleToModel is promotionRuleToModel for a rule read with its conditions and actions, which is what says whether it
+// holds a money amount without a channel to give it a currency
+func (r *Resolver) hydratedRuleToModel(ctx context.Context, rule promotion.Rule) (*model.PromotionRule, error) {
+	manage, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.manage")
+	if err != nil {
+		return nil, err
+	}
+	out := promotionRuleToModel(rule)
+	out.NeedsChannel = r.PromotionSvc.NeedsChannel(rule)
+	out.CanManage = manage.AllowsOptional(rule.ChannelID)
+	return out, nil
 }
 
 func conditionsToModel(in []promotion.Condition) []*model.PromotionCondition {
@@ -197,6 +211,19 @@ func updateInputToRule(existing promotion.Rule, in model.UpdatePromotionRuleInpu
 	}
 	if in.PerCustomerLimit != nil {
 		r.PerCustomerLimit = in.PerCustomerLimit
+	}
+	// A null above means "leave it", so taking a date or a cap off a rule is asked for by name - after the values, so a clear wins
+	if ptr.Deref(in.ClearValidFrom) {
+		r.ValidFrom = nil
+	}
+	if ptr.Deref(in.ClearValidTo) {
+		r.ValidTo = nil
+	}
+	if ptr.Deref(in.ClearMaxUses) {
+		r.MaxUses = nil
+	}
+	if ptr.Deref(in.ClearPerCustomerLimit) {
+		r.PerCustomerLimit = nil
 	}
 	if in.IsActive != nil {
 		r.IsActive = *in.IsActive
@@ -385,7 +412,9 @@ func defaultAnalyticsRange(start, end *time.Time) (time.Time, time.Time) {
 }
 
 // Synthetic payload only - the simulate path never touches a real cart or customer, so operators can what-if without persisting anything
-func simulationInputToEnv(in model.PromotionSimulationInput) (promotion.Environment, error) {
+// The synthetic cart a simulation runs on. Given a channel it is that channel's cart - its id and slug, and its currency, a
+// channel having one - so the engine loads the channel's rules and core.channel_in can match
+func simulationInputToEnv(in model.PromotionSimulationInput, ch *channel.Channel) (promotion.Environment, error) {
 	lines := make([]promotion.CartLineView, len(in.Lines))
 	for i, l := range in.Lines {
 		var categoryIDs []uuid.UUID
@@ -405,7 +434,7 @@ func simulationInputToEnv(in model.PromotionSimulationInput) (promotion.Environm
 			CategoryIDs:    categoryIDs,
 		}
 	}
-	return promotion.BuildEnvironment(promotion.EnvironmentInput{
+	env := promotion.EnvironmentInput{
 		SubtotalCents:        int64(in.SubtotalCents),
 		Currency:             ptr.Deref(in.Currency),
 		CountryCode:          ptr.Deref(in.CountryCode),
@@ -413,7 +442,11 @@ func simulationInputToEnv(in model.PromotionSimulationInput) (promotion.Environm
 		CustomerSegmentSlugs: in.CustomerSegmentSlugs,
 		Lines:                lines,
 		AppliedCodes:         in.AppliedCodes,
-	}), nil
+	}
+	if ch != nil {
+		env.ChannelID, env.ChannelSlug, env.Currency = &ch.ID, ch.Slug, ch.CurrencyCode
+	}
+	return promotion.BuildEnvironment(env), nil
 }
 
 // The promo-code, rule-content and import mutations all reach a rule by id - they need the same channel gate as the rule CRUD, and a nil channel means a global rule needing an unscoped grant
@@ -425,10 +458,60 @@ func (r *mutationResolver) requirePromotionRuleManage(ctx context.Context, ruleI
 	return auth.RequireGlobalOrChannelPermission(ctx, r.AdminSvc, "promotions.manage", rule.ChannelID)
 }
 
-func (r *Resolver) promotionAnalyticsScope(ctx context.Context) (promotion.AnalyticsScope, error) {
+// A translation is one locale's wording, so a grant held to a locale writes and deletes that locale only. A global rule is on every
+// channel, and takes the unscoped grant like the rest of its edits
+func (r *mutationResolver) requirePromotionRuleContentManage(ctx context.Context, ruleID uuid.UUID, locale string) error {
+	rule, err := r.PromotionSvc.Repo().GetRule(ctx, ruleID)
+	if err != nil {
+		return err
+	}
+	if rule.ChannelID == nil {
+		return auth.RequireGlobalPermission(ctx, r.AdminSvc, "promotions.manage")
+	}
+	locale = promotion.NormalizeLocale(locale) // the spelling the row is stored under, which is the one a grant names
+	return auth.RequireChannelPermission(ctx, r.AdminSvc, "promotions.manage", *rule.ChannelID, &locale)
+}
+
+// Never null - a figure nobody redeemed toward is an empty list, not a zero in some currency
+func currencyAmountsToModel(in []promotion.CurrencyAmount) []*model.PromotionCurrencyAmount {
+	out := make([]*model.PromotionCurrencyAmount, len(in))
+	for i, a := range in {
+		out[i] = &model.PromotionCurrencyAmount{Currency: a.Currency, Cents: int(a.Cents)}
+	}
+	return out
+}
+
+// What a promotions view reads: the rules list and the three analytics take the same one, so the page's parts agree
+type promotionViewScope struct {
+	rules     promotion.RuleFilter
+	analytics promotion.AnalyticsScope
+}
+
+// The channel in view is the argument, else the header's; one the caller may not view promotions on is refused rather than
+// emptied. With none, it is every channel they may. Global rules are in every scope - they run on each of those channels, so
+// whoever may view some channel's promotions may read them - and the analytics count the scope's orders only.
+// The caller has already been held to promotions.view at some scope
+func (r *Resolver) promotionViewScope(ctx context.Context, channelArg *string) (promotionViewScope, error) {
 	permitted, err := auth.LoadPermittedChannels(ctx, r.AdminSvc, "promotions.view")
 	if err != nil {
-		return promotion.AnalyticsScope{}, err
+		return promotionViewScope{}, err
 	}
-	return promotion.AnalyticsScope{All: permitted.Bypass(), ChannelIDs: permitted.IDs()}, nil
+	channelID, err := r.scopedChannelID(ctx, channelArg)
+	if err != nil {
+		return promotionViewScope{}, err
+	}
+	if channelID == nil {
+		return promotionViewScope{
+			rules:     promotion.RuleFilter{AllChannels: permitted.Bypass(), ChannelIDs: permitted.IDs(), IncludeGlobal: true},
+			analytics: promotion.AnalyticsScope{All: permitted.Bypass(), ChannelIDs: permitted.IDs()},
+		}, nil
+	}
+	if !permitted.Allows(*channelID) {
+		return promotionViewScope{}, &auth.ScopedDenial{Slug: "promotions.view", ChannelID: channelID}
+	}
+	only := []uuid.UUID{*channelID}
+	return promotionViewScope{
+		rules:     promotion.RuleFilter{ChannelIDs: only, IncludeGlobal: true},
+		analytics: promotion.AnalyticsScope{ChannelIDs: only},
+	}, nil
 }

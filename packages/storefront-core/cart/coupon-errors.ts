@@ -24,6 +24,9 @@ export function formatCouponError(err: unknown): string {
       case "PROMOTION_PER_CUSTOMER_LIMIT_RULE":
       case "PROMOTION_PER_CUSTOMER_LIMIT_CODE":
         return "couponAlreadyUsed";
+      // A code made out to one recipient, entered by someone else
+      case "PROMOTION_CODE_EMAIL_RESTRICTED":
+        return "couponEmailRestricted";
     }
     return err.errors[0]?.message ?? "couponFailed";
   }

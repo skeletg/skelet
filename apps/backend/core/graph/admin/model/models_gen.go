@@ -4497,15 +4497,17 @@ type PromotionActionInput struct {
 }
 
 type PromotionAnalyticsDailyPoint struct {
-	Date               string `json:"date"`
-	RedemptionCount    int32  `json:"redemptionCount"`
-	DiscountTotalCents int    `json:"discountTotalCents"`
+	Date               string                     `json:"date"`
+	RedemptionCount    int32                      `json:"redemptionCount"`
+	DiscountTotalCents int                        `json:"discountTotalCents"`
+	DiscountByCurrency []*PromotionCurrencyAmount `json:"discountByCurrency"`
 }
 
 type PromotionAnalyticsTotals struct {
-	RedemptionCount    int32 `json:"redemptionCount"`
-	DiscountTotalCents int   `json:"discountTotalCents"`
-	UniqueCustomers    int32 `json:"uniqueCustomers"`
+	RedemptionCount    int32                      `json:"redemptionCount"`
+	DiscountTotalCents int                        `json:"discountTotalCents"`
+	UniqueCustomers    int32                      `json:"uniqueCustomers"`
+	DiscountByCurrency []*PromotionCurrencyAmount `json:"discountByCurrency"`
 }
 
 type PromotionCode struct {
@@ -4543,6 +4545,11 @@ type PromotionConditionInput struct {
 	SortOrder     *int32 `json:"sortOrder,omitempty"`
 }
 
+type PromotionCurrencyAmount struct {
+	Currency string `json:"currency"`
+	Cents    int    `json:"cents"`
+}
+
 type PromotionRule struct {
 	ID               string                  `json:"id"`
 	Slug             string                  `json:"slug"`
@@ -4574,24 +4581,29 @@ type PromotionRule struct {
 	PillText         string                  `json:"pillText"`
 	PillTextColor    string                  `json:"pillTextColor"`
 	PillBgColor      string                  `json:"pillBgColor"`
+	CanManage        bool                    `json:"canManage"`
+	NeedsChannel     bool                    `json:"needsChannel"`
 	CreatedAt        time.Time               `json:"createdAt"`
 	UpdatedAt        time.Time               `json:"updatedAt"`
 }
 
 type PromotionRuleAnalytics struct {
-	RuleID             string `json:"ruleId"`
-	RuleSlug           string `json:"ruleSlug"`
-	RuleName           string `json:"ruleName"`
-	RedemptionCount    int32  `json:"redemptionCount"`
-	DiscountTotalCents int    `json:"discountTotalCents"`
-	UniqueCustomers    int32  `json:"uniqueCustomers"`
-	OrderRevenueCents  int    `json:"orderRevenueCents"`
+	RuleID                 string                     `json:"ruleId"`
+	RuleSlug               string                     `json:"ruleSlug"`
+	RuleName               string                     `json:"ruleName"`
+	RedemptionCount        int32                      `json:"redemptionCount"`
+	DiscountTotalCents     int                        `json:"discountTotalCents"`
+	UniqueCustomers        int32                      `json:"uniqueCustomers"`
+	OrderRevenueCents      int                        `json:"orderRevenueCents"`
+	DiscountByCurrency     []*PromotionCurrencyAmount `json:"discountByCurrency"`
+	OrderRevenueByCurrency []*PromotionCurrencyAmount `json:"orderRevenueByCurrency"`
 }
 
 type PromotionRuleContent struct {
 	Locale    string    `json:"locale"`
 	Label     string    `json:"label"`
 	Terms     string    `json:"terms"`
+	PillText  string    `json:"pillText"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
@@ -4601,6 +4613,7 @@ type PromotionRuleList struct {
 }
 
 type PromotionSimulationInput struct {
+	ChannelID            *string                         `json:"channelId,omitempty"`
 	SubtotalCents        int32                           `json:"subtotalCents"`
 	Currency             *string                         `json:"currency,omitempty"`
 	CountryCode          *string                         `json:"countryCode,omitempty"`
@@ -6483,29 +6496,33 @@ type UpdatePromotionCodeInput struct {
 }
 
 type UpdatePromotionRuleInput struct {
-	ID               string                     `json:"id"`
-	Slug             *string                    `json:"slug,omitempty"`
-	Name             *string                    `json:"name,omitempty"`
-	Description      *string                    `json:"description,omitempty"`
-	PublicLabel      *string                    `json:"publicLabel,omitempty"`
-	ChannelID        *string                    `json:"channelId,omitempty"`
-	RequiresCode     *bool                      `json:"requiresCode,omitempty"`
-	Priority         *int32                     `json:"priority,omitempty"`
-	StopAfterApply   *PromotionStopMode         `json:"stopAfterApply,omitempty"`
-	ExclusivityGroup *string                    `json:"exclusivityGroup,omitempty"`
-	ValidFrom        *time.Time                 `json:"validFrom,omitempty"`
-	ValidTo          *time.Time                 `json:"validTo,omitempty"`
-	ScheduleJSON     any                        `json:"scheduleJson,omitempty"`
-	MaxUses          *int32                     `json:"maxUses,omitempty"`
-	PerCustomerLimit *int32                     `json:"perCustomerLimit,omitempty"`
-	IsActive         *bool                      `json:"isActive,omitempty"`
-	Conditions       []*PromotionConditionInput `json:"conditions,omitempty"`
-	Actions          []*PromotionActionInput    `json:"actions,omitempty"`
-	LabelMediaID     *string                    `json:"labelMediaId,omitempty"`
-	BannerMediaID    *string                    `json:"bannerMediaId,omitempty"`
-	PillText         *string                    `json:"pillText,omitempty"`
-	PillTextColor    *string                    `json:"pillTextColor,omitempty"`
-	PillBgColor      *string                    `json:"pillBgColor,omitempty"`
+	ID                    string                     `json:"id"`
+	Slug                  *string                    `json:"slug,omitempty"`
+	Name                  *string                    `json:"name,omitempty"`
+	Description           *string                    `json:"description,omitempty"`
+	PublicLabel           *string                    `json:"publicLabel,omitempty"`
+	ChannelID             *string                    `json:"channelId,omitempty"`
+	RequiresCode          *bool                      `json:"requiresCode,omitempty"`
+	Priority              *int32                     `json:"priority,omitempty"`
+	StopAfterApply        *PromotionStopMode         `json:"stopAfterApply,omitempty"`
+	ExclusivityGroup      *string                    `json:"exclusivityGroup,omitempty"`
+	ValidFrom             *time.Time                 `json:"validFrom,omitempty"`
+	ValidTo               *time.Time                 `json:"validTo,omitempty"`
+	ScheduleJSON          any                        `json:"scheduleJson,omitempty"`
+	MaxUses               *int32                     `json:"maxUses,omitempty"`
+	PerCustomerLimit      *int32                     `json:"perCustomerLimit,omitempty"`
+	ClearValidFrom        *bool                      `json:"clearValidFrom,omitempty"`
+	ClearValidTo          *bool                      `json:"clearValidTo,omitempty"`
+	ClearMaxUses          *bool                      `json:"clearMaxUses,omitempty"`
+	ClearPerCustomerLimit *bool                      `json:"clearPerCustomerLimit,omitempty"`
+	IsActive              *bool                      `json:"isActive,omitempty"`
+	Conditions            []*PromotionConditionInput `json:"conditions,omitempty"`
+	Actions               []*PromotionActionInput    `json:"actions,omitempty"`
+	LabelMediaID          *string                    `json:"labelMediaId,omitempty"`
+	BannerMediaID         *string                    `json:"bannerMediaId,omitempty"`
+	PillText              *string                    `json:"pillText,omitempty"`
+	PillTextColor         *string                    `json:"pillTextColor,omitempty"`
+	PillBgColor           *string                    `json:"pillBgColor,omitempty"`
 }
 
 type UpdateRemoteProviderInput struct {
@@ -6725,10 +6742,11 @@ type UpsertProductContentInput struct {
 }
 
 type UpsertPromotionRuleContentInput struct {
-	RuleID string  `json:"ruleId"`
-	Locale string  `json:"locale"`
-	Label  string  `json:"label"`
-	Terms  *string `json:"terms,omitempty"`
+	RuleID   string  `json:"ruleId"`
+	Locale   string  `json:"locale"`
+	Label    string  `json:"label"`
+	Terms    *string `json:"terms,omitempty"`
+	PillText *string `json:"pillText,omitempty"`
 }
 
 type UpsertReviewQuestionContentInput struct {

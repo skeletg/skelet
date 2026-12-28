@@ -20,7 +20,7 @@ type percentOffSubtotalParams struct {
 func (percentOffSubtotal) Slug() string  { return "core.percent_off_subtotal" }
 func (percentOffSubtotal) Label() string { return "% off subtotal" }
 func (percentOffSubtotal) Description() string {
-	return "Percent off cart subtotal (basis points); optionally capped at max_cents."
+	return "Percent off cart subtotal (basis points); optionally capped at a maximum amount."
 }
 
 func (percentOffSubtotal) ParamsSchema() json.RawMessage {
@@ -29,7 +29,7 @@ func (percentOffSubtotal) ParamsSchema() json.RawMessage {
   "required": ["bps"],
   "properties": {
     "bps": {"type": "integer", "minimum": 1, "maximum": 10000, "title": "Discount (basis points; 1000 = 10%)"},
-    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum discount (cents)"}
+    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum discount", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

@@ -260,6 +260,15 @@ all out of tree. This is what the SDK gives it.
   with an erasure. See below.
 - **`RegisterFee`** - a charge of your own on the order: cash-on-delivery handling, a payment
   surcharge, an eco fee, a deposit. See below.
+- **`RegisterPromotionCondition` / `RegisterPromotionAction`** - a rule type of your own, beside
+  core's. `ParamsSchema` is the JSON Schema the dashboard draws the editor from, and it is also
+  where a type says a parameter is a money amount: `"x-widget": "money"` on the property. The
+  dashboard then takes it in the rule's channel's currency instead of in minor units, and core
+  holds the rule to a channel - an amount belongs to one currency, so a rule on every channel
+  carrying a non-zero one is refused with `PROMOTION_AMOUNT_NEEDS_CHANNEL`. A parameter that is
+  an amount only sometimes adds `"x-money-when": {"<sibling>": <value>}` (core's buy-X-get-Y
+  marks `value` with `{"get_kind": "fixed"}`). A type that marks nothing is treated as holding
+  no amount, as before; the value your `Evaluate` or `Apply` reads is in minor units either way.
 - **`RegisterDataResource`** - your own data in the dashboard's import and export hub. Declare
   the columns, a view permission and an import permission you registered, and give an `Import`
   per row and an `Export` that streams records. Core handles the CSV or JSON Lines file, the

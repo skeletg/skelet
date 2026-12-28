@@ -1,6 +1,6 @@
 import { CustomerGroupsDocument } from '@/features/customers/CustomerGroups.gql'
 import { CountriesPickerDocument } from '@/features/countries/Countries.gql'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useLazyQuery, useQuery } from '@apollo/client/react'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -25,7 +25,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { moneyStep, textToMinor } from '@/shared/schemas/fields'
-import { useConfigScope } from '@/lib/config-scope'
+import { filterChannelsByAllowedScopes, useConfigScope } from '@/lib/config-scope'
+import { usePermissions } from '@/shared/auth/usePermissions'
 import { SimulatePromotionDocument } from './Promotions.gql'
 import { formatCents } from './promoFormat'
 
@@ -42,9 +43,18 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
   const countryOptions = useQuery(CountriesPickerDocument).data?.countries ?? []
   const groupOptions = useQuery(CustomerGroupsDocument).data?.customerGroups ?? []
   const [open, setOpen] = useState(false)
-  // The made-up cart is priced in the channel being looked at - the first channel's currency when none is picked
-  const { selectedChannel, channels } = useConfigScope()
-  const currency = selectedChannel?.currencyCode ?? channels[0]?.currencyCode ?? 'USD'
+  // A cart belongs to one channel: the engine runs that channel's rules and the ones on every channel, in its currency.
+  // It is the header's channel when the header is on one; otherwise the admin says which, from the channels they read
+  // promotions on - and an admin with one such channel starts on it
+  const { channels, effectiveChannelId } = useConfigScope()
+  const { allowedChannelScopes } = usePermissions()
+  const viewable = useMemo(() => filterChannelsByAllowedScopes(channels, allowedChannelScopes('promotions.view')), [channels, allowedChannelScopes])
+  const [picked, setPicked] = useState('')
+  const headerChannel = effectiveChannelId ? channels.find((c) => c.id === effectiveChannelId) : undefined
+  const channel = headerChannel ?? viewable.find((c) => c.id === picked) ?? (viewable.length === 1 ? viewable[0] : undefined)
+  const currency = channel?.currencyCode ?? ''
+  // What the result on screen was run for - amounts read in that currency, and a result for another channel is not shown
+  const [ran, setRan] = useState<{ channelId: string; currency: string } | null>(null)
   const [subtotal, setSubtotal] = useState('100.00')
   const [countryCode, setCountryCode] = useState('')
   const [groupSlug, setGroupSlug] = useState('')
@@ -55,12 +65,15 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
     fetchPolicy: 'no-cache',
   })
 
-  const result = data?.simulatePromotion
+  const result = ran && ran.channelId === channel?.id ? data?.simulatePromotion : undefined
 
   function simulate() {
+    if (!channel) return
+    setRan({ channelId: channel.id, currency })
     void run({
       variables: {
         input: {
+          channelId: channel.id,
           subtotalCents: textToMinor(subtotal, currency),
           countryCode: countryCode.trim() || null,
           customerGroupSlug: groupSlug.trim() || null,
@@ -93,13 +106,41 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
         </DialogHeader>
 
         <div className="grid gap-4">
+          {headerChannel ? (
+            <p className="text-sm text-muted-foreground">
+              Simulating on <strong className="font-medium text-foreground">{headerChannel.name}</strong> - its promotions and the ones that run on
+              every channel, in {currency}.
+            </p>
+          ) : (
+            <div className="grid gap-1.5">
+              <Label htmlFor="sim-channel">Channel</Label>
+              <Select value={channel?.id ?? ''} onValueChange={setPicked}>
+                <SelectTrigger className="w-full sm:w-72" id="sim-channel">
+                  <SelectValue placeholder="Pick a channel" />
+                </SelectTrigger>
+                <SelectContent>
+                  {viewable.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                      <span className="ml-1 text-xs text-muted-foreground">({c.currencyCode})</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {channel ? null : (
+                <p className="text-xs text-muted-foreground">
+                  Pick the channel to simulate - a cart belongs to one, and its promotions and its currency come from it.
+                </p>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="grid gap-1.5">
-              <Label htmlFor="sim-subtotal">Subtotal ({currency})</Label>
+              <Label htmlFor="sim-subtotal">{currency ? `Subtotal (${currency})` : 'Subtotal'}</Label>
               <Input
                 id="sim-subtotal"
                 type="number"
-                step={moneyStep(currency)}
+                step={currency ? moneyStep(currency) : 'any'}
                 min="0"
                 value={subtotal}
                 onChange={(e) => setSubtotal(e.target.value)}
@@ -178,9 +219,9 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
                 />
                 <Input
                   type="number"
-                  step={moneyStep(currency)}
+                  step={currency ? moneyStep(currency) : 'any'}
                   min="0"
-                  placeholder={`unit ${currency}`}
+                  placeholder={currency ? `unit ${currency}` : 'unit price'}
                   value={line.unitPriceCents}
                   onChange={(e) =>
                     setLines((prev) =>
@@ -225,7 +266,7 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
                 <span>
                   Discount{' '}
                   <strong className="tabular-nums">
-                    {formatCents(result.subtotalDiscountCents)}
+                    {formatCents(result.subtotalDiscountCents, ran?.currency)}
                   </strong>
                 </span>
                 {result.freeShipping ? <Badge>Free shipping</Badge> : null}
@@ -259,7 +300,7 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
                             </span>
                           )}
                         </td>
-                        <td className="py-2 pr-3 tabular-nums">{formatCents(t.discountCents)}</td>
+                        <td className="py-2 pr-3 tabular-nums">{formatCents(t.discountCents, ran?.currency)}</td>
                         <td className="py-2 text-xs text-muted-foreground">{t.stopAfterApply}</td>
                       </tr>
                     ))}
@@ -267,7 +308,7 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
                 </table>
                 {result.trace.length === 0 ? (
                   <p className="py-3 text-sm text-muted-foreground">
-                    No rules were evaluated - there are no active promotions to test against.
+                    No rules were evaluated - this channel has no active promotions to test against.
                   </p>
                 ) : null}
               </div>
@@ -279,7 +320,7 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
             Close
           </Button>
-          <Button type="button" onClick={simulate} disabled={loading}>
+          <Button type="button" onClick={simulate} disabled={loading || !channel}>
             {loading ? 'Running…' : 'Run simulation'}
           </Button>
         </DialogFooter>

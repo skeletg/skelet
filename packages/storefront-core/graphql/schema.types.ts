@@ -94,6 +94,8 @@ export type AppliedPromotionCode = {
   code: Scalars['String']['output'];
   freeGifts: Array<PromotionFreeGift>;
   freeShipping: Scalars['Boolean']['output'];
+  invalidatedCode: Scalars['String']['output'];
+  /** @deprecated Use invalidatedCode, and word it in the page's language. */
   invalidatedReason: Scalars['String']['output'];
   publicLabel: Scalars['String']['output'];
   requiresCode: Scalars['Boolean']['output'];

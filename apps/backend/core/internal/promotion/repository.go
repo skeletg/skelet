@@ -22,6 +22,8 @@ var (
 	ErrCodeNotFound = errors.New("promotion: code not found")
 	ErrSlugTaken    = errors.New("promotion: rule slug already exists")
 	ErrCodeTaken    = errors.New("promotion: code already exists")
+	// A money amount is in one currency, so the rule holding it must be one channel's
+	ErrAmountNeedsChannel = errors.New("promotion: a rule with a money amount must belong to a channel")
 )
 
 // Repository is the DB layer for the v2 engine - Mirrors the existing payment / catalog repos: interface for
@@ -45,14 +47,16 @@ type Repository interface {
 	UpdateCode(ctx context.Context, c Code) (Code, error)
 	DeleteCode(ctx context.Context, id uuid.UUID) error
 	GetCode(ctx context.Context, id uuid.UUID) (Code, error)
-	GetCodeByCode(ctx context.Context, code string) (Code, error)
+	// The channel's own code or a global rule's - another channel's is ErrCodeNotFound, and a nil channel reads global codes only
+	GetCodeByCode(ctx context.Context, channelID *uuid.UUID, code string) (Code, error)
 	// search matches the code and a nil active keeps both; the total counts every match, not just this page
 	ListCodesByRule(ctx context.Context, ruleID uuid.UUID, search string, active *bool, limit, offset int32) ([]Code, int32, error)
 	// The codes actually inserted - a collision with an existing code is skipped, so this can be fewer and in any order
 	BulkInsertCodes(ctx context.Context, ruleID uuid.UUID, codes []string) ([]string, error)
 	IncrementCodeUsage(ctx context.Context, id uuid.UUID) error
 	// Redemptions by this shopper per rule and per code, for the per-customer limits - nil maps when the shopper is unknown
-	ShopperRedemptions(ctx context.Context, sh Shopper, ruleIDs, codeIDs []uuid.UUID) (byRule, byCode map[uuid.UUID]int32, err error)
+	// How often the shopper has redeemed each rule and code on this channel's orders - a nil channel counts every order
+	ShopperRedemptions(ctx context.Context, sh Shopper, channelID *uuid.UUID, ruleIDs, codeIDs []uuid.UUID) (byRule, byCode map[uuid.UUID]int32, err error)
 
 	// Conditions
 	ReplaceRuleConditions(ctx context.Context, ruleID uuid.UUID, conditions []Condition) error
@@ -69,7 +73,8 @@ type Repository interface {
 	RemoveCodeFromCartByCode(ctx context.Context, cartID uuid.UUID, code string) error
 	ClearCartAppliedCodes(ctx context.Context, cartID uuid.UUID) error
 	ListCartAppliedCodes(ctx context.Context, cartID uuid.UUID) ([]AppliedCodeRecord, error)
-	MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, reason string) error
+	// Stores one of the Invalid* codes on the cart's row
+	MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, code string) error
 	// The shopper's email for the restricted_to_email code gate - empty for a guest cart with no checkout email yet
 	GetCartEmail(ctx context.Context, cartID uuid.UUID) (string, error)
 
@@ -81,11 +86,11 @@ type Repository interface {
 	PromotionLineAttrs(ctx context.Context, skus []string) (map[string]LineProductAttrs, error)
 
 	// i18n contents
-	UpsertRuleContent(ctx context.Context, c RuleContent) (RuleContent, error)
+	UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error)
 	ListRuleContents(ctx context.Context, ruleID uuid.UUID) ([]RuleContent, error)
 	DeleteRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) error
-	GetRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) (RuleContent, error)
-	GetRuleContentsByIDs(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]RuleContent, error)
+	// Every translation these rules have in any of the locales, grouped by rule
+	ListRuleContentsInLocales(ctx context.Context, ruleIDs []uuid.UUID, locales []string) (map[uuid.UUID][]RuleContent, error)
 
 	// Analytics
 	AnalyticsByRule(ctx context.Context, start, end time.Time, scope AnalyticsScope) ([]RuleAnalytics, error)
@@ -100,7 +105,7 @@ type RuleFilter struct {
 	IncludeGlobal bool
 }
 
-// Who a per-customer limit counts against - the account when signed in, and the order email either way, so a guest checkout counts too
+// Who a per-customer limit counts against - the account when signed in, and the order email either way, so a guest checkout counts too. Where it counts is the cart's channel: each store keeps its own tally
 type Shopper struct {
 	CustomerID *uuid.UUID
 	Email      string
@@ -121,14 +126,25 @@ type AnalyticsScope struct {
 	ChannelIDs []uuid.UUID
 }
 
+// An amount in one currency. The analytics hand money back as a list of these, ordered by currency code, one per currency the
+// orders were placed in - a discount in dollars and one in forints do not add up to a number. A redemption whose order is gone
+// has no currency and is in none
+type CurrencyAmount struct {
+	Currency string
+	Cents    int64
+}
+
+// DiscountTotalCents and OrderRevenueCents add across currencies, and are kept for the callers that read one channel
 type RuleAnalytics struct {
-	RuleID             uuid.UUID
-	RuleSlug           string
-	RuleName           string
-	RedemptionCount    int32
-	DiscountTotalCents int64
-	UniqueCustomers    int32
-	OrderRevenueCents  int64
+	RuleID                 uuid.UUID
+	RuleSlug               string
+	RuleName               string
+	RedemptionCount        int32
+	DiscountTotalCents     int64
+	UniqueCustomers        int32
+	OrderRevenueCents      int64
+	DiscountByCurrency     []CurrencyAmount
+	OrderRevenueByCurrency []CurrencyAmount
 }
 
 // AnalyticsTotals is the dashboard's "all promotions combined" tile
@@ -136,6 +152,7 @@ type AnalyticsTotals struct {
 	RedemptionCount    int32
 	DiscountTotalCents int64
 	UniqueCustomers    int32
+	DiscountByCurrency []CurrencyAmount
 }
 
 // AnalyticsDailyPoint is one day's redemption + discount bucket - Used for the
@@ -144,6 +161,7 @@ type AnalyticsDailyPoint struct {
 	Day                time.Time
 	RedemptionCount    int32
 	DiscountTotalCents int64
+	DiscountByCurrency []CurrencyAmount
 }
 
 type postgresRepository struct {
@@ -197,6 +215,9 @@ func (r *postgresRepository) CreateRule(ctx context.Context, in Rule) (Rule, err
 }
 
 func (r *postgresRepository) UpdateRule(ctx context.Context, in Rule) (Rule, error) {
+	if err := r.refuseCodeClashOnMove(ctx, in); err != nil {
+		return Rule{}, err
+	}
 	row, err := r.queries.UpdatePromotionRule(ctx, db.UpdatePromotionRuleParams{
 		ID:               in.ID,
 		Slug:             in.Slug,
@@ -222,9 +243,73 @@ func (r *postgresRepository) UpdateRule(ctx context.Context, in Rule) (Rule, err
 		PillBgColor:      in.PillBgColor,
 	})
 	if err != nil {
+		if pgdb.IsUniqueViolation(err) {
+			// The rule's codes follow it to its new channel, so a clash on their index is a code's - what refuseCodeClashOnMove
+			// answers first, and this catches for a writer that raced it outside a transaction
+			if pgdb.ConstraintName(err) == codesUniqueIndex {
+				return Rule{}, ErrCodeTaken
+			}
+			// A rename, or a move to another channel, onto a slug that channel already has
+			return Rule{}, ErrSlugTaken
+		}
 		return Rule{}, fmt.Errorf("update rule: %w", err)
 	}
 	return toRule(row), nil
+}
+
+// The unique index a code sits on: once per channel, and once among the global rules
+const codesUniqueIndex = "promotion_codes_channel_id_code_key"
+
+// lockCodes makes the code writers take turns - see LockPromotionCodes. The lock lasts to the end of the caller's transaction,
+// which is what keeps a "not taken" answer true until the write; Service.inTx gives every writer one
+func (r *postgresRepository) lockCodes(ctx context.Context) error {
+	if err := r.queries.LockPromotionCodes(ctx); err != nil {
+		return fmt.Errorf("lock codes: %w", err)
+	}
+	return nil
+}
+
+// A rule that changes channel takes its codes with it, so the move is refused where one of them is taken: on the channel it moves
+// to or on a global rule, and on any rule at all when it moves to every channel
+func (r *postgresRepository) refuseCodeClashOnMove(ctx context.Context, in Rule) error {
+	stored, err := r.queries.GetPromotionRule(ctx, in.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // the update itself says there is no such rule
+		}
+		return fmt.Errorf("get rule: %w", err)
+	}
+	if stored.ChannelID == sqlnull.UUID(in.ChannelID) {
+		return nil
+	}
+	if err := r.lockCodes(ctx); err != nil {
+		return err
+	}
+	clash, err := r.queries.PromotionRuleCodesClashOnChannel(ctx, db.PromotionRuleCodesClashOnChannelParams{RuleID: in.ID, ChannelID: sqlnull.UUID(in.ChannelID)})
+	if err != nil {
+		return fmt.Errorf("check the rule's codes: %w", err)
+	}
+	if clash {
+		return ErrCodeTaken
+	}
+	return nil
+}
+
+// refuseTakenCode answers ErrCodeTaken when the rule may not have this code: a rule of its channel has it, a global rule has it,
+// or - for a global rule - any rule has it. except leaves out the code row being renamed. It names no channel and no rule: the
+// admin asking may not be allowed to know of either
+func (r *postgresRepository) refuseTakenCode(ctx context.Context, ruleID uuid.UUID, code string, except *uuid.UUID) error {
+	if err := r.lockCodes(ctx); err != nil {
+		return err
+	}
+	taken, err := r.queries.ListTakenPromotionCodes(ctx, db.ListTakenPromotionCodesParams{RuleID: ruleID, Codes: []string{code}, ExceptCodeID: sqlnull.UUID(except)})
+	if err != nil {
+		return fmt.Errorf("check code: %w", err)
+	}
+	if len(taken) > 0 {
+		return ErrCodeTaken
+	}
+	return nil
 }
 
 func (r *postgresRepository) DeleteRule(ctx context.Context, id uuid.UUID) error {
@@ -324,6 +409,9 @@ func (r *postgresRepository) ReorderRules(ctx context.Context, orderedIDs []uuid
 // ---- Codes ----
 
 func (r *postgresRepository) CreateCode(ctx context.Context, in Code) (Code, error) {
+	if err := r.refuseTakenCode(ctx, in.RuleID, normalizeCode(in.Code), nil); err != nil {
+		return Code{}, err
+	}
 	row, err := r.queries.CreatePromotionCode(ctx, db.CreatePromotionCodeParams{
 		RuleID:            in.RuleID,
 		Code:              normalizeCode(in.Code),
@@ -344,6 +432,17 @@ func (r *postgresRepository) CreateCode(ctx context.Context, in Code) (Code, err
 }
 
 func (r *postgresRepository) UpdateCode(ctx context.Context, in Code) (Code, error) {
+	// The stored row says which rule the code is on - an update never moves it, whatever the caller filled in
+	stored, err := r.queries.GetPromotionCode(ctx, in.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Code{}, ErrCodeNotFound
+		}
+		return Code{}, fmt.Errorf("get code: %w", err)
+	}
+	if err := r.refuseTakenCode(ctx, stored.RuleID, normalizeCode(in.Code), &in.ID); err != nil {
+		return Code{}, err
+	}
 	row, err := r.queries.UpdatePromotionCode(ctx, db.UpdatePromotionCodeParams{
 		ID:                in.ID,
 		Code:              normalizeCode(in.Code),
@@ -378,8 +477,8 @@ func (r *postgresRepository) GetCode(ctx context.Context, id uuid.UUID) (Code, e
 	return toCode(row), nil
 }
 
-func (r *postgresRepository) GetCodeByCode(ctx context.Context, code string) (Code, error) {
-	row, err := r.queries.GetPromotionCodeByCode(ctx, code)
+func (r *postgresRepository) GetCodeByCode(ctx context.Context, channelID *uuid.UUID, code string) (Code, error) {
+	row, err := r.queries.GetPromotionCodeByCode(ctx, db.GetPromotionCodeByCodeParams{Code: code, ChannelID: sqlnull.UUID(channelID)})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Code{}, ErrCodeNotFound
@@ -423,6 +522,10 @@ func (r *postgresRepository) BulkInsertCodes(ctx context.Context, ruleID uuid.UU
 	for i, c := range codes {
 		clean[i] = normalizeCode(c)
 	}
+	// The insert leaves out what the rule may not take, and the lock keeps that answer true while it writes
+	if err := r.lockCodes(ctx); err != nil {
+		return nil, err
+	}
 	inserted, err := r.queries.BulkInsertPromotionCodes(ctx, db.BulkInsertPromotionCodesParams{
 		RuleID: ruleID,
 		Codes:  clean,
@@ -445,13 +548,14 @@ func (r *postgresRepository) IncrementCodeUsage(ctx context.Context, id uuid.UUI
 	return nil
 }
 
-func (r *postgresRepository) ShopperRedemptions(ctx context.Context, sh Shopper, ruleIDs, codeIDs []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
+func (r *postgresRepository) ShopperRedemptions(ctx context.Context, sh Shopper, channelID *uuid.UUID, ruleIDs, codeIDs []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
 	if !sh.known() || len(ruleIDs)+len(codeIDs) == 0 {
 		return nil, nil, nil
 	}
 	rows, err := r.queries.CountCustomerRedemptions(ctx, db.CountCustomerRedemptionsParams{
 		RuleIds:    ruleIDs,
 		CodeIds:    codeIDs,
+		ChannelID:  sqlnull.UUID(channelID),
 		CustomerID: sqlnull.UUID(sh.CustomerID),
 		Email:      sh.Email,
 	})
@@ -597,12 +701,12 @@ func (r *postgresRepository) ListCartAppliedCodes(ctx context.Context, cartID uu
 	out := make([]AppliedCodeRecord, len(rows))
 	for i, row := range rows {
 		out[i] = AppliedCodeRecord{
-			CartID:            row.CartID,
-			RuleID:            row.RuleID,
-			CodeID:            sqlnull.UUIDPtr(row.CodeID),
-			CodeText:          sqlnull.StringValue(row.CodeText),
-			AppliedAt:         row.AppliedAt,
-			InvalidatedReason: sqlnull.StringValue(row.InvalidatedReason),
+			CartID:          row.CartID,
+			RuleID:          row.RuleID,
+			CodeID:          sqlnull.UUIDPtr(row.CodeID),
+			CodeText:        sqlnull.StringValue(row.CodeText),
+			AppliedAt:       row.AppliedAt,
+			InvalidatedCode: InvalidCodeOf(sqlnull.StringValue(row.InvalidatedReason)),
 		}
 	}
 	return out, nil
@@ -620,11 +724,11 @@ func (r *postgresRepository) GetCartEmail(ctx context.Context, cartID uuid.UUID)
 	return email, nil
 }
 
-func (r *postgresRepository) MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, reason string) error {
+func (r *postgresRepository) MarkCartCodeInvalidated(ctx context.Context, cartID, ruleID uuid.UUID, code string) error {
 	return r.queries.MarkCartCodeInvalidated(ctx, db.MarkCartCodeInvalidatedParams{
 		CartID:            cartID,
 		RuleID:            ruleID,
-		InvalidatedReason: sqlnull.StringValueNonEmpty(reason),
+		InvalidatedReason: sqlnull.StringValueNonEmpty(code),
 	})
 }
 
@@ -778,12 +882,13 @@ func toAction(row db.PromotionAction) Action {
 
 // ---- i18n rule contents ----
 
-func (r *postgresRepository) UpsertRuleContent(ctx context.Context, in RuleContent) (RuleContent, error) {
+func (r *postgresRepository) UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error) {
 	row, err := r.queries.UpsertPromotionRuleContent(ctx, db.UpsertPromotionRuleContentParams{
-		RuleID: in.RuleID,
-		Locale: in.Locale,
-		Label:  in.Label,
-		Terms:  in.Terms,
+		RuleID:   in.RuleID,
+		Locale:   in.Locale,
+		Label:    in.Label,
+		Terms:    in.Terms,
+		PillText: sqlnull.String(in.PillText),
 	})
 	if err != nil {
 		return RuleContent{}, fmt.Errorf("upsert rule content: %w", err)
@@ -810,34 +915,20 @@ func (r *postgresRepository) DeleteRuleContent(ctx context.Context, ruleID uuid.
 	})
 }
 
-func (r *postgresRepository) GetRuleContent(ctx context.Context, ruleID uuid.UUID, locale string) (RuleContent, error) {
-	row, err := r.queries.GetPromotionRuleContent(ctx, db.GetPromotionRuleContentParams{
-		RuleID: ruleID,
-		Locale: locale,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return RuleContent{}, sql.ErrNoRows
-		}
-		return RuleContent{}, fmt.Errorf("get rule content: %w", err)
+func (r *postgresRepository) ListRuleContentsInLocales(ctx context.Context, ruleIDs []uuid.UUID, locales []string) (map[uuid.UUID][]RuleContent, error) {
+	if len(ruleIDs) == 0 || len(locales) == 0 {
+		return map[uuid.UUID][]RuleContent{}, nil
 	}
-	return toRuleContent(row), nil
-}
-
-func (r *postgresRepository) GetRuleContentsByIDs(ctx context.Context, ruleIDs []uuid.UUID, locale string) (map[uuid.UUID]RuleContent, error) {
-	if len(ruleIDs) == 0 || locale == "" {
-		return map[uuid.UUID]RuleContent{}, nil
-	}
-	rows, err := r.queries.GetPromotionRuleContentsByIDs(ctx, db.GetPromotionRuleContentsByIDsParams{
+	rows, err := r.queries.ListPromotionRuleContentsInLocales(ctx, db.ListPromotionRuleContentsInLocalesParams{
 		RuleIds: ruleIDs,
-		Locale:  locale,
+		Locales: locales,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("get rule contents by ids: %w", err)
+		return nil, fmt.Errorf("list rule contents in locales: %w", err)
 	}
-	out := make(map[uuid.UUID]RuleContent, len(rows))
+	out := make(map[uuid.UUID][]RuleContent, len(ruleIDs))
 	for _, row := range rows {
-		out[row.RuleID] = toRuleContent(row)
+		out[row.RuleID] = append(out[row.RuleID], toRuleContent(row))
 	}
 	return out, nil
 }
@@ -849,6 +940,7 @@ func toRuleContent(row db.PromotionRuleContent) RuleContent {
 		Locale:    row.Locale,
 		Label:     row.Label,
 		Terms:     row.Terms,
+		PillText:  row.PillText,
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,
 	}
@@ -872,16 +964,29 @@ func (r *postgresRepository) AnalyticsByRule(ctx context.Context, start, end tim
 	if err != nil {
 		return nil, fmt.Errorf("analytics by rule: %w", err)
 	}
+	money, err := r.queries.PromotionMoneyByRuleAndCurrency(ctx, db.PromotionMoneyByRuleAndCurrencyParams{
+		StartTime: start, EndTime: end, AllChannels: scope.All, ChannelIds: scope.ChannelIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("analytics by rule and currency: %w", err)
+	}
+	discount, revenue := map[uuid.UUID][]CurrencyAmount{}, map[uuid.UUID][]CurrencyAmount{}
+	for _, m := range money {
+		discount[m.RuleID] = append(discount[m.RuleID], CurrencyAmount{Currency: m.Currency, Cents: m.DiscountCents})
+		revenue[m.RuleID] = append(revenue[m.RuleID], CurrencyAmount{Currency: m.Currency, Cents: m.OrderRevenueCents})
+	}
 	out := make([]RuleAnalytics, len(rows))
 	for i, row := range rows {
 		out[i] = RuleAnalytics{
-			RuleID:             row.RuleID,
-			RuleSlug:           row.RuleSlug,
-			RuleName:           row.RuleName,
-			RedemptionCount:    row.RedemptionCount,
-			DiscountTotalCents: row.DiscountTotalCents,
-			UniqueCustomers:    row.UniqueCustomers,
-			OrderRevenueCents:  row.OrderRevenueCents,
+			RuleID:                 row.RuleID,
+			RuleSlug:               row.RuleSlug,
+			RuleName:               row.RuleName,
+			RedemptionCount:        row.RedemptionCount,
+			DiscountTotalCents:     row.DiscountTotalCents,
+			UniqueCustomers:        row.UniqueCustomers,
+			OrderRevenueCents:      row.OrderRevenueCents,
+			DiscountByCurrency:     discount[row.RuleID],
+			OrderRevenueByCurrency: revenue[row.RuleID],
 		}
 	}
 	return out, nil
@@ -900,10 +1005,21 @@ func (r *postgresRepository) AnalyticsTotals(ctx context.Context, start, end tim
 	if err != nil {
 		return AnalyticsTotals{}, fmt.Errorf("analytics totals: %w", err)
 	}
+	money, err := r.queries.PromotionDiscountByCurrency(ctx, db.PromotionDiscountByCurrencyParams{
+		StartTime: start, EndTime: end, AllChannels: scope.All, ChannelIds: scope.ChannelIDs,
+	})
+	if err != nil {
+		return AnalyticsTotals{}, fmt.Errorf("analytics totals by currency: %w", err)
+	}
+	byCurrency := make([]CurrencyAmount, len(money))
+	for i, m := range money {
+		byCurrency[i] = CurrencyAmount{Currency: m.Currency, Cents: m.DiscountCents}
+	}
 	return AnalyticsTotals{
 		RedemptionCount:    row.RedemptionCount,
 		DiscountTotalCents: row.DiscountTotalCents,
 		UniqueCustomers:    row.UniqueCustomers,
+		DiscountByCurrency: byCurrency,
 	}, nil
 }
 
@@ -927,12 +1043,23 @@ func (r *postgresRepository) AnalyticsDaily(ctx context.Context, start, end time
 	if err != nil {
 		return nil, fmt.Errorf("analytics daily: %w", err)
 	}
+	money, err := r.queries.PromotionDiscountByDayAndCurrency(ctx, db.PromotionDiscountByDayAndCurrencyParams{
+		StartTime: start, EndTime: end, RuleID: rid, AllChannels: scope.All, ChannelIds: scope.ChannelIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("analytics daily by currency: %w", err)
+	}
+	byDay := map[int64][]CurrencyAmount{} // keyed by the instant: the two queries bucket by the same day
+	for _, m := range money {
+		byDay[m.Day.Unix()] = append(byDay[m.Day.Unix()], CurrencyAmount{Currency: m.Currency, Cents: m.DiscountCents})
+	}
 	out := make([]AnalyticsDailyPoint, len(rows))
 	for i, row := range rows {
 		out[i] = AnalyticsDailyPoint{
 			Day:                row.Day,
 			RedemptionCount:    row.RedemptionCount,
 			DiscountTotalCents: row.DiscountTotalCents,
+			DiscountByCurrency: byDay[row.Day.Unix()],
 		}
 	}
 	return out, nil

@@ -195,16 +195,27 @@ func allTrue(m map[uuid.UUID]bool, ids []uuid.UUID) bool {
 
 // Loader-backed body of PromotionalDisplays - walks the in-process per-store rules cache and routes every per-rule lookup through a loader, so N sibling resolvers on a PLP cost one conditions batch, one i18n contents batch and one media batch total
 // The non-loader fallback in catalog.resolvers.go ran roughly N queries per product instead
-func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loaders *dataloaders.Loaders, storeID *uuid.UUID, candidate promotion.ProductCandidate) ([]*model1.PromotionalDisplay, error) {
+func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loaders *dataloaders.Loaders, storeID *uuid.UUID, storeSlug string, candidate promotion.ProductCandidate) ([]*model1.PromotionalDisplay, error) {
 	rules, err := r.PromotionSvc.ActiveRulesForChannel(ctx, storeID)
 	if err != nil || len(rules) == 0 {
 		return nil, nil
 	}
+	ids := make([]uuid.UUID, len(rules))
+	for i := range rules {
+		ids[i] = rules[i].ID
+	}
+	// Every rule's wording in one batch - a loader error leaves the zero values, and each rule shows its own
+	contents, _ := loaders.PromotionRuleContent.LoadMany(ctx, ids)()
 	out := make([]*model1.PromotionalDisplay, 0, len(rules))
 	for i := range rules {
 		rule := rules[i]
-		// Drop rules with no creative - same filter as DisplaysForProduct
-		if rule.LabelMediaID == nil && rule.BannerMediaID == nil && rule.PillText == "" {
+		var content promotion.LocalizedContent
+		if i < len(contents) {
+			content = contents[i]
+		}
+		label, pill := promotion.BadgeWording(rule, content)
+		// Drop rules with nothing to show - the same test as DisplaysForProduct, after the wording so a pill written only as a translation still badges
+		if !promotion.HasBadge(rule, pill) {
 			continue
 		}
 		conds, err := loaders.PromotionConditions.Load(ctx, rule.ID)()
@@ -212,12 +223,9 @@ func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loa
 			continue
 		}
 		rule.Conditions = conds
-		if !promotion.MatchesProduct(rule, candidate) {
+		// The one answer DisplaysForProduct gives too - the product, and the store and hours the rule keeps to
+		if !r.PromotionSvc.ShowsOn(ctx, rule, candidate, storeID, storeSlug) {
 			continue
-		}
-		label := rule.PublicLabel
-		if content, err := loaders.PromotionRuleContent.Load(ctx, rule.ID)(); err == nil && content.Label != "" {
-			label = content.Label
 		}
 		out = append(out, &model1.PromotionalDisplay{
 			RuleID:        rule.ID.String(),
@@ -225,7 +233,7 @@ func (r *productResolver) promotionalDisplaysViaLoaders(ctx context.Context, loa
 			PublicLabel:   label,
 			LabelMedia:    r.loadPromotionMediaViaLoader(ctx, loaders, rule.LabelMediaID),
 			BannerMedia:   r.loadPromotionMediaViaLoader(ctx, loaders, rule.BannerMediaID),
-			PillText:      rule.PillText,
+			PillText:      pill,
 			PillTextColor: rule.PillTextColor,
 			PillBgColor:   rule.PillBgColor,
 		})

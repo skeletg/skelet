@@ -67,3 +67,64 @@ func TestCategoryScopedPillBadgesEveryProductRead(t *testing.T) {
 		}
 	}
 }
+
+// Scenario: a rule kept to one store by a channel condition badges that store's products and no other's - on a product page, on a
+// listing, and through the service's own read. The cart never gave the other store the discount, but its products wore the pill
+func TestBadgeFollowsTheRulesChannel(t *testing.T) {
+	h := newHarness(t)
+	runs := h.NewStore(t, 5, 1500)
+	other := h.NewStore(t, 5, 1500)
+	ts := httptest.NewServer(h.D.Root.Handler)
+	defer ts.Close()
+	slug := "e2e-store-pill-" + uuid.NewString()[:8]
+	// Global, so both stores load it - the condition is what keeps it to one. A percentage: an amount needs a channel
+	h.newRule(t, promotion.CreateRuleInput{
+		Rule: promotion.Rule{Slug: slug, Name: "One store only", IsActive: true, PillText: "Sale"},
+		Conditions: []promotion.Condition{{Type: "core.channel_in",
+			Params: json.RawMessage(fmt.Sprintf(`{"slugs":[%q]}`, runs.Channel.Slug))}},
+		Actions: []promotion.Action{{Type: "core.percent_off_subtotal", Params: json.RawMessage(`{"bps":100}`)}},
+	})
+
+	badged := func(node any) bool {
+		for _, d := range node.(map[string]any)["promotionalDisplays"].([]any) {
+			if d.(map[string]any)["ruleSlug"] == slug {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range []struct {
+		name string
+		f    *store
+		want bool
+	}{{"the store that runs the rule", runs, true}, {"the other store", other, false}} {
+		chID := c.f.Channel.ID.String()
+		data, errs := h.gqlPost(t, ts, chID, fmt.Sprintf(`{ product(id: %q) { promotionalDisplays { ruleSlug } } }`, c.f.Product.ID))
+		if len(errs) > 0 {
+			t.Fatalf("%s, product: %v", c.name, errs)
+		}
+		if got := badged(data["product"]); got != c.want {
+			t.Errorf("%s, product page: badged = %v, want %v", c.name, got, c.want)
+		}
+		data, errs = h.gqlPost(t, ts, chID, fmt.Sprintf(`{ productsByIds(ids: [%q]) { promotionalDisplays { ruleSlug } } }`, c.f.Product.ID))
+		if len(errs) > 0 {
+			t.Fatalf("%s, productsByIds: %v", c.name, errs)
+		}
+		for _, n := range data["productsByIds"].([]any) {
+			if got := badged(n); got != c.want {
+				t.Errorf("%s, listing: badged = %v, want %v", c.name, got, c.want)
+			}
+		}
+		displays, err := h.D.Promotion.DisplaysForProduct(h.Ctx, &c.f.Channel.ID, c.f.Channel.Slug, promotion.ProductCandidate{ProductSKU: c.f.Product.SKU}, "en")
+		if err != nil {
+			t.Fatalf("%s, displays: %v", c.name, err)
+		}
+		direct := false
+		for _, d := range displays {
+			direct = direct || d.Rule.Slug == slug
+		}
+		if direct != c.want {
+			t.Errorf("%s, the service's own read: badged = %v, want %v", c.name, direct, c.want)
+		}
+	}
+}

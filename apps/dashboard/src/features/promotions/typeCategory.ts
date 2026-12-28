@@ -3,7 +3,7 @@
 // Categories are inferred from the slug prefix, which covers every shipped core.* type without
 // backend changes - plugin slugs off-convention land in "Other", and can mimic the prefix to slot in
 
-import { formatCents } from './promoFormat'
+import { formatCents as formatAmount } from './promoFormat'
 import type { LucideIcon } from 'lucide-react'
 import {
   BlendIcon,
@@ -100,9 +100,11 @@ export const ACTION_CATEGORY_ORDER: CategoryKey[] = [
 ]
 
 // Short scannable label for a collapsed row header, so a filled rule reads "Cart subtotal >= $50"
-// rather than the bare slug - falls back to the type's label when params are empty
-export function summariseType(slug: string, label: string, params: unknown): string {
+// rather than the bare slug - falls back to the type's label when params are empty. `currency` is the
+// rule's channel's; without one an amount reads as a plain number
+export function summariseType(slug: string, label: string, params: unknown, currency = ''): string {
   const p = (params && typeof params === 'object' && !Array.isArray(params)) ? params as Record<string, unknown> : {}
+  const formatCents = (c: number) => formatAmount(c, currency)
   switch (slug) {
     case 'core.cart_subtotal_range': {
       const min = num(p.min_cents)

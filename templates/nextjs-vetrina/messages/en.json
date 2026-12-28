@@ -30,6 +30,7 @@
       "couponExpired": "This code has expired.",
       "couponAutoApply": "This code can't be entered manually.",
       "couponAlreadyUsed": "You've already used this code.",
+      "couponEmailRestricted": "This code is reserved for another email address.",
       "couponFailed": "Could not apply that code.",
       "questionTooShort": "Questions need at least 10 characters.",
       "questionFailed": "Could not submit your question. Please try again.",
@@ -582,8 +583,15 @@
       "apply": "Apply",
       "applying": "Applying…",
       "totalDiscount": "Total discount",
-      "giftNudge": "<sku></sku> is yours for free - <add>add it to your cart</add>.",
-      "noLongerValid": "No longer valid: {reason}",
+      "giftNudge": "<gift></gift> is yours for free - <add>add it to your cart</add>.",
+      "invalidated": {
+        "unavailable": "This code is no longer available.",
+        "expired": "This code has expired.",
+        "usageLimitReached": "This code has reached its usage limit.",
+        "emailRestricted": "This code is reserved for another email address.",
+        "notQualifying": "Your cart no longer qualifies for this code.",
+        "other": "This code is no longer valid."
+      },
       "giftsApplied": "{count, plural, one {Free gift} other {Free gifts}} applied: {items}",
       "freeShip": "Free ship",
       "remove": "Remove {code}"
@@ -987,7 +995,14 @@
     "signedInAs": "Signed in as {email}.",
     "asGuest": "Checking out as guest. <link>Sign in</link> instead to use a saved address.",
     "summary": "Order summary",
-    "noLongerValid": " - no longer valid: {reason}",
+    "invalidated": {
+      "unavailable": " - no longer available",
+      "expired": " - expired",
+      "usageLimitReached": " - usage limit reached",
+      "emailRestricted": " - reserved for another email address",
+      "notQualifying": " - your cart no longer qualifies",
+      "other": " - no longer valid"
+    },
     "freeGifts": " - free {gifts}",
     "freeShip": "Free ship",
     "editCart": "← Edit cart",

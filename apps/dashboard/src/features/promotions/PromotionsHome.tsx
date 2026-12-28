@@ -29,10 +29,12 @@ import {
   PromotionsHubDocument,
   ReorderPromotionRulesDocument,
 } from './Promotions.gql'
-import { ACCENT, formatCents } from './promoFormat'
+import { ACCENT, formatAmounts, formatCents, soleCurrency, type CurrencyAmount } from './promoFormat'
 import { PromotionSimulatorDialog } from './PromotionSimulatorDialog'
 import { RedemptionsTrend } from './analyticsShared'
 import { usePermissions } from '@/shared/auth/usePermissions'
+import { useConfigScope } from '@/lib/config-scope'
+import { ALL_CHANNELS } from './schemas/rule'
 import { Panel, Tile } from '@/components/layout/panels'
 import { dayEndISO, dayStartISO } from '@/lib/format'
 
@@ -40,16 +42,25 @@ type HubRow = {
   id: string
   slug: string
   name: string
+  // The channel's name, ALL_CHANNELS for a rule with none
+  channel: string
+  // On every channel and holding a money amount, which is in no currency there
+  needsChannel: boolean
   priority: number
   requiresCode: boolean
   isActive: boolean
   usedCount: number
   maxUses: number | null
+  // promotions.manage on the rule's channel - a channel admin reads the global rules without it
+  canManage: boolean
   redemptionCount: number
-  discountTotalCents: number
+  // Money per currency, never added across them
+  discount: readonly CurrencyAmount[]
   uniqueCustomers: number
-  orderRevenueCents: number
+  orderRevenue: readonly CurrencyAmount[]
 }
+
+const NO_MONEY: readonly CurrencyAmount[] = []
 
 // PromotionsHome is the merged Promotions hub: KPI tiles + redemption/discount trends over the selected range, then an
 // advanced table of every rule joined with its analytics - Each row links to the standalone promotion page
@@ -57,15 +68,23 @@ export function PromotionsHome() {
   // URL-backed, so a filtered view survives navigation and can be pasted to someone else
   const urlState = useListUrlState()
   // Creating and deleting promotions need promotions.manage - a viewer's buttons only led to an access-restricted page or a refused delete
-  const canManage = usePermissions().has('promotions.manage')
+  const { has, allowedChannelScopes } = usePermissions()
+  const canManage = has('promotions.manage')
+  // Reordering renumbers one sequence shared by every channel, so it is the global grant's - a channel admin orders
+  // their own rules through each rule's Priority field
+  const canReorder = allowedChannelScopes('promotions.manage').allChannels
+  // The page follows the header: a channel's rules and the global ones, counted on that channel's orders
+  const { channels, effectiveChannelId, selectedChannel } = useConfigScope()
+  const currencyInView = selectedChannel?.currencyCode ?? ''
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const variables = useMemo(
     () => ({
       start: start ? dayStartISO(start) : null,
       end: end ? dayEndISO(end) : null,
+      channelId: effectiveChannelId ?? null,
     }),
-    [start, end],
+    [start, end, effectiveChannelId],
   )
 
   const { data, loading, error, refetch } = useQuery(PromotionsHubDocument, {
@@ -96,40 +115,50 @@ export function PromotionsHome() {
 
   const rows = useMemo<HubRow[]>(() => {
     const byId = new Map((data?.promotionAnalytics ?? []).map((a) => [a.ruleId, a]))
+    const channelNames = new Map(channels.map((c) => [c.id, c.name]))
     return rules.map((r) => {
       const a = byId.get(r.id)
       return {
         id: r.id,
         slug: r.slug,
         name: r.name,
+        channel: r.channelId ? (channelNames.get(r.channelId) ?? 'Another channel') : ALL_CHANNELS,
+        needsChannel: r.needsChannel,
         priority: r.priority,
         requiresCode: r.requiresCode,
         isActive: r.isActive,
         usedCount: r.usedCount,
         maxUses: r.maxUses ?? null,
+        canManage: r.canManage,
         redemptionCount: a?.redemptionCount ?? 0,
-        discountTotalCents: a?.discountTotalCents ?? 0,
+        discount: a?.discountByCurrency ?? NO_MONEY,
         uniqueCustomers: a?.uniqueCustomers ?? 0,
-        orderRevenueCents: a?.orderRevenueCents ?? 0,
+        orderRevenue: a?.orderRevenueByCurrency ?? NO_MONEY,
       }
     })
-  }, [data?.promotionAnalytics, rules])
+  }, [data?.promotionAnalytics, rules, channels])
 
   const activeCount = rules.filter((r) => r.isActive).length
 
+  // Amounts compare only within one currency. With figures in several - every channel in view - neither the chart nor
+  // a sort by money says anything true, so the chart asks for a channel and the money columns stop sorting
+  const chartCurrency = useMemo(() => soleCurrency(rows.map((r) => r.discount)), [rows])
+  const mixedCurrencies = (totals?.discountByCurrency.length ?? 0) > 1 || rows.some((r) => r.discount.length > 1 || r.orderRevenue.length > 1)
   const topByDiscount = useMemo(
     () =>
-      rows
-        .filter((r) => r.discountTotalCents > 0)
-        .sort((a, b) => b.discountTotalCents - a.discountTotalCents)
-        .slice(0, 6)
-        .map((r) => ({ name: r.name || r.slug, value: r.discountTotalCents })),
-    [rows],
+      chartCurrency === null
+        ? []
+        : rows
+            .map((r) => ({ name: r.name || r.slug, value: r.discount[0]?.cents ?? 0, currency: chartCurrency }))
+            .filter((r) => r.value > 0)
+            .sort((a, b) => b.value - a.value)
+            .slice(0, 6),
+    [rows, chartCurrency],
   )
 
   const columns = useMemo<ColumnDef<HubRow>[]>(
     () => [
-      // Selection only feeds the bulk delete
+      // Selection only feeds the bulk delete, so a row is selectable when its rule is the admin's to delete
       ...(canManage ? [selectColumn<HubRow>()] : []),
       {
         id: 'name',
@@ -140,6 +169,25 @@ export function PromotionsHome() {
             <div className="font-medium">{row.original.name || row.original.slug}</div>
             <div className="font-mono text-xs text-muted-foreground">{row.original.slug}</div>
           </Link>
+        ),
+      },
+      {
+        accessorKey: 'channel',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Channel" />,
+        // A rule on every channel reads quieter than one that names a channel
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={row.original.channel === ALL_CHANNELS ? 'text-muted-foreground' : undefined}>{row.original.channel}</span>
+            {row.original.needsChannel ? (
+              <Badge
+                variant="outline"
+                className="border-warning/40 bg-warning-soft text-warning"
+                title="This rule holds a money amount and runs on every channel, so the amount is in each channel's own currency. Give it a channel."
+              >
+                Needs a channel
+              </Badge>
+            ) : null}
+          </div>
         ),
       },
       {
@@ -182,7 +230,7 @@ export function PromotionsHome() {
         cell: ({ row }) => (
           <div className="flex items-center gap-1">
             <span className="tabular-nums">{row.original.priority}</span>
-            {canManage && (
+            {canReorder && (
               <>
                 <Button
                   type="button"
@@ -226,11 +274,12 @@ export function PromotionsHome() {
         cell: ({ row }) => <span className="tabular-nums">{row.original.redemptionCount}</span>,
       },
       {
-        accessorKey: 'discountTotalCents',
+        // The id the saved views and the URL already sort by
+        id: 'discountTotalCents',
+        accessorFn: (r) => r.discount[0]?.cents ?? 0,
+        enableSorting: !mixedCurrencies,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Discount" />,
-        cell: ({ row }) => (
-          <span className="tabular-nums">{formatCents(row.original.discountTotalCents)}</span>
-        ),
+        cell: ({ row }) => <span className="tabular-nums">{formatAmounts(row.original.discount, currencyInView)}</span>,
       },
       {
         accessorKey: 'uniqueCustomers',
@@ -238,14 +287,14 @@ export function PromotionsHome() {
         cell: ({ row }) => <span className="tabular-nums">{row.original.uniqueCustomers}</span>,
       },
       {
-        accessorKey: 'orderRevenueCents',
+        id: 'orderRevenueCents',
+        accessorFn: (r) => r.orderRevenue[0]?.cents ?? 0,
+        enableSorting: !mixedCurrencies,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Order revenue" />,
-        cell: ({ row }) => (
-          <span className="tabular-nums">{formatCents(row.original.orderRevenueCents)}</span>
-        ),
+        cell: ({ row }) => <span className="tabular-nums">{formatAmounts(row.original.orderRevenue, currencyInView)}</span>,
       },
     ],
-    [moveRule, canManage],
+    [moveRule, canManage, canReorder, mixedCurrencies, currencyInView],
   )
 
   return (
@@ -329,7 +378,7 @@ export function PromotionsHome() {
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Tile label="Redemptions" value={(totals?.redemptionCount ?? 0).toLocaleString()} />
-            <Tile label="Discount given" value={formatCents(totals?.discountTotalCents ?? 0)} />
+            <Tile label="Discount given" value={formatAmounts(totals?.discountByCurrency ?? NO_MONEY, currencyInView)} />
             <Tile label="Unique customers" value={(totals?.uniqueCustomers ?? 0).toLocaleString()} />
             <Tile
               label="Active promotions"
@@ -346,7 +395,9 @@ export function PromotionsHome() {
             </Panel>
 
             <Panel title="Top promotions by discount">
-              {topByDiscount.length === 0 ? (
+              {mixedCurrencies ? (
+                <Empty>These discounts are in more than one currency, which a chart cannot compare. Pick a channel in the header to see its promotions side by side.</Empty>
+              ) : topByDiscount.length === 0 ? (
                 <Empty>No discount recorded in this range.</Empty>
               ) : (
                 <div style={{ height: Math.max(160, topByDiscount.length * 34) }}>
@@ -359,7 +410,7 @@ export function PromotionsHome() {
                       <XAxis
                         type="number"
                         tick={{ fontSize: 11 }}
-                        tickFormatter={(v) => formatCents(Number(v))}
+                        tickFormatter={(v) => formatCents(Number(v), chartCurrency ?? '')}
                       />
                       <YAxis type="category" dataKey="name" width={130} tick={{ fontSize: 11 }} />
                       <Tooltip content={<DiscountTooltip />} cursor={{ fill: 'transparent' }} />
@@ -384,7 +435,7 @@ export function PromotionsHome() {
             emptyState="No promotions yet."
             searchPlaceholder="Search name or slug…"
             initialSorting={[{ id: 'discountTotalCents', desc: true }]}
-            enableRowSelection
+            enableRowSelection={(row) => row.original.canManage}
             bulkActions={!canManage ? undefined : [
               {
                 label: 'Delete',
@@ -439,14 +490,14 @@ function DiscountTooltip({
   payload,
 }: {
   active?: boolean
-  payload?: Array<{ payload: { name: string; value: number } }>
+  payload?: Array<{ payload: { name: string; value: number; currency: string } }>
 }) {
   if (!active || !payload?.length) return null
   const p = payload[0].payload
   return (
     <div className="rounded border bg-background px-2.5 py-1.5 text-xs shadow">
       <div className="font-medium">{p.name}</div>
-      <div className="text-muted-foreground">{formatCents(p.value)} discount</div>
+      <div className="text-muted-foreground">{formatCents(p.value, p.currency)} discount</div>
     </div>
   )
 }

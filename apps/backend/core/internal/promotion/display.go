@@ -1,6 +1,7 @@
 package promotion
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -24,6 +25,22 @@ func MatchesProduct(rule Rule, p ProductCandidate) bool {
 		}
 	}
 	return true
+}
+
+// ShowsOn says whether a rule's badge belongs on this product, read on this channel now: the product is one the rule is about
+// (MatchesProduct), and neither the rule's channel list nor its schedule rules it out - read as the offers list reads them, through
+// all_of, any_of and not. What only a cart settles - a minimum spend, who the customer is - stays the cart's. Both of the
+// storefront's badge paths ask here, so a product page and a listing can't disagree
+func (s *Service) ShowsOn(ctx context.Context, rule Rule, p ProductCandidate, channelID *uuid.UUID, channelSlug string) bool {
+	if !MatchesProduct(rule, p) {
+		return false
+	}
+	// Most rules carry no condition at all, and a listing asks once per card
+	if len(rule.Conditions) == 0 {
+		return true
+	}
+	env := BuildEnvironment(EnvironmentInput{ChannelID: channelID, ChannelSlug: channelSlug})
+	return mightApply(s.engine.onChannelClock(ctx, channelID), s.engine.registry, badgeSettles, rule, env)
 }
 
 // The per-condition decision - true when the condition either permits the product or is cart-level or unknown, and therefore not a display filter

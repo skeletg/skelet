@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -87,11 +88,18 @@ func (f *fakeRepo) ListActionsByRules(_ context.Context, _ []uuid.UUID) ([]promo
 	return out, nil
 }
 
-func (f *fakeRepo) GetCodeByCode(_ context.Context, code string) (promotion.Code, error) {
-	if c, ok := f.codes[code]; ok {
-		return c, nil
+// Like the real query, a code that is switched off is not found by its text, and neither is another channel's
+func (f *fakeRepo) GetCodeByCode(_ context.Context, channelID *uuid.UUID, code string) (promotion.Code, error) {
+	c, ok := f.codes[code]
+	if !ok || !c.IsActive {
+		return promotion.Code{}, promotion.ErrCodeNotFound
 	}
-	return promotion.Code{}, promotion.ErrCodeNotFound
+	for _, r := range f.rules {
+		if r.ID == c.RuleID && r.ChannelID != nil && (channelID == nil || *r.ChannelID != *channelID) {
+			return promotion.Code{}, promotion.ErrCodeNotFound
+		}
+	}
+	return c, nil
 }
 
 // ---- Stubs for the rest of the Repository surface - Engine tests
@@ -129,18 +137,21 @@ func (f *fakeRepo) ListRules(context.Context, promotion.RuleFilter, int32, int32
 func (f *fakeRepo) IncrementRuleUsage(context.Context, uuid.UUID) error { return nil }
 func (f *fakeRepo) ReorderRules(context.Context, []uuid.UUID) error     { return nil }
 
-func (f *fakeRepo) UpsertRuleContent(context.Context, promotion.RuleContent) (promotion.RuleContent, error) {
+func (f *fakeRepo) UpsertRuleContent(context.Context, promotion.RuleContentInput) (promotion.RuleContent, error) {
 	return promotion.RuleContent{}, nil
 }
 func (f *fakeRepo) ListRuleContents(context.Context, uuid.UUID) ([]promotion.RuleContent, error) {
 	return nil, nil
 }
 func (f *fakeRepo) DeleteRuleContent(context.Context, uuid.UUID, string) error { return nil }
-func (f *fakeRepo) GetRuleContent(context.Context, uuid.UUID, string) (promotion.RuleContent, error) {
-	return promotion.RuleContent{}, nil
-}
-func (f *fakeRepo) GetRuleContentsByIDs(context.Context, []uuid.UUID, string) (map[uuid.UUID]promotion.RuleContent, error) {
-	return f.contents, nil
+func (f *fakeRepo) ListRuleContentsInLocales(_ context.Context, _ []uuid.UUID, locales []string) (map[uuid.UUID][]promotion.RuleContent, error) {
+	out := map[uuid.UUID][]promotion.RuleContent{}
+	for id, c := range f.contents {
+		if slices.Contains(locales, c.Locale) {
+			out[id] = append(out[id], c)
+		}
+	}
+	return out, nil
 }
 func (f *fakeRepo) AnalyticsByRule(context.Context, time.Time, time.Time, promotion.AnalyticsScope) ([]promotion.RuleAnalytics, error) {
 	return nil, nil
@@ -174,7 +185,7 @@ func (f *fakeRepo) BulkInsertCodes(_ context.Context, _ uuid.UUID, codes []strin
 	return codes, nil
 }
 func (f *fakeRepo) IncrementCodeUsage(context.Context, uuid.UUID) error { return nil }
-func (f *fakeRepo) ShopperRedemptions(_ context.Context, sh promotion.Shopper, _, _ []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
+func (f *fakeRepo) ShopperRedemptions(_ context.Context, sh promotion.Shopper, _ *uuid.UUID, _, _ []uuid.UUID) (map[uuid.UUID]int32, map[uuid.UUID]int32, error) {
 	if sh.CustomerID == nil && sh.Email == "" {
 		return nil, nil, nil
 	}

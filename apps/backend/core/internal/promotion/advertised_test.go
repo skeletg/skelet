@@ -45,7 +45,7 @@ func TestTheStoreAdvertisesOnlyWhatThisShopperCouldGetNow(t *testing.T) {
 	rule("Unloaded plugin", nil, when("acme.loyalty_tier", map[string]any{}))
 	rule("Not on weekends", nil, when("core.not", map[string]any{"condition": weekends}))
 	rule("VIPs or weekends", nil, when("core.any_of", map[string]any{"conditions": []promotion.Condition{vip, weekends}}))
-	repo.contents[storewide] = promotion.RuleContent{Label: "Partout", Terms: "Sur tout"}
+	repo.contents[storewide] = promotion.RuleContent{Locale: "fr", Label: "Partout", Terms: "Sur tout"}
 
 	svc := promotion.NewService(repo)
 	got, err := svc.PublicPromotions(context.Background(), promotion.Audience{ChannelID: uuid.New(), ChannelSlug: "us", Locale: "fr"})

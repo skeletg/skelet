@@ -36,6 +36,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/paymentvault"
 	"github.com/skeletg/skelet/apps/backend/core/internal/plugin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
+	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
 	"github.com/skeletg/skelet/apps/backend/core/internal/storecredit"
@@ -1192,6 +1193,28 @@ func NewCustomerStoreLookup(ch *channel.Service, cfg *config.Service) CustomerSt
 
 func NewCatalogDefaultLocaleProvider(ch *channel.Service) CatalogDefaultLocaleProvider {
 	return CatalogDefaultLocaleProvider{channels: ch}
+}
+
+// The ladder a promotion's wording is read down: the page's locale, its language, the request channel's default, the install's
+func NewPromotionLocaleChain(ch *channel.Service) promotion.LocaleChain {
+	return func(ctx context.Context, requested string) []string {
+		var channelDefault string
+		if sv, ok := channel.FromContext(ctx); ok && sv != nil {
+			channelDefault = sv.DefaultLocale
+		}
+		return locale.Chain(requested, channelDefault, ch.InstallDefaultLocale(ctx))
+	}
+}
+
+// The clock a channel's schedule conditions run on - its store timezone setting. An unreadable setting is no timezone, which a schedule reads as UTC
+func NewPromotionChannelTimezone(cfg *config.Service) promotion.ChannelTimezone {
+	return func(ctx context.Context, channelID uuid.UUID) string {
+		tz, err := cfg.GetString(ctx, channel.ConfigTimezone, config.Scope{Kind: config.ScopeChannel, ChannelID: &channelID})
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(tz)
+	}
 }
 
 func NewCatalogInventoryEnsurer(inv *inventory.Service) CatalogInventoryEnsurer {

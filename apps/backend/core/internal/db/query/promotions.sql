@@ -121,9 +121,39 @@ DELETE FROM promotion_codes WHERE id = $1;
 SELECT * FROM promotion_codes WHERE id = $1;
 
 -- name: GetPromotionCodeByCode :one
--- Hot path for applyCoupon - returns the code row OR no rows
+-- Hot path for applyCoupon - the channel's own code or a global rule's, else no rows. Another channel's code is no rows, and a NULL
+-- channel reads global codes only. The code writers keep a channel's code and a global one from sharing a word, so this is one row
 SELECT * FROM promotion_codes
-WHERE code = $1 AND is_active = TRUE;
+WHERE code = sqlc.arg(code) AND is_active = TRUE
+  AND (channel_id IS NULL OR channel_id = sqlc.narg(channel_id)::uuid)
+ORDER BY channel_id NULLS LAST
+LIMIT 1;
+
+-- name: LockPromotionCodes :exec
+-- Taken first by every transaction that writes a code or moves a rule between channels. The unique index holds "once per channel";
+-- that a global code blocks every channel, and any channel's code blocks a global one, is a read - true only while the writers
+-- take turns. These are admin writes: redeeming a code never takes it
+SELECT pg_advisory_xact_lock(hashtext('promotion_codes.scope'));
+
+-- name: ListTakenPromotionCodes :many
+-- Which of these codes the rule may not take: one on a rule of its channel or on a global rule - and, for a global rule, one on any
+-- rule at all. except_code_id leaves out the row being renamed
+SELECT DISTINCT t.code
+FROM promotion_codes t
+CROSS JOIN (SELECT channel_id FROM promotion_rules WHERE id = sqlc.arg(rule_id)::uuid) rule
+WHERE t.code = ANY(sqlc.arg(codes)::text[])
+  AND (rule.channel_id IS NULL OR t.channel_id IS NULL OR t.channel_id = rule.channel_id)
+  AND (sqlc.narg(except_code_id)::uuid IS NULL OR t.id <> sqlc.narg(except_code_id)::uuid);
+
+-- name: PromotionRuleCodesClashOnChannel :one
+-- Whether moving the rule to this channel (NULL is every channel) would put one of its codes beside the same code on another rule
+SELECT EXISTS (
+    SELECT 1
+    FROM promotion_codes mine
+    JOIN promotion_codes other ON other.code = mine.code AND other.rule_id <> mine.rule_id
+    WHERE mine.rule_id = sqlc.arg(rule_id)::uuid
+      AND (sqlc.narg(channel_id)::uuid IS NULL OR other.channel_id IS NULL OR other.channel_id = sqlc.narg(channel_id)::uuid)
+)::boolean AS clash;
 
 -- name: ListPromotionCodesByRule :many
 -- search matches the code; a NULL is_active keeps both. CountPromotionCodesByRule keeps the same WHERE
@@ -148,19 +178,31 @@ WHERE id = $1 AND (max_uses IS NULL OR used_count < max_uses);
 
 -- name: CountCustomerRedemptions :many
 -- A shopper is the account OR the order email, so a guest checkout can't reuse a once-per-customer code - email arrives lowercased and trimmed
+-- A limit is per channel: only redemptions on that channel's orders count, so a rule every channel runs is once per customer on each.
+-- The channel is the order's - a redemption whose order is gone has none and drops out. A NULL channel counts every order, as before
 SELECT r.rule_id, r.code_id, COUNT(*)::INTEGER AS n
 FROM   promotion_redemptions r
 LEFT JOIN orders o ON o.id = r.order_id
 WHERE  (r.rule_id = ANY(sqlc.arg(rule_ids)::uuid[]) OR r.code_id = ANY(sqlc.arg(code_ids)::uuid[]))
+  AND  (sqlc.narg(channel_id)::uuid IS NULL OR o.channel_id = sqlc.narg(channel_id)::uuid)
   AND  ((sqlc.narg(customer_id)::uuid IS NOT NULL AND r.customer_id = sqlc.narg(customer_id)::uuid)
         OR (sqlc.arg(email)::text <> '' AND lower(btrim(o.email)) = sqlc.arg(email)::text))
 GROUP BY r.rule_id, r.code_id;
 
 -- name: BulkInsertPromotionCodes :many
--- Used by the batch-code generator - codes are passed as parallel arrays so a 10k-code batch fits in one round-trip - ON CONFLICT skips dupes - the generator regenerates collisions and retries
+-- Used by the batch-code generator and the import - codes are passed as an array so a 10k-code batch fits in one round-trip. A code
+-- the rule may not take (see ListTakenPromotionCodes) is left out, and ON CONFLICT skips a repeat inside the batch - the generator
+-- regenerates the shortfall and retries, the import reports each one
 INSERT INTO promotion_codes (rule_id, code)
-SELECT $1, unnest(sqlc.arg(codes)::TEXT[])
-ON CONFLICT (code) DO NOTHING
+SELECT sqlc.arg(rule_id)::uuid, c.code
+FROM unnest(sqlc.arg(codes)::text[]) AS c(code)
+CROSS JOIN (SELECT channel_id FROM promotion_rules WHERE id = sqlc.arg(rule_id)::uuid) rule
+WHERE NOT EXISTS (
+    SELECT 1 FROM promotion_codes t
+    WHERE t.code = c.code
+      AND (rule.channel_id IS NULL OR t.channel_id IS NULL OR t.channel_id = rule.channel_id)
+)
+ON CONFLICT (channel_id, code) DO NOTHING
 RETURNING code;
 
 -- ===== Conditions =====
@@ -316,11 +358,13 @@ ORDER BY 1;
 -- ===== i18n rule contents =====
 
 -- name: UpsertPromotionRuleContent :one
-INSERT INTO promotion_rule_contents (rule_id, locale, label, terms)
-VALUES ($1, $2, $3, $4)
+-- A null pill_text leaves the stored pill as it is - a caller that knows only the label and the terms doesn't blank it
+INSERT INTO promotion_rule_contents (rule_id, locale, label, terms, pill_text)
+VALUES (sqlc.arg(rule_id), sqlc.arg(locale), sqlc.arg(label), sqlc.arg(terms), COALESCE(sqlc.narg(pill_text)::text, ''))
 ON CONFLICT (rule_id, locale) DO UPDATE
 SET label = EXCLUDED.label,
     terms = EXCLUDED.terms,
+    pill_text = COALESCE(sqlc.narg(pill_text)::text, promotion_rule_contents.pill_text),
     updated_at = NOW()
 RETURNING *;
 
@@ -332,16 +376,11 @@ ORDER BY locale;
 -- name: DeletePromotionRuleContent :exec
 DELETE FROM promotion_rule_contents WHERE rule_id = $1 AND locale = $2;
 
--- name: GetPromotionRuleContent :one
--- Used by the storefront's locale-resolved label lookup - returns no rows when the requested locale doesn't have content; caller falls back to the rule's own public_label
-SELECT * FROM promotion_rule_contents
-WHERE rule_id = $1 AND locale = $2;
-
--- name: GetPromotionRuleContentsByIDs :many
--- DataLoader-style batched lookup - returns one row per (rule_id, locale) pair that exists; missing rules / locales are absent from the result - caller falls back to the rule's own public_label
+-- name: ListPromotionRuleContentsInLocales :many
+-- The wording of several rules in several locales at once - the caller asks for the locale and everything it falls back to, and picks per rule and per field
 SELECT * FROM promotion_rule_contents
 WHERE rule_id = ANY(sqlc.arg(rule_ids)::uuid[])
-  AND locale = sqlc.arg(locale)::text;
+  AND locale = ANY(sqlc.arg(locales)::text[]);
 
 -- name: GetPromotionLineAttrsBySKUs :many
 -- The catalog facts core.product_kind, core.product_in_category and core.product_has_attribute gate on - cart lines carry only sku, price and quantity, so without this enrichment those three conditions never matched a real cart - they only appeared to work in the admin simulator, which is fed kind and category ids by hand One round-trip for the whole cart - selectable attribute values come back as slug -> comma-joined value slugs; free-text scalars ride along in the product's own attributes bag, already keyed by attribute slug
@@ -422,3 +461,50 @@ WHERE rd.redeemed_at >= sqlc.arg(start_time)
   AND o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[])
 GROUP BY 1
 ORDER BY 1;
+
+-- ===== money per currency =====
+-- Money is never added across currencies: these three give the figures the analytics above return as one number, one row per
+-- currency the orders were placed in. A redemption whose order is gone has no currency and is in none of them. Scoped like
+-- ListPromotionRules - every channel, or a set
+
+-- name: PromotionDiscountByCurrency :many
+SELECT
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.redeemed_at >= sqlc.arg(start_time)
+  AND rd.redeemed_at <= sqlc.arg(end_time)
+  AND (sqlc.arg(all_channels)::boolean OR o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[]))
+GROUP BY o.currency_code
+ORDER BY o.currency_code;
+
+-- name: PromotionMoneyByRuleAndCurrency :many
+SELECT
+    rd.rule_id::uuid                                  AS rule_id,
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents,
+    COALESCE(SUM(o.total_amount), 0)::BIGINT          AS order_revenue_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.rule_id IS NOT NULL
+  AND rd.redeemed_at >= sqlc.arg(start_time)
+  AND rd.redeemed_at <= sqlc.arg(end_time)
+  AND (sqlc.arg(all_channels)::boolean OR o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[]))
+GROUP BY rd.rule_id, o.currency_code
+ORDER BY rd.rule_id, o.currency_code;
+
+-- name: PromotionDiscountByDayAndCurrency :many
+-- The same days PromotionAnalyticsDaily buckets by, so a point and its money line up
+SELECT
+    date_trunc('day', rd.redeemed_at)::timestamptz   AS day,
+    o.currency_code::text                             AS currency,
+    COALESCE(SUM(rd.discount_cents), 0)::BIGINT       AS discount_cents
+FROM promotion_redemptions rd
+JOIN orders o ON o.id = rd.order_id
+WHERE rd.redeemed_at >= sqlc.arg(start_time)
+  AND rd.redeemed_at <= sqlc.arg(end_time)
+  AND (sqlc.narg(rule_id)::uuid IS NULL OR rd.rule_id = sqlc.narg(rule_id)::uuid)
+  AND (sqlc.arg(all_channels)::boolean OR o.channel_id = ANY(sqlc.arg(channel_ids)::uuid[]))
+GROUP BY 1, o.currency_code
+ORDER BY 1, o.currency_code;

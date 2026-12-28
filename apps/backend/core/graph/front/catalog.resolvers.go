@@ -469,31 +469,28 @@ func (r *productResolver) PromotionalDisplays(ctx context.Context, obj *model.Pr
 	}
 	store, _ := channel.FromContext(ctx)
 	var storeID *uuid.UUID
+	var storeSlug string
 	if store != nil {
-		storeID = &store.ID
+		storeID, storeSlug = &store.ID, store.Slug
 	}
 	// With loaders mounted, a PLP with N cards collapses every per-rule lookup into one roundtrip each for conditions, content and asset
 	if loaders := dataloaders.For(ctx); loaders != nil {
-		return r.promotionalDisplaysViaLoaders(ctx, loaders, storeID, candidate)
+		return r.promotionalDisplaysViaLoaders(ctx, loaders, storeID, storeSlug, candidate)
 	}
-	rules, err := r.PromotionSvc.DisplaysForProduct(ctx, storeID, candidate)
+	displays, err := r.PromotionSvc.DisplaysForProduct(ctx, storeID, storeSlug, candidate, r.activeLocale(ctx))
 	if err != nil {
 		return nil, nil
 	}
-	locale := r.activeLocale(ctx)
-	out := make([]*model1.PromotionalDisplay, 0, len(rules))
-	for _, rule := range rules {
-		label := rule.PublicLabel
-		if locale != "" {
-			label = r.PromotionSvc.ResolvePublicLabel(ctx, rule.ID, locale, rule.PublicLabel)
-		}
+	out := make([]*model1.PromotionalDisplay, 0, len(displays))
+	for _, d := range displays {
+		rule := d.Rule
 		out = append(out, &model1.PromotionalDisplay{
 			RuleID:        rule.ID.String(),
 			RuleSlug:      rule.Slug,
-			PublicLabel:   label,
+			PublicLabel:   d.Label,
 			LabelMedia:    r.loadPromotionMedia(ctx, rule.LabelMediaID),
 			BannerMedia:   r.loadPromotionMedia(ctx, rule.BannerMediaID),
-			PillText:      rule.PillText,
+			PillText:      d.PillText,
 			PillTextColor: rule.PillTextColor,
 			PillBgColor:   rule.PillBgColor,
 		})

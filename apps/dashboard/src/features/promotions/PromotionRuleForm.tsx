@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '@tanstack/react-form'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -7,7 +7,9 @@ import { RestoredDraftBanner } from '@/shared/saving/RestoredDraftBanner'
 import { SaveConfirmDialog } from '@/shared/saving/SaveConfirmDialog'
 import { SaveRegistryContext } from '@/shared/saving/saveRegistry'
 import { useRecordForm } from '@/shared/saving/useRecordForm'
-import { RULE_LABELS, contentChange, ruleDiff, ruleSchema, toRuleInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
+import { ALL_CHANNELS, RULE_LABELS, contentChange, ruleDiff, ruleSchemaWith, toRuleInput, toRuleUpdateInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
+import { AMOUNT_NEEDS_CHANNEL, amountNeedsChannel, holdsMoney } from './money'
+import { MoneyContext, type MoneyContextValue } from './widgets/moneyContext'
 import { useMutation, useQuery } from '@apollo/client/react'
 import {
   ChevronDownIcon,
@@ -51,7 +53,7 @@ import { MediaPicker } from '@/components/MediaPicker'
 import type { ColumnDef } from '@/components/data-table/tanstack'
 
 import { TranslationLocales } from '@/components/TranslationLocales'
-import { useConfigScope } from '@/lib/config-scope'
+import { filterChannelsByAllowedScopes, useConfigScope } from '@/lib/config-scope'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import type { PromotionStopMode } from '@/graphql/schema.types'
 import {
@@ -106,10 +108,11 @@ export function PromotionRuleCreatePage() {
   return <PromotionRuleEditor mode="create" />
 }
 
+// analyticsSlot is given the rule once it has loaded - its channel says whose orders to count
 export function PromotionRuleEditPage({
   ruleId,
   analyticsSlot,
-}: { ruleId?: string; analyticsSlot?: ReactNode } = {}) {
+}: { ruleId?: string; analyticsSlot?: (rule: ExistingRule) => ReactNode } = {}) {
   const params = useParams<{ id?: string }>()
   const id = ruleId ?? params.id ?? ''
   const { data, loading, error, refetch } = useQuery(PromotionRuleDocument, { variables: { id }, skip: !id, fetchPolicy: 'network-only' })
@@ -128,7 +131,7 @@ export function PromotionRuleEditPage({
       mode="edit"
       rule={data.promotionRule}
       onSaved={refetch}
-      analyticsSlot={analyticsSlot}
+      analyticsSlot={analyticsSlot?.(data.promotionRule)}
     />
   )
 }
@@ -161,8 +164,23 @@ function RuleEditor({
 }) {
   const isEdit = mode === 'edit' && !!rule
   const navigate = useNavigate()
-  const { has } = usePermissions()
-  const canManage = has('promotions.manage')
+  const { has, allowedChannelScopes } = usePermissions()
+  // An existing rule says whether it is the admin's to change - one on every channel takes the grant on every channel,
+  // so a channel admin reads it. A new rule is theirs to make with the grant anywhere
+  const canManage = isEdit ? rule.canManage : has('promotions.manage')
+
+  // The channels a rule can be put on are the ones the admin manages promotions on; every channel takes the global grant
+  const { channels, effectiveChannelId } = useConfigScope()
+  const manageScopes = useMemo(() => allowedChannelScopes('promotions.manage'), [allowedChannelScopes])
+  const manageable = useMemo(() => filterChannelsByAllowedScopes(channels, manageScopes), [channels, manageScopes])
+  const channelName = useCallback(
+    (id: string) => (id ? (channels.find((c) => c.id === id)?.name ?? 'Another channel') : ALL_CHANNELS),
+    [channels],
+  )
+  // A new rule starts where the header is: its channel, or every channel in Global scope. An admin who cannot give
+  // every channel starts on one of theirs
+  const startChannelId =
+    effectiveChannelId && manageable.some((c) => c.id === effectiveChannelId) ? effectiveChannelId : manageScopes.allChannels ? '' : (manageable[0]?.id ?? '')
 
   // Type catalogs for the condition / action pickers
   const { data: condTypeData } = useQuery(PromotionConditionTypesDocument)
@@ -181,15 +199,24 @@ function RuleEditor({
   const [slugTouched, setSlugTouched] = useState(isEdit)
   const createdId = useRef('')
 
-  const baseline = useMemo(() => toRuleValues(rule, contentLocale), [rule, contentLocale])
+  const baseline = useMemo(() => toRuleValues(rule, contentLocale, startChannelId), [rule, contentLocale, startChannelId])
+  // An amount is in one currency, so a rule holding one must belong to a channel. The backend refuses the save; the form
+  // says so on the channel field first, by the same rule, read from the schemas the two catalogs carry
+  const moneyTypes = useMemo(() => ({ conditions: conditionTypes, actions: actionTypes }), [conditionTypes, actionTypes])
+  const schema = useMemo(
+    () => ruleSchemaWith((v) => (amountNeedsChannel(moneyTypes, isEdit ? baseline : null, v) ? AMOUNT_NEEDS_CHANNEL : null)),
+    [moneyTypes, isEdit, baseline],
+  )
   const record = useRecordForm({
     id: 'promotion',
     title: 'Promotion',
     label: isEdit ? `Promotion · ${rule.name}` : 'New promotion',
     isEdit,
     baseline,
-    schema: ruleSchema,
-    diff: ruleDiff,
+    schema,
+    diff: (original, draft) => ruleDiff(original, draft, channelName),
+    // What the backend says when it is the one to refuse
+    fieldErrorsFrom: (message) => (/money amount/i.test(message) ? { channelId: AMOUNT_NEEDS_CHANNEL } : {}),
     persist: { routeKey: `promotion:${rule?.id ?? 'new'}:${contentLocale}` },
     submit: async (v) => {
       if (!rule) {
@@ -199,7 +226,7 @@ function RuleEditor({
         createdId.current = created.id
         return
       }
-      await updateRule({ variables: { input: { id: rule.id, ...toRuleInput(v) } } })
+      await updateRule({ variables: { input: toRuleUpdateInput(rule.id, v) } })
       const content = contentChange(baseline, v)
       if (contentLocale && content) await upsertContent({ variables: { input: { ruleId: rule.id, locale: contentLocale, ...content } } })
     },
@@ -211,6 +238,21 @@ function RuleEditor({
 
   const setRows = (field: 'conditions' | 'actions', update: (rows: RuleRow[]) => RuleRow[]) => form.setFieldValue(field, update)
   const contents = rule?.contents ?? []
+  // What a money input reads: the rule's channel's currency, none on every channel, and nothing at all for a channel
+  // whose currency the page does not know - which leaves the plain number
+  const channelCurrency = channels.find((c) => c.id === values.channelId)?.currencyCode
+  const money = useMemo<MoneyContextValue | undefined>(
+    () => (values.channelId === '' ? { currency: null } : channelCurrency ? { currency: channelCurrency } : undefined),
+    [values.channelId, channelCurrency],
+  )
+  // Flagged while it runs on every channel and holds an amount - the stored flag until the catalogs that say so arrive
+  const catalogsLoaded = !!condTypeData && !!actTypeData
+  const needsChannel = values.channelId === '' && (catalogsLoaded ? holdsMoney(moneyTypes, values.conditions, values.actions) : !!rule?.needsChannel)
+  // The rule's own channel stays in the list when it is not one the admin manages, so the field can say what it is
+  const channelOptions = [
+    ...(values.channelId && !manageable.some((c) => c.id === values.channelId) ? [{ value: values.channelId, label: channelName(values.channelId), disabled: true }] : []),
+    ...manageable.map((c) => ({ value: c.id, label: c.name })),
+  ]
 
   return (
     <SaveRegistryContext.Provider value={registry.contextValue}>
@@ -218,6 +260,18 @@ function RuleEditor({
         backTo="/promotions"
         backLabel="Back to promotions"
         title={rule?.name ?? 'New promotion'}
+        meta={<span>Runs on {channelName(values.channelId).replace(ALL_CHANNELS, 'all channels')}</span>}
+        badges={
+          <>
+            {isEdit && !canManage ? <Badge variant="outline">Read-only</Badge> : null}
+            {isEdit && !canManage && values.channelId === '' ? <Badge variant="outline">{ALL_CHANNELS}</Badge> : null}
+            {needsChannel ? (
+              <Badge variant="outline" className="border-warning/40 bg-warning-soft text-warning">
+                Needs a channel
+              </Badge>
+            ) : null}
+          </>
+        }
         actions={
           canManage && (
             <Button type="button" size="sm" onClick={record.save} disabled={submitting || (isEdit && !registry.isDirty)}>
@@ -244,6 +298,32 @@ function RuleEditor({
           </div>
         ) : null}
 
+        {isEdit && !canManage ? (
+          <div className="px-6 py-4">
+            <Alert variant="info">
+              <AlertTitle>You can read this promotion, not change it</AlertTitle>
+              <AlertDescription>
+                {values.channelId === ''
+                  ? 'It runs on every channel, so changing it takes the promotions permission on every channel.'
+                  : `Changing it takes the promotions permission on ${channelName(values.channelId)}.`}
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+
+        {needsChannel ? (
+          <div className="px-6 py-4">
+            <Alert variant="warning">
+              <AlertTitle>This rule holds a money amount and runs on every channel</AlertTitle>
+              <AlertDescription>
+                The amount is taken in each channel's own currency - the same number is dollars on one storefront and forints on another. It keeps
+                running as it is.{canManage ? ' Pick a channel under General to say which currency it is in.' : ''}
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+
+        <MoneyContext.Provider value={money}>
         <fieldset disabled={!canManage} className="contents">
           <DetailPageSection title="General" description="Identity and lifecycle.">
             {/* The two most operationally-impactful flags - does the customer need a code, is the rule
@@ -299,6 +379,19 @@ function RuleEditor({
                   />
                 )}
               </form.AppField>
+              <form.AppField name="channelId">
+                {(f) => (
+                  <f.SelectField
+                    id="channelId"
+                    label="Channel"
+                    className="md:col-span-2 md:max-w-sm"
+                    // Every channel is the global grant's to give - and stays listed on a rule that is already there
+                    noneLabel={manageScopes.allChannels || values.channelId === '' ? ALL_CHANNELS : undefined}
+                    options={channelOptions}
+                    hint="Where the rule runs. A rule on all channels discounts every storefront."
+                  />
+                )}
+              </form.AppField>
               <form.AppField name="description">
                 {(f) => (
                   <f.TextareaField
@@ -326,7 +419,7 @@ function RuleEditor({
           {isEdit ? (
             <DetailPageSection
               title="Storefront translation"
-              description="Per-locale label and terms shown to shoppers. Locales without a row fall back to the public label above."
+              description="The label, terms and pill text shoppers see in one locale. A field left empty takes the next locale down - the locale's language, the channel's default - and ends at the public label and pill text of the rule itself."
             >
               <div className="grid gap-4 md:max-w-2xl">
                 <form.AppField name="contentLabel">
@@ -346,6 +439,17 @@ function RuleEditor({
                       label="Terms (optional)"
                       rows={2}
                       placeholder="Small print shown under the offer."
+                      disabled={!contentLocale}
+                    />
+                  )}
+                </form.AppField>
+                <form.AppField name="contentPillText">
+                  {(f) => (
+                    <f.TextField
+                      id="contentPillText"
+                      label={`Pill text (${contentLocale || 'no locale selected'})`}
+                      placeholder={values.pillText || 'e.g. 10% OFF'}
+                      maxLength={40}
                       disabled={!contentLocale}
                     />
                   )}
@@ -488,8 +592,11 @@ function RuleEditor({
             </div>
           </DetailPageSection>
         </fieldset>
+        </MoneyContext.Provider>
 
-        {isEdit ? <CodesSection ruleId={rule.id} /> : null}
+        {/* A code list mints discounts, so it takes promotions.manage on the rule - without it the field is refused, and
+            the section and its query stay out of the page */}
+        {isEdit && canManage ? <CodesSection ruleId={rule.id} /> : null}
         <PluginSections target="promotion" entity={rule ?? null} mode={isEdit ? 'edit' : 'create'} sideInBody />
       </DetailPageBody>
       <SaveConfirmDialog {...confirm.dialogProps} scopeLabel={record.label} sections={registry.dirtySections} />
@@ -653,7 +760,9 @@ function RuleSubrow({
   const current = types.find((t) => t.slug === row.type)
   const schema = current?.paramsSchema as JSONSchema | undefined
   const cat = row.type ? categorize(row.type, kind) : null
-  const summary = current ? summariseType(row.type, current.label, row.params) : ''
+  // The header strip names an amount in the rule's currency, like the input under it
+  const currency = useContext(MoneyContext)?.currency ?? ''
+  const summary = current ? summariseType(row.type, current.label, row.params, currency) : ''
 
   // Unpicked: the picker is the whole card - Once a type is selected,
   // the picker collapses into the header strip

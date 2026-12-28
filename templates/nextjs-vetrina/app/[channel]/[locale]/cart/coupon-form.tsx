@@ -10,6 +10,7 @@ import { couponSchema } from "@skelet/storefront-core/cart/schemas";
 import { useActionForm } from "@skelet/storefront-react/forms/use-action-form";
 import { useCartStore } from "@skelet/storefront-next/cart/store";
 import type { AppliedPromotionCode } from "@skelet/storefront-core/cart/types";
+import { giftSummary, invalidatedMessageKey } from "@skelet/storefront-core/promotions/applied-code";
 import { formatPrice } from "@skelet/storefront-core/format";
 
 // Three promotion shapes: typed codes (removable), fired auto-rules whose free gifts aren't in the cart yet (a nudge, not a discount), and
@@ -123,7 +124,7 @@ function bucketize(codes: AppliedPromotionCode[]): {
   const nudges: ReturnType<typeof bucketize>["nudges"] = [];
   const active: AppliedPromotionCode[] = [];
   for (const c of codes) {
-    if (c.invalidatedReason !== "") {
+    if (c.invalidatedCode !== "") {
       active.push(c);
       continue;
     }
@@ -162,7 +163,8 @@ function NudgeTile({
       <p className="mt-0.5 text-xs text-sky-800">
         {gift.quantity > 1 ? `${gift.quantity}× ` : ""}
         {t.rich("giftNudge", {
-          sku: () => <span className="font-mono">{gift.sku}</span>,
+          // By the name the cart line would carry, in the page's language - the SKU only for a product with none
+          gift: () => <span className="font-medium">{gift.name || gift.sku}</span>,
           add: (chunks) =>
             gift.href ? (
               <Link
@@ -192,7 +194,9 @@ function AppliedTile({
   const t = useTranslations("cart.coupon");
   const tc = useTranslations("common");
   const [removing, startRemove] = useTransition();
-  const invalidated = c.invalidatedReason !== "";
+  // Why it stopped working comes as a code, and is said here in the page's language
+  const invalidatedKey = invalidatedMessageKey(c.invalidatedCode);
+  const invalidated = invalidatedKey !== "";
   const giftsInCart = c.freeGifts.filter((g) => g.inCart);
   return (
     <li
@@ -218,18 +222,16 @@ function AppliedTile({
             {c.publicLabel || c.ruleName}
           </p>
         ) : null}
-        {invalidated ? (
+        {invalidatedKey ? (
           <p className="mt-0.5 text-xs text-amber-700">
-            {t("noLongerValid", { reason: c.invalidatedReason })}
+            {t(`invalidated.${invalidatedKey}`)}
           </p>
         ) : null}
         {giftsInCart.length > 0 && !invalidated ? (
           <p className="mt-0.5 text-xs text-emerald-700">
             {t("giftsApplied", {
               count: giftsInCart.length,
-              items: giftsInCart
-                .map((g) => `${g.quantity > 1 ? `${g.quantity}× ` : ""}${g.sku}`)
-                .join(", "),
+              items: giftSummary(giftsInCart),
             })}
           </p>
         ) : null}
