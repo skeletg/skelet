@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RULE_LABELS, ruleDiff, toRuleInput, toRuleUpdateInput, toRuleValues } from './rule'
+import { RULE_LABELS, contentChange, ruleDiff, ruleSchema, toRuleInput, toRuleUpdateInput, toRuleValues } from './rule'
 
 // A rule made in the dashboard was always global: the form held no channel, sent none and showed none.
 // The channel is a field of the record now - in the values, the input, the labels and the diff
@@ -24,7 +24,7 @@ const stored = {
   pillText: '',
   pillTextColor: '',
   pillBgColor: '',
-  contents: [],
+  contents: [] as { locale: string; label: string; terms: string; pillText: string }[],
   conditions: [],
   actions: [],
 }
@@ -105,5 +105,50 @@ describe('emptying a date or a cap', () => {
     const open = toRuleValues(stored, 'en')
     expect(ruleDiff(open, { ...open, maxUses: '5' })).toEqual([{ kind: 'change', label: 'Max uses', before: 'unlimited', after: '5' }])
     expect(ruleDiff(open, open)).toEqual([])
+  })
+})
+
+// The badge's text was one column on the rule, so a German storefront showed the English pill. It is written per locale
+// beside the label and the terms, and each of the three falls down the locale ladder on its own - so a translation is
+// worth writing when any one of them has text
+describe('a rule’s wording for a locale', () => {
+  const worded = { ...stored, pillText: 'SALE', contents: [{ locale: 'de', label: 'Zehn Prozent', terms: '', pillText: 'ANGEBOT' }] }
+
+  it('reads the locale’s pill text beside its label and terms', () => {
+    expect(toRuleValues(worded, 'de')).toMatchObject({ contentLabel: 'Zehn Prozent', contentTerms: '', contentPillText: 'ANGEBOT', pillText: 'SALE' })
+    expect(toRuleValues(worded, 'en').contentPillText).toBe('')
+  })
+
+  it('writes the translation when any of the three has text', () => {
+    const before = toRuleValues(stored, 'de')
+    expect(contentChange(before, { ...before, contentPillText: ' NEU ' })).toEqual({ label: '', terms: null, pillText: 'NEU' })
+    expect(contentChange(before, { ...before, contentTerms: 'Nur online' })).toEqual({ label: '', terms: 'Nur online', pillText: '' })
+    expect(contentChange(before, { ...before, contentLabel: 'Zehn' })).toEqual({ label: 'Zehn', terms: null, pillText: '' })
+  })
+
+  it('removes a pill text that is emptied and keeps the rest', () => {
+    const before = toRuleValues(worded, 'de')
+    expect(contentChange(before, { ...before, contentPillText: '' })).toEqual({ label: 'Zehn Prozent', terms: null, pillText: '' })
+    expect(contentChange(before, { ...before, contentLabel: 'Zehn %' })).toEqual({ label: 'Zehn %', terms: null, pillText: 'ANGEBOT' })
+  })
+
+  it('writes nothing for wording that is untouched, or left with no text at all', () => {
+    const before = toRuleValues(worded, 'de')
+    expect(contentChange(before, before)).toBeNull()
+    expect(contentChange(before, { ...before, contentLabel: '', contentPillText: '' })).toBeNull()
+  })
+
+  it('takes terms or a pill text without a label, and holds the pill text to 40 characters', () => {
+    const values = toRuleValues({ ...stored, actions: [{ type: 'core.free_shipping', params: {}, paramsVersion: 1, sortOrder: 0 }] }, 'de')
+    expect(ruleSchema.safeParse({ ...values, contentTerms: 'Nur online' }).success).toBe(true)
+    expect(ruleSchema.safeParse({ ...values, contentPillText: 'NEU' }).success).toBe(true)
+    const long = ruleSchema.safeParse({ ...values, contentPillText: 'x'.repeat(41) })
+    expect(long.success).toBe(false)
+    expect(long.error?.issues.map((i) => i.path.join('.'))).toEqual(['contentPillText'])
+  })
+
+  it('lists the change under its own name', () => {
+    const before = toRuleValues(worded, 'de')
+    expect(ruleDiff(before, { ...before, contentPillText: 'NEU' })).toEqual([{ kind: 'change', label: 'Storefront pill text', before: 'ANGEBOT', after: 'NEU' }])
   })
 })

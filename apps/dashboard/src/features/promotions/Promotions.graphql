@@ -71,6 +71,7 @@ query PromotionRule($id: ID!) {
       locale
       label
       terms
+      pillText
       updatedAt
     }
   }
@@ -233,6 +234,7 @@ mutation UpsertPromotionRuleContent($input: UpsertPromotionRuleContentInput!) {
     locale
     label
     terms
+    pillText
   }
 }
 

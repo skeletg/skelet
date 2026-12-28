@@ -62,18 +62,18 @@ export const ruleSchema = z
     pillBgColor: z.string().regex(HEX, 'A #RRGGBB colour').describe('Badge background colour, as #RRGGBB'),
     conditions: z.array(subrow).describe('Conditions that must all match for the rule to fire'),
     actions: z.array(subrow).describe('Actions run top to bottom when the rule fires'),
-    contentLabel: z
-      .string()
-      .describe('Storefront label in the edited locale, edit only - required when contentTerms is set'),
+    // The three below are the edited locale's wording. Each falls down the locale ladder by itself when empty - the
+    // locale's language, the channel's default, the install's - ending at the rule's own publicLabel and pillText
+    contentLabel: z.string().describe('Storefront label in the edited locale, edit only - empty string to take the next locale down the ladder'),
     contentTerms: z.string().describe('Storefront terms text in the edited locale, edit only - empty string for none'),
+    contentPillText: z
+      .string()
+      .max(40, 'Keep it short - 40 characters at most')
+      .describe('Badge text in the edited locale, edit only, at most 40 characters - empty string to take the next locale down the ladder'),
   })
   .describe('A promotion rule: when it applies, what it does, how it stacks, and how it is shown')
   .superRefine((v, ctx) => {
     dateRangeIssues(v.validFrom, v.validTo, ['validTo'], ctx)
-    // A translation row needs its label - terms alone would be silently dropped
-    if (!v.contentLabel.trim() && v.contentTerms.trim()) {
-      ctx.addIssue({ code: 'custom', path: ['contentLabel'], message: 'Terms need a label to go with them' })
-    }
   })
 
 export type RuleValues = z.infer<typeof ruleSchema>
@@ -110,6 +110,7 @@ export const RULE_LABELS: Record<keyof RuleValues, string> = {
   actions: 'Actions',
   contentLabel: 'Storefront label',
   contentTerms: 'Terms',
+  contentPillText: 'Storefront pill text',
 }
 
 type ExistingRule = {
@@ -132,7 +133,7 @@ type ExistingRule = {
   pillText: string
   pillTextColor: string
   pillBgColor: string
-  contents: { locale: string; label: string; terms: string }[]
+  contents: { locale: string; label: string; terms: string; pillText: string }[]
   conditions: { type: string; params: unknown; paramsVersion: number; sortOrder: number }[]
   actions: { type: string; params: unknown; paramsVersion: number; sortOrder: number }[]
 }
@@ -168,6 +169,7 @@ export function toRuleValues(rule: ExistingRule | undefined, locale: string, new
     actions: toRows(rule?.actions ?? []),
     contentLabel: content?.label ?? '',
     contentTerms: content?.terms ?? '',
+    contentPillText: content?.pillText ?? '',
   }
 }
 
@@ -217,12 +219,15 @@ export function toRuleUpdateInput(id: string, v: RuleValues) {
   }
 }
 
-// The storefront copy for the header locale - written only when it changed and has a label; clearing
-// the label is a removal, which the Remove translation action does
+// The header locale's wording - written when it changed and any of the three has text, since each falls down the ladder
+// by itself: a pill text needs no label. The three go together, so an emptied one is removed and the others stay. With
+// no text left at all nothing is written - taking the locale's wording away is the Remove translation action
 export function contentChange(before: RuleValues, after: RuleValues) {
   const label = after.contentLabel.trim()
-  const changedCopy = label !== before.contentLabel.trim() || after.contentTerms.trim() !== before.contentTerms.trim()
-  return changedCopy && label ? { label, terms: after.contentTerms.trim() || null } : null
+  const terms = after.contentTerms.trim()
+  const pillText = after.contentPillText.trim()
+  const changedCopy = label !== before.contentLabel.trim() || terms !== before.contentTerms.trim() || pillText !== before.contentPillText.trim()
+  return changedCopy && (label || terms || pillText) ? { label, terms: terms || null, pillText } : null
 }
 
 const RULE_FIELDS: (keyof RuleValues)[] = [
@@ -246,6 +251,7 @@ const RULE_FIELDS: (keyof RuleValues)[] = [
   'pillBgColor',
   'contentLabel',
   'contentTerms',
+  'contentPillText',
 ]
 
 // What an empty date or cap means, said in the review - "Valid to: 31 March → no end" in place of a blank

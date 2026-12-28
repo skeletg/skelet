@@ -10,6 +10,7 @@ import {
   PromotionRuleCodesDocument,
   PromotionRuleDocument,
   UpdatePromotionRuleDocument,
+  UpsertPromotionRuleContentDocument,
 } from './Promotions.gql'
 
 // What these pin: a condition row with no type is refused before the rule is created, and an edit now
@@ -140,6 +141,41 @@ describe('PromotionRuleForm', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Apply 1 change/ }))
     await vi.waitFor(() => expect(onUpdate).toHaveBeenCalled(), SLOW)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', validFrom: null, clearValidFrom: true }))
+  })
+
+  // The pill was one text for every locale. The header's locale has its own beside the label and the terms, and it is
+  // saved without a label - each of the three falls down the locale ladder by itself
+  it('saves a pill text for the header’s locale, with no label needed', async () => {
+    const onUpdate = vi.fn()
+    const onContent = vi.fn()
+    const german = { __typename: 'PromotionRuleContent', locale: 'de', label: '', terms: '', pillText: 'ANGEBOT', updatedAt: '2026-03-01T00:00:00Z' }
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      scope: { ...onChannel(EU), scope: { mode: 'CHANNEL', channelId: 'ch-eu', locale: 'de' }, effectiveLocale: 'de' },
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [
+        meMock(),
+        { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: { ...rule, channelId: 'ch-eu', pillText: 'SALE', contents: [german] } } }, maxUsageCount: 3 },
+        { request: { query: UpdatePromotionRuleDocument, variables: captureInput(onUpdate) }, result: { data: { updatePromotionRule: { ...ruleFields, channelId: 'ch-eu', pillText: 'SALE' } } } },
+        { request: { query: UpsertPromotionRuleContentDocument, variables: captureInput(onContent) }, result: { data: { upsertPromotionRuleContent: { ...german, pillText: 'NEU' } } } },
+        codesMock(),
+      ],
+    })
+
+    const pill = (await screen.findByLabelText('Pill text (de)', {}, SLOW)) as HTMLInputElement
+    expect(pill.value).toBe('ANGEBOT')
+    // What a locale with no pill text of its own shows
+    expect(pill.placeholder).toBe('SALE')
+    fireEvent.change(pill, { target: { value: 'NEU' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Storefront pill text')).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply 1 change/ }))
+    await vi.waitFor(() => expect(onContent).toHaveBeenCalled(), SLOW)
+    expect(onContent).toHaveBeenCalledWith({ ruleId: 'r1', locale: 'de', label: '', terms: null, pillText: 'NEU' })
+    // The rule's own pill text is another field, and stays
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ pillText: 'SALE' }))
   })
 
   // The form never sent a channel, so every rule made here ran on every channel. A new rule starts on the header's

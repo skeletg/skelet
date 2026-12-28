@@ -419,7 +419,7 @@ function RuleEditor({
           {isEdit ? (
             <DetailPageSection
               title="Storefront translation"
-              description="Per-locale label and terms shown to shoppers. Locales without a row fall back to the public label above."
+              description="The label, terms and pill text shoppers see in one locale. A field left empty takes the next locale down - the locale's language, the channel's default - and ends at the public label and pill text of the rule itself."
             >
               <div className="grid gap-4 md:max-w-2xl">
                 <form.AppField name="contentLabel">
@@ -439,6 +439,17 @@ function RuleEditor({
                       label="Terms (optional)"
                       rows={2}
                       placeholder="Small print shown under the offer."
+                      disabled={!contentLocale}
+                    />
+                  )}
+                </form.AppField>
+                <form.AppField name="contentPillText">
+                  {(f) => (
+                    <f.TextField
+                      id="contentPillText"
+                      label={`Pill text (${contentLocale || 'no locale selected'})`}
+                      placeholder={values.pillText || 'e.g. 10% OFF'}
+                      maxLength={40}
                       disabled={!contentLocale}
                     />
                   )}
