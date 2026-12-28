@@ -20,15 +20,15 @@ type cartSubtotalRangeParams struct {
 func (cartSubtotalRange) Slug() string  { return "core.cart_subtotal_range" }
 func (cartSubtotalRange) Label() string { return "Cart subtotal range" }
 func (cartSubtotalRange) Description() string {
-	return "Cart subtotal falls within an optional min/max range (in cents)."
+	return "Cart subtotal falls within an optional min/max range."
 }
 
 func (cartSubtotalRange) ParamsSchema() json.RawMessage {
 	return json.RawMessage(`{
   "type": "object",
   "properties": {
-    "min_cents": {"type": "integer", "minimum": 0, "title": "Minimum subtotal (cents)", "x-widget": "money"},
-    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum subtotal (cents)", "x-widget": "money"}
+    "min_cents": {"type": "integer", "minimum": 0, "title": "Minimum subtotal", "x-widget": "money"},
+    "max_cents": {"type": "integer", "minimum": 0, "title": "Maximum subtotal", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

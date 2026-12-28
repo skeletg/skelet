@@ -49,8 +49,8 @@ describe('PromotionsHome date range', () => {
 // A rule's channel was nowhere on the list, so a sale for one market read the same as one for all of them
 describe('PromotionsHome channel column', () => {
   it('names each rule’s channel, and says so when it runs on all of them', async () => {
-    const rule = (id: string, name: string, channelId: string | null) => ({
-      __typename: 'PromotionRule', id, slug: id, name, channelId, priority: 10, requiresCode: false, isActive: true, usedCount: 0, maxUses: null,
+    const rule = (id: string, name: string, channelId: string | null, needsChannel = false) => ({
+      __typename: 'PromotionRule', id, slug: id, name, channelId, needsChannel, priority: 10, requiresCode: false, isActive: true, usedCount: 0, maxUses: null,
       stopAfterApply: 'NONE', validFrom: null, validTo: null, actions: [],
     })
     renderPage({
@@ -66,7 +66,7 @@ describe('PromotionsHome channel column', () => {
         {
           request: { query: PromotionsHubDocument, variables: () => true },
           result: {
-            data: { ...emptyHub, promotionRules: { __typename: 'PromotionRulePage', items: [rule('r1', 'Euro sale', 'ch-eu'), rule('r2', 'Everywhere', null)], totalCount: 2 } },
+            data: { ...emptyHub, promotionRules: { __typename: 'PromotionRulePage', items: [rule('r1', 'Euro sale', 'ch-eu'), rule('r2', 'Everywhere', null), rule('r3', 'Ten off anywhere', null, true)], totalCount: 3 } },
           },
           maxUsageCount: 10,
         },
@@ -74,6 +74,10 @@ describe('PromotionsHome channel column', () => {
     })
     const euro = (await screen.findByText('Euro sale', {}, SLOW)).closest('tr')!
     expect(within(euro).getByText('EU store')).toBeDefined()
-    expect(within(screen.getByText('Everywhere').closest('tr')!).getByText('All channels')).toBeDefined()
+    const everywhere = screen.getByText('Everywhere').closest('tr')!
+    expect(within(everywhere).getByText('All channels')).toBeDefined()
+    // Only the rule on every channel that holds a money amount is flagged
+    expect(within(everywhere).queryByText('Needs a channel')).toBeNull()
+    expect(within(screen.getByText('Ten off anywhere').closest('tr')!).getByText('Needs a channel')).toBeDefined()
   })
 })

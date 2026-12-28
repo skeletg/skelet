@@ -36,6 +36,7 @@ fragment PromotionRuleFields on PromotionRule {
   description
   publicLabel
   channelId
+  needsChannel
   requiresCode
   priority
   stopAfterApply
@@ -135,6 +136,7 @@ query PromotionsHub($start: Time, $end: Time) {
       slug
       name
       channelId
+      needsChannel
       priority
       requiresCode
       isActive

@@ -7,7 +7,9 @@ import { RestoredDraftBanner } from '@/shared/saving/RestoredDraftBanner'
 import { SaveConfirmDialog } from '@/shared/saving/SaveConfirmDialog'
 import { SaveRegistryContext } from '@/shared/saving/saveRegistry'
 import { useRecordForm } from '@/shared/saving/useRecordForm'
-import { ALL_CHANNELS, RULE_LABELS, contentChange, ruleDiff, ruleSchema, toRuleInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
+import { ALL_CHANNELS, RULE_LABELS, contentChange, ruleDiff, ruleSchemaWith, toRuleInput, toRuleValues, type RuleRow, type RuleValues } from './schemas/rule'
+import { AMOUNT_NEEDS_CHANNEL, amountNeedsChannel, holdsMoney } from './money'
+import { MoneyContext, type MoneyContextValue } from './widgets/moneyContext'
 import { useMutation, useQuery } from '@apollo/client/react'
 import {
   ChevronDownIcon,
@@ -195,14 +197,23 @@ function RuleEditor({
   const createdId = useRef('')
 
   const baseline = useMemo(() => toRuleValues(rule, contentLocale, startChannelId), [rule, contentLocale, startChannelId])
+  // An amount is in one currency, so a rule holding one must belong to a channel. The backend refuses the save; the form
+  // says so on the channel field first, by the same rule, read from the schemas the two catalogs carry
+  const moneyTypes = useMemo(() => ({ conditions: conditionTypes, actions: actionTypes }), [conditionTypes, actionTypes])
+  const schema = useMemo(
+    () => ruleSchemaWith((v) => (amountNeedsChannel(moneyTypes, isEdit ? baseline : null, v) ? AMOUNT_NEEDS_CHANNEL : null)),
+    [moneyTypes, isEdit, baseline],
+  )
   const record = useRecordForm({
     id: 'promotion',
     title: 'Promotion',
     label: isEdit ? `Promotion · ${rule.name}` : 'New promotion',
     isEdit,
     baseline,
-    schema: ruleSchema,
+    schema,
     diff: (original, draft) => ruleDiff(original, draft, channelName),
+    // What the backend says when it is the one to refuse
+    fieldErrorsFrom: (message) => (/money amount/i.test(message) ? { channelId: AMOUNT_NEEDS_CHANNEL } : {}),
     persist: { routeKey: `promotion:${rule?.id ?? 'new'}:${contentLocale}` },
     submit: async (v) => {
       if (!rule) {
@@ -224,6 +235,16 @@ function RuleEditor({
 
   const setRows = (field: 'conditions' | 'actions', update: (rows: RuleRow[]) => RuleRow[]) => form.setFieldValue(field, update)
   const contents = rule?.contents ?? []
+  // What a money input reads: the rule's channel's currency, none on every channel, and nothing at all for a channel
+  // whose currency the page does not know - which leaves the plain number
+  const channelCurrency = channels.find((c) => c.id === values.channelId)?.currencyCode
+  const money = useMemo<MoneyContextValue | undefined>(
+    () => (values.channelId === '' ? { currency: null } : channelCurrency ? { currency: channelCurrency } : undefined),
+    [values.channelId, channelCurrency],
+  )
+  // Flagged while it runs on every channel and holds an amount - the stored flag until the catalogs that say so arrive
+  const catalogsLoaded = !!condTypeData && !!actTypeData
+  const needsChannel = values.channelId === '' && (catalogsLoaded ? holdsMoney(moneyTypes, values.conditions, values.actions) : !!rule?.needsChannel)
   // The rule's own channel stays in the list when it is not one the admin manages, so the field can say what it is
   const channelOptions = [
     ...(values.channelId && !manageable.some((c) => c.id === values.channelId) ? [{ value: values.channelId, label: channelName(values.channelId), disabled: true }] : []),
@@ -237,6 +258,13 @@ function RuleEditor({
         backLabel="Back to promotions"
         title={rule?.name ?? 'New promotion'}
         meta={<span>Runs on {channelName(values.channelId).replace(ALL_CHANNELS, 'all channels')}</span>}
+        badges={
+          needsChannel ? (
+            <Badge variant="outline" className="border-warning/40 bg-warning-soft text-warning">
+              Needs a channel
+            </Badge>
+          ) : null
+        }
         actions={
           canManage && (
             <Button type="button" size="sm" onClick={record.save} disabled={submitting || (isEdit && !registry.isDirty)}>
@@ -263,6 +291,19 @@ function RuleEditor({
           </div>
         ) : null}
 
+        {needsChannel ? (
+          <div className="px-6 py-4">
+            <Alert variant="warning">
+              <AlertTitle>This rule holds a money amount and runs on every channel</AlertTitle>
+              <AlertDescription>
+                The amount is taken in each channel's own currency - the same number is dollars on one storefront and forints on another. It keeps
+                running as it is. Pick a channel under General to say which currency it is in.
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+
+        <MoneyContext.Provider value={money}>
         <fieldset disabled={!canManage} className="contents">
           <DetailPageSection title="General" description="Identity and lifecycle.">
             {/* The two most operationally-impactful flags - does the customer need a code, is the rule
@@ -520,6 +561,7 @@ function RuleEditor({
             </div>
           </DetailPageSection>
         </fieldset>
+        </MoneyContext.Provider>
 
         {isEdit ? <CodesSection ruleId={rule.id} /> : null}
         <PluginSections target="promotion" entity={rule ?? null} mode={isEdit ? 'edit' : 'create'} sideInBody />

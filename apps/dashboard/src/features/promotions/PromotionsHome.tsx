@@ -44,6 +44,8 @@ type HubRow = {
   name: string
   // The channel's name, ALL_CHANNELS for a rule with none
   channel: string
+  // On every channel and holding a money amount, which is in no currency there
+  needsChannel: boolean
   priority: number
   requiresCode: boolean
   isActive: boolean
@@ -109,6 +111,7 @@ export function PromotionsHome() {
         slug: r.slug,
         name: r.name,
         channel: r.channelId ? (channelNames.get(r.channelId) ?? 'Another channel') : ALL_CHANNELS,
+        needsChannel: r.needsChannel,
         priority: r.priority,
         requiresCode: r.requiresCode,
         isActive: r.isActive,
@@ -153,7 +156,20 @@ export function PromotionsHome() {
         accessorKey: 'channel',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Channel" />,
         // A rule on every channel reads quieter than one that names a channel
-        cell: ({ row }) => <span className={row.original.channel === ALL_CHANNELS ? 'text-muted-foreground' : undefined}>{row.original.channel}</span>,
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={row.original.channel === ALL_CHANNELS ? 'text-muted-foreground' : undefined}>{row.original.channel}</span>
+            {row.original.needsChannel ? (
+              <Badge
+                variant="outline"
+                className="border-warning/40 bg-warning-soft text-warning"
+                title="This rule holds a money amount and runs on every channel, so the amount is in each channel's own currency. Give it a channel."
+              >
+                Needs a channel
+              </Badge>
+            ) : null}
+          </div>
+        ),
       },
       {
         id: 'status',

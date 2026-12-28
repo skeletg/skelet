@@ -22,7 +22,7 @@ type fixedOffMatchingParams struct {
 func (fixedOffMatching) Slug() string  { return "core.fixed_off_matching_items" }
 func (fixedOffMatching) Label() string { return "Fixed off matching items" }
 func (fixedOffMatching) Description() string {
-	return "Fixed cents off each unit of lines matching a nested condition; optionally capped."
+	return "Fixed amount off each unit of lines matching a nested condition; optionally capped."
 }
 
 func (fixedOffMatching) ParamsSchema() json.RawMessage {
@@ -30,7 +30,7 @@ func (fixedOffMatching) ParamsSchema() json.RawMessage {
   "type": "object",
   "required": ["cents_per_unit", "condition"],
   "properties": {
-    "cents_per_unit": {"type": "integer", "minimum": 1, "title": "Discount per unit (cents)", "x-widget": "money"},
+    "cents_per_unit": {"type": "integer", "minimum": 1, "title": "Discount per unit", "x-widget": "money"},
     "condition": {"type": "object", "x-widget": "nested-condition", "title": "Matching condition"},
     "max_qty": {"type": "integer", "minimum": 1, "title": "Max discounted units"}
   },

@@ -78,6 +78,14 @@ export const ruleSchema = z
 
 export type RuleValues = z.infer<typeof ruleSchema>
 
+// Which parameters are money amounts is in the type catalogs the backend sends, so the page builds the schema around
+// what it loaded: a rule that must not be saved without a channel is refused on the channel field
+export const ruleSchemaWith = (channelError: (v: RuleValues) => string | null) =>
+  ruleSchema.superRefine((v, ctx) => {
+    const message = channelError(v)
+    if (message) ctx.addIssue({ code: 'custom', path: ['channelId'], message })
+  })
+
 export const RULE_LABELS: Record<keyof RuleValues, string> = {
   name: 'Name',
   slug: 'Slug',

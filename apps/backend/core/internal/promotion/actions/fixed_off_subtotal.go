@@ -19,7 +19,7 @@ type fixedOffSubtotalParams struct {
 func (fixedOffSubtotal) Slug() string  { return "core.fixed_off_subtotal" }
 func (fixedOffSubtotal) Label() string { return "Fixed off subtotal" }
 func (fixedOffSubtotal) Description() string {
-	return "Fixed cents off cart subtotal (clamped to subtotal)."
+	return "Fixed amount off cart subtotal (clamped to subtotal)."
 }
 
 func (fixedOffSubtotal) ParamsSchema() json.RawMessage {
@@ -27,7 +27,7 @@ func (fixedOffSubtotal) ParamsSchema() json.RawMessage {
   "type": "object",
   "required": ["cents"],
   "properties": {
-    "cents": {"type": "integer", "minimum": 1, "title": "Discount amount (cents)", "x-widget": "money"}
+    "cents": {"type": "integer", "minimum": 1, "title": "Discount amount", "x-widget": "money"}
   },
   "additionalProperties": false
 }`)

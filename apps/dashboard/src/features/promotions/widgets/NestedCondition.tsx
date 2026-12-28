@@ -14,6 +14,7 @@ import { CategoryPicker } from './CategoryPicker'
 import { SkuPicker } from './SkuPicker'
 import { CustomerGroupPicker } from './CustomerGroupPicker'
 import { AttributePicker } from './AttributePicker'
+import { MoneyAmount } from './MoneyAmount'
 import { PromotionConditionTypesDocument } from '../Promotions.gql'
 
 // A recursive condition picker for composites (core.all_of / any_of / not) and matching-line actions, over a `{ type, params }` value -
@@ -38,6 +39,8 @@ export function NestedCondition({ value, onChange }: WidgetProps) {
     'customer-group-picker': CustomerGroupPicker,
     'attribute-picker': AttributePicker,
     'nested-condition': NestedCondition,
+    // An amount nested in a composite is typed like one at the top level
+    'money': MoneyAmount,
   }
 
   return (

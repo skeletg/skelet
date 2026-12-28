@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SLOW, captureInput, globalScope, meMock, renderPage } from '@/test/page-harness'
 import type { ConfigScopeContextValue } from '@/lib/config-scope'
 import { PromotionRuleCreatePage, PromotionRuleEditPage } from './PromotionRuleForm'
-import { CreatePromotionRuleDocument, PromotionRuleCodesDocument, PromotionRuleDocument, UpdatePromotionRuleDocument } from './Promotions.gql'
+import {
+  CreatePromotionRuleDocument,
+  PromotionActionTypesDocument,
+  PromotionConditionTypesDocument,
+  PromotionRuleCodesDocument,
+  PromotionRuleDocument,
+  UpdatePromotionRuleDocument,
+} from './Promotions.gql'
 
 // What these pin: a condition row with no type is refused before the rule is created, and an edit now
 // goes through the review dialog (it used to write straight away) with the dates round-tripping intact
@@ -17,6 +24,7 @@ const ruleFields = {
   description: '',
   publicLabel: '',
   channelId: null,
+  needsChannel: false,
   requiresCode: true,
   priority: 10,
   stopAfterApply: 'NONE',
@@ -202,6 +210,96 @@ describe('PromotionRuleForm', () => {
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', channelId: 'ch-eu' }))
   })
 
+  // An amount was a bare integer: 1000 for ten of whatever the channel sells in. On a channel's rule it is typed in that
+  // channel's currency and stored as the minor units it always was
+  it('takes an amount in the channel’s currency and saves it as minor units', async () => {
+    const onUpdate = vi.fn()
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      scope: onChannel(EU),
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [
+        meMock(),
+        ...typeMocks(),
+        { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: { ...rule, channelId: 'ch-eu', actions: [tenOff] } } }, maxUsageCount: 3 },
+        { request: { query: UpdatePromotionRuleDocument, variables: captureInput(onUpdate) }, result: { data: { updatePromotionRule: { ...ruleFields, channelId: 'ch-eu', actions: [tenOff] } } } },
+        codesMock(),
+      ],
+    })
+
+    const amount = (await screen.findByRole('spinbutton', { name: 'Discount amount' }, SLOW)) as HTMLInputElement
+    expect(amount.value).toBe('10.00')
+    expect(screen.getByText('EUR')).toBeDefined()
+    fireEvent.change(amount, { target: { value: '12.50' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Apply 1 change/ }))
+    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalled(), SLOW)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ actions: [{ type: 'core.fixed_off_subtotal', params: { cents: 1250 }, sortOrder: 0 }] }))
+  })
+
+  // An amount is in one currency, so a rule holding one cannot be put on every channel - the backend refuses it, and
+  // the form says so on the channel field first
+  it('refuses to move a rule with an amount to every channel, on the channel field', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, writable: true, value: vi.fn() })
+    const onUpdate = vi.fn()
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      scope: onChannel(EU),
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [
+        meMock(),
+        ...typeMocks(),
+        { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: { ...rule, channelId: 'ch-eu', actions: [tenOff] } } }, maxUsageCount: 3 },
+        { request: { query: UpdatePromotionRuleDocument, variables: captureInput(onUpdate) }, result: { data: { updatePromotionRule: ruleFields } } },
+        codesMock(),
+      ],
+    })
+
+    await screen.findByRole('spinbutton', { name: 'Discount amount' }, SLOW)
+    fireEvent.click(screen.getByRole('combobox', { name: 'Channel' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'All channels' }))
+    expect(await screen.findByText(/A rule with a money amount needs a channel/)).toBeDefined()
+    const amount = screen.getByRole('spinbutton', { name: 'Discount amount' }) as HTMLInputElement
+    expect(amount.disabled).toBe(true)
+    expect(screen.getByText(/this rule needs a channel first/)).toBeDefined()
+    // The review opens as for any edit, and applying it is refused with the reason - nothing is written
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply 1 change/ }))
+    expect(await within(dialog).findByText(/A rule with a money amount needs a channel/)).toBeDefined()
+    expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  // A rule made before amounts needed a channel still runs, and is flagged. Pausing or renaming it is not refused -
+  // the backend takes an update that leaves its channel, conditions and actions as they were
+  it('flags a rule on every channel that holds an amount, and still lets it be paused', async () => {
+    const onUpdate = vi.fn()
+    const legacy = { ...rule, channelId: null, needsChannel: true, actions: [tenOff] }
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      scope: { ...globalScope, channels: [US, EU] },
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [
+        meMock(),
+        ...typeMocks(),
+        { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: legacy } }, maxUsageCount: 3 },
+        { request: { query: UpdatePromotionRuleDocument, variables: captureInput(onUpdate) }, result: { data: { updatePromotionRule: { ...ruleFields, needsChannel: true, actions: [tenOff], isActive: false } } } },
+        codesMock(),
+      ],
+    })
+
+    expect(await screen.findByText('Needs a channel', {}, SLOW)).toBeDefined()
+    expect(((await screen.findByRole('spinbutton', { name: 'Discount amount' })) as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('switch', { name: /Live/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Apply 1 change/ }))
+    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalled(), SLOW)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ isActive: false, channelId: '' }))
+  })
+
   // A rule can hold thousands of generated codes - the table used to load the first 1000 and search those in the
   // browser, so the rest could never be found. Search, the Active filter and the page now reach the server
   it('asks the server for the searched, filtered page of codes', async () => {
@@ -222,6 +320,23 @@ describe('PromotionRuleForm', () => {
     expect(screen.getByText('45 rows')).toBeDefined()
   })
 })
+
+const tenOff = { __typename: 'PromotionAction', id: 'a1', type: 'core.fixed_off_subtotal', params: { cents: 1000 }, paramsVersion: 1, sortOrder: 0 }
+
+// The type catalogs, with the schema that marks the amount
+function typeMocks() {
+  const fixedOff = {
+    __typename: 'PromotionTypeDescriptor',
+    slug: 'core.fixed_off_subtotal',
+    label: 'Fixed amount off subtotal',
+    description: '',
+    paramsSchema: { type: 'object', required: ['cents'], properties: { cents: { type: 'integer', minimum: 1, title: 'Discount amount', 'x-widget': 'money' } } },
+  }
+  return [
+    { request: { query: PromotionActionTypesDocument }, result: { data: { promotionActionTypes: [fixedOff] } }, maxUsageCount: 5 },
+    { request: { query: PromotionConditionTypesDocument }, result: { data: { promotionConditionTypes: [] } }, maxUsageCount: 5 },
+  ]
+}
 
 function codesMock(asked = vi.fn(), totalCount = 0) {
   const code = {
