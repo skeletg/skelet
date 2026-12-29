@@ -96,6 +96,39 @@ type InventoryItem {
   # until the first sync.
   lastSyncedAt:       Time
   lastSyncedSource:   String
+  # Stock on its way here: per destination, the sum of this product's lines on the transfers in transit. Empty when
+  # nothing is. It is in no location's quantity until the transfer is received
+  incoming:           [InventoryIncoming!]!
+}
+
+type InventoryIncoming {
+  location: InventoryLocation!
+  quantity: Float!
+}
+
+enum StockHistoryKind {
+  ADJUSTMENT
+  TRANSFER_SHIPPED
+  TRANSFER_RECEIVED
+  TRANSFER_CANCELLED
+}
+
+# One change to a product's stock made by a person or an integration: a manual adjustment, or a transfer's movement at
+# one of its two locations. What orders reserve and release is not here
+type StockHistoryEntry {
+  id:            ID!
+  createdAt:     Time!
+  kind:          StockHistoryKind!
+  location:      InventoryLocation!
+  # Signed: negative took stock off the location
+  quantityDelta: Float!
+  # On an ADJUSTMENT that was given one - null on the rest, and on every adjustment made before reasons existed
+  reason:        InventoryAdjustmentReason
+  # On the three TRANSFER_ kinds
+  transfer:      InventoryTransfer
+  note:          String!
+  # The admin, or the integration whose token made the change - null when the entry names neither, or that one is deleted
+  actorName:     String
 }
 
 # One alert row in the dashboard's low-stock list. Either a (product, location) pair where the level fell at or below the threshold, OR - when locationId is null - a "no stock anywhere yet" marker for a tracked product with threshold > 0 but no inventory_levels rows recorded. The unstocked case is sorted first (most urgent - setup gap).
@@ -256,6 +289,10 @@ extend type Query {
   productInventory(productId: ID!): InventoryItem           # requires inventory.view
   # Tracked items whose physical quantity is at or below their configured low_stock_threshold. Sorted most-urgent first, so the limit (default 200, max 1000) keeps the worst cases
   lowStockLevels(limit: Int): [LowStockLevel!]!             # requires inventory.view
+  # A product's manual adjustments and transfer movements, newest first. limit defaults to 20 and stops at 200. Empty
+  # for a product that was never stocked
+  productStockHistory(productId: ID!, limit: Int, offset: Int): [StockHistoryEntry!]!  # requires inventory.view
+  productStockHistoryCount(productId: ID!): Int!                                        # requires inventory.view
   # Active reasons only unless includeInactive is true - a picker wants the first, the page that manages them the second
   inventoryAdjustmentReasons(includeInactive: Boolean): [InventoryAdjustmentReason!]!  # requires inventory.view
   # Current global inventory mode. Drives whether the dashboard

@@ -332,3 +332,96 @@ func TestTransfersAreReadWithInventoryViewAndWrittenUnderTheStockRule(t *testing
 		t.Errorf("reading a transfer that does not exist: err = %v, want ErrTransferNotFound", err)
 	}
 }
+
+func TestAProductsStockHistoryAndIncomingStockAreReadWithInventoryView(t *testing.T) {
+	rig := newTransferAPIRig(t)
+	q, m := &queryResolver{rig.r}, &mutationResolver{rig.r}
+	f := rig.f
+	product := rig.onMine.String()
+
+	anon := context.Background()
+	if _, err := q.ProductStockHistory(anon, product, nil, nil); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Errorf("anonymous history: err = %v, want ErrUnauthenticated", err)
+	}
+	if _, err := q.ProductStockHistoryCount(anon, product); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Errorf("anonymous history count: err = %v, want ErrUnauthenticated", err)
+	}
+	// Seeing the catalog is not seeing its stock
+	_, merchandiser := f.admin(t, f.role(t, adminpkg.RolePermissionScopeInput{PermissionSlug: "catalog.view"}))
+	if _, err := q.ProductStockHistory(merchandiser, product, nil, nil); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("history without inventory.view: err = %v, want ErrForbidden", err)
+	}
+	if _, err := q.ProductStockHistoryCount(merchandiser, product); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("history count without inventory.view: err = %v, want ErrForbidden", err)
+	}
+	if _, err := q.InventoryTransfers(merchandiser, nil, nil, nil, nil); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("transfers without inventory.view: err = %v, want ErrForbidden", err)
+	}
+
+	// An adjustment through a token with a reason, then a transfer shipped by an admin
+	var erp uuid.UUID
+	rig.scan(&erp, `INSERT INTO integrations (name, token_hash) VALUES ('ERP sync', $1) RETURNING id`, uuid.NewString())
+	t.Cleanup(func() { _, _ = rig.conn.Exec(`DELETE FROM integrations WHERE id = $1`, erp) })
+	token := auth.WithApiToken(context.Background(), &auth.ApiTokenClaims{TokenID: erp, Name: "ERP sync", Permissions: map[string]struct{}{"inventory.manage": {}}})
+	code, note := "received", "PO 4411"
+	if _, err := m.AdjustInventoryLevel(token, model.AdjustInventoryLevelInput{ProductID: product, LocationID: rig.source.String(), NewQuantity: 12, ReasonCode: &code, Note: &note}); err != nil {
+		t.Fatal(err)
+	}
+	_, manager := f.admin(t, f.role(t, adminpkg.RolePermissionScopeInput{PermissionSlug: "inventory.view"}, adminpkg.RolePermissionScopeInput{PermissionSlug: "inventory.manage"}))
+	draft, err := m.CreateInventoryTransfer(manager, rig.createInput(transferLine(rig.onMine, 4)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ShipInventoryTransfer(manager, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	_, viewer := f.admin(t, f.role(t, adminpkg.RolePermissionScopeInput{PermissionSlug: "inventory.view"}))
+	history, err := q.ProductStockHistory(viewer, product, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 2 {
+		t.Fatalf("history = %d entries, want the shipment then the adjustment", len(history))
+	}
+	shipped, adjusted := history[0], history[1]
+	if shipped.Kind != model.StockHistoryKindTransferShipped || shipped.QuantityDelta != -4 || shipped.Location.Name != "Central warehouse" || shipped.Reason != nil ||
+		shipped.Transfer == nil || shipped.Transfer.ID != draft.ID || shipped.Transfer.Number != draft.Number || shipped.Transfer.Status != model.InventoryTransferStatusInTransit ||
+		shipped.Transfer.Destination.Name != "High street shop" || shipped.ActorName == nil || *shipped.ActorName != "E S" {
+		t.Errorf("the shipment = %+v (transfer %+v), want -4 at the warehouse under the transfer, by E S", shipped, shipped.Transfer)
+	}
+	if adjusted.Kind != model.StockHistoryKindAdjustment || adjusted.QuantityDelta != 2 || adjusted.Transfer != nil || adjusted.Note != "PO 4411" ||
+		adjusted.Reason == nil || adjusted.Reason.Code != "received" || adjusted.Reason.Name == "" || adjusted.ActorName == nil || *adjusted.ActorName != "ERP sync" {
+		t.Errorf("the adjustment = %+v, want +2 under the received reason with its note, by ERP sync", adjusted)
+	}
+	if n, err := q.ProductStockHistoryCount(viewer, product); err != nil || n != 2 {
+		t.Errorf("count = %d, %v - want 2", n, err)
+	}
+	one, offset := int32(1), int32(1)
+	if page, err := q.ProductStockHistory(viewer, product, &one, &offset); err != nil || len(page) != 1 || page[0].ID != adjusted.ID {
+		t.Errorf("second page of one = %+v, %v - want the adjustment", page, err)
+	}
+
+	// While the transfer is in transit the product's inventory shows what is coming, and where - a location it was never
+	// stocked at included
+	item, err := q.ProductInventory(viewer, product)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(item.Incoming) != 1 || item.Incoming[0].Location.ID != rig.destination.String() || item.Incoming[0].Quantity != 4 || len(item.Levels) != 1 {
+		t.Errorf("incoming = %+v with %d levels, want 4 on its way to the shop, which has no level yet", item.Incoming, len(item.Levels))
+	}
+	if _, err := m.ReceiveInventoryTransfer(manager, model.ReceiveInventoryTransferInput{ID: draft.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if item, err = q.ProductInventory(viewer, product); err != nil || len(item.Incoming) != 0 || len(item.Levels) != 2 {
+		t.Errorf("after the receipt: incoming = %+v, %d levels, %v - want nothing incoming and a level at each end", item.Incoming, len(item.Levels), err)
+	}
+	if n, err := q.ProductStockHistoryCount(viewer, product); err != nil || n != 3 {
+		t.Errorf("count after the receipt = %d, %v - want 3", n, err)
+	}
+	// A product that was never stocked has an empty history
+	if rows, err := q.ProductStockHistory(viewer, uuid.NewString(), nil, nil); err != nil || len(rows) != 0 {
+		t.Errorf("history of an unstocked product = %+v, %v - want empty", rows, err)
+	}
+}

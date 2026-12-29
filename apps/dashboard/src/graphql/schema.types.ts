@@ -3811,10 +3811,17 @@ export type InventoryAdjustmentReason = {
   updatedAt: Scalars['Time']['output'];
 };
 
+export type InventoryIncoming = {
+  __typename?: 'InventoryIncoming';
+  location: InventoryLocation;
+  quantity: Scalars['Float']['output'];
+};
+
 export type InventoryItem = {
   __typename?: 'InventoryItem';
   backorderable: Scalars['Boolean']['output'];
   id: Scalars['ID']['output'];
+  incoming: Array<InventoryIncoming>;
   lastSyncedAt?: Maybe<Scalars['Time']['output']>;
   lastSyncedSource?: Maybe<Scalars['String']['output']>;
   levels: Array<InventoryLevel>;
@@ -9287,6 +9294,8 @@ export type Query = {
   productLinks: Array<Scalars['ID']['output']>;
   productQuestions: Array<AdminProductQuestion>;
   productSales: ProductSales;
+  productStockHistory: Array<StockHistoryEntry>;
+  productStockHistoryCount: Scalars['Int']['output'];
   productType: ProductType;
   productTypes: Array<ProductType>;
   products: Array<Product>;
@@ -10272,6 +10281,18 @@ export type QueryProductSalesArgs = {
   channelId?: InputMaybe<Scalars['ID']['input']>;
   days?: InputMaybe<Scalars['Int']['input']>;
   sku: Scalars['String']['input'];
+};
+
+
+export type QueryProductStockHistoryArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  productId: Scalars['ID']['input'];
+};
+
+
+export type QueryProductStockHistoryCountArgs = {
+  productId: Scalars['ID']['input'];
 };
 
 
@@ -11987,6 +12008,25 @@ export type StartSiteCrawlInput = {
   maxPages?: InputMaybe<Scalars['Int']['input']>;
   respectRobots?: InputMaybe<Scalars['Boolean']['input']>;
 };
+
+export type StockHistoryEntry = {
+  __typename?: 'StockHistoryEntry';
+  actorName?: Maybe<Scalars['String']['output']>;
+  createdAt: Scalars['Time']['output'];
+  id: Scalars['ID']['output'];
+  kind: StockHistoryKind;
+  location: InventoryLocation;
+  note: Scalars['String']['output'];
+  quantityDelta: Scalars['Float']['output'];
+  reason?: Maybe<InventoryAdjustmentReason>;
+  transfer?: Maybe<InventoryTransfer>;
+};
+
+export type StockHistoryKind =
+  | 'ADJUSTMENT'
+  | 'TRANSFER_CANCELLED'
+  | 'TRANSFER_RECEIVED'
+  | 'TRANSFER_SHIPPED';
 
 export type StoreCreditEntry = {
   __typename?: 'StoreCreditEntry';

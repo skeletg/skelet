@@ -3325,16 +3325,22 @@ type InventoryAdjustmentReason struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+type InventoryIncoming struct {
+	Location *InventoryLocation `json:"location"`
+	Quantity float64            `json:"quantity"`
+}
+
 type InventoryItem struct {
-	ID                string            `json:"id"`
-	Product           *Product          `json:"product"`
-	Tracked           bool              `json:"tracked"`
-	Backorderable     bool              `json:"backorderable"`
-	LowStockThreshold float64           `json:"lowStockThreshold"`
-	Levels            []*InventoryLevel `json:"levels"`
-	Quantity          float64           `json:"quantity"`
-	LastSyncedAt      *time.Time        `json:"lastSyncedAt,omitempty"`
-	LastSyncedSource  *string           `json:"lastSyncedSource,omitempty"`
+	ID                string               `json:"id"`
+	Product           *Product             `json:"product"`
+	Tracked           bool                 `json:"tracked"`
+	Backorderable     bool                 `json:"backorderable"`
+	LowStockThreshold float64              `json:"lowStockThreshold"`
+	Levels            []*InventoryLevel    `json:"levels"`
+	Quantity          float64              `json:"quantity"`
+	LastSyncedAt      *time.Time           `json:"lastSyncedAt,omitempty"`
+	LastSyncedSource  *string              `json:"lastSyncedSource,omitempty"`
+	Incoming          []*InventoryIncoming `json:"incoming"`
 }
 
 type InventoryLevel struct {
@@ -5768,6 +5774,18 @@ type StartSiteCrawlInput struct {
 	MaxPages      *int32  `json:"maxPages,omitempty"`
 	MaxDepth      *int32  `json:"maxDepth,omitempty"`
 	RespectRobots *bool   `json:"respectRobots,omitempty"`
+}
+
+type StockHistoryEntry struct {
+	ID            string                     `json:"id"`
+	CreatedAt     time.Time                  `json:"createdAt"`
+	Kind          StockHistoryKind           `json:"kind"`
+	Location      *InventoryLocation         `json:"location"`
+	QuantityDelta float64                    `json:"quantityDelta"`
+	Reason        *InventoryAdjustmentReason `json:"reason,omitempty"`
+	Transfer      *InventoryTransfer         `json:"transfer,omitempty"`
+	Note          string                     `json:"note"`
+	ActorName     *string                    `json:"actorName,omitempty"`
 }
 
 type StoreCreditEntry struct {
@@ -11552,6 +11570,65 @@ func (e *SiteCrawlStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e SiteCrawlStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type StockHistoryKind string
+
+const (
+	StockHistoryKindAdjustment        StockHistoryKind = "ADJUSTMENT"
+	StockHistoryKindTransferShipped   StockHistoryKind = "TRANSFER_SHIPPED"
+	StockHistoryKindTransferReceived  StockHistoryKind = "TRANSFER_RECEIVED"
+	StockHistoryKindTransferCancelled StockHistoryKind = "TRANSFER_CANCELLED"
+)
+
+var AllStockHistoryKind = []StockHistoryKind{
+	StockHistoryKindAdjustment,
+	StockHistoryKindTransferShipped,
+	StockHistoryKindTransferReceived,
+	StockHistoryKindTransferCancelled,
+}
+
+func (e StockHistoryKind) IsValid() bool {
+	switch e {
+	case StockHistoryKindAdjustment, StockHistoryKindTransferShipped, StockHistoryKindTransferReceived, StockHistoryKindTransferCancelled:
+		return true
+	}
+	return false
+}
+
+func (e StockHistoryKind) String() string {
+	return string(e)
+}
+
+func (e *StockHistoryKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = StockHistoryKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid StockHistoryKind", str)
+	}
+	return nil
+}
+
+func (e StockHistoryKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *StockHistoryKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e StockHistoryKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

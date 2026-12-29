@@ -440,6 +440,36 @@ func (r *queryResolver) LowStockLevels(ctx context.Context, limit *int32) ([]*mo
 	return out, nil
 }
 
+func (r *queryResolver) ProductStockHistory(ctx context.Context, productID string, limit *int32, offset *int32) ([]*model.StockHistoryEntry, error) {
+	if err := auth.RequirePermission(ctx, r.AdminSvc, "inventory.view"); err != nil {
+		return nil, err
+	}
+	pid, err := parseID(productID, "product")
+	if err != nil {
+		return nil, err
+	}
+	entries, err := r.InventorySvc.StockHistory(ctx, pid, int32Or(limit, 0), int32Or(offset, 0))
+	if err != nil {
+		return nil, err
+	}
+	return r.stockHistoryModels(ctx, entries)
+}
+
+func (r *queryResolver) ProductStockHistoryCount(ctx context.Context, productID string) (int32, error) {
+	if err := auth.RequirePermission(ctx, r.AdminSvc, "inventory.view"); err != nil {
+		return 0, err
+	}
+	pid, err := parseID(productID, "product")
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.InventorySvc.CountStockHistory(ctx, pid)
+	if err != nil {
+		return 0, err
+	}
+	return int32(n), nil
+}
+
 func (r *queryResolver) InventoryAdjustmentReasons(ctx context.Context, includeInactive *bool) ([]*model.InventoryAdjustmentReason, error) {
 	if err := auth.RequirePermission(ctx, r.AdminSvc, "inventory.view"); err != nil {
 		return nil, err
