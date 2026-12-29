@@ -14,6 +14,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/mailsend"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
@@ -127,15 +128,15 @@ func (s *Service) Authenticate(ctx context.Context, email, password, totpCode st
 			return AdminUser{}, err
 		}
 		s.publishLoginFailed(ctx, email, ip, ua, "invalid_credentials")
-		return AdminUser{}, fmt.Errorf("invalid credentials")
+		return AdminUser{}, ErrInvalidCredentials
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
 		s.publishLoginFailed(ctx, email, ip, ua, "invalid_credentials")
-		return AdminUser{}, fmt.Errorf("invalid credentials")
+		return AdminUser{}, ErrInvalidCredentials
 	}
 	if !user.IsActive {
 		s.publishLoginFailed(ctx, email, ip, ua, "account_disabled")
-		return AdminUser{}, fmt.Errorf("account is disabled")
+		return AdminUser{}, ErrAccountDisabled
 	}
 	if user.TotpEnabled { // a valid password alone never yields a session
 		if err := s.secondFactor(ctx, &user, totpCode, ip, ua); err != nil {
@@ -246,7 +247,7 @@ func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, currentPassw
 		return err
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(currentPassword)); err != nil {
-		return fmt.Errorf("incorrect current password")
+		return ErrIncorrectCurrentPassword
 	}
 	if err := auth.ValidatePasswordStrength(newPassword); err != nil {
 		return err
@@ -313,7 +314,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, emailAddr string) er
 // Spends the reset token up front, so it's single-use even under concurrent redemption or a failure further down, then sets the new password and revokes every existing admin session so a leaked-then-reset account can't stay logged in elsewhere
 func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) error {
 	if s.resetStore == nil {
-		return fmt.Errorf("password reset is not enabled")
+		return apperr.Unavailable("password reset is not enabled")
 	}
 	if err := auth.ValidatePasswordStrength(newPassword); err != nil {
 		return err
@@ -437,17 +438,17 @@ func (s *Service) CreateRole(ctx context.Context, input CreateRoleInput) (Role, 
 		return Role{}, err
 	}
 	if strings.TrimSpace(input.Name) == "" {
-		return Role{}, fmt.Errorf("role name is required")
+		return Role{}, apperr.Invalid("role name is required")
 	}
 	if len(input.Scopes) == 0 {
-		return Role{}, fmt.Errorf("a role needs at least one permission grant")
+		return Role{}, apperr.Invalid("a role needs at least one permission grant")
 	}
 	return s.repo.CreateRole(ctx, input)
 }
 
 func (s *Service) UpdateRole(ctx context.Context, id uuid.UUID, input UpdateRoleInput) (Role, error) {
 	if input.Name != nil && strings.TrimSpace(*input.Name) == "" {
-		return Role{}, fmt.Errorf("role name cannot be empty")
+		return Role{}, apperr.Invalid("role name cannot be empty")
 	}
 	return s.repo.UpdateRole(ctx, id, input)
 }
@@ -466,13 +467,13 @@ func (s *Service) ListRoles(ctx context.Context) ([]Role, error) {
 
 func validateRoleSlug(slug string) error { // keeps slugs usable as stable identifiers in GraphQL inputs and CLI prompts
 	if slug == "" {
-		return fmt.Errorf("role slug is required")
+		return apperr.Invalid("role slug is required")
 	}
 	if slug != strings.ToLower(slug) {
-		return fmt.Errorf("role slug must be lowercase")
+		return apperr.Invalid("role slug must be lowercase")
 	}
 	if strings.ContainsAny(slug, " \t\n") {
-		return fmt.Errorf("role slug must not contain whitespace")
+		return apperr.Invalid("role slug must not contain whitespace")
 	}
 	return nil
 }

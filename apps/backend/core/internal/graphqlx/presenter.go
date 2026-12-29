@@ -102,7 +102,7 @@ func Presenter(s Surface, opts ...Option) graphql.ErrorPresenterFunc {
 		}
 
 		// Captured BEFORE the front-surface scrub below, which rewrites gqlErr.Message in place - and gqlErr IS err, so logging err afterwards recorded the sanitised "internal error" and threw the cause away, leaving server faults undiagnosable from logs alone
-		logMessage := err.Error()
+		logMessage := apperr.Describe(err) // with any cause Because kept out of the message
 
 		switch s {
 		case SurfaceAdmin:

@@ -14,6 +14,7 @@ import (
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -597,7 +598,7 @@ func setRolePermissionScopesTx(ctx context.Context, q *db.Queries, roleID uuid.U
 		if !ok {
 			perm, err := q.GetPermissionBySlug(ctx, scope.PermissionSlug)
 			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("permission not found: %s", scope.PermissionSlug)
+				return apperr.New("NOT_FOUND", apperr.ClassNotFound, "permission not found: "+scope.PermissionSlug)
 			}
 			if err != nil {
 				return fmt.Errorf("get permission %s: %w", scope.PermissionSlug, err)

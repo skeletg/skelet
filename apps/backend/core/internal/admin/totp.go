@@ -28,10 +28,13 @@ var ErrTotpLocked = errors.New("too many two-factor attempts - try again later")
 
 var ErrTotpAlreadyEnabled = errors.New("two-factor authentication is already on - turn it off first")
 
+var ErrTotpCodeInvalid = errors.New("invalid authentication code") // a signed-in admin turning the factor on or off - at sign-in a wrong code is ErrInvalidCredentials
+
 func init() {
 	apperr.RegisterSentinel(ErrTotpRequired, "TOTP_REQUIRED", apperr.ClassAuth)
 	apperr.RegisterSentinel(ErrTotpLocked, "TOTP_LOCKED", apperr.ClassAuth)
 	apperr.RegisterSentinel(ErrTotpAlreadyEnabled, "TOTP_ALREADY_ENABLED", apperr.ClassConflict)
+	apperr.RegisterSentinel(ErrTotpCodeInvalid, "TOTP_CODE_INVALID", apperr.ClassValidation)
 }
 
 const (
@@ -48,7 +51,7 @@ func (s *Service) SetSecretsCipher(c *secrets.Cipher) { s.cipher = c } // withou
 // Generates a fresh secret, stores it encrypted as PENDING and not yet enforced, and returns the plaintext secret plus otpauth:// URL for the authenticator app - re-running replaces the pending secret
 func (s *Service) TotpSetup(ctx context.Context, adminID uuid.UUID) (secret, otpauthURL string, err error) {
 	if s.cipher == nil {
-		return "", "", fmt.Errorf("two-factor setup unavailable: secrets encryption key not configured")
+		return "", "", apperr.Unavailable("two-factor setup unavailable: secrets encryption key not configured")
 	}
 	user, err := s.repo.GetByID(ctx, adminID)
 	if err != nil {
@@ -74,7 +77,7 @@ func (s *Service) TotpSetup(ctx context.Context, adminID uuid.UUID) (secret, otp
 // Promotes the pending secret once its first code verifies - the ten recovery codes come back in plaintext exactly here and only their bcrypt hashes are stored
 func (s *Service) TotpEnable(ctx context.Context, adminID uuid.UUID, code string) ([]string, error) {
 	if s.cipher == nil {
-		return nil, fmt.Errorf("two-factor setup unavailable: secrets encryption key not configured")
+		return nil, apperr.Unavailable("two-factor setup unavailable: secrets encryption key not configured")
 	}
 	user, err := s.repo.GetByID(ctx, adminID)
 	if err != nil {
@@ -92,7 +95,7 @@ func (s *Service) TotpEnable(ctx context.Context, adminID uuid.UUID, code string
 	}
 	step, ok := matchTotpStep(plain, strings.TrimSpace(code), s.now())
 	if !ok {
-		return nil, fmt.Errorf("invalid authentication code")
+		return nil, ErrTotpCodeInvalid
 	}
 	codes, hashes, err := generateRecoveryCodes(10)
 	if err != nil {
@@ -122,7 +125,7 @@ func (s *Service) TotpDisable(ctx context.Context, adminID uuid.UUID, code strin
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("invalid authentication code")
+		return ErrTotpCodeInvalid
 	}
 	return s.repo.DisableTotp(ctx, adminID)
 }
@@ -144,7 +147,7 @@ func (s *Service) secondFactor(ctx context.Context, user *AdminUser, code, ip, u
 	}
 	if !ok {
 		s.publishLoginFailed(ctx, user.Email, ip, ua, "invalid_totp")
-		return fmt.Errorf("invalid credentials")
+		return ErrInvalidCredentials
 	}
 	return nil
 }

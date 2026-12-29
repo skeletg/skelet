@@ -20,6 +20,13 @@ var ErrAdminNotFound = errors.New("admin not found")
 
 var ErrRoleNotFound = errors.New("role not found")
 
+// One error for an unknown email, a wrong password and a wrong second factor at sign-in, so a caller can't probe which admins exist
+var ErrInvalidCredentials = errors.New("invalid credentials")
+
+var ErrAccountDisabled = errors.New("account is disabled")
+
+var ErrIncorrectCurrentPassword = errors.New("incorrect current password")
+
 type AdminUser struct {
 	ID                uuid.UUID
 	Email             string

@@ -26,7 +26,7 @@ func (s *Service) SignInVouched(ctx context.Context, id uuid.UUID, totpCode stri
 	}
 	if !user.IsActive {
 		s.publishLoginFailed(ctx, user.Email, ip, ua, "account_disabled")
-		return AdminUser{}, fmt.Errorf("account is disabled")
+		return AdminUser{}, ErrAccountDisabled
 	}
 	if user.TotpEnabled && !providerMFA {
 		if err := s.secondFactor(ctx, &user, totpCode, ip, ua); err != nil {
