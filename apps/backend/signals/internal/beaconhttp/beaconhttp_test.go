@@ -46,6 +46,22 @@ func (l *limiter) Allow(_ context.Context, key string) bool {
 	return !l.deny
 }
 
+// The always-on budget of the two storing routes: it records what it was asked and at what rate
+type ingestLimiter struct {
+	mu    sync.Mutex
+	deny  bool
+	asked []string
+	rates []int
+}
+
+func (l *ingestLimiter) AllowN(_ context.Context, key string, rate int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.asked = append(l.asked, key)
+	l.rates = append(l.rates, rate)
+	return !l.deny
+}
+
 type fakeLens struct {
 	channel  uuid.UUID
 	events   int
@@ -103,15 +119,17 @@ type trackerKit struct {
 	h       http.Handler
 	lens    *fakeLens
 	limiter *limiter
+	ingest  *ingestLimiter
 	bots    *bots
 	signer  auth.CustomerSigner
 }
 
 func newTracker(t *testing.T, exps []experiment.Experiment, segs segments) trackerKit {
-	k := trackerKit{lens: &fakeLens{}, limiter: &limiter{}, bots: &bots{}, signer: newSigner(t)}
+	k := trackerKit{lens: &fakeLens{}, limiter: &limiter{}, ingest: &ingestLimiter{}, bots: &bots{}, signer: newSigner(t)}
 	k.h = Tracker(TrackerOptions{
 		Channels: channels{}, Lens: k.lens, Experiments: experiments{exps}, Segments: segs,
 		Geo: noGeo{}, Rollup: k.bots, Limiter: k.limiter, Customers: k.signer.Verifier(),
+		IngestLimiter: k.ingest, IngestRate: func(context.Context) int { return 300 },
 	})
 	return k
 }
@@ -136,8 +154,8 @@ func TestAChannelNamingNoActiveStoreIsDropped(t *testing.T) {
 			t.Errorf("%s: status %d, want 204", ch, w.Code)
 		}
 	}
-	if k.lens.calls != 0 || len(k.limiter.asked) != 0 {
-		t.Fatalf("an unresolved channel reached the limiter (%d) or the spine (%d)", len(k.limiter.asked), k.lens.calls)
+	if k.lens.calls != 0 || len(k.limiter.asked) != 0 || len(k.ingest.asked) != 0 {
+		t.Fatalf("an unresolved channel reached a limiter (%d, %d) or the spine (%d)", len(k.limiter.asked), len(k.ingest.asked), k.lens.calls)
 	}
 	do(k.h, http.MethodPost, "/t/collect", "", `{"events":[{"type":"page_view"}]}`)
 	if k.lens.channel != defaultCh {
@@ -147,18 +165,24 @@ func TestAChannelNamingNoActiveStoreIsDropped(t *testing.T) {
 
 func TestOverTheLimitGetsRefuseHonestlyAndPostsDropQuietly(t *testing.T) {
 	k := newTracker(t, nil, nil)
-	k.limiter.deny = true
+	k.limiter.deny, k.ingest.deny = true, true
 	if w := do(k.h, http.MethodGet, "/t/config", activeCh.String(), ""); w.Code != http.StatusTooManyRequests {
 		t.Errorf("over-limit GET = %d, want 429", w.Code)
 	}
-	if w := do(k.h, http.MethodPost, "/t/collect", activeCh.String(), `{"events":[{"type":"page_view"}]}`); w.Code != http.StatusNoContent {
+	if w := do(k.h, http.MethodPost, "/t/crawl", activeCh.String(), `{"path":"/","ua":"Googlebot/2.1 (+http://www.google.com/bot.html)"}`); w.Code != http.StatusNoContent {
 		t.Errorf("over-limit POST = %d, want 204", w.Code)
 	}
-	if k.lens.calls != 0 {
+	if w := do(k.h, http.MethodPost, "/t/collect", activeCh.String(), `{"events":[{"type":"page_view"}]}`); w.Code != http.StatusNoContent {
+		t.Errorf("over-budget collect = %d, want 204", w.Code)
+	}
+	if k.lens.calls != 0 || len(k.bots.pages) != 0 {
 		t.Error("an over-limit beacon reached the spine")
 	}
-	if got := k.limiter.asked; len(got) != 2 || !strings.HasPrefix(got[0], "ingest:config:") || !strings.HasPrefix(got[1], "ingest:collect:") {
+	if got := k.limiter.asked; len(got) != 2 || !strings.HasPrefix(got[0], "ingest:config:") || !strings.HasPrefix(got[1], "ingest:crawl:") {
 		t.Errorf("limiter keys = %v, want one bucket per route", got)
+	}
+	if got := k.ingest.asked; len(got) != 1 || !strings.HasPrefix(got[0], "ingest:collect:") {
+		t.Errorf("ingest budget keys = %v, want the collect route's", got)
 	}
 }
 

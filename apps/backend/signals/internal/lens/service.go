@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,6 +28,11 @@ const (
 	cfgReplayEnabled      = "signals/lens/replay_enabled"
 	cfgReplaySamplingRate = "signals/lens/replay_sampling_rate"
 	cfgReplayMaxMinutes   = "signals/lens/replay_max_minutes"
+	cfgIngestRate         = "signals/lens/ingest_rate_per_min"
+
+	// What one address may send to each of /t/collect and /t/rec in a minute, until the setting says otherwise
+	DefaultIngestRate = 300
+	ingestRateMemoTTL = 15 * time.Second
 )
 
 // Object storage for the large gzip blobs, replay chunks and DOM snapshots - the rows keep only the key - satisfied by objstore.Storage
@@ -50,6 +56,30 @@ type Service struct {
 	cfg    Settings
 	rollup *analytics.TrafficRollup
 	blobs  BlobStore // nil only on the CLI and test paths, where ingest drops blobs instead
+
+	ingestRate atomic.Pointer[ingestRateMemo]
+}
+
+type ingestRateMemo struct {
+	rate    int
+	expires time.Time
+}
+
+// IngestRate is the tracker's budget for the two routes that store what they are sent: how many requests one address
+// may make to each of /t/collect and /t/rec in a minute, 0 for no limit. Store-wide, and read at most every 15 seconds -
+// it is asked on every beacon
+func (s *Service) IngestRate(ctx context.Context) int {
+	if m := s.ingestRate.Load(); m != nil && time.Now().Before(m.expires) {
+		return m.rate
+	}
+	rate := DefaultIngestRate
+	if s.cfg != nil {
+		if v, err := s.cfg.Int(ctx, cfgIngestRate, nil); err == nil && v >= 0 {
+			rate = int(v)
+		}
+	}
+	s.ingestRate.Store(&ingestRateMemo{rate: rate, expires: time.Now().Add(ingestRateMemoTTL)})
+	return rate
 }
 
 // Settings is the slice of the store's settings Lens reads, declared here so the package depends on the shape rather than on whoever holds them

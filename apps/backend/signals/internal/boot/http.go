@@ -51,8 +51,11 @@ func newBeaconMux(d beaconDeps) *http.ServeMux {
 	mux.Handle("/t/", beaconhttp.Tracker(beaconhttp.TrackerOptions{
 		Channels: d.Channels, Lens: d.Lens, Experiments: d.Experiment, Segments: d.Segment,
 		Geo: d.Geo, Rollup: d.Rollup,
-		Limiter:   ratelimit.NewRedis(d.Limits.Client, RateLimitPerMin("INGEST_RATE_LIMIT_PER_MIN", 300), time.Minute),
-		Customers: d.Config.Customers,
+		Limiter: ratelimit.NewRedis(d.Limits.Client, RateLimitPerMin("INGEST_RATE_LIMIT_PER_MIN", 300), time.Minute),
+		// Collect and replay are counted whether or not RATE_LIMIT_ENABLED is set, against signals/lens/ingest_rate_per_min
+		IngestLimiter: ratelimit.NewRedis(d.Limits.Client, 0, time.Minute),
+		IngestRate:    d.Lens.IngestRate,
+		Customers:     d.Config.Customers,
 	}))
 	// The open pixel and click redirect every marketing mail carries, so the hit lands beside the send log it names
 	mux.Handle("/e/", beaconhttp.Mail(beaconhttp.MailOptions{

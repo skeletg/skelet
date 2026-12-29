@@ -64,32 +64,56 @@ type TrackerOptions struct {
 	Geo         Geo
 	Rollup      Rollup
 	Limiter     Limiter
-	Customers   auth.CustomerVerifier
+	// The budget of /t/collect and /t/rec, the two routes that store what they are sent. IngestLimiter counts per address
+	// per minute and has no rate of its own; IngestRate is what the store allows, 0 for no limit. Unlike Limiter, which is
+	// off until RATE_LIMIT_ENABLED, this one is always counting. With either unset the two routes are not metered
+	IngestLimiter RatedLimiter
+	IngestRate    func(ctx context.Context) int
+	Customers     auth.CustomerVerifier
+}
+
+// RatedLimiter is a limiter told its rate on each call - both ratelimit implementations are one
+type RatedLimiter interface {
+	AllowN(ctx context.Context, key string, rate int) bool
 }
 
 type tracker struct{ TrackerOptions }
 
 // Tracker builds the /t handler - channel from X-Channel-Id, and beacons are best-effort: always 204, so a tracking hiccup never surfaces to a shopper
 // Every route is per-IP rate-limited: over-limit POSTs drop with the usual 204 and GETs get an honest 429, which both SDKs read as no data
+// The two that store what they are sent have a budget that is always on; the other three follow RATE_LIMIT_ENABLED
 func Tracker(o TrackerOptions) http.Handler {
 	t := tracker{o}
 	mux := http.NewServeMux()
-	t.route(mux, "GET /t/config", "config", t.config)
-	t.route(mux, "GET /t/experiments", "exp", t.experiments)
-	t.route(mux, "POST /t/collect", "collect", t.collect)
-	t.route(mux, "POST /t/rec", "rec", t.rec)
-	t.route(mux, "POST /t/crawl", "crawl", t.crawl)
+	t.route(mux, "GET /t/config", t.switched("config"), t.config)
+	t.route(mux, "GET /t/experiments", t.switched("exp"), t.experiments)
+	t.route(mux, "POST /t/collect", t.budgeted("collect"), t.collect)
+	t.route(mux, "POST /t/rec", t.budgeted("rec"), t.rec)
+	t.route(mux, "POST /t/crawl", t.switched("crawl"), t.crawl)
 	return mux
 }
 
-func (t tracker) route(mux *http.ServeMux, pattern, limitKey string, h func(http.ResponseWriter, *http.Request, uuid.UUID)) {
+func (t tracker) switched(limitKey string) func(*http.Request) bool {
+	return func(r *http.Request) bool { return allow(t.Limiter, r, "ingest:"+limitKey) }
+}
+
+func (t tracker) budgeted(limitKey string) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		if t.IngestLimiter == nil || t.IngestRate == nil {
+			return true
+		}
+		return t.IngestLimiter.AllowN(r.Context(), "ingest:"+limitKey+":"+auth.ClientIP(r), t.IngestRate(r.Context()))
+	}
+}
+
+func (t tracker) route(mux *http.ServeMux, pattern string, admit func(*http.Request) bool, h func(http.ResponseWriter, *http.Request, uuid.UUID)) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		channelID, ok := t.channel(r)
 		if !ok {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if !allow(t.Limiter, r, "ingest:"+limitKey) {
+		if !admit(r) {
 			if r.Method == http.MethodGet {
 				http.Error(w, "too many requests", http.StatusTooManyRequests)
 			} else {
