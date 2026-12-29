@@ -238,7 +238,39 @@ func sanitizeSVGStyle(element, style string) (string, bool) {
 // A CSS escape (u\72l, \75rl) spells url( without the letters a substring check looks for, and nothing a drawing needs uses a backslash
 func unsafeCSSValue(lowered string) bool {
 	return strings.Contains(lowered, "\\") || strings.Contains(lowered, "javascript:") || strings.Contains(lowered, "expression(") ||
-		strings.Contains(lowered, "@import") || hasExternalURLRef(lowered)
+		strings.Contains(lowered, "@import") || hasExternalURLRef(lowered) || callsOtherFunction(lowered)
+}
+
+// What a drawing calls: a reference to something in the same document, a colour, a transform. The list is of what is kept
+// because the other one falls behind - image-set, image, cross-fade and element all fetch, and none of them says url(
+var allowedSVGFunctions = map[string]bool{
+	"url": true, // to a fragment only, which hasExternalURLRef holds it to
+	"rgb": true, "rgba": true, "hsl": true, "hsla": true,
+	"matrix": true, "translate": true, "translatex": true, "translatey": true,
+	"scale": true, "scalex": true, "scaley": true, "rotate": true, "skewx": true, "skewy": true,
+}
+
+// A function is a name with a bracket straight after it, so a bracket with none before it is only a bracket - nested calls
+// are each a bracket of their own, and every one is checked
+func callsOtherFunction(lowered string) bool {
+	for i := range len(lowered) {
+		if lowered[i] != '(' {
+			continue
+		}
+		start := i
+		for start > 0 && cssNameByte(lowered[start-1]) {
+			start--
+		}
+		if name := lowered[start:i]; name != "" && !allowedSVGFunctions[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// Anything outside ASCII counts as part of a name, as CSS has it - such a name is on no list, so the value goes
+func cssNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c >= 0x80
 }
 
 // url(#gradient) is an internal reference and fine; url(anything-else) reaches off the document, so
