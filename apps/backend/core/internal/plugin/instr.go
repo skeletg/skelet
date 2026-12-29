@@ -148,12 +148,8 @@ func Instrument(ctx context.Context, slug, hook string, channelID uuid.UUID, opt
 		ctx, cancel = context.WithTimeout(ctx, hookTimeoutFromContext(ctx, slug))
 	}
 
-	// tag the logger so log lines inside the hook carry slug+hook
-	tagged := applog.From(ctx).With(
-		slog.String("plugin", slug),
-		slog.String("hook", hook),
-	)
-	ctx = applog.Into(ctx, tagged)
+	// every line logged inside the hook carries slug+hook
+	ctx = applog.With(ctx, "plugin", slug, "hook", hook)
 
 	// span for tracing; attrs carry slug+hook for filtering
 	tracer := otel.Tracer("github.com/skeletg/skelet/apps/backend/core/internal/plugin")
