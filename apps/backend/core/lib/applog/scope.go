@@ -25,7 +25,7 @@ func scopeOf(ctx context.Context) *scope {
 	return s
 }
 
-// With returns a context whose log lines carry these attributes as well - args as slog takes them, alternating keys and values or slog.Attr. A key the scope already has is replaced, so the innermost answer wins. Ids only: never an email, a name, a token or a request variable
+// With returns a context whose log lines carry these attributes as well - args as slog takes them, alternating keys and values or slog.Attr. A key the scope already has is replaced, so the innermost answer wins, and an empty string takes the key back out. Ids only: never an email, a name, a token or a request variable
 func With(ctx context.Context, args ...any) context.Context {
 	if len(args) == 0 {
 		return ctx
@@ -47,13 +47,20 @@ func With(ctx context.Context, args ...any) context.Context {
 		if a.Key == requestIDKey {
 			next.requestID = a.Value.String()
 		}
+		gone := a.Value.Kind() == slog.KindString && a.Value.String() == ""
 		for i := range next.attrs {
 			if next.attrs[i].Key == a.Key {
-				next.attrs[i] = a
+				if gone {
+					next.attrs = append(next.attrs[:i], next.attrs[i+1:]...)
+				} else {
+					next.attrs[i] = a
+				}
 				return true
 			}
 		}
-		next.attrs = append(next.attrs, a)
+		if !gone {
+			next.attrs = append(next.attrs, a)
+		}
 		return true
 	})
 	return context.WithValue(ctx, ctxKey{}, next)
@@ -80,6 +87,18 @@ func RequestID(ctx context.Context) string {
 // NewRun gives work that no request started an id of its own - a scheduled job, a worker's pass over a queue row - and names what kind of run it is, so its lines can be found together the way a request's can
 func NewRun(ctx context.Context, kind string) context.Context {
 	return With(ctx, "run_id", rand.Text(), "run", kind)
+}
+
+// Value is one attribute of the scope as text, "" when the context does not have it
+func Value(ctx context.Context, key string) string {
+	if s := scopeOf(ctx); s != nil {
+		for _, a := range s.attrs {
+			if a.Key == key {
+				return a.Value.String()
+			}
+		}
+	}
+	return ""
 }
 
 // Attrs is everything the context knows: the scope, and the trace id while a trace is active. The handler writes it on each line, and the error reporter tags its events from it

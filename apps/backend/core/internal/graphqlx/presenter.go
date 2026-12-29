@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strconv"
 
@@ -18,7 +19,8 @@ import (
 // What the front surface returns when ClassInternal is in play - a frozen string, so an attacker can't fingerprint Go internals by diffing error messages
 const genericInternalMessage = "internal error"
 
-// A surface-tailored gqlgen ErrorPresenterFunc - it resolves the error's Code and Class, mapping unknown to ClassInternal so nothing leaks as Unknown, stamps extensions {code, class, request_id} plus op and origin on admin only, scrubs the message for ClassInternal on front, and logs every error as a structured line
+// A surface-tailored gqlgen ErrorPresenterFunc - it resolves the error's Code and Class, mapping unknown to ClassInternal so nothing leaks as Unknown, stamps extensions {code, class, request_id} plus op and origin on admin only, scrubs the message for ClassInternal on front, and logs every error as one structured line
+// That line is logged with the context, so it also carries what the scope knows: the request id, the operation's name and type, the caller's kind and id, the channel, the trace
 func Presenter(s Surface, opts ...Option) graphql.ErrorPresenterFunc {
 	cfg := resolveOptions(opts)
 	return func(ctx context.Context, err error) *gqlerror.Error {
@@ -57,6 +59,13 @@ func Presenter(s Surface, opts ...Option) graphql.ErrorPresenterFunc {
 			op = ae.Op
 			if file, line := ae.Source(); line > 0 {
 				origin = filepath.Base(file) + ":" + strconv.Itoa(line)
+			}
+		}
+		// What the log and the reporter call the operation: the service method that annotated the error, else the resolver it came out of - a fault with no name at all cannot be searched for. The admin's extensions.op stays the service method alone
+		logOp := op
+		if logOp == "" {
+			if fc := graphql.GetFieldContext(ctx); fc != nil && fc.Field.Field != nil {
+				logOp = fc.Object + "." + fc.Field.Name
 			}
 		}
 
@@ -120,20 +129,23 @@ func Presenter(s Surface, opts ...Option) graphql.ErrorPresenterFunc {
 		}
 
 		// Error level ONLY for server faults - the slog-to-Sentry bridge forwards every Error record, so logging validation/conflict at Error shipped each shopper typo to Sentry through the side door the class-gated reporter below exists to close
-		logLevel := applog.From(ctx).Warn
+		logLevel := slog.LevelWarn
 		if class == apperr.ClassInternal || class == apperr.ClassUnavailable {
-			logLevel = applog.From(ctx).Error
+			logLevel = slog.LevelError
 		}
-		logLevel(
-			"graphql error",
+		attrs := []any{
 			"surface", s.String(),
 			"code", code,
 			"class", class.String(),
-			"op", op,
+			"op", logOp,
 			"origin", origin,
 			"path", gqlErr.Path.String(),
 			"err", logMessage,
-		)
+		}
+		if applog.Value(ctx, "caller_kind") == "" { // nobody signed in is an answer too, and it is the one an operator filters on when a public form is being hammered
+			attrs = append(attrs, "caller_kind", "anonymous")
+		}
+		slog.Default().Log(ctx, logLevel, "graphql error", attrs...)
 
 		// External reporter only for server-side faults - validation, not-found and conflict are caller-correctable and would just spam the dedup index - The reporter may be nil when no aggregator is configured
 		if cfg.reporter != nil && (class == apperr.ClassInternal || class == apperr.ClassUnavailable) {
@@ -141,7 +153,7 @@ func Presenter(s Surface, opts ...Option) graphql.ErrorPresenterFunc {
 				cfg.reporter.CaptureAppError(ctx, ae)
 			} else {
 				// Wrap so the reporter still has a typed Error with the class we just resolved - it pivots on Class when computing fingerprints
-				cfg.reporter.CaptureAppError(ctx, apperr.WrapClass(err, class, op))
+				cfg.reporter.CaptureAppError(ctx, apperr.WrapClass(err, class, logOp))
 			}
 		}
 

@@ -163,3 +163,23 @@ func TestScopedWrapsOnce(t *testing.T) {
 		t.Error("Inner did not return the handler underneath")
 	}
 }
+
+func TestAnEmptyStringTakesAKeyBackOut(t *testing.T) {
+	log := applogtest.Capture(t)
+	signedIn := applog.With(context.Background(), "caller_kind", "admin", "caller_id", "a-1", "channel_id", "ch-1")
+	revoked := applog.With(signedIn, "caller_kind", "", "caller_id", "")
+	slog.InfoContext(revoked, "revoked")
+	slog.InfoContext(signedIn, "signed in")
+	if r := log.Named("revoked")[0]; len(r.Attrs) != 1 || r.Text("channel_id") != "ch-1" {
+		t.Errorf("after the caller was taken out the line carries %v", r.Attrs)
+	}
+	if r := log.Named("signed in")[0]; r.Text("caller_id") != "a-1" {
+		t.Errorf("the parent lost its caller: %v", r.Attrs)
+	}
+	if applog.Value(revoked, "caller_kind") != "" || applog.Value(signedIn, "caller_kind") != "admin" || applog.Value(context.Background(), "x") != "" {
+		t.Error("Value does not read the scope")
+	}
+	if got := applog.With(context.Background(), "never_set", ""); len(applog.Attrs(got)) != 0 {
+		t.Errorf("removing a key that was never there added %v", applog.Attrs(got))
+	}
+}
