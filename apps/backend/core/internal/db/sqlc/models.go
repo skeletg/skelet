@@ -1779,6 +1779,7 @@ type InventoryReservation struct {
 	Note               string        `json:"note"`
 	CreatedAt          time.Time     `json:"created_at"`
 	AdjustmentReasonID uuid.NullUUID `json:"adjustment_reason_id"`
+	IntegrationID      uuid.NullUUID `json:"integration_id"`
 }
 
 type Locale struct {

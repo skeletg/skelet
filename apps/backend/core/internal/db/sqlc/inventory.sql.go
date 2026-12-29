@@ -699,7 +699,7 @@ const insertInventoryReservation = `-- name: InsertInventoryReservation :one
 INSERT INTO inventory_reservations
     (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id
+RETURNING id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id, integration_id
 `
 
 type InsertInventoryReservationParams struct {
@@ -738,6 +738,7 @@ func (q *Queries) InsertInventoryReservation(ctx context.Context, arg InsertInve
 		&i.Note,
 		&i.CreatedAt,
 		&i.AdjustmentReasonID,
+		&i.IntegrationID,
 	)
 	return i, err
 }
@@ -1462,7 +1463,7 @@ func (q *Queries) ListPublicInventoryLocations(ctx context.Context, channelID uu
 }
 
 const listReservationsForOrder = `-- name: ListReservationsForOrder :many
-SELECT id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id FROM inventory_reservations
+SELECT id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id, integration_id FROM inventory_reservations
 WHERE order_id = $1
 ORDER BY created_at
 `
@@ -1488,6 +1489,7 @@ func (q *Queries) ListReservationsForOrder(ctx context.Context, orderID uuid.Nul
 			&i.Note,
 			&i.CreatedAt,
 			&i.AdjustmentReasonID,
+			&i.IntegrationID,
 		); err != nil {
 			return nil, err
 		}
