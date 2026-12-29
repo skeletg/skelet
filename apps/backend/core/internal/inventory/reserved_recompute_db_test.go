@@ -251,3 +251,31 @@ func TestRecomputeIsIdempotent(t *testing.T) {
 		t.Fatalf("reserved = %g, want 8", first)
 	}
 }
+
+// A transfer's ledger rows are movements, not holds. Were the reconcile to count one, shipping four units would read as
+// four units released - and the three an order really holds would vanish from the counter
+func TestRecomputeIgnoresTransferMovements(t *testing.T) {
+	rig := newTransferRig(t, 10, 0)
+	addReservation(t, rig.conn, rig.item, rig.source, -3, ReasonOrderPlaced)
+	recompute(t, rig.conn)
+	if got := readReserved(t, rig.conn, rig.item, rig.source); got != 3 {
+		t.Fatalf("reserved before the transfer = %g, want 3", got)
+	}
+
+	draft := rig.draft(TransferLineInput{ProductID: rig.product, Quantity: 4})
+	if _, err := rig.svc.ShipTransfer(context.Background(), draft.ID, Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	// Go's rule, applied as the row was written
+	if got := readReserved(t, rig.conn, rig.item, rig.source); got != 3 {
+		t.Errorf("reserved after shipping = %g, want 3", got)
+	}
+	// SQL's rule, applied by the reconcile
+	recompute(t, rig.conn)
+	if got := readReserved(t, rig.conn, rig.item, rig.source); got != 3 {
+		t.Errorf("reserved after shipping and a reconcile = %g, want 3", got)
+	}
+	if got := readReserved(t, rig.conn, rig.item, rig.destination); got != 0 {
+		t.Errorf("reserved at the destination = %g, want 0", got)
+	}
+}

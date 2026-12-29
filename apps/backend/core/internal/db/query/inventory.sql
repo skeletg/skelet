@@ -138,13 +138,14 @@ SET reserved_quantity = inventory_levels.reserved_quantity + EXCLUDED.reserved_q
 
 -- name: RecomputeAllLevelReserved :exec
 -- Reconcile: reset every level's reserved_quantity to the ledger truth (-net of its open reservations, clamped at 0) - the ledger is authoritative; this repairs counter drift manual_adjustment rows are quantity AUDIT entries (the change already lives in inventory_levels.quantity via the adjust upsert), NOT holds - counting them here wiped real holds and manufactured phantom ones
+-- A transfer's three reasons are audit entries the same way. The list is Reason.IsHold's (internal/inventory/domain.go), spelled in SQL
 UPDATE inventory_levels l
 SET reserved_quantity = GREATEST(0, COALESCE((
         SELECT -SUM(r.quantity_delta)
         FROM inventory_reservations r
         WHERE r.inventory_item_id = l.inventory_item_id
           AND r.location_id = l.location_id
-          AND r.reason <> 'manual_adjustment'
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
     ), 0)),
     updated_at = NOW();
 
@@ -168,8 +169,9 @@ SELECT * FROM inventory_levels WHERE inventory_item_id = ANY($1::uuid[]);
 
 -- name: InsertInventoryReservation :one
 INSERT INTO inventory_reservations
-    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note,
+     adjustment_reason_id, integration_id, transfer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(adjustment_reason_id), sqlc.narg(integration_id), sqlc.narg(transfer_id))
 RETURNING *;
 
 -- name: ListReservationsForOrder :many
@@ -393,6 +395,27 @@ WITH settled AS (
 )
 SELECT count(DISTINCT order_id)::bigint FROM gone;
 
+-- name: ListStockHistory :many
+-- How an item's stock was changed by hand and by transfers, newest first - the rows idx_inv_res_item_history holds. An
+-- order's holds are left out: they are the order's story, and PruneSettledReservations deletes them, which it never
+-- does to these. The reason list is the index's, so the planner can use it
+SELECT r.id, r.created_at, r.location_id, r.quantity_delta, r.reason, r.note,
+       r.adjustment_reason_id, r.transfer_id, r.admin_id, r.integration_id,
+       a.first_name AS admin_first_name, a.last_name AS admin_last_name, a.email AS admin_email,
+       i.name AS integration_name
+FROM inventory_reservations r
+LEFT JOIN admin_users a ON a.id = r.admin_id
+LEFT JOIN integrations i ON i.id = r.integration_id
+WHERE r.inventory_item_id = sqlc.arg(inventory_item_id)
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountStockHistory :one
+SELECT COUNT(*) FROM inventory_reservations r
+WHERE r.inventory_item_id = sqlc.arg(inventory_item_id)
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled');
+
 -- name: LockOrderLedger :exec
 -- Serialises every read-then-compensate pass over one order's ledger - a replayed or racing event must see the winner's rows, which READ COMMITTED alone does not promise
 SELECT pg_advisory_xact_lock(hashtextextended('inventory-order:' || sqlc.arg(order_id)::uuid::text, 0));
@@ -406,13 +429,18 @@ INSERT INTO inventory_levels (inventory_item_id, location_id, quantity) VALUES (
 ON CONFLICT (inventory_item_id, location_id) DO NOTHING;
 
 -- name: CountLocationCommitments :one
--- What deleting a location would silently destroy: stock on its shelves, and order holds whose chains are still open there
+-- What deleting a location would silently destroy: stock on its shelves, order holds whose chains are still open there,
+-- and every transfer that left it or went to it - a transfer of any status, since a finished one is the record of where
+-- stock went
 SELECT (
     (SELECT count(*) FROM inventory_levels l
      WHERE l.location_id = sqlc.arg(location_id)::uuid AND (l.quantity <> 0 OR l.reserved_quantity <> 0)) +
+    (SELECT count(*) FROM inventory_transfers t
+     WHERE t.source_location_id = sqlc.arg(location_id)::uuid OR t.destination_location_id = sqlc.arg(location_id)::uuid) +
     (SELECT count(*) FROM (
         SELECT 1 FROM inventory_reservations r
-        WHERE r.location_id = sqlc.arg(location_id)::uuid AND r.order_id IS NOT NULL AND r.reason <> 'manual_adjustment'
+        WHERE r.location_id = sqlc.arg(location_id)::uuid AND r.order_id IS NOT NULL
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
         GROUP BY r.order_id, r.inventory_item_id, r.order_line_id
         HAVING SUM(r.quantity_delta) <> 0
     ) open_chains)

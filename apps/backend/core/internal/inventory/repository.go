@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -524,20 +525,23 @@ func (r *postgresRepository) ListLevelsByItems(ctx context.Context, itemIDs []uu
 
 func (r *postgresRepository) InsertReservation(ctx context.Context, res Reservation) (Reservation, error) {
 	row, err := r.queries.InsertInventoryReservation(ctx, db.InsertInventoryReservationParams{
-		InventoryItemID: res.InventoryItemID,
-		LocationID:      res.LocationID,
-		QuantityDelta:   res.QuantityDelta,
-		Reason:          string(res.Reason),
-		OrderID:         sqlnull.UUID(res.OrderID),
-		OrderLineID:     sqlnull.UUID(res.OrderLineID),
-		AdminID:         sqlnull.UUID(res.AdminID),
-		Note:            res.Note,
+		InventoryItemID:    res.InventoryItemID,
+		LocationID:         res.LocationID,
+		QuantityDelta:      res.QuantityDelta,
+		Reason:             string(res.Reason),
+		OrderID:            sqlnull.UUID(res.OrderID),
+		OrderLineID:        sqlnull.UUID(res.OrderLineID),
+		AdminID:            sqlnull.UUID(res.AdminID),
+		Note:               res.Note,
+		AdjustmentReasonID: sqlnull.UUID(res.AdjustmentReasonID),
+		IntegrationID:      sqlnull.UUID(res.IntegrationID),
+		TransferID:         sqlnull.UUID(res.TransferID),
 	})
 	if err != nil {
 		return Reservation{}, fmt.Errorf("insert reservation: %w", err)
 	}
 	// Maintain the reserved counter in lockstep with the ledger (reserved += -delta), same tx as the insert manual_adjustment rows are quantity audit entries, not holds - bumping the counter for them corrupted it on every admin adjustment (phantom reserved on decreases, hidden negatives on increases)
-	if res.Reason != ReasonManualAdjustment && res.QuantityDelta != 0 {
+	if res.Reason.IsHold() && res.QuantityDelta != 0 {
 		if err := r.queries.AdjustInventoryLevelReserved(ctx, db.AdjustInventoryLevelReservedParams{
 			InventoryItemID:  res.InventoryItemID,
 			LocationID:       res.LocationID,
@@ -781,6 +785,9 @@ func toReservation(row db.InventoryReservation) Reservation {
 		id := row.AdminID.UUID
 		r.AdminID = &id
 	}
+	r.IntegrationID = sqlnull.UUIDPtr(row.IntegrationID)
+	r.AdjustmentReasonID = sqlnull.UUIDPtr(row.AdjustmentReasonID)
+	r.TransferID = sqlnull.UUIDPtr(row.TransferID)
 	return r
 }
 
@@ -827,6 +834,101 @@ func metadataFromJSON(raw json.RawMessage) Metadata {
 		return Metadata{}
 	}
 	return m
+}
+
+// ==================== Adjustment reasons ====================
+
+func (r *postgresRepository) ListAdjustmentReasons(ctx context.Context, includeInactive bool) ([]AdjustmentReason, error) {
+	rows, err := r.queries.ListInventoryAdjustmentReasons(ctx, includeInactive)
+	if err != nil {
+		return nil, fmt.Errorf("list adjustment reasons: %w", err)
+	}
+	out := make([]AdjustmentReason, len(rows))
+	for i, row := range rows {
+		out[i] = toAdjustmentReason(row)
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) GetAdjustmentReasonByID(ctx context.Context, id uuid.UUID) (AdjustmentReason, error) {
+	row, err := r.queries.GetInventoryAdjustmentReasonByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AdjustmentReason{}, ErrReasonNotFound
+		}
+		return AdjustmentReason{}, fmt.Errorf("get adjustment reason: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+func (r *postgresRepository) GetAdjustmentReasonByCode(ctx context.Context, code string) (AdjustmentReason, error) {
+	row, err := r.queries.GetInventoryAdjustmentReasonByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AdjustmentReason{}, ErrReasonNotFound
+		}
+		return AdjustmentReason{}, fmt.Errorf("get adjustment reason by code: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+func (r *postgresRepository) CreateAdjustmentReason(ctx context.Context, input CreateAdjustmentReasonInput) (AdjustmentReason, error) {
+	row, err := r.queries.CreateInventoryAdjustmentReason(ctx, db.CreateInventoryAdjustmentReasonParams{
+		Code:      input.Code,
+		Name:      input.Name,
+		IsActive:  input.IsActive,
+		SortOrder: input.SortOrder,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			return AdjustmentReason{}, ErrReasonCodeTaken
+		}
+		return AdjustmentReason{}, fmt.Errorf("create adjustment reason: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+func (r *postgresRepository) UpdateAdjustmentReason(ctx context.Context, input UpdateAdjustmentReasonInput) (AdjustmentReason, error) {
+	row, err := r.queries.UpdateInventoryAdjustmentReason(ctx, db.UpdateInventoryAdjustmentReasonParams{
+		ID:        input.ID,
+		Name:      sqlnull.String(input.Name),
+		IsActive:  sqlnull.Bool(input.IsActive),
+		SortOrder: sqlnull.Int32(input.SortOrder),
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AdjustmentReason{}, ErrReasonNotFound
+		}
+		return AdjustmentReason{}, fmt.Errorf("update adjustment reason: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+// The foreign keys that point at a reason are RESTRICT, so the database is what says "in use"
+func (r *postgresRepository) DeleteAdjustmentReason(ctx context.Context, id uuid.UUID) error {
+	n, err := r.queries.DeleteInventoryAdjustmentReason(ctx, id)
+	if err != nil {
+		if pgdb.IsForeignKeyViolation(err) {
+			return ErrReasonInUse
+		}
+		return fmt.Errorf("delete adjustment reason: %w", err)
+	}
+	if n == 0 {
+		return ErrReasonNotFound
+	}
+	return nil
+}
+
+func toAdjustmentReason(row db.InventoryAdjustmentReason) AdjustmentReason {
+	return AdjustmentReason{
+		ID:        row.ID,
+		Code:      row.Code,
+		Name:      row.Name,
+		IsActive:  row.IsActive,
+		SortOrder: row.SortOrder,
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
+	}
 }
 
 func isUniqueViolation(err error) bool { return pgdb.IsUniqueViolation(err) } // shared SQLSTATE-based check - the per-package copies drifted into fragile message matching
@@ -922,4 +1024,298 @@ func optionalLocationText(value *string) sql.NullString {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: *value, Valid: true}
+}
+
+// ==================== Transfers ====================
+
+func (r *postgresRepository) CreateTransfer(ctx context.Context, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error) {
+	row, err := r.queries.CreateInventoryTransfer(ctx, db.CreateInventoryTransferParams{SourceLocationID: sourceLocationID, DestinationLocationID: destinationLocationID, Note: note})
+	if err != nil {
+		return Transfer{}, fmt.Errorf("create transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) GetTransfer(ctx context.Context, id uuid.UUID) (Transfer, error) {
+	row, err := r.queries.GetInventoryTransfer(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("get transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) GetTransferForUpdate(ctx context.Context, id uuid.UUID) (Transfer, error) {
+	row, err := r.queries.GetInventoryTransferForUpdate(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("lock transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) UpdateTransferHeader(ctx context.Context, id, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error) {
+	row, err := r.queries.UpdateInventoryTransferHeader(ctx, db.UpdateInventoryTransferHeaderParams{ID: id, SourceLocationID: sourceLocationID, DestinationLocationID: destinationLocationID, Note: note})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("update transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) SetTransferStatus(ctx context.Context, id uuid.UUID, status TransferStatus) (Transfer, error) {
+	row, err := r.queries.SetInventoryTransferStatus(ctx, db.SetInventoryTransferStatusParams{ID: id, Status: string(status)})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("set transfer status: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) ReplaceTransferLines(ctx context.Context, transferID uuid.UUID, lines []TransferLine) error {
+	if err := r.queries.DeleteInventoryTransferLines(ctx, transferID); err != nil {
+		return fmt.Errorf("clear transfer lines: %w", err)
+	}
+	for _, line := range lines {
+		_, err := r.queries.InsertInventoryTransferLine(ctx, db.InsertInventoryTransferLineParams{
+			TransferID: transferID,
+			ProductID:  sqlnull.UUID(line.ProductID),
+			Sku:        line.SKU,
+			Quantity:   line.Quantity,
+			Position:   line.Position,
+		})
+		if err != nil {
+			// The product was deleted between the SKU read and this insert
+			if pgdb.IsForeignKeyViolation(err) {
+				return fmt.Errorf("%w: %s", ErrTransferProductNotFound, line.SKU)
+			}
+			return fmt.Errorf("insert transfer line: %w", err)
+		}
+	}
+	return nil
+}
+
+func (r *postgresRepository) ListTransferLines(ctx context.Context, transferID uuid.UUID) ([]TransferLine, error) {
+	rows, err := r.queries.ListInventoryTransferLines(ctx, transferID)
+	if err != nil {
+		return nil, fmt.Errorf("list transfer lines: %w", err)
+	}
+	out := make([]TransferLine, len(rows))
+	for i, row := range rows {
+		out[i] = toTransferLine(row)
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) SetTransferLineReceipt(ctx context.Context, lineID uuid.UUID, received float64, shortfallReasonID *uuid.UUID, shortfallNote string) error {
+	err := r.queries.SetInventoryTransferLineReceipt(ctx, db.SetInventoryTransferLineReceiptParams{
+		ID:                lineID,
+		ReceivedQuantity:  received,
+		ShortfallReasonID: sqlnull.UUID(shortfallReasonID),
+		ShortfallNote:     shortfallNote,
+	})
+	if err != nil {
+		return fmt.Errorf("set transfer line receipt: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepository) InsertTransferEvent(ctx context.Context, transferID uuid.UUID, action TransferAction, actor Actor) error {
+	err := r.queries.InsertInventoryTransferEvent(ctx, db.InsertInventoryTransferEventParams{
+		TransferID:    transferID,
+		Action:        string(action),
+		AdminID:       sqlnull.UUID(actor.AdminID),
+		IntegrationID: sqlnull.UUID(actor.IntegrationID),
+	})
+	if err != nil {
+		return fmt.Errorf("insert transfer event: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepository) ListTransferEvents(ctx context.Context, transferID uuid.UUID) ([]TransferEvent, error) {
+	rows, err := r.queries.ListInventoryTransferEvents(ctx, transferID)
+	if err != nil {
+		return nil, fmt.Errorf("list transfer events: %w", err)
+	}
+	out := make([]TransferEvent, len(rows))
+	for i, row := range rows {
+		out[i] = TransferEvent{
+			Action:        TransferAction(row.Action),
+			At:            row.CreatedAt,
+			AdminID:       sqlnull.UUIDPtr(row.AdminID),
+			IntegrationID: sqlnull.UUIDPtr(row.IntegrationID),
+			ActorName:     actorName(row.AdminFirstName, row.AdminLastName, row.AdminEmail, row.IntegrationName),
+		}
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) ListTransferNumbersInTransit(ctx context.Context) ([]string, error) {
+	numbers, err := r.queries.ListInventoryTransferNumbersInTransit(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list transfers in transit: %w", err)
+	}
+	return numbers, nil
+}
+
+func (r *postgresRepository) ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error) {
+	rows, err := r.queries.ListFilteredInventoryTransfers(ctx, db.ListFilteredInventoryTransfersParams{
+		Search:                 search,
+		Statuses:               transferStatuses(filter.Statuses),
+		SourceLocationIds:      idsOrNone(filter.SourceLocationIDs),
+		DestinationLocationIds: idsOrNone(filter.DestinationLocationIDs),
+		Lim:                    limit,
+		Off:                    offset,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list transfers: %w", err)
+	}
+	out := make([]Transfer, len(rows))
+	for i, row := range rows {
+		out[i] = toTransfer(row.InventoryTransfer)
+		out[i].LineCount = int(row.LineCount)
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) CountTransfers(ctx context.Context, search string, filter TransferFilter) (int64, error) {
+	n, err := r.queries.CountFilteredInventoryTransfers(ctx, db.CountFilteredInventoryTransfersParams{
+		Search:                 search,
+		Statuses:               transferStatuses(filter.Statuses),
+		SourceLocationIds:      idsOrNone(filter.SourceLocationIDs),
+		DestinationLocationIds: idsOrNone(filter.DestinationLocationIDs),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count transfers: %w", err)
+	}
+	return n, nil
+}
+
+func (r *postgresRepository) GetTransfersByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Transfer, error) {
+	out := make(map[uuid.UUID]Transfer, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.queries.ListInventoryTransfersByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get transfers by ids: %w", err)
+	}
+	for _, row := range rows {
+		t := toTransfer(row.InventoryTransfer)
+		t.LineCount = int(row.LineCount)
+		out[t.ID] = t
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) ListStockHistory(ctx context.Context, itemID uuid.UUID, limit, offset int32) ([]StockHistoryEntry, error) {
+	rows, err := r.queries.ListStockHistory(ctx, db.ListStockHistoryParams{InventoryItemID: itemID, Lim: limit, Off: offset})
+	if err != nil {
+		return nil, fmt.Errorf("list stock history: %w", err)
+	}
+	out := make([]StockHistoryEntry, len(rows))
+	for i, row := range rows {
+		out[i] = StockHistoryEntry{
+			ID:                 row.ID,
+			CreatedAt:          row.CreatedAt,
+			LocationID:         row.LocationID,
+			QuantityDelta:      row.QuantityDelta,
+			Reason:             Reason(row.Reason),
+			AdjustmentReasonID: sqlnull.UUIDPtr(row.AdjustmentReasonID),
+			TransferID:         sqlnull.UUIDPtr(row.TransferID),
+			Note:               row.Note,
+			AdminID:            sqlnull.UUIDPtr(row.AdminID),
+			IntegrationID:      sqlnull.UUIDPtr(row.IntegrationID),
+			ActorName:          actorName(row.AdminFirstName, row.AdminLastName, row.AdminEmail, row.IntegrationName),
+		}
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) CountStockHistory(ctx context.Context, itemID uuid.UUID) (int64, error) {
+	n, err := r.queries.CountStockHistory(ctx, itemID)
+	if err != nil {
+		return 0, fmt.Errorf("count stock history: %w", err)
+	}
+	return n, nil
+}
+
+func (r *postgresRepository) ListIncomingForProduct(ctx context.Context, productID uuid.UUID) ([]Incoming, error) {
+	rows, err := r.queries.ListIncomingForProduct(ctx, productID)
+	if err != nil {
+		return nil, fmt.Errorf("list incoming stock: %w", err)
+	}
+	out := make([]Incoming, len(rows))
+	for i, row := range rows {
+		out[i] = Incoming{LocationID: row.DestinationLocationID, Quantity: row.Quantity}
+	}
+	return out, nil
+}
+
+// Never nil: the query tells "no filter" by an empty array, and a nil slice reaches Postgres as NULL
+func transferStatuses(statuses []TransferStatus) []string {
+	out := make([]string, len(statuses))
+	for i, status := range statuses {
+		out[i] = string(status)
+	}
+	return out
+}
+
+// The same for a list of ids
+func idsOrNone(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
+}
+
+// An admin by name, or by email when the name is empty; else the integration - nil when the row that would say is gone
+func actorName(adminFirst, adminLast, adminEmail, integration sql.NullString) *string {
+	if adminEmail.Valid {
+		name := strings.TrimSpace(adminFirst.String + " " + adminLast.String)
+		if name == "" {
+			name = adminEmail.String
+		}
+		return &name
+	}
+	return sqlnull.StringPtr(integration)
+}
+
+func toTransfer(row db.InventoryTransfer) Transfer {
+	return Transfer{
+		ID:                    row.ID,
+		Number:                row.Number,
+		SourceLocationID:      row.SourceLocationID,
+		DestinationLocationID: row.DestinationLocationID,
+		Status:                TransferStatus(row.Status),
+		Note:                  row.Note,
+		ShippedAt:             sqlnull.TimePtr(row.ShippedAt),
+		ReceivedAt:            sqlnull.TimePtr(row.ReceivedAt),
+		CancelledAt:           sqlnull.TimePtr(row.CancelledAt),
+		CreatedAt:             row.CreatedAt,
+		UpdatedAt:             row.UpdatedAt,
+	}
+}
+
+func toTransferLine(row db.InventoryTransferLine) TransferLine {
+	return TransferLine{
+		ID:                row.ID,
+		TransferID:        row.TransferID,
+		ProductID:         sqlnull.UUIDPtr(row.ProductID),
+		SKU:               row.Sku,
+		Quantity:          row.Quantity,
+		ReceivedQuantity:  nullStringToFloat(row.ReceivedQuantity),
+		ShortfallReasonID: sqlnull.UUIDPtr(row.ShortfallReasonID),
+		ShortfallNote:     row.ShortfallNote,
+		Position:          row.Position,
+	}
 }

@@ -310,6 +310,9 @@ to act on anything.
 | URL rewrites | - | - | ✅ pre-existing per-channel gate | |
 | Webhooks | - | - | ✅ pre-existing per-channel gate | |
 | Inventory low-stock list | ✅ filters via location's channel assignment (when applicable) | n/a | ✅ `RequireChannelPermission` on per-channel ops | Inventory locations are global; channel↔location bindings are gated |
+| Inventory adjustment reasons | ✅ `inventory.view` | n/a | ✅ `inventory.manage` on every channel (`requireGlobal`) | One global list with no channel of its own, so changing it takes the unscoped grant, as a location does |
+| Stock transfers | ✅ `inventory.view` | ✅ `inventory.view` | ✅ `inventory.manage`, then `requireOnProductsChannels` for every product on the transfer | The rule a stock adjustment has, per line: the grant on every channel that lists the product, or unscoped. An update checks the lines the transfer holds and the lines sent. A line exposes `productId` and `productName`, never the `Product`, so reading a transfer needs no `catalog.view` |
+| Product stock history, incoming stock | ✅ `inventory.view` | n/a | n/a | Read-only. Stock is global, so the history is not narrowed by channel |
 | Tax rules | ✅ filtered (cross-channel view) / gated (single channel) | ✅ load-then-gate | ✅ on the rule's own channel | Every rule carries a `channel_id`, so nothing here is global |
 | Shipping zones, methods, boxes, carriers | ✅ gated per channel | ✅ load-then-gate | ✅ per channel; a method inherits its zone's | `requireZoneScope` / `requireMethodScope` in `shipping_helpers.go` |
 | Category.listings (nested) | n/a | ✅ filtered in the `Category.listings` field resolver | n/a | Matches `Product.listings`; wired via `resolver: true` in gqlgen.admin.yml |

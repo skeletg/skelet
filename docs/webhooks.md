@@ -279,7 +279,7 @@ The event picker in Settings shows what your install actually has.
 | Event | Kind | What it means |
 |---|---|---|
 | `inventory.allocating` | sync | Fires before stock is reserved for an order line. Reject to refuse the allocation. Response schema: {"reject": bool, "reason": string, "routing": {"<orderLineId>": "<locationId>"}}. Routed lines allocate from exactly the picked location (warehouse routing, store pickup); unrouted lines use the default algorithm. |
-| `inventory.stock.changed` | async | Fires on any salable-quantity change for a product at a location. Chatty - payload includes productId, locationId, and the new quantity. |
+| `inventory.stock.changed` | async | Fires on any salable-quantity change for a product at a location. Chatty - payload includes productId, locationId, and the new quantity. Reason is the ledger's code; a manual_adjustment that was given one of the merchant's adjustment reasons carries its code in AdjustmentReason, null otherwise. A stock transfer arrives as transfer_shipped (the source goes down), transfer_received (the destination goes up) or transfer_cancelled (the source gets a shipment back), one event per line, with the transfer's id in TransferID, null otherwise. |
 | `inventory.stock_low` | async | Fires when a stock level transitions across the per-item low_stock_threshold (from above to at-or-below the threshold while still positive). |
 | `inventory.stock_out` | async | Fires when a stock level reaches zero from a positive quantity. |
 

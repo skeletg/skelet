@@ -142,6 +142,7 @@ var sharedContentResolverFiles = []string{
 	"cms_schema.resolvers.go",
 	"cms_workflow.resolvers.go",
 	"inventory.resolvers.go",
+	"inventory_transfers.resolvers.go",
 	"media.resolvers.go",
 	"menus.resolvers.go",
 }

@@ -44,7 +44,23 @@ const (
 	// The deduct-at-placement comp: positive when placement consumes a hold on the spot, negative
 	// when a cancel or edit restores - so a chain's order_deducted sum IS its outstanding deduction
 	ReasonOrderDeducted Reason = "order_deducted"
+	// A stock transfer's movements, each row naming its transfer: shipped lowers the source, received raises the
+	// destination, cancelled returns a shipment in transit to the source
+	ReasonTransferShipped   Reason = "transfer_shipped"
+	ReasonTransferReceived  Reason = "transfer_received"
+	ReasonTransferCancelled Reason = "transfer_cancelled"
 )
+
+// Whether a ledger row holds stock for an order, and so moves reserved_quantity. The rest are audit entries for a
+// quantity that already changed on the level itself - counting one of those as a hold wipes real holds and makes phantom
+// ones. The two queries that sum holds (RecomputeAllLevelReserved, CountLocationCommitments) spell the same list in SQL
+func (r Reason) IsHold() bool {
+	switch r {
+	case ReasonManualAdjustment, ReasonTransferShipped, ReasonTransferReceived, ReasonTransferCancelled:
+		return false
+	}
+	return true
+}
 
 // A physical place stock is held - warehouse, shop, drop-shipper - A channel sees N locations through the inventory_channel_locations junction
 type Location struct {
@@ -124,8 +140,14 @@ type Reservation struct {
 	OrderID         *uuid.UUID
 	OrderLineID     *uuid.UUID
 	AdminID         *uuid.UUID
-	Note            string
-	CreatedAt       time.Time
+	// The integration whose token wrote the row, when no admin did
+	IntegrationID *uuid.UUID
+	// The merchant's reason for a manual change - only ever set beside Reason manual_adjustment
+	AdjustmentReasonID *uuid.UUID
+	// The transfer a movement belongs to - set on exactly the rows whose Reason is one of the three transfer reasons
+	TransferID *uuid.UUID
+	Note       string
+	CreatedAt  time.Time
 }
 
 type CreateLocationInput struct {
@@ -218,8 +240,12 @@ type AdjustLevelInput struct {
 	InventoryItemID uuid.UUID
 	LocationID      uuid.UUID
 	NewQuantity     float64
-	AdminID         *uuid.UUID
-	Note            string
+	// Who is making the change: a signed-in admin, or the integration whose token it came through
+	AdminID       *uuid.UUID
+	IntegrationID *uuid.UUID
+	// The code of an active adjustment reason, or empty for none - ErrReasonUnknown for any other
+	ReasonCode string
+	Note       string
 }
 
 // The flat-mode write - one quantity per product, no location - Source is free-text attribution for the "Last synced X by Y" audit line
@@ -275,7 +301,7 @@ var (
 	ErrLocationInactive       = errors.New("inventory location is inactive - stock parked there would be unsellable")
 	ErrInvalidLocationType    = errors.New("invalid inventory location type")
 	ErrRetailLocationRequired = errors.New("customer access is only available for retail stores")
-	ErrLocationInUse          = errors.New("inventory location still holds stock or open order reservations - deactivate it instead")
+	ErrLocationInUse          = errors.New("inventory location still holds stock or open order reservations, or a stock transfer names it - deactivate it instead")
 )
 
 // Safe for concurrent use - the ledger keeps writes commutative, so only per-row ordering matters
@@ -333,10 +359,45 @@ type Repository interface {
 	MarkFlatRestored(ctx context.Context, orderID uuid.UUID, reason Reason) (bool, error)
 	// Deletes the chains of every order that nets to zero and has been quiet since the cutoff, returning how many orders
 	PruneSettledReservations(ctx context.Context, cutoff time.Time) (int64, error)
-	// Stock on the location's shelves plus order chains still open there
+	// Stock on the location's shelves, order chains still open there, and transfers that name it
 	CountLocationCommitments(ctx context.Context, locationID uuid.UUID) (int64, error)
 
 	ListLowStockLevels(ctx context.Context, limit int32) ([]LowStockLevel, error)
 	ListLowStockItemsFlat(ctx context.Context, limit int32) ([]LowStockLevel, error)
 	ListChannelLowStockLevels(ctx context.Context, channelID uuid.UUID, limit int32) ([]LowStockLevel, error)
+
+	ListAdjustmentReasons(ctx context.Context, includeInactive bool) ([]AdjustmentReason, error)
+	GetAdjustmentReasonByID(ctx context.Context, id uuid.UUID) (AdjustmentReason, error)
+	GetAdjustmentReasonByCode(ctx context.Context, code string) (AdjustmentReason, error)
+	CreateAdjustmentReason(ctx context.Context, input CreateAdjustmentReasonInput) (AdjustmentReason, error)
+	UpdateAdjustmentReason(ctx context.Context, input UpdateAdjustmentReasonInput) (AdjustmentReason, error)
+	// ErrReasonInUse while any stock change still names the reason
+	DeleteAdjustmentReason(ctx context.Context, id uuid.UUID) error
+
+	CreateTransfer(ctx context.Context, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error)
+	GetTransfer(ctx context.Context, id uuid.UUID) (Transfer, error)
+	// Row-locks the transfer - every step that changes one reads it this way first
+	GetTransferForUpdate(ctx context.Context, id uuid.UUID) (Transfer, error)
+	UpdateTransferHeader(ctx context.Context, id, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error)
+	// Moves the transfer to a status and stamps the date that status owns
+	SetTransferStatus(ctx context.Context, id uuid.UUID, status TransferStatus) (Transfer, error)
+	// Drops the transfer's lines and writes these in their place
+	ReplaceTransferLines(ctx context.Context, transferID uuid.UUID, lines []TransferLine) error
+	ListTransferLines(ctx context.Context, transferID uuid.UUID) ([]TransferLine, error)
+	// Records what arrived of a line, with the reason and note of a shortfall
+	SetTransferLineReceipt(ctx context.Context, lineID uuid.UUID, received float64, shortfallReasonID *uuid.UUID, shortfallNote string) error
+	InsertTransferEvent(ctx context.Context, transferID uuid.UUID, action TransferAction, actor Actor) error
+	ListTransferEvents(ctx context.Context, transferID uuid.UUID) ([]TransferEvent, error)
+	// The numbers of the transfers in transit, oldest first
+	ListTransferNumbersInTransit(ctx context.Context) ([]string, error)
+	// Each with its LineCount and no Lines - an id with no transfer is absent
+	GetTransfersByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Transfer, error)
+
+	// An item's manual changes and transfer movements, newest first
+	ListStockHistory(ctx context.Context, itemID uuid.UUID, limit, offset int32) ([]StockHistoryEntry, error)
+	CountStockHistory(ctx context.Context, itemID uuid.UUID) (int64, error)
+	// What transfers in transit are bringing to each location for a product
+	ListIncomingForProduct(ctx context.Context, productID uuid.UUID) ([]Incoming, error)
+	ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error)
+	CountTransfers(ctx context.Context, search string, filter TransferFilter) (int64, error)
 }

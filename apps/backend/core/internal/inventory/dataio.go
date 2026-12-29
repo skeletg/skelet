@@ -20,8 +20,13 @@ const (
 	colInvBackorder = "backorderable"
 	colInvThreshold = "low_stock_threshold"
 
-	optNote = "note"
+	optNote   = "note"
+	optReason = "reason"
 )
+
+// The choice source behind the stock import's reason option: the active adjustment reasons, registered where the
+// services exist (internal/wiring/datatransfer.go)
+const SourceAdjustmentReasons = "inventory_adjustment_reasons"
 
 var levelFields = []dataio.Field{
 	{Name: colInvSKU, Label: "SKU", Type: dataio.FieldText, Identifier: true, Required: true, Example: "TEE-BLUE-M"},
@@ -60,6 +65,7 @@ func LevelResource(queries *db.Queries, svc *Service, skus SKULookup, scope Stoc
 		Fields:           levelFields,
 		Options: []dataio.OptionDef{
 			{Name: optNote, Label: "Adjustment note", Type: dataio.OptString, Description: "Written to every ledger row this run creates", Default: "bulk import", Applies: dataio.DirectionImport},
+			{Name: optReason, Label: "Adjustment reason", Type: dataio.OptSelect, Source: SourceAdjustmentReasons, Description: "Why the quantities changed - stored on every ledger row this run creates. Leave empty for none", Applies: dataio.DirectionImport},
 		},
 		NewExporter: func(_ context.Context, o dataio.Opts) (dataio.Exporter, error) {
 			return &levelExporter{queries: queries, svc: svc, opts: o}, nil
@@ -77,6 +83,14 @@ func LevelResource(queries *db.Queries, svc *Service, skus SKULookup, scope Stoc
 				im.locations[l.Slug] = l.ID
 			}
 			im.flat = svc.flatModeEnabled(ctx)
+			// Here rather than on the first row, so a reason that is unknown or switched off fails the run - a dry run
+			// too - before anything is written, instead of failing every row one by one
+			if code := o.Str(optReason); code != "" {
+				if _, err := svc.resolveReason(ctx, code); err != nil {
+					return nil, err
+				}
+				im.reason = code
+			}
 			return im, nil
 		},
 	}
@@ -138,6 +152,7 @@ type levelImporter struct {
 	opts  dataio.Opts
 
 	flat      bool
+	reason    string // an adjustment reason's code, already checked - empty for none
 	locations map[string]uuid.UUID
 	items     map[uuid.UUID]Item // memoised per run - a thousand rows on one product cost one EnsureItem
 	refused   map[uuid.UUID]bool // every product the scope has decided, and how - a failed lookup is not a decision
@@ -218,7 +233,7 @@ func (im *levelImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome
 		return dataio.OutcomeUpdated, nil
 	}
 	adminID := im.opts.ActorID
-	in := AdjustLevelInput{InventoryItemID: item.ID, LocationID: locationID, NewQuantity: *qty, Note: im.note()}
+	in := AdjustLevelInput{InventoryItemID: item.ID, LocationID: locationID, NewQuantity: *qty, Note: im.note(), ReasonCode: im.reason}
 	if adminID != uuid.Nil {
 		in.AdminID = &adminID
 	}

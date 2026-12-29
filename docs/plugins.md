@@ -623,7 +623,8 @@ Inside core's own pages a plugin reaches in through registries keyed by a target
   `catalog.url-rewrites`, `orders`, `carts`, `offers`, `customers`, `customer-groups`, `segments`,
   `subscriptions`, `gift-cards`, `reviews`, `questions`, `conversations`, `promotions`, `campaigns`,
   `flows`, `signup-forms`, `web-forms`, `experiments`, `blog.posts`, `cms.pages`, `menus`,
-  `inventory.locations`, `inventory.low-stock`, `shipping.zones`, `tax-rules`, `countries`,
+  `inventory.locations`, `inventory.transfers`, `inventory.adjustment-reasons`,
+  `inventory.low-stock`, `shipping.zones`, `tax-rules`, `countries`,
   `currencies`, `locales`, `channels`, `admins`, `roles`, `integrations`, `remote-providers`,
   `webhooks` and `scheduled-jobs`. `metadataColumn(key, header)` shows one of your metadata
   fields as a column on the products and customers lists, whose rows carry metadata.

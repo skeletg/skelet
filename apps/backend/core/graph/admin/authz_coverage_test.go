@@ -61,6 +61,8 @@ var parentGatedFieldResolvers = map[string]string{
 	"OptionTemplate.ProductTypes":        "the product types handing the parent template on - global configuration catalog.view lists",
 	"Product.TypeOptionTemplates":        "names and counts of the templates the parent product's type hands it",
 	"Product.PartOf":                     "reads memberships off the parent, no service call",
+	"InventoryTransfer.Lines":            "the parent transfer's own lines, each with its product's id and name and never the Product itself",
+	"InventoryTransfer.Events":           "the parent transfer's own timeline, with the name of who did each step",
 	"PromotionRule.Contents":             "the parent rule's own localized copy",
 	"PromotionRule.LabelMedia":           "formats a URL from a field on the parent",
 	"PromotionRule.BannerMedia":          "formats a URL from a field on the parent",

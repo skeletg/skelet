@@ -26,6 +26,10 @@ func (f fakeKitLookup) GetProductIDBySKU(_ context.Context, sku string) (uuid.UU
 	return id, nil
 }
 
+func (fakeKitLookup) ProductSKUs(context.Context, []uuid.UUID) (map[uuid.UUID]string, error) {
+	return nil, nil
+}
+
 func (f fakeKitLookup) KitComponents(_ context.Context, productID uuid.UUID) ([]KitComponentRef, error) {
 	if f.kitErr != nil {
 		return nil, f.kitErr

@@ -179,21 +179,39 @@ const countLocationCommitments = `-- name: CountLocationCommitments :one
 SELECT (
     (SELECT count(*) FROM inventory_levels l
      WHERE l.location_id = $1::uuid AND (l.quantity <> 0 OR l.reserved_quantity <> 0)) +
+    (SELECT count(*) FROM inventory_transfers t
+     WHERE t.source_location_id = $1::uuid OR t.destination_location_id = $1::uuid) +
     (SELECT count(*) FROM (
         SELECT 1 FROM inventory_reservations r
-        WHERE r.location_id = $1::uuid AND r.order_id IS NOT NULL AND r.reason <> 'manual_adjustment'
+        WHERE r.location_id = $1::uuid AND r.order_id IS NOT NULL
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
         GROUP BY r.order_id, r.inventory_item_id, r.order_line_id
         HAVING SUM(r.quantity_delta) <> 0
     ) open_chains)
 )::bigint AS total
 `
 
-// What deleting a location would silently destroy: stock on its shelves, and order holds whose chains are still open there
+// What deleting a location would silently destroy: stock on its shelves, order holds whose chains are still open there,
+// and every transfer that left it or went to it - a transfer of any status, since a finished one is the record of where
+// stock went
 func (q *Queries) CountLocationCommitments(ctx context.Context, locationID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countLocationCommitments, locationID)
 	var total int64
 	err := row.Scan(&total)
 	return total, err
+}
+
+const countStockHistory = `-- name: CountStockHistory :one
+SELECT COUNT(*) FROM inventory_reservations r
+WHERE r.inventory_item_id = $1
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
+`
+
+func (q *Queries) CountStockHistory(ctx context.Context, inventoryItemID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countStockHistory, inventoryItemID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createInventoryItem = `-- name: CreateInventoryItem :one
@@ -697,20 +715,24 @@ func (q *Queries) InsertChannelLocation(ctx context.Context, arg InsertChannelLo
 const insertInventoryReservation = `-- name: InsertInventoryReservation :one
 
 INSERT INTO inventory_reservations
-    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at
+    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note,
+     adjustment_reason_id, integration_id, transfer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id, integration_id, transfer_id
 `
 
 type InsertInventoryReservationParams struct {
-	InventoryItemID uuid.UUID     `json:"inventory_item_id"`
-	LocationID      uuid.UUID     `json:"location_id"`
-	QuantityDelta   float64       `json:"quantity_delta"`
-	Reason          string        `json:"reason"`
-	OrderID         uuid.NullUUID `json:"order_id"`
-	OrderLineID     uuid.NullUUID `json:"order_line_id"`
-	AdminID         uuid.NullUUID `json:"admin_id"`
-	Note            string        `json:"note"`
+	InventoryItemID    uuid.UUID     `json:"inventory_item_id"`
+	LocationID         uuid.UUID     `json:"location_id"`
+	QuantityDelta      float64       `json:"quantity_delta"`
+	Reason             string        `json:"reason"`
+	OrderID            uuid.NullUUID `json:"order_id"`
+	OrderLineID        uuid.NullUUID `json:"order_line_id"`
+	AdminID            uuid.NullUUID `json:"admin_id"`
+	Note               string        `json:"note"`
+	AdjustmentReasonID uuid.NullUUID `json:"adjustment_reason_id"`
+	IntegrationID      uuid.NullUUID `json:"integration_id"`
+	TransferID         uuid.NullUUID `json:"transfer_id"`
 }
 
 // ==================== Reservations (append-only ledger) ====================
@@ -724,6 +746,9 @@ func (q *Queries) InsertInventoryReservation(ctx context.Context, arg InsertInve
 		arg.OrderLineID,
 		arg.AdminID,
 		arg.Note,
+		arg.AdjustmentReasonID,
+		arg.IntegrationID,
+		arg.TransferID,
 	)
 	var i InventoryReservation
 	err := row.Scan(
@@ -737,6 +762,9 @@ func (q *Queries) InsertInventoryReservation(ctx context.Context, arg InsertInve
 		&i.AdminID,
 		&i.Note,
 		&i.CreatedAt,
+		&i.AdjustmentReasonID,
+		&i.IntegrationID,
+		&i.TransferID,
 	)
 	return i, err
 }
@@ -1461,7 +1489,7 @@ func (q *Queries) ListPublicInventoryLocations(ctx context.Context, channelID uu
 }
 
 const listReservationsForOrder = `-- name: ListReservationsForOrder :many
-SELECT id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at FROM inventory_reservations
+SELECT id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id, integration_id, transfer_id FROM inventory_reservations
 WHERE order_id = $1
 ORDER BY created_at
 `
@@ -1486,6 +1514,87 @@ func (q *Queries) ListReservationsForOrder(ctx context.Context, orderID uuid.Nul
 			&i.AdminID,
 			&i.Note,
 			&i.CreatedAt,
+			&i.AdjustmentReasonID,
+			&i.IntegrationID,
+			&i.TransferID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStockHistory = `-- name: ListStockHistory :many
+SELECT r.id, r.created_at, r.location_id, r.quantity_delta, r.reason, r.note,
+       r.adjustment_reason_id, r.transfer_id, r.admin_id, r.integration_id,
+       a.first_name AS admin_first_name, a.last_name AS admin_last_name, a.email AS admin_email,
+       i.name AS integration_name
+FROM inventory_reservations r
+LEFT JOIN admin_users a ON a.id = r.admin_id
+LEFT JOIN integrations i ON i.id = r.integration_id
+WHERE r.inventory_item_id = $1
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListStockHistoryParams struct {
+	InventoryItemID uuid.UUID `json:"inventory_item_id"`
+	Off             int32     `json:"off"`
+	Lim             int32     `json:"lim"`
+}
+
+type ListStockHistoryRow struct {
+	ID                 uuid.UUID      `json:"id"`
+	CreatedAt          time.Time      `json:"created_at"`
+	LocationID         uuid.UUID      `json:"location_id"`
+	QuantityDelta      float64        `json:"quantity_delta"`
+	Reason             string         `json:"reason"`
+	Note               string         `json:"note"`
+	AdjustmentReasonID uuid.NullUUID  `json:"adjustment_reason_id"`
+	TransferID         uuid.NullUUID  `json:"transfer_id"`
+	AdminID            uuid.NullUUID  `json:"admin_id"`
+	IntegrationID      uuid.NullUUID  `json:"integration_id"`
+	AdminFirstName     sql.NullString `json:"admin_first_name"`
+	AdminLastName      sql.NullString `json:"admin_last_name"`
+	AdminEmail         sql.NullString `json:"admin_email"`
+	IntegrationName    sql.NullString `json:"integration_name"`
+}
+
+// How an item's stock was changed by hand and by transfers, newest first - the rows idx_inv_res_item_history holds. An
+// order's holds are left out: they are the order's story, and PruneSettledReservations deletes them, which it never
+// does to these. The reason list is the index's, so the planner can use it
+func (q *Queries) ListStockHistory(ctx context.Context, arg ListStockHistoryParams) ([]ListStockHistoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStockHistory, arg.InventoryItemID, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStockHistoryRow{}
+	for rows.Next() {
+		var i ListStockHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.LocationID,
+			&i.QuantityDelta,
+			&i.Reason,
+			&i.Note,
+			&i.AdjustmentReasonID,
+			&i.TransferID,
+			&i.AdminID,
+			&i.IntegrationID,
+			&i.AdminFirstName,
+			&i.AdminLastName,
+			&i.AdminEmail,
+			&i.IntegrationName,
 		); err != nil {
 			return nil, err
 		}
@@ -1600,12 +1709,13 @@ SET reserved_quantity = GREATEST(0, COALESCE((
         FROM inventory_reservations r
         WHERE r.inventory_item_id = l.inventory_item_id
           AND r.location_id = l.location_id
-          AND r.reason <> 'manual_adjustment'
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
     ), 0)),
     updated_at = NOW()
 `
 
 // Reconcile: reset every level's reserved_quantity to the ledger truth (-net of its open reservations, clamped at 0) - the ledger is authoritative; this repairs counter drift manual_adjustment rows are quantity AUDIT entries (the change already lives in inventory_levels.quantity via the adjust upsert), NOT holds - counting them here wiped real holds and manufactured phantom ones
+// A transfer's three reasons are audit entries the same way. The list is Reason.IsHold's (internal/inventory/domain.go), spelled in SQL
 func (q *Queries) RecomputeAllLevelReserved(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, recomputeAllLevelReserved)
 	return err

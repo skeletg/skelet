@@ -101,6 +101,12 @@ query ProductInventory($productId: ID!) {
       reservedQuantity
       available
     }
+    incoming {
+      location {
+        id
+      }
+      quantity
+    }
     product {
       id
       url
@@ -296,4 +302,171 @@ mutation SyncProductInventoryBatch($items: [SyncProductInventoryInput!]!) {
       reason
     }
   }
+}
+
+query InventoryAdjustmentReasons($includeInactive: Boolean) {
+  inventoryAdjustmentReasons(includeInactive: $includeInactive) {
+    id
+    code
+    name
+    isActive
+    sortOrder
+  }
+}
+
+mutation CreateInventoryAdjustmentReason($input: CreateInventoryAdjustmentReasonInput!) {
+  createInventoryAdjustmentReason(input: $input) {
+    id
+    code
+    name
+    isActive
+    sortOrder
+  }
+}
+
+mutation UpdateInventoryAdjustmentReason($input: UpdateInventoryAdjustmentReasonInput!) {
+  updateInventoryAdjustmentReason(input: $input) {
+    id
+    code
+    name
+    isActive
+    sortOrder
+  }
+}
+
+mutation DeleteInventoryAdjustmentReason($id: ID!) {
+  deleteInventoryAdjustmentReason(id: $id)
+}
+
+# The id and name of every location - what a picker or a filter needs, without the address and hours
+query InventoryLocationOptions {
+  inventoryLocations {
+    id
+    name
+    isActive
+  }
+}
+
+query InventoryTransfersPaged($search: String, $filter: InventoryTransferFilter, $limit: Int, $offset: Int) {
+  inventoryTransfers(search: $search, filter: $filter, limit: $limit, offset: $offset) {
+    id
+    number
+    status
+    lineCount
+    createdAt
+    shippedAt
+    receivedAt
+    source {
+      id
+      name
+    }
+    destination {
+      id
+      name
+    }
+  }
+  inventoryTransfersCount(search: $search, filter: $filter)
+}
+
+fragment InventoryTransferDetail on InventoryTransfer {
+  id
+  number
+  status
+  note
+  createdAt
+  shippedAt
+  receivedAt
+  cancelledAt
+  source {
+    id
+    name
+    isActive
+  }
+  destination {
+    id
+    name
+    isActive
+  }
+  lines {
+    id
+    productId
+    productName
+    sku
+    quantity
+    receivedQuantity
+    shortfall
+    shortfallNote
+    shortfallReason {
+      id
+      code
+      name
+    }
+  }
+  events {
+    action
+    at
+    actorName
+  }
+}
+
+query InventoryTransfer($id: ID!) {
+  inventoryTransfer(id: $id) {
+    ...InventoryTransferDetail
+  }
+}
+
+mutation CreateInventoryTransfer($input: CreateInventoryTransferInput!) {
+  createInventoryTransfer(input: $input) {
+    id
+    number
+  }
+}
+
+mutation UpdateInventoryTransfer($input: UpdateInventoryTransferInput!) {
+  updateInventoryTransfer(input: $input) {
+    ...InventoryTransferDetail
+  }
+}
+
+mutation ShipInventoryTransfer($id: ID!) {
+  shipInventoryTransfer(id: $id) {
+    ...InventoryTransferDetail
+  }
+}
+
+mutation ReceiveInventoryTransfer($input: ReceiveInventoryTransferInput!) {
+  receiveInventoryTransfer(input: $input) {
+    ...InventoryTransferDetail
+  }
+}
+
+mutation CancelInventoryTransfer($id: ID!) {
+  cancelInventoryTransfer(id: $id) {
+    ...InventoryTransferDetail
+  }
+}
+
+query ProductStockHistory($productId: ID!, $limit: Int, $offset: Int) {
+  productStockHistory(productId: $productId, limit: $limit, offset: $offset) {
+    id
+    createdAt
+    kind
+    location {
+      id
+      name
+    }
+    quantityDelta
+    reason {
+      id
+      code
+      name
+    }
+    transfer {
+      id
+      number
+    }
+    note
+    actorName
+  }
+  productStockHistoryCount(productId: $productId)
 }

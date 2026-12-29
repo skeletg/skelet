@@ -204,10 +204,9 @@ func (r *mutationResolver) AdjustInventoryLevel(ctx context.Context, input model
 		LocationID:      lid,
 		NewQuantity:     input.NewQuantity,
 		Note:            ptr.Deref(input.Note),
+		ReasonCode:      strings.TrimSpace(ptr.Deref(input.ReasonCode)),
 	}
-	if claims, ok := auth.AdminFromContext(ctx); ok {
-		domainInput.AdminID = &claims.AdminID
-	}
+	domainInput.AdminID, domainInput.IntegrationID = stockActor(ctx)
 	level, err := r.InventorySvc.AdjustLevel(ctx, domainInput)
 	if err != nil {
 		return nil, err
@@ -217,6 +216,56 @@ func (r *mutationResolver) AdjustInventoryLevel(ctx context.Context, input model
 		return nil, err
 	}
 	return toInventoryLevelModel(level, loc, 0), nil
+}
+
+func (r *mutationResolver) CreateInventoryAdjustmentReason(ctx context.Context, input model.CreateInventoryAdjustmentReasonInput) (*model.InventoryAdjustmentReason, error) {
+	if err := r.requireGlobal(ctx, "inventory.manage"); err != nil {
+		return nil, err
+	}
+	reason, err := r.InventorySvc.CreateAdjustmentReason(ctx, inventory.CreateAdjustmentReasonInput{
+		Code:      input.Code,
+		Name:      input.Name,
+		IsActive:  input.IsActive == nil || *input.IsActive,
+		SortOrder: ptr.Deref(input.SortOrder),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toAdjustmentReasonModel(reason), nil
+}
+
+func (r *mutationResolver) UpdateInventoryAdjustmentReason(ctx context.Context, input model.UpdateInventoryAdjustmentReasonInput) (*model.InventoryAdjustmentReason, error) {
+	if err := r.requireGlobal(ctx, "inventory.manage"); err != nil {
+		return nil, err
+	}
+	id, err := parseID(input.ID, "adjustment reason")
+	if err != nil {
+		return nil, err
+	}
+	reason, err := r.InventorySvc.UpdateAdjustmentReason(ctx, inventory.UpdateAdjustmentReasonInput{
+		ID:        id,
+		Name:      input.Name,
+		IsActive:  input.IsActive,
+		SortOrder: input.SortOrder,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toAdjustmentReasonModel(reason), nil
+}
+
+func (r *mutationResolver) DeleteInventoryAdjustmentReason(ctx context.Context, id string) (bool, error) {
+	if err := r.requireGlobal(ctx, "inventory.manage"); err != nil {
+		return false, err
+	}
+	rid, err := parseID(id, "adjustment reason")
+	if err != nil {
+		return false, err
+	}
+	if err := r.InventorySvc.DeleteAdjustmentReason(ctx, rid); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Flat-mode write surface for external ERP integrations. Resolves the product by SKU or ID, fills in the source attribution from the caller - the admin's email or the integration's name - when it omits one, and overwrites inventory_items.quantity atomically. Permitted in both modes so the audit trail is always populated.
@@ -387,6 +436,51 @@ func (r *queryResolver) LowStockLevels(ctx context.Context, limit *int32) ([]*mo
 		lsl.LocationSlug = row.LocationSlug
 		lsl.LocationName = row.LocationName
 		out[i] = lsl
+	}
+	return out, nil
+}
+
+func (r *queryResolver) ProductStockHistory(ctx context.Context, productID string, limit *int32, offset *int32) ([]*model.StockHistoryEntry, error) {
+	if err := auth.RequirePermission(ctx, r.AdminSvc, "inventory.view"); err != nil {
+		return nil, err
+	}
+	pid, err := parseID(productID, "product")
+	if err != nil {
+		return nil, err
+	}
+	entries, err := r.InventorySvc.StockHistory(ctx, pid, int32Or(limit, 0), int32Or(offset, 0))
+	if err != nil {
+		return nil, err
+	}
+	return r.stockHistoryModels(ctx, entries)
+}
+
+func (r *queryResolver) ProductStockHistoryCount(ctx context.Context, productID string) (int32, error) {
+	if err := auth.RequirePermission(ctx, r.AdminSvc, "inventory.view"); err != nil {
+		return 0, err
+	}
+	pid, err := parseID(productID, "product")
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.InventorySvc.CountStockHistory(ctx, pid)
+	if err != nil {
+		return 0, err
+	}
+	return int32(n), nil
+}
+
+func (r *queryResolver) InventoryAdjustmentReasons(ctx context.Context, includeInactive *bool) ([]*model.InventoryAdjustmentReason, error) {
+	if err := auth.RequirePermission(ctx, r.AdminSvc, "inventory.view"); err != nil {
+		return nil, err
+	}
+	reasons, err := r.InventorySvc.ListAdjustmentReasons(ctx, ptr.Deref(includeInactive))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.InventoryAdjustmentReason, len(reasons))
+	for i, reason := range reasons {
+		out[i] = toAdjustmentReasonModel(reason)
 	}
 	return out, nil
 }

@@ -1694,6 +1694,16 @@ type IntegrationPermission struct {
 	PermissionID  uuid.UUID `json:"permission_id"`
 }
 
+type InventoryAdjustmentReason struct {
+	ID        uuid.UUID `json:"id"`
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	IsActive  bool      `json:"is_active"`
+	SortOrder int32     `json:"sort_order"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type InventoryChannelLocation struct {
 	ChannelID  uuid.UUID `json:"channel_id"`
 	LocationID uuid.UUID `json:"location_id"`
@@ -1758,16 +1768,54 @@ type InventoryLocation struct {
 }
 
 type InventoryReservation struct {
-	ID              uuid.UUID     `json:"id"`
-	InventoryItemID uuid.UUID     `json:"inventory_item_id"`
-	LocationID      uuid.UUID     `json:"location_id"`
-	QuantityDelta   float64       `json:"quantity_delta"`
-	Reason          string        `json:"reason"`
-	OrderID         uuid.NullUUID `json:"order_id"`
-	OrderLineID     uuid.NullUUID `json:"order_line_id"`
-	AdminID         uuid.NullUUID `json:"admin_id"`
-	Note            string        `json:"note"`
-	CreatedAt       time.Time     `json:"created_at"`
+	ID                 uuid.UUID     `json:"id"`
+	InventoryItemID    uuid.UUID     `json:"inventory_item_id"`
+	LocationID         uuid.UUID     `json:"location_id"`
+	QuantityDelta      float64       `json:"quantity_delta"`
+	Reason             string        `json:"reason"`
+	OrderID            uuid.NullUUID `json:"order_id"`
+	OrderLineID        uuid.NullUUID `json:"order_line_id"`
+	AdminID            uuid.NullUUID `json:"admin_id"`
+	Note               string        `json:"note"`
+	CreatedAt          time.Time     `json:"created_at"`
+	AdjustmentReasonID uuid.NullUUID `json:"adjustment_reason_id"`
+	IntegrationID      uuid.NullUUID `json:"integration_id"`
+	TransferID         uuid.NullUUID `json:"transfer_id"`
+}
+
+type InventoryTransfer struct {
+	ID                    uuid.UUID    `json:"id"`
+	Number                string       `json:"number"`
+	SourceLocationID      uuid.UUID    `json:"source_location_id"`
+	DestinationLocationID uuid.UUID    `json:"destination_location_id"`
+	Status                string       `json:"status"`
+	Note                  string       `json:"note"`
+	ShippedAt             sql.NullTime `json:"shipped_at"`
+	ReceivedAt            sql.NullTime `json:"received_at"`
+	CancelledAt           sql.NullTime `json:"cancelled_at"`
+	CreatedAt             time.Time    `json:"created_at"`
+	UpdatedAt             time.Time    `json:"updated_at"`
+}
+
+type InventoryTransferEvent struct {
+	ID            uuid.UUID     `json:"id"`
+	TransferID    uuid.UUID     `json:"transfer_id"`
+	Action        string        `json:"action"`
+	AdminID       uuid.NullUUID `json:"admin_id"`
+	IntegrationID uuid.NullUUID `json:"integration_id"`
+	CreatedAt     time.Time     `json:"created_at"`
+}
+
+type InventoryTransferLine struct {
+	ID                uuid.UUID      `json:"id"`
+	TransferID        uuid.UUID      `json:"transfer_id"`
+	ProductID         uuid.NullUUID  `json:"product_id"`
+	Sku               string         `json:"sku"`
+	Quantity          float64        `json:"quantity"`
+	ReceivedQuantity  sql.NullString `json:"received_quantity"`
+	ShortfallReasonID uuid.NullUUID  `json:"shortfall_reason_id"`
+	ShortfallNote     string         `json:"shortfall_note"`
+	Position          int32          `json:"position"`
 }
 
 type Locale struct {

@@ -22,6 +22,8 @@ import (
 // The slim catalog view inventory needs to resolve SKUs to items - local, so the inventory to catalog dependency stays one-way
 type ProductLookup interface {
 	GetProductIDBySKU(ctx context.Context, sku string) (uuid.UUID, error)
+	// The SKU of each product that exists - an id with no product is simply absent. A transfer line keeps its own copy
+	ProductSKUs(ctx context.Context, productIDs []uuid.UUID) (map[uuid.UUID]string, error)
 	// A kit's component breakdown (product id plus qty per unit), nil for non-kits, used to expand a kit line into per-component reservations
 	KitComponents(ctx context.Context, productID uuid.UUID) ([]KitComponentRef, error)
 }
@@ -374,13 +376,18 @@ func (s *Service) AdjustLevel(ctx context.Context, input AdjustLevelInput) (Leve
 	if input.NewQuantity < 0 {
 		return Level{}, ErrNegativeQuantity
 	}
+	// Before anything is written, so an unknown or switched-off reason changes no stock
+	adjReason, err := s.resolveReason(ctx, input.ReasonCode)
+	if err != nil {
+		return Level{}, err
+	}
 	var (
 		out       Level
 		before    float64
 		threshold float64
 		productID uuid.UUID
 	)
-	err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+	err = s.tx.InTransaction(ctx, func(t *sql.Tx) error {
 		r := s.repo.WithTx(t)
 
 		// Capture the threshold and product mapping for the post-tx event
@@ -405,15 +412,19 @@ func (s *Service) AdjustLevel(ctx context.Context, input AdjustLevelInput) (Leve
 		}
 		delta := input.NewQuantity - current
 		if delta != 0 {
-			_, err = r.InsertReservation(ctx, Reservation{
+			row := Reservation{
 				InventoryItemID: input.InventoryItemID,
 				LocationID:      input.LocationID,
 				QuantityDelta:   delta,
 				Reason:          ReasonManualAdjustment,
 				AdminID:         input.AdminID,
+				IntegrationID:   input.IntegrationID,
 				Note:            input.Note,
-			})
-			if err != nil {
+			}
+			if adjReason != nil {
+				row.AdjustmentReasonID = &adjReason.ID
+			}
+			if _, err = r.InsertReservation(ctx, row); err != nil {
 				return err
 			}
 		}
@@ -423,35 +434,70 @@ func (s *Service) AdjustLevel(ctx context.Context, input AdjustLevelInput) (Leve
 	if err != nil {
 		return Level{}, err
 	}
-	// Threshold-crossing events fire post-commit so subscribers only see committed state - stock_out on >0 to <=0, stock_low on >threshold to <=threshold while positive, and threshold=0 disables it
-	if s.bus != nil {
-		now := out.Quantity
-		s.bus.Publish(ctx, &StockChanged{
-			InventoryItemID: input.InventoryItemID,
-			LocationID:      input.LocationID,
-			ProductID:       productID,
-			Before:          before,
-			After:           now,
-			Delta:           now - before,
-			Reason:          ReasonManualAdjustment,
-		})
-		if before > 0 && now <= 0 {
-			s.bus.Publish(ctx, &StockOut{
-				InventoryItemID: input.InventoryItemID,
-				LocationID:      input.LocationID,
-				ProductID:       productID,
-			})
-		} else if threshold > 0 && before > threshold && now <= threshold && now > 0 {
-			s.bus.Publish(ctx, &StockLow{
-				InventoryItemID: input.InventoryItemID,
-				LocationID:      input.LocationID,
-				ProductID:       productID,
-				Quantity:        now,
-				Threshold:       threshold,
-			})
-		}
+	change := cellChange{
+		InventoryItemID: input.InventoryItemID,
+		LocationID:      input.LocationID,
+		ProductID:       productID,
+		Before:          before,
+		After:           out.Quantity,
+		Threshold:       threshold,
+		Reason:          ReasonManualAdjustment,
 	}
+	if adjReason != nil {
+		change.AdjustmentReason = &adjReason.Code
+	}
+	s.publishCellChange(ctx, change)
 	return out, nil
+}
+
+// One quantity that changed by hand rather than through an order: a level, or flat mode's single figure, which has no location
+type cellChange struct {
+	InventoryItemID uuid.UUID
+	LocationID      uuid.UUID
+	ProductID       uuid.UUID
+	Before          float64
+	After           float64
+	Threshold       float64 // the item's low_stock_threshold - zero disables stock_low
+	Reason          Reason
+	// The merchant's reason code on a manual adjustment that was given one
+	AdjustmentReason *string
+	// The transfer behind a transfer movement
+	TransferID *uuid.UUID
+}
+
+// Announces a cell's change - callers MUST have committed already, so subscribers only see committed state. stock.changed
+// always; then stock_out when the quantity went from above zero to zero or below, or stock_low when it crossed the
+// threshold from above while still positive
+func (s *Service) publishCellChange(ctx context.Context, c cellChange) {
+	if s.bus == nil {
+		return
+	}
+	s.bus.Publish(ctx, &StockChanged{
+		InventoryItemID:  c.InventoryItemID,
+		LocationID:       c.LocationID,
+		ProductID:        c.ProductID,
+		Before:           c.Before,
+		After:            c.After,
+		Delta:            c.After - c.Before,
+		Reason:           c.Reason,
+		AdjustmentReason: c.AdjustmentReason,
+		TransferID:       c.TransferID,
+	})
+	if c.Before > 0 && c.After <= 0 {
+		s.bus.Publish(ctx, &StockOut{
+			InventoryItemID: c.InventoryItemID,
+			LocationID:      c.LocationID,
+			ProductID:       c.ProductID,
+		})
+	} else if c.Threshold > 0 && c.Before > c.Threshold && c.After <= c.Threshold && c.After > 0 {
+		s.bus.Publish(ctx, &StockLow{
+			InventoryItemID: c.InventoryItemID,
+			LocationID:      c.LocationID,
+			ProductID:       c.ProductID,
+			Quantity:        c.After,
+			Threshold:       c.Threshold,
+		})
+	}
 }
 
 // The flat-mode write - overwrite the per-product quantity plus audit trail - It works in both modes, since multi-location still updates the audit fields so a later flip has a meaningful "last synced"
@@ -475,30 +521,14 @@ func (s *Service) SetItemQuantity(ctx context.Context, input SetItemQuantityInpu
 	if err != nil {
 		return Item{}, err
 	}
-	if s.bus != nil {
-		now := item.Quantity
-		s.bus.Publish(ctx, &StockChanged{
-			InventoryItemID: item.ID,
-			ProductID:       item.ProductID,
-			Before:          before,
-			After:           now,
-			Delta:           now - before,
-			Reason:          ReasonManualAdjustment,
-		})
-		if before > 0 && now <= 0 {
-			s.bus.Publish(ctx, &StockOut{
-				InventoryItemID: item.ID,
-				ProductID:       item.ProductID,
-			})
-		} else if threshold > 0 && before > threshold && now <= threshold && now > 0 {
-			s.bus.Publish(ctx, &StockLow{
-				InventoryItemID: item.ID,
-				ProductID:       item.ProductID,
-				Quantity:        now,
-				Threshold:       threshold,
-			})
-		}
-	}
+	s.publishCellChange(ctx, cellChange{
+		InventoryItemID: item.ID,
+		ProductID:       item.ProductID,
+		Before:          before,
+		After:           item.Quantity,
+		Threshold:       threshold,
+		Reason:          ReasonManualAdjustment,
+	})
 	return item, nil
 }
 
@@ -1697,6 +1727,10 @@ func lowStockLimit(limit int32) int32 {
 
 // Sums each product's SALABLE stock across every location into inventory_items.quantity, the number flat mode sells from
 func (s *Service) MigrateToFlatMode(ctx context.Context, dryRun bool) ([]ModeBackfillRow, int64, error) {
+	// A dry run refuses too: it would otherwise promise numbers the real run won't write
+	if err := s.refuseModeChangeWithTransfersInTransit(ctx); err != nil {
+		return nil, 0, err
+	}
 	if dryRun {
 		rows, err := s.repo.PreviewItemQuantityFromLevels(ctx)
 		if err != nil {
@@ -1716,6 +1750,9 @@ func (s *Service) MigrateToFlatMode(ctx context.Context, dryRun bool) ([]ModeBac
 
 // Parks every product's flat quantity at one location and zeroes the rest, so multi-location salability matches what flat mode was selling
 func (s *Service) MigrateToMultiLocationMode(ctx context.Context, locationID uuid.UUID, dryRun bool) (int64, int64, error) {
+	if err := s.refuseModeChangeWithTransfersInTransit(ctx); err != nil {
+		return 0, 0, err
+	}
 	loc, err := s.repo.GetLocationByID(ctx, locationID)
 	if err != nil {
 		return 0, 0, err

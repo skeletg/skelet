@@ -196,6 +196,7 @@ type AdjustInventoryLevelInput struct {
 	LocationID  string  `json:"locationId"`
 	NewQuantity float64 `json:"newQuantity"`
 	Note        *string `json:"note,omitempty"`
+	ReasonCode  *string `json:"reasonCode,omitempty"`
 }
 
 type AdminAction struct {
@@ -2204,6 +2205,13 @@ type CreateIntegrationPayload struct {
 	Integration *Integration `json:"integration"`
 }
 
+type CreateInventoryAdjustmentReasonInput struct {
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	IsActive  *bool  `json:"isActive,omitempty"`
+	SortOrder *int32 `json:"sortOrder,omitempty"`
+}
+
 type CreateInventoryLocationInput struct {
 	PickupEnabled      *bool                  `json:"pickupEnabled,omitempty"`
 	PickupInstructions *string                `json:"pickupInstructions,omitempty"`
@@ -2227,6 +2235,13 @@ type CreateInventoryLocationInput struct {
 	ContactName        *string                `json:"contactName,omitempty"`
 	ExternalReference  *string                `json:"externalReference,omitempty"`
 	Metadata           []*MetadataInput       `json:"metadata,omitempty"`
+}
+
+type CreateInventoryTransferInput struct {
+	SourceLocationID      string                        `json:"sourceLocationId"`
+	DestinationLocationID string                        `json:"destinationLocationId"`
+	Note                  *string                       `json:"note,omitempty"`
+	Lines                 []*InventoryTransferLineInput `json:"lines,omitempty"`
 }
 
 type CreateLocaleInput struct {
@@ -3300,16 +3315,32 @@ type Integration struct {
 	ChannelID   *string       `json:"channelId,omitempty"`
 }
 
+type InventoryAdjustmentReason struct {
+	ID        string    `json:"id"`
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	IsActive  bool      `json:"isActive"`
+	SortOrder int32     `json:"sortOrder"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type InventoryIncoming struct {
+	Location *InventoryLocation `json:"location"`
+	Quantity float64            `json:"quantity"`
+}
+
 type InventoryItem struct {
-	ID                string            `json:"id"`
-	Product           *Product          `json:"product"`
-	Tracked           bool              `json:"tracked"`
-	Backorderable     bool              `json:"backorderable"`
-	LowStockThreshold float64           `json:"lowStockThreshold"`
-	Levels            []*InventoryLevel `json:"levels"`
-	Quantity          float64           `json:"quantity"`
-	LastSyncedAt      *time.Time        `json:"lastSyncedAt,omitempty"`
-	LastSyncedSource  *string           `json:"lastSyncedSource,omitempty"`
+	ID                string               `json:"id"`
+	Product           *Product             `json:"product"`
+	Tracked           bool                 `json:"tracked"`
+	Backorderable     bool                 `json:"backorderable"`
+	LowStockThreshold float64              `json:"lowStockThreshold"`
+	Levels            []*InventoryLevel    `json:"levels"`
+	Quantity          float64              `json:"quantity"`
+	LastSyncedAt      *time.Time           `json:"lastSyncedAt,omitempty"`
+	LastSyncedSource  *string              `json:"lastSyncedSource,omitempty"`
+	Incoming          []*InventoryIncoming `json:"incoming"`
 }
 
 type InventoryLevel struct {
@@ -3367,6 +3398,52 @@ type InventoryReservation struct {
 	AdminID       *string            `json:"adminId,omitempty"`
 	Note          string             `json:"note"`
 	CreatedAt     time.Time          `json:"createdAt"`
+}
+
+type InventoryTransfer struct {
+	ID          string                    `json:"id"`
+	Number      string                    `json:"number"`
+	Status      InventoryTransferStatus   `json:"status"`
+	Source      *InventoryLocation        `json:"source"`
+	Destination *InventoryLocation        `json:"destination"`
+	Note        string                    `json:"note"`
+	Lines       []*InventoryTransferLine  `json:"lines"`
+	LineCount   int32                     `json:"lineCount"`
+	Events      []*InventoryTransferEvent `json:"events"`
+	CreatedAt   time.Time                 `json:"createdAt"`
+	ShippedAt   *time.Time                `json:"shippedAt,omitempty"`
+	ReceivedAt  *time.Time                `json:"receivedAt,omitempty"`
+	CancelledAt *time.Time                `json:"cancelledAt,omitempty"`
+	UpdatedAt   time.Time                 `json:"updatedAt"`
+}
+
+type InventoryTransferEvent struct {
+	Action    InventoryTransferAction `json:"action"`
+	At        time.Time               `json:"at"`
+	ActorName *string                 `json:"actorName,omitempty"`
+}
+
+type InventoryTransferFilter struct {
+	Statuses               []InventoryTransferStatus `json:"statuses,omitempty"`
+	SourceLocationIds      []string                  `json:"sourceLocationIds,omitempty"`
+	DestinationLocationIds []string                  `json:"destinationLocationIds,omitempty"`
+}
+
+type InventoryTransferLine struct {
+	ID               string                     `json:"id"`
+	ProductID        *string                    `json:"productId,omitempty"`
+	ProductName      *string                    `json:"productName,omitempty"`
+	Sku              string                     `json:"sku"`
+	Quantity         float64                    `json:"quantity"`
+	ReceivedQuantity *float64                   `json:"receivedQuantity,omitempty"`
+	Shortfall        *float64                   `json:"shortfall,omitempty"`
+	ShortfallReason  *InventoryAdjustmentReason `json:"shortfallReason,omitempty"`
+	ShortfallNote    string                     `json:"shortfallNote"`
+}
+
+type InventoryTransferLineInput struct {
+	ProductID string  `json:"productId"`
+	Quantity  float64 `json:"quantity"`
 }
 
 type IssueCreditMemoInput struct {
@@ -4701,6 +4778,18 @@ type RebuildTask struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+type ReceiveInventoryTransferInput struct {
+	ID    string                               `json:"id"`
+	Lines []*ReceiveInventoryTransferLineInput `json:"lines,omitempty"`
+}
+
+type ReceiveInventoryTransferLineInput struct {
+	LineID              string  `json:"lineId"`
+	ReceivedQuantity    float64 `json:"receivedQuantity"`
+	ShortfallReasonCode *string `json:"shortfallReasonCode,omitempty"`
+	ShortfallNote       *string `json:"shortfallNote,omitempty"`
+}
+
 type RecordOfflinePaymentInput struct {
 	OrderID    string     `json:"orderId"`
 	Amount     *int32     `json:"amount,omitempty"`
@@ -5687,6 +5776,18 @@ type StartSiteCrawlInput struct {
 	RespectRobots *bool   `json:"respectRobots,omitempty"`
 }
 
+type StockHistoryEntry struct {
+	ID            string                     `json:"id"`
+	CreatedAt     time.Time                  `json:"createdAt"`
+	Kind          StockHistoryKind           `json:"kind"`
+	Location      *InventoryLocation         `json:"location"`
+	QuantityDelta float64                    `json:"quantityDelta"`
+	Reason        *InventoryAdjustmentReason `json:"reason,omitempty"`
+	Transfer      *InventoryTransfer         `json:"transfer,omitempty"`
+	Note          string                     `json:"note"`
+	ActorName     *string                    `json:"actorName,omitempty"`
+}
+
 type StoreCreditEntry struct {
 	ID           string    `json:"id"`
 	AmountCents  int32     `json:"amountCents"`
@@ -6315,6 +6416,13 @@ type UpdateIntegrationInput struct {
 	ClearChannel    *bool      `json:"clearChannel,omitempty"`
 }
 
+type UpdateInventoryAdjustmentReasonInput struct {
+	ID        string  `json:"id"`
+	Name      *string `json:"name,omitempty"`
+	IsActive  *bool   `json:"isActive,omitempty"`
+	SortOrder *int32  `json:"sortOrder,omitempty"`
+}
+
 type UpdateInventoryLocationInput struct {
 	PickupEnabled      *bool                  `json:"pickupEnabled,omitempty"`
 	PickupInstructions *string                `json:"pickupInstructions,omitempty"`
@@ -6339,6 +6447,14 @@ type UpdateInventoryLocationInput struct {
 	ContactName        *string                `json:"contactName,omitempty"`
 	ExternalReference  *string                `json:"externalReference,omitempty"`
 	Metadata           []*MetadataInput       `json:"metadata,omitempty"`
+}
+
+type UpdateInventoryTransferInput struct {
+	ID                    string                        `json:"id"`
+	SourceLocationID      *string                       `json:"sourceLocationId,omitempty"`
+	DestinationLocationID *string                       `json:"destinationLocationId,omitempty"`
+	Note                  *string                       `json:"note,omitempty"`
+	Lines                 []*InventoryTransferLineInput `json:"lines,omitempty"`
 }
 
 type UpdateKitComponentInput struct {
@@ -9043,6 +9159,124 @@ func (e InventoryMode) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+type InventoryTransferAction string
+
+const (
+	InventoryTransferActionCreated   InventoryTransferAction = "CREATED"
+	InventoryTransferActionShipped   InventoryTransferAction = "SHIPPED"
+	InventoryTransferActionReceived  InventoryTransferAction = "RECEIVED"
+	InventoryTransferActionCancelled InventoryTransferAction = "CANCELLED"
+)
+
+var AllInventoryTransferAction = []InventoryTransferAction{
+	InventoryTransferActionCreated,
+	InventoryTransferActionShipped,
+	InventoryTransferActionReceived,
+	InventoryTransferActionCancelled,
+}
+
+func (e InventoryTransferAction) IsValid() bool {
+	switch e {
+	case InventoryTransferActionCreated, InventoryTransferActionShipped, InventoryTransferActionReceived, InventoryTransferActionCancelled:
+		return true
+	}
+	return false
+}
+
+func (e InventoryTransferAction) String() string {
+	return string(e)
+}
+
+func (e *InventoryTransferAction) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = InventoryTransferAction(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid InventoryTransferAction", str)
+	}
+	return nil
+}
+
+func (e InventoryTransferAction) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *InventoryTransferAction) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e InventoryTransferAction) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type InventoryTransferStatus string
+
+const (
+	InventoryTransferStatusDraft     InventoryTransferStatus = "DRAFT"
+	InventoryTransferStatusInTransit InventoryTransferStatus = "IN_TRANSIT"
+	InventoryTransferStatusReceived  InventoryTransferStatus = "RECEIVED"
+	InventoryTransferStatusCancelled InventoryTransferStatus = "CANCELLED"
+)
+
+var AllInventoryTransferStatus = []InventoryTransferStatus{
+	InventoryTransferStatusDraft,
+	InventoryTransferStatusInTransit,
+	InventoryTransferStatusReceived,
+	InventoryTransferStatusCancelled,
+}
+
+func (e InventoryTransferStatus) IsValid() bool {
+	switch e {
+	case InventoryTransferStatusDraft, InventoryTransferStatusInTransit, InventoryTransferStatusReceived, InventoryTransferStatusCancelled:
+		return true
+	}
+	return false
+}
+
+func (e InventoryTransferStatus) String() string {
+	return string(e)
+}
+
+func (e *InventoryTransferStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = InventoryTransferStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid InventoryTransferStatus", str)
+	}
+	return nil
+}
+
+func (e InventoryTransferStatus) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *InventoryTransferStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e InventoryTransferStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
 type LensPlanIssueKind string
 
 const (
@@ -11336,6 +11570,65 @@ func (e *SiteCrawlStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e SiteCrawlStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type StockHistoryKind string
+
+const (
+	StockHistoryKindAdjustment        StockHistoryKind = "ADJUSTMENT"
+	StockHistoryKindTransferShipped   StockHistoryKind = "TRANSFER_SHIPPED"
+	StockHistoryKindTransferReceived  StockHistoryKind = "TRANSFER_RECEIVED"
+	StockHistoryKindTransferCancelled StockHistoryKind = "TRANSFER_CANCELLED"
+)
+
+var AllStockHistoryKind = []StockHistoryKind{
+	StockHistoryKindAdjustment,
+	StockHistoryKindTransferShipped,
+	StockHistoryKindTransferReceived,
+	StockHistoryKindTransferCancelled,
+}
+
+func (e StockHistoryKind) IsValid() bool {
+	switch e {
+	case StockHistoryKindAdjustment, StockHistoryKindTransferShipped, StockHistoryKindTransferReceived, StockHistoryKindTransferCancelled:
+		return true
+	}
+	return false
+}
+
+func (e StockHistoryKind) String() string {
+	return string(e)
+}
+
+func (e *StockHistoryKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = StockHistoryKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid StockHistoryKind", str)
+	}
+	return nil
+}
+
+func (e StockHistoryKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *StockHistoryKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e StockHistoryKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

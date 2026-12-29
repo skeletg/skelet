@@ -201,6 +201,13 @@ models:
     fields:
       country:
         resolver: true
+  InventoryTransfer:
+    fields:
+      # Lazy - the transfers list carries lineCount and asks for neither, so a page of rows is one query
+      lines:
+        resolver: true
+      events:
+        resolver: true
   # Per-channel category listings carry a denormalized ChannelID; the full Channel object is loaded lazily so admin
   # readers that only need ids don't pay the lookup
   CategoryChannelListing:

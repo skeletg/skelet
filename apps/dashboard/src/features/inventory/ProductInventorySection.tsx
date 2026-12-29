@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from 'react'
+import { Fragment, useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@apollo/client/react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
   Table,
@@ -20,6 +21,7 @@ import {
 } from '@/features/catalog/productSaveRegistry'
 import {
   AdjustInventoryLevelDocument,
+  InventoryAdjustmentReasonsDocument,
   InventoryLocationsDocument,
   InventoryModeDocument,
   ProductInventoryDocument,
@@ -27,6 +29,17 @@ import {
   SetInventoryItemTrackingDocument,
   SyncProductInventoryDocument,
 } from './Inventory.gql'
+import { ProductStockHistory } from './ProductStockHistory'
+
+// Radix has no empty-string item, so "no reason" needs a value of its own
+const NO_REASON = '__none__'
+
+// What a typed quantity would change the level to - null while the box is empty or still says what the server has
+function stagedQuantity(pending: string | undefined, current: number | null): number | null {
+  if (pending == null || pending === '') return null
+  const next = Number(pending)
+  return next === current ? null : next
+}
 
 // Per-product inventory state that queues every edit into the ProductDetail page-header
 // Save - no inline mutations, so operators edit freely and commit in one click
@@ -42,9 +55,12 @@ export function ProductInventorySection({ productId }: { productId: string }) {
   })
   const locationsQuery = useQuery(InventoryLocationsDocument)
   const modeQuery = useQuery(InventoryModeDocument, { fetchPolicy: 'cache-first' })
+  // The active reasons only - what a new stock change may name
+  const reasonsQuery = useQuery(InventoryAdjustmentReasonsDocument, { skip: !canManage })
 
   const item = inventoryQuery.data?.productInventory ?? null
   const allLocations = useMemo(() => locationsQuery.data?.inventoryLocations ?? [], [locationsQuery.data])
+  const reasons = useMemo(() => reasonsQuery.data?.inventoryAdjustmentReasons ?? [], [reasonsQuery.data])
   const isFlatMode = modeQuery.data?.inventoryMode === 'FLAT'
 
   const refetchQueries = [{ query: ProductInventoryDocument, variables: { productId } }]
@@ -66,9 +82,14 @@ export function ProductInventorySection({ productId }: { productId: string }) {
   // Keyed by location id, values kept as strings so the input can hold partial typing -
   // parsed once at commit - An entry exists only for locations touched in this draft
   const [pendingLevels, setPendingLevels] = useState<Record<string, string>>({})
+  // Why each of those quantities is changing, keyed the same way - read only while its row's quantity differs from
+  // the server's, so a reason left behind on a row that was typed back says nothing
+  const [pendingWhy, setPendingWhy] = useState<Record<string, { reasonCode: string; note: string }>>({})
   // Flat-mode single-quantity draft - String for the same partial-typing
   // reason as pendingLevels. null = "untouched, mirror server"
   const [pendingFlatQty, setPendingFlatQty] = useState<string | null>(null)
+  // Counts the saves that wrote a stock change - the history below is keyed on it, so it starts again from the newest
+  const [historyVersion, setHistoryVersion] = useState(0)
 
   // Adjust-state-during-render rather than an effect - keyed on item identity so a server
   // hydrate can't blow away in-flight edits, and save() resets pendingLevels via the refetch
@@ -94,6 +115,15 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     }
     return out
   }, [item])
+
+  // Stock shipped on transfers that have not arrived yet, by destination - in no level until it is received
+  const incomingByLocation = useMemo(() => {
+    const out: Record<string, number> = {}
+    for (const inc of item?.incoming ?? []) out[inc.location.id] = inc.quantity
+    return out
+  }, [item])
+  const hasIncoming = (item?.incoming.length ?? 0) > 0
+  const columnCount = hasIncoming ? 5 : 4
 
   // Drives every quantity input's `step` and display format - whole-unit fallback until an
   // inventory_items row exists, since the product join isn't available before then
@@ -145,14 +175,18 @@ export function ProductInventorySection({ productId }: { productId: string }) {
       for (const [locationId, pending] of Object.entries(pendingLevels)) {
         const loc = allLocations.find((l) => l.id === locationId)
         if (!loc) continue
-        const cur = levelByLocation[locationId]
-        const qtyNum = pending === '' ? null : Number(pending)
-        const curQty = cur?.quantity ?? null
-        if (qtyNum !== null && qtyNum !== curQty) {
+        const curQty = levelByLocation[locationId]?.quantity ?? null
+        const qtyNum = stagedQuantity(pending, curQty)
+        if (qtyNum !== null) {
+          // The reason and the note ride in the after string: the confirm dialog shows them beside the quantity, and
+          // the registry sees a new diff when either changes
+          const why = pendingWhy[locationId]
+          const reasonName = why?.reasonCode ? (reasons.find((r) => r.code === why.reasonCode)?.name ?? why.reasonCode) : ''
+          const note = why?.note.trim() ?? ''
           entries.push({
             label: `Stock at ${loc.name}`,
             before: curQty == null ? '-' : formatQty(curQty),
-            after: formatQty(qtyNum),
+            after: [formatQty(qtyNum), reasonName, note ? `“${note}”` : ''].filter(Boolean).join(' · '),
           })
         }
       }
@@ -163,7 +197,7 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     tracking, serverTracking,
     backorderable, serverBackorder,
     lowStockThreshold, serverThreshold,
-    pendingLevels, levelByLocation, allLocations, item, isFlatMode, pendingFlatQty, serverFlatQty,
+    pendingLevels, pendingWhy, reasons, levelByLocation, allLocations, item, isFlatMode, pendingFlatQty, serverFlatQty,
   ])
 
   async function save() {
@@ -203,16 +237,22 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     }
     // Then per-location quantity changes - Sequential so a later
     // failure doesn't hide an earlier one in the header's error
+    let adjusted = false
     for (const [locationId, pending] of Object.entries(pendingLevels)) {
-      const cur = levelByLocation[locationId]
-      const qtyNum = pending === '' ? null : Number(pending)
-      if (qtyNum === null || qtyNum === (cur?.quantity ?? null)) continue
+      const qtyNum = stagedQuantity(pending, levelByLocation[locationId]?.quantity ?? null)
+      if (qtyNum === null) continue
+      adjusted = true
+      const why = pendingWhy[locationId]
+      const note = why?.note.trim()
       await adjustLevelMut({
         variables: {
           input: {
             productId,
             locationId,
             newQuantity: qtyNum,
+            // Left out, not sent empty: a change with no reason is saved as it always was
+            ...(why?.reasonCode ? { reasonCode: why.reasonCode } : {}),
+            ...(note ? { note } : {}),
           },
         },
       })
@@ -220,6 +260,8 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     // Refetch happens via the mutation's refetchQueries; clear pending
     // edits so the next render shows the now-server values
     setPendingLevels({})
+    setPendingWhy({})
+    if (adjusted) setHistoryVersion((v) => v + 1)
   }
 
   useProductSaveSection({ id: 'inventory', title: 'Inventory', diff, save })
@@ -251,11 +293,12 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     if (showAllLocations) return sortedLocations
     let unstocked = 0
     return sortedLocations.filter((l) => {
-      if (levelByLocation[l.id] || pendingLevels[l.id] != null) return true
+      // A location with stock on its way is never behind "show more", level or not
+      if (levelByLocation[l.id] || pendingLevels[l.id] != null || incomingByLocation[l.id] != null) return true
       unstocked++
       return unstocked <= UNSTOCKED_CAP
     })
-  }, [sortedLocations, locationSearch, showAllLocations, levelByLocation, pendingLevels])
+  }, [sortedLocations, locationSearch, showAllLocations, levelByLocation, pendingLevels, incomingByLocation])
   const hiddenCount = locationSearch.trim() === '' && !showAllLocations
     ? sortedLocations.length - visibleLocations.length
     : 0
@@ -272,6 +315,9 @@ export function ProductInventorySection({ productId }: { productId: string }) {
   }
   function setPendingQty(locationId: string, value: string) {
     setPendingLevels((prev) => ({ ...prev, [locationId]: value }))
+  }
+  function setWhy(locationId: string, patch: Partial<{ reasonCode: string; note: string }>) {
+    setPendingWhy((prev) => ({ ...prev, [locationId]: { ...(prev[locationId] ?? { reasonCode: '', note: '' }), ...patch } }))
   }
 
   // An untracked product can't have inventory_levels rows - the FK needs inventory_items -
@@ -387,12 +433,13 @@ export function ProductInventorySection({ productId }: { productId: string }) {
                 <TableHead className="w-28">Quantity</TableHead>
                 <TableHead className="w-24">Reserved</TableHead>
                 <TableHead className="w-24">Available</TableHead>
+                {hasIncoming && <TableHead className="w-24">Incoming</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {sortedLocations.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={columnCount} className="text-center text-sm text-muted-foreground">
                     No inventory locations configured. Add one under Inventory → Locations.
                   </TableCell>
                 </TableRow>
@@ -401,8 +448,11 @@ export function ProductInventorySection({ productId }: { productId: string }) {
                   const cur = levelByLocation[loc.id]
                   const reserved = cur?.reserved ?? 0
                   const available = cur?.available ?? 0
+                  const edited = levelsEditable && stagedQuantity(pendingLevels[loc.id], cur?.quantity ?? null) !== null
+                  const why = pendingWhy[loc.id]
                   return (
-                    <TableRow key={loc.id}>
+                    <Fragment key={loc.id}>
+                    <TableRow className={edited ? 'border-b-0' : undefined}>
                       <TableCell className="font-medium">
                         {loc.name}
                         <code className="ml-2 text-xs text-muted-foreground">{loc.slug}</code>
@@ -432,7 +482,48 @@ export function ProductInventorySection({ productId }: { productId: string }) {
                           {cur ? formatQty(available) : '-'}
                         </span>
                       </TableCell>
+                      {hasIncoming && (
+                        <TableCell>
+                          {/* On a transfer in transit: counted nowhere until it is received here */}
+                          <span className={`font-mono text-sm ${incomingByLocation[loc.id] != null ? 'text-info' : 'text-muted-foreground'}`}>
+                            {incomingByLocation[loc.id] != null ? `+${formatQty(incomingByLocation[loc.id])}` : '-'}
+                          </span>
+                        </TableCell>
+                      )}
                     </TableRow>
+                    {edited && (
+                      <TableRow className="bg-muted/30 hover:bg-muted/30">
+                        <TableCell colSpan={columnCount} className="pt-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs text-muted-foreground">Why it changed</span>
+                            <Select
+                              value={why?.reasonCode || NO_REASON}
+                              onValueChange={(v) => setWhy(loc.id, { reasonCode: v === NO_REASON ? '' : v })}
+                            >
+                              <SelectTrigger aria-label={`Reason for the change at ${loc.name}`} className="h-8 w-60">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={NO_REASON}>No reason</SelectItem>
+                                {reasons.map((r) => (
+                                  <SelectItem key={r.code} value={r.code}>
+                                    {r.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <Input
+                              aria-label={`Note for the change at ${loc.name}`}
+                              value={why?.note ?? ''}
+                              onChange={(e) => setWhy(loc.id, { note: e.target.value })}
+                              placeholder="Note (optional)"
+                              className="h-8 min-w-48 flex-1"
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    </Fragment>
                   )
                 })
               )}
@@ -448,6 +539,12 @@ export function ProductInventorySection({ productId }: { productId: string }) {
             </button>
           )}
         </div>
+      )}
+
+      {/* Flat mode writes no ledger rows of this kind, and a product never tracked has none to show. Waits for the mode
+          to be known, so a flat install never asks for a history it will not show */}
+      {modeQuery.data && !isFlatMode && item && has('inventory.view') && (
+        <ProductStockHistory key={historyVersion} productId={productId} formatQty={formatQty} />
       )}
     </section>
   )

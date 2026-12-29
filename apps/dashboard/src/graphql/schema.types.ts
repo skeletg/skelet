@@ -211,6 +211,7 @@ export type AdjustInventoryLevelInput = {
   newQuantity: Scalars['Float']['input'];
   note?: InputMaybe<Scalars['String']['input']>;
   productId: Scalars['ID']['input'];
+  reasonCode?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type AdminAction = {
@@ -2601,6 +2602,13 @@ export type CreateIntegrationPayload = {
   rawToken: Scalars['String']['output'];
 };
 
+export type CreateInventoryAdjustmentReasonInput = {
+  code: Scalars['String']['input'];
+  isActive?: InputMaybe<Scalars['Boolean']['input']>;
+  name: Scalars['String']['input'];
+  sortOrder?: InputMaybe<Scalars['Int']['input']>;
+};
+
 export type CreateInventoryLocationInput = {
   city?: InputMaybe<Scalars['String']['input']>;
   contactName?: InputMaybe<Scalars['String']['input']>;
@@ -2624,6 +2632,13 @@ export type CreateInventoryLocationInput = {
   storefrontVisible?: InputMaybe<Scalars['Boolean']['input']>;
   timezone?: InputMaybe<Scalars['String']['input']>;
   type?: InputMaybe<InventoryLocationType>;
+};
+
+export type CreateInventoryTransferInput = {
+  destinationLocationId: Scalars['ID']['input'];
+  lines?: InputMaybe<Array<InventoryTransferLineInput>>;
+  note?: InputMaybe<Scalars['String']['input']>;
+  sourceLocationId: Scalars['ID']['input'];
 };
 
 export type CreateLocaleInput = {
@@ -3785,10 +3800,28 @@ export type Integration = {
   permissions: Array<Permission>;
 };
 
+export type InventoryAdjustmentReason = {
+  __typename?: 'InventoryAdjustmentReason';
+  code: Scalars['String']['output'];
+  createdAt: Scalars['Time']['output'];
+  id: Scalars['ID']['output'];
+  isActive: Scalars['Boolean']['output'];
+  name: Scalars['String']['output'];
+  sortOrder: Scalars['Int']['output'];
+  updatedAt: Scalars['Time']['output'];
+};
+
+export type InventoryIncoming = {
+  __typename?: 'InventoryIncoming';
+  location: InventoryLocation;
+  quantity: Scalars['Float']['output'];
+};
+
 export type InventoryItem = {
   __typename?: 'InventoryItem';
   backorderable: Scalars['Boolean']['output'];
   id: Scalars['ID']['output'];
+  incoming: Array<InventoryIncoming>;
   lastSyncedAt?: Maybe<Scalars['Time']['output']>;
   lastSyncedSource?: Maybe<Scalars['String']['output']>;
   levels: Array<InventoryLevel>;
@@ -3869,6 +3902,67 @@ export type InventoryReservation = {
   quantityDelta: Scalars['Float']['output'];
   reason: ReservationReason;
 };
+
+export type InventoryTransfer = {
+  __typename?: 'InventoryTransfer';
+  cancelledAt?: Maybe<Scalars['Time']['output']>;
+  createdAt: Scalars['Time']['output'];
+  destination: InventoryLocation;
+  events: Array<InventoryTransferEvent>;
+  id: Scalars['ID']['output'];
+  lineCount: Scalars['Int']['output'];
+  lines: Array<InventoryTransferLine>;
+  note: Scalars['String']['output'];
+  number: Scalars['String']['output'];
+  receivedAt?: Maybe<Scalars['Time']['output']>;
+  shippedAt?: Maybe<Scalars['Time']['output']>;
+  source: InventoryLocation;
+  status: InventoryTransferStatus;
+  updatedAt: Scalars['Time']['output'];
+};
+
+export type InventoryTransferAction =
+  | 'CANCELLED'
+  | 'CREATED'
+  | 'RECEIVED'
+  | 'SHIPPED';
+
+export type InventoryTransferEvent = {
+  __typename?: 'InventoryTransferEvent';
+  action: InventoryTransferAction;
+  actorName?: Maybe<Scalars['String']['output']>;
+  at: Scalars['Time']['output'];
+};
+
+export type InventoryTransferFilter = {
+  destinationLocationIds?: InputMaybe<Array<Scalars['ID']['input']>>;
+  sourceLocationIds?: InputMaybe<Array<Scalars['ID']['input']>>;
+  statuses?: InputMaybe<Array<InventoryTransferStatus>>;
+};
+
+export type InventoryTransferLine = {
+  __typename?: 'InventoryTransferLine';
+  id: Scalars['ID']['output'];
+  productId?: Maybe<Scalars['ID']['output']>;
+  productName?: Maybe<Scalars['String']['output']>;
+  quantity: Scalars['Float']['output'];
+  receivedQuantity?: Maybe<Scalars['Float']['output']>;
+  shortfall?: Maybe<Scalars['Float']['output']>;
+  shortfallNote: Scalars['String']['output'];
+  shortfallReason?: Maybe<InventoryAdjustmentReason>;
+  sku: Scalars['String']['output'];
+};
+
+export type InventoryTransferLineInput = {
+  productId: Scalars['ID']['input'];
+  quantity: Scalars['Float']['input'];
+};
+
+export type InventoryTransferStatus =
+  | 'CANCELLED'
+  | 'DRAFT'
+  | 'IN_TRANSIT'
+  | 'RECEIVED';
 
 export type IssueCreditMemoInput = {
   adjustmentFee?: InputMaybe<Scalars['Int']['input']>;
@@ -4508,6 +4602,7 @@ export type Mutation = {
   /** Only a job that has not started yet - a running one is stopped by its runner noticing */
   cancelDataJob: DataJob;
   cancelEmailCampaign: EmailCampaign;
+  cancelInventoryTransfer: InventoryTransfer;
   cancelOrder: Order;
   cancelSiteCrawl: Scalars['Boolean']['output'];
   cancelSubscription: CustomerSubscription;
@@ -4560,7 +4655,9 @@ export type Mutation = {
   createFlow: Flow;
   createFulfillment: Order;
   createIntegration: CreateIntegrationPayload;
+  createInventoryAdjustmentReason: InventoryAdjustmentReason;
   createInventoryLocation: InventoryLocation;
+  createInventoryTransfer: InventoryTransfer;
   createLocale: Locale;
   createMediaDirectory: MediaDirectoryChild;
   createMenu: Menu;
@@ -4632,6 +4729,7 @@ export type Mutation = {
   deleteExperiment: Scalars['Boolean']['output'];
   deleteFlow: Scalars['Boolean']['output'];
   deleteIntegration: Scalars['Boolean']['output'];
+  deleteInventoryAdjustmentReason: Scalars['Boolean']['output'];
   deleteInventoryLocation: Scalars['Boolean']['output'];
   deleteLibraryEmail: Scalars['Boolean']['output'];
   deleteLocale: Scalars['Boolean']['output'];
@@ -4714,6 +4812,7 @@ export type Mutation = {
   purgeCache: Scalars['Boolean']['output'];
   rebuildCMSPage: Scalars['Boolean']['output'];
   rebuildCache: Scalars['Boolean']['output'];
+  receiveInventoryTransfer: InventoryTransfer;
   receiveReturn: OrderReturn;
   recheckReviewModeration: Review;
   recordOfflinePayment: Order;
@@ -4860,6 +4959,7 @@ export type Mutation = {
   setTrackingDestinationEnabled: TrackingDestination;
   setWebhookActive: Webhook;
   shareMediaAsset: MediaShare;
+  shipInventoryTransfer: InventoryTransfer;
   signalsChat: SignalsChatReply;
   /** Queues an export - poll the returned job, then download it from /api/admin/data/jobs/{id}/download */
   startDataExport: DataJob;
@@ -4914,7 +5014,9 @@ export type Mutation = {
   updateFlow: Flow;
   updateGroupedMember: Product;
   updateIntegration: Integration;
+  updateInventoryAdjustmentReason: InventoryAdjustmentReason;
   updateInventoryLocation: InventoryLocation;
+  updateInventoryTransfer: InventoryTransfer;
   updateKitComponent: Product;
   updateLocale: Locale;
   updateMediaAsset: MediaAsset;
@@ -5343,6 +5445,11 @@ export type MutationCancelEmailCampaignArgs = {
 };
 
 
+export type MutationCancelInventoryTransferArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
 export type MutationCancelOrderArgs = {
   id: Scalars['ID']['input'];
 };
@@ -5623,8 +5730,18 @@ export type MutationCreateIntegrationArgs = {
 };
 
 
+export type MutationCreateInventoryAdjustmentReasonArgs = {
+  input: CreateInventoryAdjustmentReasonInput;
+};
+
+
 export type MutationCreateInventoryLocationArgs = {
   input: CreateInventoryLocationInput;
+};
+
+
+export type MutationCreateInventoryTransferArgs = {
+  input: CreateInventoryTransferInput;
 };
 
 
@@ -5997,6 +6114,11 @@ export type MutationDeleteFlowArgs = {
 
 
 export type MutationDeleteIntegrationArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type MutationDeleteInventoryAdjustmentReasonArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -6449,6 +6571,11 @@ export type MutationRebuildCmsPageArgs = {
 
 export type MutationRebuildCacheArgs = {
   paths: Array<Scalars['String']['input']>;
+};
+
+
+export type MutationReceiveInventoryTransferArgs = {
+  input: ReceiveInventoryTransferInput;
 };
 
 
@@ -7319,6 +7446,11 @@ export type MutationShareMediaAssetArgs = {
 };
 
 
+export type MutationShipInventoryTransferArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
 export type MutationSignalsChatArgs = {
   channelId: Scalars['ID']['input'];
   messages: Array<SignalsChatMessage>;
@@ -7617,8 +7749,18 @@ export type MutationUpdateIntegrationArgs = {
 };
 
 
+export type MutationUpdateInventoryAdjustmentReasonArgs = {
+  input: UpdateInventoryAdjustmentReasonInput;
+};
+
+
 export type MutationUpdateInventoryLocationArgs = {
   input: UpdateInventoryLocationInput;
+};
+
+
+export type MutationUpdateInventoryTransferArgs = {
+  input: UpdateInventoryTransferInput;
 };
 
 
@@ -9088,10 +9230,14 @@ export type Query = {
   giftCards: Array<GiftCard>;
   giftCardsPaged: GiftCardPage;
   integrations: Array<Integration>;
+  inventoryAdjustmentReasons: Array<InventoryAdjustmentReason>;
   inventoryLocation: InventoryLocation;
   inventoryLocations: Array<InventoryLocation>;
   inventoryLocationsCount: Scalars['Int']['output'];
   inventoryMode: InventoryMode;
+  inventoryTransfer: InventoryTransfer;
+  inventoryTransfers: Array<InventoryTransfer>;
+  inventoryTransfersCount: Scalars['Int']['output'];
   lensCustomerSessions: Array<LensSession>;
   lensErrors: Array<LensErrorStat>;
   lensFrustration: LensFrustration;
@@ -9148,6 +9294,8 @@ export type Query = {
   productLinks: Array<Scalars['ID']['output']>;
   productQuestions: Array<AdminProductQuestion>;
   productSales: ProductSales;
+  productStockHistory: Array<StockHistoryEntry>;
+  productStockHistoryCount: Scalars['Int']['output'];
   productType: ProductType;
   productTypes: Array<ProductType>;
   products: Array<Product>;
@@ -9814,6 +9962,11 @@ export type QueryGiftCardsPagedArgs = {
 };
 
 
+export type QueryInventoryAdjustmentReasonsArgs = {
+  includeInactive?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+
 export type QueryInventoryLocationArgs = {
   id: Scalars['ID']['input'];
 };
@@ -9829,6 +9982,25 @@ export type QueryInventoryLocationsArgs = {
 
 export type QueryInventoryLocationsCountArgs = {
   filter?: InputMaybe<InventoryLocationFilter>;
+  search?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryInventoryTransferArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryInventoryTransfersArgs = {
+  filter?: InputMaybe<InventoryTransferFilter>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  search?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryInventoryTransfersCountArgs = {
+  filter?: InputMaybe<InventoryTransferFilter>;
   search?: InputMaybe<Scalars['String']['input']>;
 };
 
@@ -10109,6 +10281,18 @@ export type QueryProductSalesArgs = {
   channelId?: InputMaybe<Scalars['ID']['input']>;
   days?: InputMaybe<Scalars['Int']['input']>;
   sku: Scalars['String']['input'];
+};
+
+
+export type QueryProductStockHistoryArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  productId: Scalars['ID']['input'];
+};
+
+
+export type QueryProductStockHistoryCountArgs = {
+  productId: Scalars['ID']['input'];
 };
 
 
@@ -10644,6 +10828,18 @@ export type RebuildTask = {
   status: Scalars['String']['output'];
   surface: Scalars['String']['output'];
   updatedAt: Scalars['Time']['output'];
+};
+
+export type ReceiveInventoryTransferInput = {
+  id: Scalars['ID']['input'];
+  lines?: InputMaybe<Array<ReceiveInventoryTransferLineInput>>;
+};
+
+export type ReceiveInventoryTransferLineInput = {
+  lineId: Scalars['ID']['input'];
+  receivedQuantity: Scalars['Float']['input'];
+  shortfallNote?: InputMaybe<Scalars['String']['input']>;
+  shortfallReasonCode?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type RecordOfflinePaymentInput = {
@@ -11813,6 +12009,25 @@ export type StartSiteCrawlInput = {
   respectRobots?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
+export type StockHistoryEntry = {
+  __typename?: 'StockHistoryEntry';
+  actorName?: Maybe<Scalars['String']['output']>;
+  createdAt: Scalars['Time']['output'];
+  id: Scalars['ID']['output'];
+  kind: StockHistoryKind;
+  location: InventoryLocation;
+  note: Scalars['String']['output'];
+  quantityDelta: Scalars['Float']['output'];
+  reason?: Maybe<InventoryAdjustmentReason>;
+  transfer?: Maybe<InventoryTransfer>;
+};
+
+export type StockHistoryKind =
+  | 'ADJUSTMENT'
+  | 'TRANSFER_CANCELLED'
+  | 'TRANSFER_RECEIVED'
+  | 'TRANSFER_SHIPPED';
+
 export type StoreCreditEntry = {
   __typename?: 'StoreCreditEntry';
   amountCents: Scalars['Int']['output'];
@@ -12517,6 +12732,13 @@ export type UpdateIntegrationInput = {
   permissionSlugs?: InputMaybe<Array<Scalars['String']['input']>>;
 };
 
+export type UpdateInventoryAdjustmentReasonInput = {
+  id: Scalars['ID']['input'];
+  isActive?: InputMaybe<Scalars['Boolean']['input']>;
+  name?: InputMaybe<Scalars['String']['input']>;
+  sortOrder?: InputMaybe<Scalars['Int']['input']>;
+};
+
 export type UpdateInventoryLocationInput = {
   city?: InputMaybe<Scalars['String']['input']>;
   clearCoords?: InputMaybe<Scalars['Boolean']['input']>;
@@ -12541,6 +12763,14 @@ export type UpdateInventoryLocationInput = {
   storefrontVisible?: InputMaybe<Scalars['Boolean']['input']>;
   timezone?: InputMaybe<Scalars['String']['input']>;
   type?: InputMaybe<InventoryLocationType>;
+};
+
+export type UpdateInventoryTransferInput = {
+  destinationLocationId?: InputMaybe<Scalars['ID']['input']>;
+  id: Scalars['ID']['input'];
+  lines?: InputMaybe<Array<InventoryTransferLineInput>>;
+  note?: InputMaybe<Scalars['String']['input']>;
+  sourceLocationId?: InputMaybe<Scalars['ID']['input']>;
 };
 
 export type UpdateKitComponentInput = {
