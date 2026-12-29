@@ -1780,6 +1780,7 @@ type InventoryReservation struct {
 	CreatedAt          time.Time     `json:"created_at"`
 	AdjustmentReasonID uuid.NullUUID `json:"adjustment_reason_id"`
 	IntegrationID      uuid.NullUUID `json:"integration_id"`
+	TransferID         uuid.NullUUID `json:"transfer_id"`
 }
 
 type InventoryTransfer struct {
