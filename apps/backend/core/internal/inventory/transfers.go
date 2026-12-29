@@ -156,11 +156,46 @@ var (
 	// Wrapped with every short line: "TEE-BLUE-M asked 10, available 4; MUG-RED asked 2, available 0"
 	ErrTransferInsufficientStock = errors.New("the source location does not have the stock to ship")
 	ErrTransferReceivedQuantity  = errors.New("a received quantity must be between zero and the quantity shipped")
+	// Wrapped with the transfers' numbers
+	ErrTransfersInTransit = errors.New("the inventory mode can't change while stock transfers are in transit")
 )
+
+// Flat mode keeps one quantity per product and no locations, so there is nothing for a transfer to move between
+func (s *Service) refuseTransferInFlatMode(ctx context.Context) error {
+	if s.flatModeEnabled(ctx) {
+		return fmt.Errorf("%w - a stock transfer moves stock between locations", ErrFlatModePerLocation)
+	}
+	return nil
+}
+
+// How many transfer numbers a refusal spells out before it counts the rest
+const transfersNamedInRefusal = 20
+
+// Stock in transit is in no level and in no item quantity: a mode migration reads one of the two and writes the other,
+// so it would carry everything across except what is on a truck - and that stock would be gone when it arrived
+func (s *Service) refuseModeChangeWithTransfersInTransit(ctx context.Context) error {
+	numbers, err := s.repo.ListTransferNumbersInTransit(ctx)
+	if err != nil {
+		return err
+	}
+	if len(numbers) == 0 {
+		return nil
+	}
+	named := numbers
+	more := ""
+	if len(named) > transfersNamedInRefusal {
+		named = named[:transfersNamedInRefusal]
+		more = fmt.Sprintf(" and %d more", len(numbers)-transfersNamedInRefusal)
+	}
+	return fmt.Errorf("%w: receive or cancel %s%s first", ErrTransfersInTransit, strings.Join(named, ", "), more)
+}
 
 // Saves a draft. Nothing moves and nothing is held for it - that starts when it ships. Either location may be inactive:
 // emptying a closed store is a transfer too
 func (s *Service) CreateTransfer(ctx context.Context, input CreateTransferInput) (Transfer, error) {
+	if err := s.refuseTransferInFlatMode(ctx); err != nil {
+		return Transfer{}, err
+	}
 	if input.SourceLocationID == input.DestinationLocationID {
 		return Transfer{}, ErrTransferSameLocation
 	}
@@ -257,6 +292,9 @@ func (s *Service) UpdateTransfer(ctx context.Context, input UpdateTransferInput)
 // there) refuses the whole shipment and names every such line. From here until it is received or cancelled the stock is
 // in no level, which is what keeps it unsalable everywhere
 func (s *Service) ShipTransfer(ctx context.Context, id uuid.UUID, actor Actor) (Transfer, error) {
+	if err := s.refuseTransferInFlatMode(ctx); err != nil {
+		return Transfer{}, err
+	}
 	var changes []cellChange
 	err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
 		r := s.repo.WithTx(t)
@@ -322,6 +360,9 @@ func (s *Service) ShipTransfer(ctx context.Context, id uuid.UUID, actor Actor) (
 // the merchant's list and a note if given - those units are on neither location's shelves, and the transfer is the
 // record of where they went. A transfer is received once
 func (s *Service) ReceiveTransfer(ctx context.Context, input ReceiveTransferInput) (Transfer, error) {
+	if err := s.refuseTransferInFlatMode(ctx); err != nil {
+		return Transfer{}, err
+	}
 	// Before anything is written, so an unknown or switched-off reason receives nothing
 	receipts := make(map[uuid.UUID]ReceiveTransferLine, len(input.Lines))
 	reasons := map[string]*AdjustmentReason{}
@@ -417,7 +458,8 @@ func (s *Service) ReceiveTransfer(ctx context.Context, input ReceiveTransferInpu
 
 // Calls a transfer off. A draft just closes: it never moved anything. One in transit gives every line's quantity back
 // to the source it left, so a truck that turned round strands nothing. A received transfer is history and a cancelled
-// one is already cancelled - ErrTransferWrongStatus for both
+// one is already cancelled - ErrTransferWrongStatus for both. Unlike the other steps it works in flat mode too: a transfer
+// caught in transit by a mode flip has to be closable, and its stock goes back to the level it left
 func (s *Service) CancelTransfer(ctx context.Context, id uuid.UUID, actor Actor) (Transfer, error) {
 	var changes []cellChange
 	err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {

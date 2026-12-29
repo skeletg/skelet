@@ -301,7 +301,7 @@ var (
 	ErrLocationInactive       = errors.New("inventory location is inactive - stock parked there would be unsellable")
 	ErrInvalidLocationType    = errors.New("invalid inventory location type")
 	ErrRetailLocationRequired = errors.New("customer access is only available for retail stores")
-	ErrLocationInUse          = errors.New("inventory location still holds stock or open order reservations - deactivate it instead")
+	ErrLocationInUse          = errors.New("inventory location still holds stock or open order reservations, or a stock transfer names it - deactivate it instead")
 )
 
 // Safe for concurrent use - the ledger keeps writes commutative, so only per-row ordering matters
@@ -359,7 +359,7 @@ type Repository interface {
 	MarkFlatRestored(ctx context.Context, orderID uuid.UUID, reason Reason) (bool, error)
 	// Deletes the chains of every order that nets to zero and has been quiet since the cutoff, returning how many orders
 	PruneSettledReservations(ctx context.Context, cutoff time.Time) (int64, error)
-	// Stock on the location's shelves plus order chains still open there
+	// Stock on the location's shelves, order chains still open there, and transfers that name it
 	CountLocationCommitments(ctx context.Context, locationID uuid.UUID) (int64, error)
 
 	ListLowStockLevels(ctx context.Context, limit int32) ([]LowStockLevel, error)
@@ -388,6 +388,8 @@ type Repository interface {
 	SetTransferLineReceipt(ctx context.Context, lineID uuid.UUID, received float64, shortfallReasonID *uuid.UUID, shortfallNote string) error
 	InsertTransferEvent(ctx context.Context, transferID uuid.UUID, action TransferAction, actor Actor) error
 	ListTransferEvents(ctx context.Context, transferID uuid.UUID) ([]TransferEvent, error)
+	// The numbers of the transfers in transit, oldest first
+	ListTransferNumbersInTransit(ctx context.Context) ([]string, error)
 	ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error)
 	CountTransfers(ctx context.Context, search string, filter TransferFilter) (int64, error)
 }

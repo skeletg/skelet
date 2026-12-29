@@ -1159,6 +1159,14 @@ func (r *postgresRepository) ListTransferEvents(ctx context.Context, transferID 
 	return out, nil
 }
 
+func (r *postgresRepository) ListTransferNumbersInTransit(ctx context.Context) ([]string, error) {
+	numbers, err := r.queries.ListInventoryTransferNumbersInTransit(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list transfers in transit: %w", err)
+	}
+	return numbers, nil
+}
+
 func (r *postgresRepository) ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error) {
 	rows, err := r.queries.ListFilteredInventoryTransfers(ctx, db.ListFilteredInventoryTransfersParams{
 		Search:                search,

@@ -179,6 +179,8 @@ const countLocationCommitments = `-- name: CountLocationCommitments :one
 SELECT (
     (SELECT count(*) FROM inventory_levels l
      WHERE l.location_id = $1::uuid AND (l.quantity <> 0 OR l.reserved_quantity <> 0)) +
+    (SELECT count(*) FROM inventory_transfers t
+     WHERE t.source_location_id = $1::uuid OR t.destination_location_id = $1::uuid) +
     (SELECT count(*) FROM (
         SELECT 1 FROM inventory_reservations r
         WHERE r.location_id = $1::uuid AND r.order_id IS NOT NULL
@@ -189,7 +191,9 @@ SELECT (
 )::bigint AS total
 `
 
-// What deleting a location would silently destroy: stock on its shelves, and order holds whose chains are still open there
+// What deleting a location would silently destroy: stock on its shelves, order holds whose chains are still open there,
+// and every transfer that left it or went to it - a transfer of any status, since a finished one is the record of where
+// stock went
 func (q *Queries) CountLocationCommitments(ctx context.Context, locationID uuid.UUID) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countLocationCommitments, locationID)
 	var total int64

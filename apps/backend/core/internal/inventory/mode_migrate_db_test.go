@@ -3,6 +3,8 @@ package inventory
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -197,5 +199,56 @@ func TestMigrateToMultiLocationModeRejectsInactiveLocation(t *testing.T) {
 	}
 	if _, _, err := svc.MigrateToMultiLocationMode(ctx, locA, false); err == nil {
 		t.Fatal("parking stock at an inactive location was accepted - it would be unsellable")
+	}
+}
+
+// Stock on a truck is in no level and in no item quantity. Either migration would carry across everything but that, and
+// the shipment would be gone when it arrived - so both refuse, the dry run too, and say which transfers to finish first
+func TestModeMigrationRefusesWhileATransferIsInTransit(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	transfer := rig.shipped(TransferLineInput{ProductID: rig.product, Quantity: 4})
+
+	for _, dryRun := range []bool{true, false} {
+		_, _, err := rig.svc.MigrateToFlatMode(ctx, dryRun)
+		if !errors.Is(err, ErrTransfersInTransit) || !strings.Contains(err.Error(), "receive or cancel") || !strings.Contains(err.Error(), transfer.Number) {
+			t.Errorf("to flat, dry run %v: err = %v, want ErrTransfersInTransit naming %s", dryRun, err, transfer.Number)
+		}
+		_, _, err = rig.svc.MigrateToMultiLocationMode(ctx, rig.source, dryRun)
+		if !errors.Is(err, ErrTransfersInTransit) || !strings.Contains(err.Error(), transfer.Number) {
+			t.Errorf("to multi-location, dry run %v: err = %v, want ErrTransfersInTransit naming %s", dryRun, err, transfer.Number)
+		}
+	}
+	// Nothing was carried either way
+	if q := itemQuantity(t, rig.conn, rig.item); q != 0 {
+		t.Errorf("item quantity = %g after refused migrations, want 0", q)
+	}
+	if source, destination := levelQuantity(t, rig.conn, rig.item, rig.source), levelQuantity(t, rig.conn, rig.item, rig.destination); source != 6 || destination != 2 {
+		t.Errorf("levels = %g and %g after refused migrations, want 6 and 2", source, destination)
+	}
+
+	// A draft holds nothing, and a received transfer has landed: neither is in the way
+	rig.draft(TransferLineInput{ProductID: rig.product, Quantity: 1})
+	if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: transfer.ID}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := rig.svc.MigrateToFlatMode(ctx, true)
+	if err != nil {
+		t.Fatalf("to flat once the transfer is received: %v", err)
+	}
+	var found bool
+	for _, row := range rows {
+		if row.SKU == rig.sku {
+			found = true
+			if row.New != 12 {
+				t.Errorf("dry run for %s: -> %g, want the 12 now on the two shelves", rig.sku, row.New)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("dry run did not mention %s", rig.sku)
+	}
+	if _, _, err := rig.svc.MigrateToMultiLocationMode(ctx, rig.source, true); err != nil {
+		t.Errorf("to multi-location once the transfer is received: %v", err)
 	}
 }

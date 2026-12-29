@@ -351,6 +351,34 @@ func (q *Queries) ListInventoryTransferLines(ctx context.Context, transferID uui
 	return items, nil
 }
 
+const listInventoryTransferNumbersInTransit = `-- name: ListInventoryTransferNumbersInTransit :many
+SELECT number FROM inventory_transfers WHERE status = 'in_transit' ORDER BY created_at, id
+`
+
+// Stock these hold is in no level and no item quantity - what a mode flip would lose
+func (q *Queries) ListInventoryTransferNumbersInTransit(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listInventoryTransferNumbersInTransit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var number string
+		if err := rows.Scan(&number); err != nil {
+			return nil, err
+		}
+		items = append(items, number)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setInventoryTransferLineReceipt = `-- name: SetInventoryTransferLineReceipt :exec
 UPDATE inventory_transfer_lines
 SET received_quantity = $1::float8,

@@ -908,3 +908,72 @@ func TestAReceivedTransferCannotBeCancelled(t *testing.T) {
 		t.Errorf("after = %+v, %v - want it still received", after, err)
 	}
 }
+
+// Its transfers would lose an end, and a finished transfer is the only record of where that stock went
+func TestALocationATransferNamesCannotBeDeleted(t *testing.T) {
+	rig := newTransferRig(t, 0, 0) // nothing on either shelf: the transfer is the only thing in the way
+	ctx := context.Background()
+	bystander := seedSecondLocation(t, rig.conn, rig.item, 0)
+	draft := rig.draft()
+
+	for name, location := range map[string]uuid.UUID{"source": rig.source, "destination": rig.destination} {
+		if err := rig.svc.DeleteLocation(ctx, location); !errors.Is(err, ErrLocationInUse) {
+			t.Errorf("deleting the %s of a draft: err = %v, want ErrLocationInUse", name, err)
+		}
+	}
+	// Any status: a cancelled transfer still says where stock was meant to go
+	if _, err := rig.svc.CancelTransfer(ctx, draft.ID, Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.DeleteLocation(ctx, rig.source); !errors.Is(err, ErrLocationInUse) {
+		t.Errorf("deleting the source of a cancelled transfer: err = %v, want ErrLocationInUse", err)
+	}
+	if n := rig.transfersNaming(rig.source); n != 1 {
+		t.Errorf("transfers naming the source = %d, want the one still there", n)
+	}
+	// A location no transfer names goes as it always did
+	if err := rig.svc.DeleteLocation(ctx, bystander); err != nil {
+		t.Errorf("deleting a location on no transfer: %v", err)
+	}
+}
+
+func TestFlatModeRefusesTransfersButStillListsAndCancelsThem(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	inTransit := rig.shipped(TransferLineInput{ProductID: rig.product, Quantity: 4})
+	draft := rig.draft(TransferLineInput{ProductID: rig.product, Quantity: 1})
+
+	rig.svc.SetFlatModeToggle(toggle(true))
+	if _, err := rig.svc.CreateTransfer(ctx, CreateTransferInput{SourceLocationID: rig.source, DestinationLocationID: rig.destination}); !errors.Is(err, ErrFlatModePerLocation) {
+		t.Errorf("create in flat mode: err = %v, want ErrFlatModePerLocation", err)
+	}
+	if _, err := rig.svc.ShipTransfer(ctx, draft.ID, Actor{}); !errors.Is(err, ErrFlatModePerLocation) {
+		t.Errorf("ship in flat mode: err = %v, want ErrFlatModePerLocation", err)
+	}
+	if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: inTransit.ID}); !errors.Is(err, ErrFlatModePerLocation) {
+		t.Errorf("receive in flat mode: err = %v, want ErrFlatModePerLocation", err)
+	}
+	if source, destination := levelQuantity(t, rig.conn, rig.item, rig.source), levelQuantity(t, rig.conn, rig.item, rig.destination); source != 6 || destination != 2 {
+		t.Errorf("source %g, destination %g after the refusals - want 6 and 2", source, destination)
+	}
+
+	// What is already there can still be read
+	listed, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationID: &rig.source}, 10, 0)
+	if err != nil || len(listed) != 2 {
+		t.Errorf("list in flat mode = %v, %v - want both transfers", transferIDs(listed), err)
+	}
+	if got, err := rig.svc.GetTransfer(ctx, inTransit.ID); err != nil || got.Status != TransferInTransit {
+		t.Errorf("read in flat mode = %+v, %v", got, err)
+	}
+
+	// And closed: one caught in transit by a mode flip gives its stock back to the level it left
+	if got, err := rig.svc.CancelTransfer(ctx, inTransit.ID, Actor{}); err != nil || got.Status != TransferCancelled {
+		t.Errorf("cancel in transit, in flat mode = %+v, %v - want it cancelled", got, err)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 10 {
+		t.Errorf("source after the cancel = %g, want 10", got)
+	}
+	if got, err := rig.svc.CancelTransfer(ctx, draft.ID, Actor{}); err != nil || got.Status != TransferCancelled {
+		t.Errorf("cancel of a draft in flat mode = %+v, %v - want it cancelled", got, err)
+	}
+}

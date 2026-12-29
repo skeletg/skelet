@@ -408,10 +408,14 @@ INSERT INTO inventory_levels (inventory_item_id, location_id, quantity) VALUES (
 ON CONFLICT (inventory_item_id, location_id) DO NOTHING;
 
 -- name: CountLocationCommitments :one
--- What deleting a location would silently destroy: stock on its shelves, and order holds whose chains are still open there
+-- What deleting a location would silently destroy: stock on its shelves, order holds whose chains are still open there,
+-- and every transfer that left it or went to it - a transfer of any status, since a finished one is the record of where
+-- stock went
 SELECT (
     (SELECT count(*) FROM inventory_levels l
      WHERE l.location_id = sqlc.arg(location_id)::uuid AND (l.quantity <> 0 OR l.reserved_quantity <> 0)) +
+    (SELECT count(*) FROM inventory_transfers t
+     WHERE t.source_location_id = sqlc.arg(location_id)::uuid OR t.destination_location_id = sqlc.arg(location_id)::uuid) +
     (SELECT count(*) FROM (
         SELECT 1 FROM inventory_reservations r
         WHERE r.location_id = sqlc.arg(location_id)::uuid AND r.order_id IS NOT NULL

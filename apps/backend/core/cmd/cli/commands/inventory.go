@@ -35,7 +35,11 @@ var inventoryMigrateModeCmd = &cobra.Command{
 
 Run this BEFORE flipping sales/inventory/flat_mode, and --dry-run first. Both directions are
 idempotent. After --to multi, run "inventory reconcile-reserved" to rebuild the reserved counters,
-since flat mode writes no ledger rows.`,
+since flat mode writes no ledger rows.
+
+Both directions refuse, --dry-run included, while a stock transfer is in transit: its stock is in
+neither mode's storage, so the migration would leave it behind. The refusal names the transfers
+to receive or cancel first.`,
 	RunE: runInventoryMigrateMode,
 }
 

@@ -84,3 +84,7 @@ WHERE (sqlc.arg(search)::text = '' OR t.number ILIKE '%' || escape_like(sqlc.arg
   AND (cardinality(sqlc.arg(statuses)::text[]) = 0 OR t.status = ANY(sqlc.arg(statuses)::text[]))
   AND (sqlc.narg(source_location_id)::uuid IS NULL OR t.source_location_id = sqlc.narg(source_location_id))
   AND (sqlc.narg(destination_location_id)::uuid IS NULL OR t.destination_location_id = sqlc.narg(destination_location_id));
+
+-- name: ListInventoryTransferNumbersInTransit :many
+-- Stock these hold is in no level and no item quantity - what a mode flip would lose
+SELECT number FROM inventory_transfers WHERE status = 'in_transit' ORDER BY created_at, id;

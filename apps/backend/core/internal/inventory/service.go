@@ -1727,6 +1727,10 @@ func lowStockLimit(limit int32) int32 {
 
 // Sums each product's SALABLE stock across every location into inventory_items.quantity, the number flat mode sells from
 func (s *Service) MigrateToFlatMode(ctx context.Context, dryRun bool) ([]ModeBackfillRow, int64, error) {
+	// A dry run refuses too: it would otherwise promise numbers the real run won't write
+	if err := s.refuseModeChangeWithTransfersInTransit(ctx); err != nil {
+		return nil, 0, err
+	}
 	if dryRun {
 		rows, err := s.repo.PreviewItemQuantityFromLevels(ctx)
 		if err != nil {
@@ -1746,6 +1750,9 @@ func (s *Service) MigrateToFlatMode(ctx context.Context, dryRun bool) ([]ModeBac
 
 // Parks every product's flat quantity at one location and zeroes the rest, so multi-location salability matches what flat mode was selling
 func (s *Service) MigrateToMultiLocationMode(ctx context.Context, locationID uuid.UUID, dryRun bool) (int64, int64, error) {
+	if err := s.refuseModeChangeWithTransfersInTransit(ctx); err != nil {
+		return 0, 0, err
+	}
 	loc, err := s.repo.GetLocationByID(ctx, locationID)
 	if err != nil {
 		return 0, 0, err
