@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -281,5 +282,87 @@ func TestAClickAlwaysRedirectsAndAForgedOneNever(t *testing.T) {
 	}
 	if c.recorded != 1 {
 		t.Error("an over-limit open was recorded")
+	}
+}
+
+// A body reader that says how much of it was asked for
+type countingBody struct {
+	r    *strings.Reader
+	read int
+}
+
+func (c *countingBody) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += n
+	return n, err
+}
+
+func collect(h http.Handler, body *countingBody) {
+	r := httptest.NewRequest(http.MethodPost, "/t/collect", body)
+	r.Header.Set("X-Channel-Id", activeCh.String())
+	h.ServeHTTP(httptest.NewRecorder(), r)
+}
+
+// The cap used to be applied to a batch that had already been decoded whole: a body of empty events is a few bytes each on the
+// wire and a couple of hundred in memory, so one anonymous 8 MB request cost the process most of a gigabyte
+func TestACollectBatchIsReadOnlyAsFarAsItsCap(t *testing.T) {
+	k := newTracker(t, nil, nil)
+	const events = 2_300_000 // about 7 MiB, inside the route's body limit
+	body := &countingBody{r: strings.NewReader(`{"anonId":"a","events":[` + strings.TrimSuffix(strings.Repeat(`{},`, events), ",") + `]}`)}
+	size := body.r.Len()
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	collect(k.h, body)
+	runtime.ReadMemStats(&after)
+
+	if k.lens.events != maxCollectEvents {
+		t.Fatalf("spine got %d events, want the %d cap", k.lens.events, maxCollectEvents)
+	}
+	if body.read > size/8 {
+		t.Errorf("read %d of the body's %d bytes - it should stop once the cap is reached", body.read, size)
+	}
+	if spent := after.TotalAlloc - before.TotalAlloc; spent > 16<<20 {
+		t.Errorf("decoding allocated %d MiB for a batch capped at %d events", spent>>20, maxCollectEvents)
+	}
+}
+
+func TestAMalformedCollectBatchIngestsNothing(t *testing.T) {
+	for name, body := range map[string]string{
+		"cut off mid-list":       `{"anonId":"a","events":[{"type":"page_view"},{"type":"page_`,
+		"cut off before a list":  `{"anonId":"a","events":`,
+		"events not a list":      `{"anonId":"a","events":{"type":"page_view"}}`,
+		"an event not an object": `{"anonId":"a","events":[1,2]}`,
+		"not an object":          `[{"type":"page_view"}]`,
+		"anon id not a string":   `{"anonId":{"a":1},"events":[{"type":"page_view"}]}`,
+		"never closed":           `{"anonId":"a","events":[{"type":"page_view"}]`,
+	} {
+		k := newTracker(t, nil, nil)
+		do(k.h, http.MethodPost, "/t/collect", activeCh.String(), body)
+		if k.lens.calls != 0 {
+			t.Errorf("%s: ingested %d events from a body that doesn't parse", name, k.lens.events)
+		}
+	}
+}
+
+// What the streaming read must not change: the batch a tracker really sends, whatever order and case its keys come in
+func TestAWellFormedCollectBatchIsIngestedWhole(t *testing.T) {
+	for name, body := range map[string]string{
+		"as the tracker sends it": `{"anonId":"a","events":[{"type":"page_view"},{"type":"click","x":3}]}`,
+		"events first":            `{"events":[{"type":"page_view"},{"type":"click"}],"anonId":"a"}`,
+		"keys in another case":    `{"AnonID":"a","EVENTS":[{"type":"page_view"},{"type":"click"}]}`,
+		"with keys it ignores":    `{"customerId":"x","meta":{"deep":[1,{"er":2}]},"events":[{"type":"page_view"},{"type":"click"}],"anonId":"a"}`,
+		"followed by more":        `{"anonId":"a","events":[{"type":"page_view"},{"type":"click"}]} trailing`,
+	} {
+		k := newTracker(t, nil, nil)
+		do(k.h, http.MethodPost, "/t/collect", activeCh.String(), body)
+		if k.lens.calls != 1 || k.lens.events != 2 {
+			t.Errorf("%s: %d ingest calls with %d events, want one call with 2", name, k.lens.calls, k.lens.events)
+		}
+	}
+	k := newTracker(t, nil, nil)
+	do(k.h, http.MethodPost, "/t/collect", activeCh.String(), `{"anonId":"a","events":null}`)
+	if k.lens.calls != 1 || k.lens.events != 0 {
+		t.Errorf("a batch with no events: %d calls with %d events, want one empty call as before", k.lens.calls, k.lens.events)
 	}
 }

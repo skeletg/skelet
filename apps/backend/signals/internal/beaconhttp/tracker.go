@@ -3,6 +3,8 @@ package beaconhttp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -171,14 +173,11 @@ func (t tracker) experiments(w http.ResponseWriter, r *http.Request, channelID u
 
 func (t tracker) collect(w http.ResponseWriter, r *http.Request, channelID uuid.UUID) {
 	defer w.WriteHeader(http.StatusNoContent)
-	var b lens.Batch
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, collectBodyMax)).Decode(&b); err != nil {
+	b, err := decodeBatch(http.MaxBytesReader(w, r.Body, collectBodyMax), maxCollectEvents)
+	if err != nil {
 		return
 	}
 	b.AnonID = auth.SanitizeAnonID(b.AnonID) // body ids are client-supplied - garbage becomes anonymous, not a spine row
-	if len(b.Events) > maxCollectEvents {
-		b.Events = b.Events[:maxCollectEvents]
-	}
 	// sinceSend is meaningless for web hits - a long span keeps the "<3s = prefetch" rule from firing, machine reflects UA markers
 	enr := analytics.Classify(r.UserAgent(), time.Hour)
 	// ClientIP honors the trusted-proxy X-Forwarded-For chain, so the spine records the visitor, not the proxy
@@ -191,6 +190,71 @@ func (t tracker) collect(w http.ResponseWriter, r *http.Request, channelID uuid.
 	// Identity stitching trusts ONLY the session-verified customer - the batch body's customerId is attacker-controlled here
 	t.Lens.Ingest(r.Context(), channelID, b.AnonID, hit, b, auth.VerifiedStorefrontCustomer(r, t.Customers, channelID))
 }
+
+// Reads a batch one event at a time and stops at the cap, leaving the rest of the body unread. Decoding the whole body first
+// and cutting it afterwards let an empty event - three bytes on the wire, a couple of hundred in memory - turn one anonymous
+// 8 MB request into gigabytes of allocation. A body that doesn't parse before the cap is refused whole, as it always was
+// Keys match the way encoding/json matches them, whatever their case, and one the batch doesn't have is skipped
+func decodeBatch(body io.Reader, maxEvents int) (lens.Batch, error) {
+	var b lens.Batch
+	dec := json.NewDecoder(body)
+	opening, err := dec.Token()
+	if err != nil {
+		return b, err
+	}
+	if opening == nil {
+		return b, nil // a JSON null is an empty batch to Decode, and stays one here
+	}
+	if d, ok := opening.(json.Delim); !ok || d != '{' {
+		return b, errNotABatch
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return b, err
+		}
+		key, _ := keyTok.(string)
+		switch {
+		case strings.EqualFold(key, "anonId"):
+			if err := dec.Decode(&b.AnonID); err != nil {
+				return b, err
+			}
+		case strings.EqualFold(key, "events"):
+			list, err := dec.Token()
+			if err != nil {
+				return b, err
+			}
+			if list == nil {
+				continue
+			}
+			if d, ok := list.(json.Delim); !ok || d != '[' {
+				return b, errNotABatch
+			}
+			for dec.More() {
+				if len(b.Events) == maxEvents {
+					return b, nil
+				}
+				var e lens.Event
+				if err := dec.Decode(&e); err != nil {
+					return b, err
+				}
+				b.Events = append(b.Events, e)
+			}
+			if _, err := dec.Token(); err != nil {
+				return b, err
+			}
+		default:
+			var skipped json.RawMessage
+			if err := dec.Decode(&skipped); err != nil {
+				return b, err
+			}
+		}
+	}
+	_, err = dec.Token()
+	return b, err
+}
+
+var errNotABatch = errors.New("not a collect batch")
 
 // Session-replay flush (rrweb stream), capped just above the service's chunk guard
 func (t tracker) rec(w http.ResponseWriter, r *http.Request, channelID uuid.UUID) {
