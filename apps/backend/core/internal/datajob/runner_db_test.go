@@ -41,6 +41,7 @@ func newRunnerRig(t *testing.T, newImporter func() (dataio.Importer, error)) run
 	})
 	blobs := newFakeBlobs()
 	svc := New(db.New(conn), reg, blobs)
+	svc.SetActors(anyone{})
 	svc.renewEvery = 50 * time.Millisecond
 	svc.leaseSeconds = 1
 	return runnerRig{conn: conn, svc: svc, blobs: blobs}

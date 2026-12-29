@@ -249,6 +249,12 @@ func (s *Service) finish(ctx context.Context, job Job, p db.FinishDataJobParams)
 }
 
 func (s *Service) runImport(ctx context.Context, job Job, run dataio.Run) error {
+	// Before the file is opened, so a refused import reads no row and applies none - and every row after this runs as
+	// whoever queued it, on what they may do now
+	ctx, err := s.asActor(ctx, job)
+	if err != nil {
+		return err
+	}
 	src, err := s.blobs.GetStream(ctx, job.ObjectKey)
 	if err != nil {
 		return fmt.Errorf("read upload: %w", err)
