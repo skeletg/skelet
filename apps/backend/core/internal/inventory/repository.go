@@ -537,7 +537,7 @@ func (r *postgresRepository) InsertReservation(ctx context.Context, res Reservat
 		return Reservation{}, fmt.Errorf("insert reservation: %w", err)
 	}
 	// Maintain the reserved counter in lockstep with the ledger (reserved += -delta), same tx as the insert manual_adjustment rows are quantity audit entries, not holds - bumping the counter for them corrupted it on every admin adjustment (phantom reserved on decreases, hidden negatives on increases)
-	if res.Reason != ReasonManualAdjustment && res.QuantityDelta != 0 {
+	if res.Reason.IsHold() && res.QuantityDelta != 0 {
 		if err := r.queries.AdjustInventoryLevelReserved(ctx, db.AdjustInventoryLevelReservedParams{
 			InventoryItemID:  res.InventoryItemID,
 			LocationID:       res.LocationID,

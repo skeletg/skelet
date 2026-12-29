@@ -46,6 +46,13 @@ const (
 	ReasonOrderDeducted Reason = "order_deducted"
 )
 
+// Whether a ledger row holds stock for an order, and so moves reserved_quantity. The rest are audit entries for a
+// quantity that already changed on the level itself - counting one of those as a hold wipes real holds and makes phantom
+// ones. The two queries that sum holds (RecomputeAllLevelReserved, CountLocationCommitments) spell the same list in SQL
+func (r Reason) IsHold() bool {
+	return r != ReasonManualAdjustment
+}
+
 // A physical place stock is held - warehouse, shop, drop-shipper - A channel sees N locations through the inventory_channel_locations junction
 type Location struct {
 	ID                uuid.UUID
