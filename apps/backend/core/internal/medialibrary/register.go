@@ -14,6 +14,7 @@ func init() {
 	apperr.RegisterSentinel(ErrFileTooLarge, "MEDIA_FILE_TOO_LARGE", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrUploadNotReceived, "MEDIA_UPLOAD_NOT_RECEIVED", apperr.ClassConflict)
 	apperr.RegisterSentinel(ErrTypeMismatch, "MEDIA_TYPE_MISMATCH", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrNotStagedHere, "MEDIA_UPLOAD_INVALID", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrInvalidPath, "MEDIA_INVALID_PATH", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrInvalidFilename, "MEDIA_INVALID_FILENAME", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrRootRenameNotAllow, "MEDIA_ROOT_RENAME_NOT_ALLOWED", apperr.ClassValidation)

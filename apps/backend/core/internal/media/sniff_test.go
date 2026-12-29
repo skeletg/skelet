@@ -150,6 +150,46 @@ func TestExtensionsFor(t *testing.T) {
 	}
 }
 
+// A caller that copies the file reads all of it back, whatever the check consumed on the way
+func TestInspectStreamHandsBackTheWholeFile(t *testing.T) {
+	big := mediatest.JPEG(8, 6)
+	padded := append([]byte{}, big[:2]...)
+	for range 3 { // three 64 KiB segments before the picture's header, as a phone's depth map or a long colour profile is
+		padded = append(padded, 0xFF, 0xE2, 0xFF, 0xFF)
+		padded = append(padded, make([]byte, 0xFFFD)...)
+	}
+	padded = append(padded, big[2:]...)
+	padded = append(padded, bytes.Repeat([]byte("trailing picture data "), 4000)...)
+
+	files := mediatest.All()
+	files["a JPEG whose header sits 192 KiB in"] = padded
+	for what, file := range files {
+		declared := what
+		if _, known := mediatest.All()[what]; !known {
+			declared = "image/jpeg"
+		}
+		_, whole, err := InspectStream(iotest(file), declared)
+		if err != nil {
+			t.Errorf("%s: %v", what, err)
+			continue
+		}
+		got, err := io.ReadAll(whole)
+		if err != nil || !bytes.Equal(got, file) {
+			t.Errorf("%s: read back %d bytes (%v), want the file's own %d", what, len(got), err, len(file))
+		}
+	}
+	if _, whole, err := InspectStream(bytes.NewReader([]byte("<html>")), "image/png"); !errors.Is(err, ErrTypeMismatch) || whole != nil {
+		t.Errorf("a page as a PNG: %v, with a reader = %v - want a mismatch and nothing to copy", err, whole != nil)
+	}
+}
+
+// Hands bytes over a few at a time, as a network read does
+func iotest(b []byte) io.Reader { return &trickle{r: bytes.NewReader(b)} }
+
+type trickle struct{ r io.Reader }
+
+func (t *trickle) Read(p []byte) (int, error) { return t.r.Read(p[:min(len(p), 1000)]) }
+
 type oneObject struct {
 	body  []byte
 	err   error

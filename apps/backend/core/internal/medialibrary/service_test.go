@@ -28,6 +28,9 @@ type memStore struct {
 	written    map[string]string
 	bodies     map[string][]byte // what a key holds, for a test that cares; any other key holds a line of text
 	failRead   error
+	failWrite  error
+	reads      int
+	onRead     func(key string) // runs after a read has been opened, as a second writer to the same key would
 }
 
 func newMemStore(keys ...string) *memStore {
@@ -64,10 +67,15 @@ func (m *memStore) GetStream(_ context.Context, key string) (io.ReadCloser, erro
 	if !m.objects[key] {
 		return nil, objstore.ErrObjectNotFound
 	}
-	if body, ok := m.bodies[key]; ok {
-		return io.NopCloser(bytes.NewReader(body)), nil
+	m.reads++
+	var body io.Reader = strings.NewReader("bytes of " + key)
+	if held, ok := m.bodies[key]; ok {
+		body = bytes.NewReader(held)
 	}
-	return io.NopCloser(strings.NewReader("bytes of " + key)), nil
+	if m.onRead != nil {
+		m.onRead(key)
+	}
+	return io.NopCloser(body), nil
 }
 
 // Stores real bytes under a key, as a browser's PUT to a signed URL does
@@ -82,10 +90,14 @@ func (m *memStore) UploadStream(_ context.Context, key, _ string, body io.Reader
 	if err != nil {
 		return err
 	}
+	if m.failWrite != nil {
+		return m.failWrite
+	}
 	if m.written == nil {
 		m.written = map[string]string{}
 	}
-	m.objects[key], m.written[key] = true, string(raw)
+	m.written[key] = string(raw)
+	m.put(key, raw)
 	return nil
 }
 func (m *memStore) Copy(_ context.Context, from, to string) error {
@@ -148,10 +160,14 @@ type memRepo struct {
 	assets    map[uuid.UUID]Asset
 	failMove  bool
 	deletedBy []string
+	onGet     func() // runs after a row has been read, as another request would in between
 }
 
 func (r *memRepo) GetAssetByID(_ context.Context, id uuid.UUID) (Asset, error) {
 	a, ok := r.assets[id]
+	if r.onGet != nil {
+		defer r.onGet()
+	}
 	if !ok {
 		return Asset{}, ErrAssetNotFound
 	}

@@ -180,6 +180,30 @@ type ConfirmUploadInput struct {
 	Height     *int32
 }
 
+// An upload from outside the shop's staff: a shopper's review photo, a file for a product option
+type StagedUploadInput struct {
+	// The folder it is staged for and will only ever be accepted from - "reviews/<product id>", "product-options/<product id>"
+	Dir       string
+	Filename  string
+	MimeType  string
+	SizeBytes int64
+	// Narrows the library's own list to what this surface takes. Empty is the whole list
+	Types []string
+}
+
+type AcceptInput struct {
+	AssetID uuid.UUID
+	// Where the caller says the file was staged. One staged anywhere else, or never staged at all, is refused
+	Dir string
+}
+
+type Accepted struct {
+	Asset Asset
+	// The file had been accepted before this call. Whether it may be named again is the caller's to decide: it knows who
+	// holds it, this doesn't
+	WasPublished bool
+}
+
 type UpdateAssetInput struct {
 	ID         uuid.UUID
 	Visibility Visibility
@@ -252,3 +276,7 @@ var (
 // The bytes of an upload are not the type it was declared as. The same error whichever confirm found it - the library's
 // here, a product picture's or a cover's in the catalog - so a caller checks for one
 var ErrTypeMismatch = media.ErrTypeMismatch
+
+// The id names no upload staged for this use: another product's, another surface's, a library file, a file that was taken
+// back out of public reach, or nothing at all. One answer for all of them, so it can't be used to find out which
+var ErrNotStagedHere = errors.New("that file was not uploaded for this")

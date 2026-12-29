@@ -268,29 +268,39 @@ func Inspect(ctx context.Context, st ObjectReader, key, declared string) (Inspec
 		return Inspection{}, fmt.Errorf("read uploaded object: %w", err)
 	}
 	defer body.Close()
+	seen, _, err := InspectStream(body, declared)
+	return seen, err
+}
 
+// InspectStream is Inspect for a caller that goes on to copy the file: it answers with a reader of the whole of it, the
+// bytes that were checked first. A file checked in one read and copied in another can be a different file by the second,
+// for as long as its signed upload URL lasts; read through this, what is copied is what was checked
+// It holds what the check consumed, which is a picture's header - a few kilobytes, and never more than the size probe
+func InspectStream(body io.Reader, declared string) (Inspection, io.Reader, error) {
 	head := make([]byte, sniffLen)
 	n, err := io.ReadFull(body, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return Inspection{}, fmt.Errorf("read uploaded object: %w", err)
+		return Inspection{}, nil, fmt.Errorf("read uploaded object: %w", err)
 	}
 	head = head[:n]
 	if !MatchesType(declared, head) {
-		return Inspection{}, ErrTypeMismatch
+		return Inspection{}, nil, ErrTypeMismatch
 	}
 	if !CanMeasure(declared) {
-		return Inspection{}, nil
+		return Inspection{}, io.MultiReader(bytes.NewReader(head), body), nil
 	}
+	var past bytes.Buffer
 	counted := &countingReader{r: body}
-	w, h, ok := ImageSize(io.MultiReader(bytes.NewReader(head), counted), declared)
+	w, h, ok := ImageSize(io.MultiReader(bytes.NewReader(head), io.TeeReader(counted, &past)), declared)
 	if !ok {
 		// A store that failed mid-read is not a verdict on the file
 		if counted.err != nil && !errors.Is(counted.err, io.EOF) {
-			return Inspection{}, fmt.Errorf("read uploaded object: %w", counted.err)
+			return Inspection{}, nil, fmt.Errorf("read uploaded object: %w", counted.err)
 		}
-		return Inspection{}, ErrTypeMismatch
+		return Inspection{}, nil, ErrTypeMismatch
 	}
-	return Inspection{Width: int32(w), Height: int32(h), Sized: true}, nil
+	whole := io.MultiReader(bytes.NewReader(head), &past, body)
+	return Inspection{Width: int32(w), Height: int32(h), Sized: true}, whole, nil
 }
 
 // Remembers the error a read ended on, which a decoder folds into its own
