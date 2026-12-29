@@ -297,3 +297,37 @@ mutation SyncProductInventoryBatch($items: [SyncProductInventoryInput!]!) {
     }
   }
 }
+
+query InventoryAdjustmentReasons($includeInactive: Boolean) {
+  inventoryAdjustmentReasons(includeInactive: $includeInactive) {
+    id
+    code
+    name
+    isActive
+    sortOrder
+  }
+}
+
+mutation CreateInventoryAdjustmentReason($input: CreateInventoryAdjustmentReasonInput!) {
+  createInventoryAdjustmentReason(input: $input) {
+    id
+    code
+    name
+    isActive
+    sortOrder
+  }
+}
+
+mutation UpdateInventoryAdjustmentReason($input: UpdateInventoryAdjustmentReasonInput!) {
+  updateInventoryAdjustmentReason(input: $input) {
+    id
+    code
+    name
+    isActive
+    sortOrder
+  }
+}
+
+mutation DeleteInventoryAdjustmentReason($id: ID!) {
+  deleteInventoryAdjustmentReason(id: $id)
+}

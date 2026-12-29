@@ -134,6 +134,12 @@ registerNavNode({
       element: lazyPage(() => import('@/features/inventory/LowStockList'), 'LowStockList'),
       permission: 'inventory.view',
     },
+    {
+      title: 'Adjustment reasons',
+      path: '/inventory/adjustment-reasons',
+      element: lazyPage(() => import('@/features/inventory/AdjustmentReasonsPage'), 'AdjustmentReasonsPage'),
+      permission: 'inventory.view',
+    },
   ],
 })
 
