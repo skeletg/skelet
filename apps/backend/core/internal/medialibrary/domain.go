@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/permission"
 )
 
@@ -247,3 +248,7 @@ var (
 	ErrSharePublic          = errors.New("only a private file is shared - a public one already has an address anyone can open")
 	ErrStillPublic          = errors.New("the file couldn't be made private: its public copy couldn't be removed, so it can still be opened at its address - try again")
 )
+
+// The bytes of an upload are not the type it was declared as. The same error whichever confirm found it - the library's
+// here, a product picture's or a cover's in the catalog - so a caller checks for one
+var ErrTypeMismatch = media.ErrTypeMismatch

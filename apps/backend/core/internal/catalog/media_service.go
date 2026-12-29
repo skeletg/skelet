@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -80,7 +81,7 @@ func (s *mediaService) RequestMediaUpload(ctx context.Context, input RequestMedi
 	}, nil
 }
 
-// ConfirmMediaUpload verifies the client has actually uploaded the object to S3, then flips the media row to "ready" with the client-reported width/height - If the S3 object is missing (upload never happened or failed silently), returns ErrUploadNotReceived and the row stays in pending for a future orphan-cleanup job to delete
+// ConfirmMediaUpload verifies the client has actually uploaded the object to S3 and that its bytes are the picture it was declared as, then flips the media row to "ready" with the size read from the file (the client's only for a type that can't be measured) - If the S3 object is missing (upload never happened or failed silently), returns ErrUploadNotReceived and the row stays in pending for a future orphan-cleanup job to delete
 func (s *mediaService) ConfirmMediaUpload(ctx context.Context, input ConfirmMediaUploadInput) (ProductMedia, error) {
 	m, err := s.repo.GetProductMediaByID(ctx, input.MediaID)
 	if err != nil {
@@ -98,11 +99,20 @@ func (s *mediaService) ConfirmMediaUpload(ctx context.Context, input ConfirmMedi
 		return ProductMedia{}, ErrUploadNotReceived
 	}
 
-	if input.Width <= 0 || input.Height <= 0 {
-		return ProductMedia{}, ErrInvalidDimensions
+	width, height, err := s.uploadSize(ctx, m.S3Key, m.MimeType, input.Width, input.Height)
+	if errors.Is(err, ErrTypeMismatch) {
+		if s.removeRefused(ctx, m.S3Key) {
+			if derr := s.repo.DeleteProductMedia(ctx, m.ID); derr != nil {
+				applog.From(ctx).Warn("media: the row of a refused upload could not be deleted", "media", m.ID, "err", derr)
+			}
+		}
+		return ProductMedia{}, ErrTypeMismatch
+	}
+	if err != nil {
+		return ProductMedia{}, err
 	}
 
-	updated, err := s.repo.MarkProductMediaReady(ctx, input.MediaID, input.Width, input.Height)
+	updated, err := s.repo.MarkProductMediaReady(ctx, input.MediaID, width, height)
 	if err != nil {
 		return ProductMedia{}, err
 	}

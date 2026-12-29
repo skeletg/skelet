@@ -333,6 +333,21 @@ func (r *postgresRepository) ConfirmCollectionCover(ctx context.Context, collect
 	return toCollection(row), nil
 }
 
+// ErrCollectionCoverNotPending when that cover is no longer the pending one - confirmed, cleared or replaced since
+func (r *postgresRepository) DropPendingCollectionCover(ctx context.Context, collectionID, coverID uuid.UUID) (Collection, error) {
+	row, err := r.queries.DropPendingCollectionCover(ctx, db.DropPendingCollectionCoverParams{
+		ID:      collectionID,
+		CoverID: uuid.NullUUID{UUID: coverID, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Collection{}, ErrCollectionCoverNotPending
+		}
+		return Collection{}, fmt.Errorf("drop pending collection cover: %w", err)
+	}
+	return toCollection(row), nil
+}
+
 func (r *postgresRepository) ClearCollectionCover(ctx context.Context, collectionID uuid.UUID) (Collection, error) {
 	row, err := r.queries.ClearCollectionCover(ctx, collectionID)
 	if err != nil {
