@@ -243,3 +243,17 @@ func TestAStrangerIsLookedForAtEveryAddressTheFileCouldHave(t *testing.T) {
 		}
 	}
 }
+
+// What another process means to keep off the media store is checked with the rule the private store is held to
+func TestOverlapsIsTheMediaStoreOrInsideIt(t *testing.T) {
+	bucket := Config{Bucket: "media"}
+	if !bucket.Overlaps("media") || bucket.Overlaps("lens") {
+		t.Errorf("bucket: media overlaps=%v, lens overlaps=%v", bucket.Overlaps("media"), bucket.Overlaps("lens"))
+	}
+	dir := Config{Driver: DriverFilesystem, Dir: "/data/media"}
+	for place, want := range map[string]bool{"/data/media": true, "/data/media/lens": true, "/data": true, "/data/lens": false, "/data/media-2": false} {
+		if got := dir.Overlaps(place); got != want {
+			t.Errorf("%s overlaps /data/media = %v, want %v", place, got, want)
+		}
+	}
+}
