@@ -2,11 +2,16 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SLOW, captureInput, meMock, renderPage } from '@/test/page-harness'
 import { InventoryTransferCreatePage, InventoryTransferEditPage } from './InventoryTransferPage'
+import type { MockLink } from '@apollo/client/testing'
 import {
+  CancelInventoryTransferDocument,
   CreateInventoryTransferDocument,
+  InventoryAdjustmentReasonsDocument,
   InventoryLocationOptionsDocument,
   InventoryModeDocument,
   InventoryTransferDocument,
+  ReceiveInventoryTransferDocument,
+  ShipInventoryTransferDocument,
   UpdateInventoryTransferDocument,
 } from './Inventory.gql'
 
@@ -73,7 +78,15 @@ const draft = {
 
 type Stored = Omit<typeof draft, 'status' | 'shippedAt' | 'receivedAt'> & { status: string; shippedAt: string | null; receivedAt: string | null }
 
-function renderTransfer(transfer: Stored, { onUpdate = vi.fn(), me = meMock(), mode = 'MULTI_LOCATION' }: { onUpdate?: (input: Record<string, unknown>) => void; me?: ReturnType<typeof meMock>; mode?: string } = {}) {
+function renderTransfer(
+  transfer: Stored,
+  {
+    onUpdate = vi.fn(),
+    me = meMock(),
+    mode = 'MULTI_LOCATION',
+    extra = [],
+  }: { onUpdate?: (input: Record<string, unknown>) => void; me?: ReturnType<typeof meMock>; mode?: string; extra?: MockLink.MockedResponse[] } = {},
+) {
   renderPage({
     path: '/inventory/transfers/t1',
     adminId: 'admin-1',
@@ -88,6 +101,19 @@ function renderTransfer(transfer: Stored, { onUpdate = vi.fn(), me = meMock(), m
         result: { data: { updateInventoryTransfer: transfer } },
         maxUsageCount: 5,
       },
+      {
+        request: { query: InventoryAdjustmentReasonsDocument, variables: {} },
+        result: {
+          data: {
+            inventoryAdjustmentReasons: [
+              { __typename: 'InventoryAdjustmentReason', id: 'r2', code: 'damaged', name: 'Damaged', isActive: true, sortOrder: 30 },
+              { __typename: 'InventoryAdjustmentReason', id: 'r3', code: 'lost', name: 'Lost or stolen', isActive: true, sortOrder: 40 },
+            ],
+          },
+        },
+        maxUsageCount: 5,
+      },
+      ...extra,
     ],
   })
   return onUpdate
@@ -249,6 +275,178 @@ describe('InventoryTransferPage: after it has shipped', () => {
     // Nothing left to change
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
     expect(screen.getByLabelText('Note').matches(':disabled')).toBe(true)
+  })
+})
+
+describe('InventoryTransferPage: ship, receive, cancel', () => {
+  const shipped = {
+    ...draft,
+    status: 'IN_TRANSIT',
+    shippedAt: '2026-12-02T10:30:00Z',
+    events: [...draft.events, event('SHIPPED', '2026-12-02T10:30:00Z', 'Ada Admin')],
+  }
+
+  it('ships what is saved: Ship waits for the Save, then sends the transfer and the page follows', async () => {
+    const onShip = vi.fn()
+    renderTransfer(draft, {
+      extra: [
+        {
+          request: { query: ShipInventoryTransferDocument, variables: captureInput(onShip) },
+          result: { data: { shipInventoryTransfer: shipped } },
+        },
+      ],
+    })
+    const quantity = await screen.findByLabelText('Quantity of TEE-BLUE', {}, SLOW)
+    const ship = screen.getByRole('button', { name: 'Ship' }) as HTMLButtonElement
+    expect(ship.disabled).toBe(false)
+    // An unsaved edit would not be what ships
+    fireEvent.change(quantity, { target: { value: '9' } })
+    await waitFor(() => expect(ship.disabled).toBe(true))
+    expect(ship.title).toMatch(/Save your changes first/)
+    fireEvent.change(quantity, { target: { value: '3' } })
+    await waitFor(() => expect(ship.disabled).toBe(false))
+
+    fireEvent.click(ship)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(/Every line leaves Central warehouse at once/)).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ship transfer' }))
+    await waitFor(() => expect(onShip).toHaveBeenCalledWith({ id: 't1' }), SLOW)
+    // The answer is the transfer in transit: the form gives way to the fixed lines, and Receive replaces Ship
+    expect(await screen.findByRole('button', { name: 'Receive' }, SLOW)).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Ship' })).toBeNull()
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+  })
+
+  it('shows a refused shipment as the server words it, naming the short lines', async () => {
+    renderTransfer(draft, {
+      extra: [
+        {
+          request: { query: ShipInventoryTransferDocument, variables: { id: 't1' } },
+          result: { errors: [{ message: 'the source location does not have the stock to ship: TEE-BLUE asked 3, available 1; MUG asked 2, available 0' }] },
+        },
+      ],
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ship' }, SLOW))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ship transfer' }))
+    expect(await within(dialog).findByText(/TEE-BLUE asked 3, available 1; MUG asked 2, available 0/, {}, SLOW)).toBeDefined()
+    // Nothing changed: still a draft behind the dialog, which stays open
+    expect(screen.getByRole('button', { name: 'Ship', hidden: true })).toBeDefined()
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+  })
+
+  it('receives with every line pre-filled, and asks why only where less arrived', async () => {
+    const onReceive = vi.fn()
+    renderTransfer(shipped, {
+      extra: [
+        {
+          request: { query: ReceiveInventoryTransferDocument, variables: captureInput(onReceive) },
+          result: {
+            data: {
+              receiveInventoryTransfer: {
+                ...shipped,
+                status: 'RECEIVED',
+                receivedAt: '2026-12-03T08:00:00Z',
+                lines: [
+                  line('l1', 'p1', 'TEE-BLUE', 'Blue tee', 3, { receivedQuantity: 3, shortfall: 0 }),
+                  line('l2', 'p2', 'MUG', 'Mug', 2, {
+                    receivedQuantity: 1,
+                    shortfall: 1,
+                    shortfallNote: 'one cracked',
+                    shortfallReason: { __typename: 'InventoryAdjustmentReason', id: 'r2', code: 'damaged', name: 'Damaged' },
+                  }),
+                ],
+                events: [...shipped.events, event('RECEIVED', '2026-12-03T08:00:00Z', 'Ada Admin')],
+              },
+            },
+          },
+        },
+      ],
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Receive' }, SLOW))
+    const dialog = await screen.findByRole('dialog')
+    const tee = within(dialog).getByLabelText('Received of TEE-BLUE') as HTMLInputElement
+    const mug = within(dialog).getByLabelText('Received of MUG') as HTMLInputElement
+    expect([tee.value, mug.value]).toEqual(['3', '2'])
+    // In full: nothing to explain
+    expect(within(dialog).queryByRole('combobox')).toBeNull()
+
+    fireEvent.change(mug, { target: { value: '5' } })
+    expect(await within(dialog).findByText('From 0 to 2')).toBeDefined()
+    fireEvent.change(mug, { target: { value: '1' } })
+    expect(await within(dialog).findByText('1 short')).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Why MUG is short' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Damaged' }))
+    fireEvent.change(within(dialog).getByLabelText('Note on MUG'), { target: { value: 'one cracked' } })
+    // Only the short line asks
+    expect(within(dialog).queryByRole('combobox', { name: 'Why TEE-BLUE is short' })).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }))
+    await waitFor(
+      () =>
+        expect(onReceive).toHaveBeenCalledWith({
+          id: 't1',
+          lines: [
+            { lineId: 'l1', receivedQuantity: 3 },
+            { lineId: 'l2', receivedQuantity: 1, shortfallReasonCode: 'damaged', shortfallNote: 'one cracked' },
+          ],
+        }),
+      SLOW,
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), SLOW)
+    // Received: what arrived is on the page, and there is nothing left to do to it
+    expect(await screen.findByText('1 short', {}, SLOW)).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Receive' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel transfer' })).toBeNull()
+  })
+
+  it('cancels a transfer in transit, saying the stock goes back', async () => {
+    const onCancel = vi.fn()
+    renderTransfer(shipped, {
+      extra: [
+        {
+          request: { query: CancelInventoryTransferDocument, variables: captureInput(onCancel) },
+          result: {
+            data: {
+              cancelInventoryTransfer: { ...shipped, status: 'CANCELLED', cancelledAt: '2026-12-03T08:00:00Z', events: [...shipped.events, event('CANCELLED', '2026-12-03T08:00:00Z', 'Ada Admin')] },
+            },
+          },
+        },
+      ],
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel transfer' }, SLOW))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(/shipped quantity goes back to Central warehouse/)).toBeDefined()
+    // The way out of the dialog is not a second "Cancel"
+    expect(within(dialog).getByRole('button', { name: 'Keep' })).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }))
+    await waitFor(() => expect(onCancel).toHaveBeenCalledWith({ id: 't1' }), SLOW)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Receive' })).toBeNull(), SLOW)
+    const timeline = screen.getByRole('heading', { name: /Timeline/ }).closest('section')!
+    const steps = within(timeline).getAllByRole('listitem').map((li) => li.textContent ?? '')
+    expect(steps.at(-1)).toMatch(/^Cancelled by Ada Admin/)
+    expect(screen.queryByRole('button', { name: 'Cancel transfer' })).toBeNull()
+  })
+
+  it('cancels a draft, where nothing moves', async () => {
+    renderTransfer(draft)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel transfer' }, SLOW))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(/A draft holds no stock, so nothing moves/)).toBeDefined()
+  })
+
+  it('offers no step without inventory.manage, and no Ship or Receive in flat mode', async () => {
+    renderTransfer(draft, { me: meMock({ superuser: false, permissions: ['inventory.view'] }) })
+    await screen.findByLabelText('Quantity of TEE-BLUE', {}, SLOW)
+    expect(screen.queryByRole('button', { name: 'Ship' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel transfer' })).toBeNull()
+  })
+
+  it('keeps Cancel and disables Receive in flat mode', async () => {
+    renderTransfer(shipped, { mode: 'FLAT' })
+    const receive = (await screen.findByRole('button', { name: 'Receive' }, SLOW)) as HTMLButtonElement
+    await waitFor(() => expect(receive.disabled).toBe(true), SLOW)
+    expect((screen.getByRole('button', { name: 'Cancel transfer' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
 

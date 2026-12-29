@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatDateTime } from '@/lib/format'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { LoadError } from '@/shared/errors/LoadError'
+import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 import { ClashNote } from '@/shared/saving/RestoredDraftBanner'
 import { RecordFormPage } from '@/shared/saving/RecordFormPage'
 import { useRecordForm } from '@/shared/saving/useRecordForm'
@@ -18,13 +19,16 @@ import { ProductPickerDialog } from '@/features/catalog/ProductPickerDialog'
 import type { InventoryTransferAction } from '@/graphql/schema.types'
 import { FlatModeDormancyBanner } from './FlatModeDormancyBanner'
 import {
+  CancelInventoryTransferDocument,
   CreateInventoryTransferDocument,
   InventoryLocationOptionsDocument,
   InventoryModeDocument,
   InventoryTransferDocument,
+  ShipInventoryTransferDocument,
   UpdateInventoryTransferDocument,
   type InventoryTransferQuery,
 } from './Inventory.gql'
+import { ReceiveTransferDialog } from './ReceiveTransferDialog'
 import {
   TRANSFER_LABELS,
   toTransferCreateInput,
@@ -133,6 +137,14 @@ function TransferForm({ transfer }: { transfer?: Transfer }) {
   const clash = (field: string) => <ClashNote draft={draft} field={field} />
 
   const [picking, setPicking] = useState(false)
+
+  // The three steps of a transfer's life. Each answers with the whole transfer, so the page follows from the cache -
+  // and a new status remounts the form (see the key above)
+  const [shipTransfer] = useMutation(ShipInventoryTransferDocument)
+  const [cancelTransfer] = useMutation(CancelInventoryTransferDocument)
+  const [step, setStep] = useState<'ship' | 'receive' | 'cancel' | null>(null)
+  // Shipping sends what is saved, not what is on screen - so it waits for the Save
+  const unsaved = record.registry.isDirty
   // Lines whose product was deleted: nothing to edit, and no stock moves for them
   const orphaned = (transfer?.lines ?? []).filter((l) => !l.productId)
 
@@ -154,11 +166,33 @@ function TransferForm({ transfer }: { transfer?: Transfer }) {
       badges={transfer ? <TransferStatusBadge status={transfer.status} /> : undefined}
       createLabel="Create transfer"
       actions={
-        !isEdit && (
+        !transfer ? (
           <Button type="button" variant="outline" size="sm" asChild>
             <Link to={LIST}>Cancel</Link>
           </Button>
-        )
+        ) : canManage && (isDraft || status === 'IN_TRANSIT') ? (
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={() => setStep('cancel')}>
+              Cancel transfer
+            </Button>
+            {isDraft ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={unsaved || isFlatMode}
+                title={unsaved ? 'Save your changes first - shipping sends what is saved' : undefined}
+                onClick={() => setStep('ship')}
+              >
+                Ship
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" size="sm" disabled={isFlatMode} onClick={() => setStep('receive')}>
+                Receive
+              </Button>
+            )}
+          </>
+        ) : null
       }
       labels={TRANSFER_LABELS}
       readOnly={!canSave}
@@ -327,6 +361,40 @@ function TransferForm({ transfer }: { transfer?: Transfer }) {
           {(f) => <f.TextareaField id="transfer-note" aria-label="Note" rows={3} placeholder="Opening stock for the new shop" note={clash('note')} />}
         </form.AppField>
       </DetailPageSection>
+
+      {transfer && (
+        <>
+          <ConfirmDialog
+            open={step === 'ship'}
+            onOpenChange={(open) => !open && setStep(null)}
+            title={`Ship ${transfer.number}?`}
+            description={`Every line leaves ${transfer.source.name} at once. Until the transfer is received at ${transfer.destination.name} or cancelled, that stock is in transit and can be sold nowhere. The route and the lines are fixed from here.`}
+            confirmLabel="Ship transfer"
+            busyLabel="Shipping…"
+            onConfirm={async () => {
+              await shipTransfer({ variables: { id: transfer.id } })
+            }}
+          />
+          <ConfirmDialog
+            open={step === 'cancel'}
+            onOpenChange={(open) => !open && setStep(null)}
+            title={`Cancel ${transfer.number}?`}
+            description={
+              isDraft
+                ? "A draft holds no stock, so nothing moves. A cancelled transfer can't be reopened."
+                : `Every line's shipped quantity goes back to ${transfer.source.name}. A cancelled transfer can't be reopened.`
+            }
+            confirmLabel="Cancel transfer"
+            cancelLabel="Keep"
+            busyLabel="Cancelling…"
+            destructive
+            onConfirm={async () => {
+              await cancelTransfer({ variables: { id: transfer.id } })
+            }}
+          />
+          <ReceiveTransferDialog open={step === 'receive'} onOpenChange={(open) => !open && setStep(null)} transfer={transfer} />
+        </>
+      )}
 
       {transfer && (
         <DetailPageSection title="Timeline" description="Who did what, and when.">

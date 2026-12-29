@@ -421,3 +421,21 @@ mutation UpdateInventoryTransfer($input: UpdateInventoryTransferInput!) {
     ...InventoryTransferDetail
   }
 }
+
+mutation ShipInventoryTransfer($id: ID!) {
+  shipInventoryTransfer(id: $id) {
+    ...InventoryTransferDetail
+  }
+}
+
+mutation ReceiveInventoryTransfer($input: ReceiveInventoryTransferInput!) {
+  receiveInventoryTransfer(input: $input) {
+    ...InventoryTransferDetail
+  }
+}
+
+mutation CancelInventoryTransfer($id: ID!) {
+  cancelInventoryTransfer(id: $id) {
+    ...InventoryTransferDetail
+  }
+}
