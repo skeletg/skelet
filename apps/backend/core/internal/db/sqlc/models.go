@@ -1768,16 +1768,17 @@ type InventoryLocation struct {
 }
 
 type InventoryReservation struct {
-	ID              uuid.UUID     `json:"id"`
-	InventoryItemID uuid.UUID     `json:"inventory_item_id"`
-	LocationID      uuid.UUID     `json:"location_id"`
-	QuantityDelta   float64       `json:"quantity_delta"`
-	Reason          string        `json:"reason"`
-	OrderID         uuid.NullUUID `json:"order_id"`
-	OrderLineID     uuid.NullUUID `json:"order_line_id"`
-	AdminID         uuid.NullUUID `json:"admin_id"`
-	Note            string        `json:"note"`
-	CreatedAt       time.Time     `json:"created_at"`
+	ID                 uuid.UUID     `json:"id"`
+	InventoryItemID    uuid.UUID     `json:"inventory_item_id"`
+	LocationID         uuid.UUID     `json:"location_id"`
+	QuantityDelta      float64       `json:"quantity_delta"`
+	Reason             string        `json:"reason"`
+	OrderID            uuid.NullUUID `json:"order_id"`
+	OrderLineID        uuid.NullUUID `json:"order_line_id"`
+	AdminID            uuid.NullUUID `json:"admin_id"`
+	Note               string        `json:"note"`
+	CreatedAt          time.Time     `json:"created_at"`
+	AdjustmentReasonID uuid.NullUUID `json:"adjustment_reason_id"`
 }
 
 type Locale struct {
