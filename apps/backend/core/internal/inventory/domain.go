@@ -384,6 +384,8 @@ type Repository interface {
 	// Drops the transfer's lines and writes these in their place
 	ReplaceTransferLines(ctx context.Context, transferID uuid.UUID, lines []TransferLine) error
 	ListTransferLines(ctx context.Context, transferID uuid.UUID) ([]TransferLine, error)
+	// Records what arrived of a line, with the reason and note of a shortfall
+	SetTransferLineReceipt(ctx context.Context, lineID uuid.UUID, received float64, shortfallReasonID *uuid.UUID, shortfallNote string) error
 	InsertTransferEvent(ctx context.Context, transferID uuid.UUID, action TransferAction, actor Actor) error
 	ListTransferEvents(ctx context.Context, transferID uuid.UUID) ([]TransferEvent, error)
 	ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error)

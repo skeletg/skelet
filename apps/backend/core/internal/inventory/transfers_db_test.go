@@ -541,3 +541,243 @@ func TestATransferTheSourceCannotCoverShipsNothing(t *testing.T) {
 		t.Errorf("source = %g, want the 3 that orders hold", got)
 	}
 }
+
+func (r *transferRig) integration(name string) uuid.UUID {
+	r.t.Helper()
+	var id uuid.UUID
+	if err := r.conn.QueryRow(`INSERT INTO integrations (name, token_hash) VALUES ($1, $2) RETURNING id`, name, uuid.NewString()).Scan(&id); err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(func() { _, _ = r.conn.Exec(`DELETE FROM integrations WHERE id = $1`, id) })
+	return id
+}
+
+// A draft of these lines, shipped
+func (r *transferRig) shipped(lines ...TransferLineInput) Transfer {
+	r.t.Helper()
+	transfer, err := r.svc.ShipTransfer(context.Background(), r.draft(lines...).ID, Actor{})
+	if err != nil {
+		r.t.Fatalf("ship transfer: %v", err)
+	}
+	return transfer
+}
+
+func lineFor(t *testing.T, transfer Transfer, sku string) TransferLine {
+	t.Helper()
+	for _, line := range transfer.Lines {
+		if line.SKU == sku {
+			return line
+		}
+	}
+	t.Fatalf("no line for %s on %s", sku, transfer.Number)
+	return TransferLine{}
+}
+
+func TestReceivingATransferPutsWhatArrivedOnTheDestination(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	channel := rig.channel()
+	erp := rig.integration("ERP sync")
+	reason := seedReason(t, rig.svc, true)
+	// Never stocked at the destination: it has no level there until the transfer arrives
+	otherItem, other := rig.secondProduct(5)
+	otherSKU := rig.skuOf(other)
+	// One unit at the destination is held for an order throughout
+	addReservation(t, rig.conn, rig.item, rig.destination, -1, ReasonOrderPlaced)
+	recompute(t, rig.conn)
+	if got := rig.salable(channel); got != 11 {
+		t.Fatalf("salable before = %g, want 11", got)
+	}
+
+	transfer := rig.shipped(TransferLineInput{ProductID: rig.product, Quantity: 4}, TransferLineInput{ProductID: other, Quantity: 5})
+	before := len(rig.sink.drain(t))
+	if got := levelQuantity(t, rig.conn, otherItem, rig.destination); got != -1 {
+		t.Fatalf("the other product already has a level at the destination: %g", got)
+	}
+
+	// The first line is left out, so it arrived in full; two of the second did not arrive
+	received, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{
+		ID:    transfer.ID,
+		Lines: []ReceiveTransferLine{{LineID: lineFor(t, transfer, otherSKU).ID, ReceivedQuantity: 3, ShortfallReasonCode: " " + reason.Code, ShortfallNote: " two crushed "}},
+		Actor: Actor{IntegrationID: &erp},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if received.Status != TransferReceived || received.ReceivedAt == nil || received.ShippedAt == nil || received.CancelledAt != nil {
+		t.Errorf("received = %+v, want it received with both dates", received)
+	}
+	full, short := lineFor(t, received, rig.sku), lineFor(t, received, otherSKU)
+	if full.ReceivedQuantity == nil || *full.ReceivedQuantity != 4 || full.Shortfall() != 0 || full.ShortfallReasonID != nil || full.ShortfallNote != "" {
+		t.Errorf("the line left out = %+v, want all 4 received and no shortfall", full)
+	}
+	if short.ReceivedQuantity == nil || *short.ReceivedQuantity != 3 || short.Shortfall() != 2 || short.ShortfallReasonID == nil || *short.ShortfallReasonID != reason.ID || short.ShortfallNote != "two crushed" {
+		t.Errorf("the short line = %+v, want 3 received, 2 short, with its reason and note", short)
+	}
+
+	if got := levelQuantity(t, rig.conn, rig.item, rig.destination); got != 6 {
+		t.Errorf("destination = %g, want 6", got)
+	}
+	if got := levelQuantity(t, rig.conn, otherItem, rig.destination); got != 3 {
+		t.Errorf("the other product at the destination = %g, want a new level holding 3", got)
+	}
+	// The source gave its stock up when the transfer shipped, and the shortfall goes back to neither end
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 6 {
+		t.Errorf("source = %g, want 6", got)
+	}
+	if got := levelQuantity(t, rig.conn, otherItem, rig.source); got != 0 {
+		t.Errorf("the other product at the source = %g, want 0", got)
+	}
+	if got := rig.salable(channel); got != 11 {
+		t.Errorf("salable after a full receipt = %g, want the 11 there were", got)
+	}
+
+	for item, want := range map[uuid.UUID]float64{rig.item: 4, otherItem: 3} {
+		var arrived []transferLedgerRow
+		for _, row := range rig.ledger(item) {
+			if row.reason == string(ReasonTransferReceived) {
+				arrived = append(arrived, row)
+			}
+		}
+		if len(arrived) != 1 || arrived[0].location != rig.destination || arrived[0].delta != want || arrived[0].transfer.UUID != transfer.ID || arrived[0].integration.UUID != erp || arrived[0].admin.Valid {
+			t.Errorf("transfer_received rows = %+v, want one: +%g at the destination under this transfer, by the integration", arrived, want)
+		}
+	}
+	// The order's hold is where it was, by the counter and by the ledger
+	if got := readReserved(t, rig.conn, rig.item, rig.destination); got != 1 {
+		t.Errorf("reserved at the destination = %g, want 1", got)
+	}
+	recompute(t, rig.conn)
+	if got := readReserved(t, rig.conn, rig.item, rig.destination); got != 1 {
+		t.Errorf("reserved at the destination after a reconcile = %g, want 1", got)
+	}
+	if got := readReserved(t, rig.conn, rig.item, rig.source); got != 0 {
+		t.Errorf("reserved at the source after a reconcile = %g, want 0", got)
+	}
+
+	events, err := rig.svc.ListTransferEvents(ctx, transfer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 || events[2].Action != TransferActionReceived || events[2].ActorName == nil || *events[2].ActorName != "ERP sync" || events[2].IntegrationID == nil {
+		t.Errorf("timeline = %+v, want created, shipped, then received by ERP sync", events)
+	}
+	seen := rig.sink.drain(t)[before:]
+	mine := changesFor(seen, rig.item)
+	if len(seen) != 2 || len(mine) != 1 || mine[0].Reason != ReasonTransferReceived || mine[0].TransferID == nil || *mine[0].TransferID != transfer.ID ||
+		mine[0].LocationID != rig.destination || mine[0].Before != 2 || mine[0].After != 6 || mine[0].Delta != 4 {
+		t.Errorf("events = %d, this product's = %+v - want one per line, 2 -> 6 at the destination under transfer_received", len(seen), mine)
+	}
+
+	// Received once
+	if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: transfer.ID}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("second receipt: err = %v, want ErrTransferWrongStatus", err)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.destination); got != 6 {
+		t.Errorf("destination after a refused second receipt = %g, want 6", got)
+	}
+	// A reason a shortfall names is in use, like one an adjustment names
+	if err := rig.svc.DeleteAdjustmentReason(ctx, reason.ID); !errors.Is(err, ErrReasonInUse) {
+		t.Errorf("delete of the shortfall's reason: err = %v, want ErrReasonInUse", err)
+	}
+}
+
+func TestAReceiptThatDoesNotAddUpReceivesNothing(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	inactive := seedReason(t, rig.svc, false)
+	transfer := rig.shipped(TransferLineInput{ProductID: rig.product, Quantity: 4})
+	line := transfer.Lines[0].ID
+	before := len(rig.sink.drain(t))
+
+	for name, tc := range map[string]struct {
+		lines []ReceiveTransferLine
+		want  error
+	}{
+		"below zero":               {[]ReceiveTransferLine{{LineID: line, ReceivedQuantity: -1}}, ErrTransferReceivedQuantity},
+		"more than shipped":        {[]ReceiveTransferLine{{LineID: line, ReceivedQuantity: 4.5}}, ErrTransferReceivedQuantity},
+		"a line of another":        {[]ReceiveTransferLine{{LineID: uuid.New(), ReceivedQuantity: 1}}, ErrTransferReceivedQuantity},
+		"a line twice":             {[]ReceiveTransferLine{{LineID: line, ReceivedQuantity: 1}, {LineID: line, ReceivedQuantity: 2}}, ErrTransferReceivedQuantity},
+		"a note with no shortfall": {[]ReceiveTransferLine{{LineID: line, ReceivedQuantity: 4, ShortfallNote: "all fine"}}, ErrTransferReceivedQuantity},
+		"an unknown reason":        {[]ReceiveTransferLine{{LineID: line, ReceivedQuantity: 1, ShortfallReasonCode: "no-such-" + uuid.NewString()[:8]}}, ErrReasonUnknown},
+		"a reason switched off":    {[]ReceiveTransferLine{{LineID: line, ReceivedQuantity: 1, ShortfallReasonCode: inactive.Code}}, ErrReasonUnknown},
+	} {
+		if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: transfer.ID, Lines: tc.lines}); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+	after, err := rig.svc.GetTransfer(ctx, transfer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != TransferInTransit || after.ReceivedAt != nil || after.Lines[0].ReceivedQuantity != nil {
+		t.Errorf("after refused receipts = %+v, want it still in transit with nothing received", after)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.destination); got != 2 || len(rig.ledger(rig.item)) != 1 {
+		t.Errorf("destination = %g with %d ledger rows, want 2 and the one row of the shipment", got, len(rig.ledger(rig.item)))
+	}
+	if seen := rig.sink.drain(t)[before:]; len(seen) != 0 {
+		t.Errorf("refused receipts fired %d stock events", len(seen))
+	}
+
+	// Only a transfer in transit is received
+	if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: rig.draft(TransferLineInput{ProductID: rig.product, Quantity: 1}).ID}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("receiving a draft: err = %v, want ErrTransferWrongStatus", err)
+	}
+	if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: uuid.New()}); !errors.Is(err, ErrTransferNotFound) {
+		t.Errorf("receiving nothing: err = %v, want ErrTransferNotFound", err)
+	}
+
+	// None of it arrived: the transfer is still received, and all four are its shortfall
+	lost, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: transfer.ID, Lines: []ReceiveTransferLine{{LineID: line, ReceivedQuantity: 0, ShortfallNote: "truck stolen"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lost.Status != TransferReceived || *lost.Lines[0].ReceivedQuantity != 0 || lost.Lines[0].Shortfall() != 4 || lost.Lines[0].ShortfallReasonID != nil || lost.Lines[0].ShortfallNote != "truck stolen" {
+		t.Errorf("a receipt of nothing = %+v, want received with a shortfall of 4, a note and no reason", lost)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.destination); got != 2 || len(rig.ledger(rig.item)) != 1 {
+		t.Errorf("destination = %g with %d ledger rows, want nothing added and no row for a line that moved nothing", got, len(rig.ledger(rig.item)))
+	}
+	if seen := rig.sink.drain(t)[before:]; len(seen) != 0 {
+		t.Errorf("a receipt of nothing fired %d stock events", len(seen))
+	}
+}
+
+func TestALineWhoseProductWasDeletedStaysAndMovesNothing(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	_, gone := rig.secondProduct(5)
+	goneSKU := rig.skuOf(gone)
+	transfer := rig.shipped(TransferLineInput{ProductID: rig.product, Quantity: 4}, TransferLineInput{ProductID: gone, Quantity: 5})
+	before := len(rig.sink.drain(t))
+
+	if _, err := rig.conn.Exec(`DELETE FROM catalog_products WHERE id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+	inTransit, err := rig.svc.GetTransfer(ctx, transfer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := lineFor(t, inTransit, goneSKU); len(inTransit.Lines) != 2 || line.ProductID != nil || line.Quantity != 5 {
+		t.Errorf("the deleted product's line = %+v, want it kept under its SKU with no product", line)
+	}
+
+	received, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: transfer.ID})
+	if err != nil {
+		t.Fatalf("receiving a transfer with a deleted product: %v", err)
+	}
+	if line := lineFor(t, received, goneSKU); received.Status != TransferReceived || line.ReceivedQuantity == nil || *line.ReceivedQuantity != 5 {
+		t.Errorf("received = %s, the deleted product's line = %+v - want the transfer received and the line marked", received.Status, line)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.destination); got != 6 {
+		t.Errorf("the product that still exists at the destination = %g, want 6", got)
+	}
+	var orphans int
+	if err := rig.conn.QueryRow(`SELECT count(*) FROM inventory_items WHERE product_id = $1`, gone).Scan(&orphans); err != nil || orphans != 0 {
+		t.Errorf("the deleted product has %d inventory items (%v), want none made for it", orphans, err)
+	}
+	if seen := rig.sink.drain(t)[before:]; len(seen) != 1 || seen[0].ProductID != rig.product {
+		t.Errorf("stock events = %+v, want one, for the product that still exists", seen)
+	}
+}

@@ -43,6 +43,14 @@ RETURNING *;
 -- name: ListInventoryTransferLines :many
 SELECT * FROM inventory_transfer_lines WHERE transfer_id = $1 ORDER BY "position", id;
 
+-- name: SetInventoryTransferLineReceipt :exec
+-- What arrived of a line. Below its quantity is a shortfall, which reached neither location
+UPDATE inventory_transfer_lines
+SET received_quantity = sqlc.arg(received_quantity)::float8,
+    shortfall_reason_id = sqlc.narg(shortfall_reason_id),
+    shortfall_note = sqlc.arg(shortfall_note)
+WHERE id = sqlc.arg(id);
+
 -- name: InsertInventoryTransferEvent :exec
 INSERT INTO inventory_transfer_events (transfer_id, action, admin_id, integration_id)
 VALUES (sqlc.arg(transfer_id), sqlc.arg(action), sqlc.narg(admin_id), sqlc.narg(integration_id));

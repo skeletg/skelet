@@ -351,6 +351,32 @@ func (q *Queries) ListInventoryTransferLines(ctx context.Context, transferID uui
 	return items, nil
 }
 
+const setInventoryTransferLineReceipt = `-- name: SetInventoryTransferLineReceipt :exec
+UPDATE inventory_transfer_lines
+SET received_quantity = $1::float8,
+    shortfall_reason_id = $2,
+    shortfall_note = $3
+WHERE id = $4
+`
+
+type SetInventoryTransferLineReceiptParams struct {
+	ReceivedQuantity  float64       `json:"received_quantity"`
+	ShortfallReasonID uuid.NullUUID `json:"shortfall_reason_id"`
+	ShortfallNote     string        `json:"shortfall_note"`
+	ID                uuid.UUID     `json:"id"`
+}
+
+// What arrived of a line. Below its quantity is a shortfall, which reached neither location
+func (q *Queries) SetInventoryTransferLineReceipt(ctx context.Context, arg SetInventoryTransferLineReceiptParams) error {
+	_, err := q.db.ExecContext(ctx, setInventoryTransferLineReceipt,
+		arg.ReceivedQuantity,
+		arg.ShortfallReasonID,
+		arg.ShortfallNote,
+		arg.ID,
+	)
+	return err
+}
+
 const setInventoryTransferStatus = `-- name: SetInventoryTransferStatus :one
 UPDATE inventory_transfers
 SET status = $1,

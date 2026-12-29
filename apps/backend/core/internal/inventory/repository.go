@@ -1115,6 +1115,19 @@ func (r *postgresRepository) ListTransferLines(ctx context.Context, transferID u
 	return out, nil
 }
 
+func (r *postgresRepository) SetTransferLineReceipt(ctx context.Context, lineID uuid.UUID, received float64, shortfallReasonID *uuid.UUID, shortfallNote string) error {
+	err := r.queries.SetInventoryTransferLineReceipt(ctx, db.SetInventoryTransferLineReceiptParams{
+		ID:                lineID,
+		ReceivedQuantity:  received,
+		ShortfallReasonID: sqlnull.UUID(shortfallReasonID),
+		ShortfallNote:     shortfallNote,
+	})
+	if err != nil {
+		return fmt.Errorf("set transfer line receipt: %w", err)
+	}
+	return nil
+}
+
 func (r *postgresRepository) InsertTransferEvent(ctx context.Context, transferID uuid.UUID, action TransferAction, actor Actor) error {
 	err := r.queries.InsertInventoryTransferEvent(ctx, db.InsertInventoryTransferEventParams{
 		TransferID:    transferID,
