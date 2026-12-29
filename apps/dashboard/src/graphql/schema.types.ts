@@ -2634,6 +2634,13 @@ export type CreateInventoryLocationInput = {
   type?: InputMaybe<InventoryLocationType>;
 };
 
+export type CreateInventoryTransferInput = {
+  destinationLocationId: Scalars['ID']['input'];
+  lines?: InputMaybe<Array<InventoryTransferLineInput>>;
+  note?: InputMaybe<Scalars['String']['input']>;
+  sourceLocationId: Scalars['ID']['input'];
+};
+
 export type CreateLocaleInput = {
   code: Scalars['String']['input'];
   dateFormat?: InputMaybe<Scalars['String']['input']>;
@@ -3889,6 +3896,67 @@ export type InventoryReservation = {
   reason: ReservationReason;
 };
 
+export type InventoryTransfer = {
+  __typename?: 'InventoryTransfer';
+  cancelledAt?: Maybe<Scalars['Time']['output']>;
+  createdAt: Scalars['Time']['output'];
+  destination: InventoryLocation;
+  events: Array<InventoryTransferEvent>;
+  id: Scalars['ID']['output'];
+  lineCount: Scalars['Int']['output'];
+  lines: Array<InventoryTransferLine>;
+  note: Scalars['String']['output'];
+  number: Scalars['String']['output'];
+  receivedAt?: Maybe<Scalars['Time']['output']>;
+  shippedAt?: Maybe<Scalars['Time']['output']>;
+  source: InventoryLocation;
+  status: InventoryTransferStatus;
+  updatedAt: Scalars['Time']['output'];
+};
+
+export type InventoryTransferAction =
+  | 'CANCELLED'
+  | 'CREATED'
+  | 'RECEIVED'
+  | 'SHIPPED';
+
+export type InventoryTransferEvent = {
+  __typename?: 'InventoryTransferEvent';
+  action: InventoryTransferAction;
+  actorName?: Maybe<Scalars['String']['output']>;
+  at: Scalars['Time']['output'];
+};
+
+export type InventoryTransferFilter = {
+  destinationLocationId?: InputMaybe<Scalars['ID']['input']>;
+  sourceLocationId?: InputMaybe<Scalars['ID']['input']>;
+  statuses?: InputMaybe<Array<InventoryTransferStatus>>;
+};
+
+export type InventoryTransferLine = {
+  __typename?: 'InventoryTransferLine';
+  id: Scalars['ID']['output'];
+  productId?: Maybe<Scalars['ID']['output']>;
+  productName?: Maybe<Scalars['String']['output']>;
+  quantity: Scalars['Float']['output'];
+  receivedQuantity?: Maybe<Scalars['Float']['output']>;
+  shortfall?: Maybe<Scalars['Float']['output']>;
+  shortfallNote: Scalars['String']['output'];
+  shortfallReason?: Maybe<InventoryAdjustmentReason>;
+  sku: Scalars['String']['output'];
+};
+
+export type InventoryTransferLineInput = {
+  productId: Scalars['ID']['input'];
+  quantity: Scalars['Float']['input'];
+};
+
+export type InventoryTransferStatus =
+  | 'CANCELLED'
+  | 'DRAFT'
+  | 'IN_TRANSIT'
+  | 'RECEIVED';
+
 export type IssueCreditMemoInput = {
   adjustmentFee?: InputMaybe<Scalars['Int']['input']>;
   adjustmentRefund?: InputMaybe<Scalars['Int']['input']>;
@@ -4527,6 +4595,7 @@ export type Mutation = {
   /** Only a job that has not started yet - a running one is stopped by its runner noticing */
   cancelDataJob: DataJob;
   cancelEmailCampaign: EmailCampaign;
+  cancelInventoryTransfer: InventoryTransfer;
   cancelOrder: Order;
   cancelSiteCrawl: Scalars['Boolean']['output'];
   cancelSubscription: CustomerSubscription;
@@ -4581,6 +4650,7 @@ export type Mutation = {
   createIntegration: CreateIntegrationPayload;
   createInventoryAdjustmentReason: InventoryAdjustmentReason;
   createInventoryLocation: InventoryLocation;
+  createInventoryTransfer: InventoryTransfer;
   createLocale: Locale;
   createMediaDirectory: MediaDirectoryChild;
   createMenu: Menu;
@@ -4735,6 +4805,7 @@ export type Mutation = {
   purgeCache: Scalars['Boolean']['output'];
   rebuildCMSPage: Scalars['Boolean']['output'];
   rebuildCache: Scalars['Boolean']['output'];
+  receiveInventoryTransfer: InventoryTransfer;
   receiveReturn: OrderReturn;
   recheckReviewModeration: Review;
   recordOfflinePayment: Order;
@@ -4881,6 +4952,7 @@ export type Mutation = {
   setTrackingDestinationEnabled: TrackingDestination;
   setWebhookActive: Webhook;
   shareMediaAsset: MediaShare;
+  shipInventoryTransfer: InventoryTransfer;
   signalsChat: SignalsChatReply;
   /** Queues an export - poll the returned job, then download it from /api/admin/data/jobs/{id}/download */
   startDataExport: DataJob;
@@ -4937,6 +5009,7 @@ export type Mutation = {
   updateIntegration: Integration;
   updateInventoryAdjustmentReason: InventoryAdjustmentReason;
   updateInventoryLocation: InventoryLocation;
+  updateInventoryTransfer: InventoryTransfer;
   updateKitComponent: Product;
   updateLocale: Locale;
   updateMediaAsset: MediaAsset;
@@ -5365,6 +5438,11 @@ export type MutationCancelEmailCampaignArgs = {
 };
 
 
+export type MutationCancelInventoryTransferArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
 export type MutationCancelOrderArgs = {
   id: Scalars['ID']['input'];
 };
@@ -5652,6 +5730,11 @@ export type MutationCreateInventoryAdjustmentReasonArgs = {
 
 export type MutationCreateInventoryLocationArgs = {
   input: CreateInventoryLocationInput;
+};
+
+
+export type MutationCreateInventoryTransferArgs = {
+  input: CreateInventoryTransferInput;
 };
 
 
@@ -6481,6 +6564,11 @@ export type MutationRebuildCmsPageArgs = {
 
 export type MutationRebuildCacheArgs = {
   paths: Array<Scalars['String']['input']>;
+};
+
+
+export type MutationReceiveInventoryTransferArgs = {
+  input: ReceiveInventoryTransferInput;
 };
 
 
@@ -7351,6 +7439,11 @@ export type MutationShareMediaAssetArgs = {
 };
 
 
+export type MutationShipInventoryTransferArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
 export type MutationSignalsChatArgs = {
   channelId: Scalars['ID']['input'];
   messages: Array<SignalsChatMessage>;
@@ -7656,6 +7749,11 @@ export type MutationUpdateInventoryAdjustmentReasonArgs = {
 
 export type MutationUpdateInventoryLocationArgs = {
   input: UpdateInventoryLocationInput;
+};
+
+
+export type MutationUpdateInventoryTransferArgs = {
+  input: UpdateInventoryTransferInput;
 };
 
 
@@ -9130,6 +9228,9 @@ export type Query = {
   inventoryLocations: Array<InventoryLocation>;
   inventoryLocationsCount: Scalars['Int']['output'];
   inventoryMode: InventoryMode;
+  inventoryTransfer: InventoryTransfer;
+  inventoryTransfers: Array<InventoryTransfer>;
+  inventoryTransfersCount: Scalars['Int']['output'];
   lensCustomerSessions: Array<LensSession>;
   lensErrors: Array<LensErrorStat>;
   lensFrustration: LensFrustration;
@@ -9872,6 +9973,25 @@ export type QueryInventoryLocationsArgs = {
 
 export type QueryInventoryLocationsCountArgs = {
   filter?: InputMaybe<InventoryLocationFilter>;
+  search?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryInventoryTransferArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryInventoryTransfersArgs = {
+  filter?: InputMaybe<InventoryTransferFilter>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  search?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryInventoryTransfersCountArgs = {
+  filter?: InputMaybe<InventoryTransferFilter>;
   search?: InputMaybe<Scalars['String']['input']>;
 };
 
@@ -10687,6 +10807,18 @@ export type RebuildTask = {
   status: Scalars['String']['output'];
   surface: Scalars['String']['output'];
   updatedAt: Scalars['Time']['output'];
+};
+
+export type ReceiveInventoryTransferInput = {
+  id: Scalars['ID']['input'];
+  lines?: InputMaybe<Array<ReceiveInventoryTransferLineInput>>;
+};
+
+export type ReceiveInventoryTransferLineInput = {
+  lineId: Scalars['ID']['input'];
+  receivedQuantity: Scalars['Float']['input'];
+  shortfallNote?: InputMaybe<Scalars['String']['input']>;
+  shortfallReasonCode?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type RecordOfflinePaymentInput = {
@@ -12591,6 +12723,14 @@ export type UpdateInventoryLocationInput = {
   storefrontVisible?: InputMaybe<Scalars['Boolean']['input']>;
   timezone?: InputMaybe<Scalars['String']['input']>;
   type?: InputMaybe<InventoryLocationType>;
+};
+
+export type UpdateInventoryTransferInput = {
+  destinationLocationId?: InputMaybe<Scalars['ID']['input']>;
+  id: Scalars['ID']['input'];
+  lines?: InputMaybe<Array<InventoryTransferLineInput>>;
+  note?: InputMaybe<Scalars['String']['input']>;
+  sourceLocationId?: InputMaybe<Scalars['ID']['input']>;
 };
 
 export type UpdateKitComponentInput = {

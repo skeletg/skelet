@@ -1,0 +1,128 @@
+# A stock transfer moves products from one inventory location to another in two steps. Shipping it takes each line off
+# the source at once; receiving it puts what arrived on the destination. In between the stock is IN_TRANSIT: in no
+# location's quantity, so nothing can sell it. Transfers are global, like the locations they name.
+enum InventoryTransferStatus {
+  DRAFT
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+}
+
+enum InventoryTransferAction {
+  CREATED
+  SHIPPED
+  RECEIVED
+  CANCELLED
+}
+
+type InventoryTransfer {
+  id:          ID!
+  # Readable and unique, e.g. TR-000042
+  number:      String!
+  status:      InventoryTransferStatus!
+  source:      InventoryLocation!
+  destination: InventoryLocation!
+  note:        String!
+  lines:       [InventoryTransferLine!]!
+  lineCount:   Int!
+  # Who created, shipped, received or cancelled it and when, oldest first
+  events:      [InventoryTransferEvent!]!
+  createdAt:   Time!
+  shippedAt:   Time
+  receivedAt:  Time
+  cancelledAt: Time
+  updatedAt:   Time!
+}
+
+type InventoryTransferLine {
+  id:               ID!
+  # Null once the product is deleted - the line stays, under the SKU it had
+  productId:        ID
+  # The product's name in the content locale the request is made in, falling back to the default locale. Null when it
+  # has no content in either, or the product is deleted
+  productName:      String
+  # The product's SKU when the line was saved
+  sku:              String!
+  quantity:         Float!
+  # Null until the transfer is received
+  receivedQuantity: Float
+  # quantity minus receivedQuantity: shipped, and on neither location's shelves. Null until the transfer is received
+  shortfall:        Float
+  shortfallReason:  InventoryAdjustmentReason
+  shortfallNote:    String!
+}
+
+type InventoryTransferEvent {
+  action:    InventoryTransferAction!
+  at:        Time!
+  # The admin or the integration that did it - null once that one is deleted
+  actorName: String
+}
+
+input InventoryTransferFilter {
+  statuses:              [InventoryTransferStatus!]
+  sourceLocationId:      ID
+  destinationLocationId: ID
+}
+
+input InventoryTransferLineInput {
+  productId: ID!
+  # Above zero. A product appears on a transfer once
+  quantity:  Float!
+}
+
+input CreateInventoryTransferInput {
+  sourceLocationId:      ID!
+  destinationLocationId: ID!
+  note:                  String
+  lines:                 [InventoryTransferLineInput!]
+}
+
+# A field left out stays as it is. lines, when sent, replaces the whole set. A transfer IN_TRANSIT takes a note and
+# nothing else; a RECEIVED or CANCELLED one takes no change - INVENTORY_TRANSFER_WRONG_STATUS for both
+input UpdateInventoryTransferInput {
+  id:                    ID!
+  sourceLocationId:      ID
+  destinationLocationId: ID
+  note:                  String
+  lines:                 [InventoryTransferLineInput!]
+}
+
+input ReceiveInventoryTransferLineInput {
+  lineId:              ID!
+  # Between zero and the line's quantity, INVENTORY_TRANSFER_RECEIVED_QUANTITY otherwise
+  receivedQuantity:    Float!
+  # Why less arrived: the code of an active adjustment reason. Only with a receivedQuantity below the line's quantity
+  shortfallReasonCode: String
+  shortfallNote:       String
+}
+
+input ReceiveInventoryTransferInput {
+  id:    ID!
+  # A line left out arrived in full
+  lines: [ReceiveInventoryTransferLineInput!]
+}
+
+extend type Query {
+  # Newest first. search matches the number. limit defaults to 50 and stops at 500
+  inventoryTransfers(search: String, filter: InventoryTransferFilter, limit: Int, offset: Int): [InventoryTransfer!]!  # requires inventory.view
+  inventoryTransfersCount(search: String, filter: InventoryTransferFilter): Int!                                      # requires inventory.view
+  inventoryTransfer(id: ID!): InventoryTransfer!                                                                     # requires inventory.view
+}
+
+# Every mutation here needs inventory.manage, and then - as adjustInventoryLevel does for its one product - inventory.manage
+# on every channel that lists each product on the transfer. All of them refuse in flat inventory mode with
+# INVENTORY_FLAT_MODE_PER_LOCATION except cancelInventoryTransfer
+extend type Mutation {
+  # Saves a draft. Nothing moves until it ships
+  createInventoryTransfer(input: CreateInventoryTransferInput!): InventoryTransfer!
+  updateInventoryTransfer(input: UpdateInventoryTransferInput!): InventoryTransfer!
+  # Lowers every line's product at the source and sets the transfer IN_TRANSIT. All or nothing: a line that asks for more
+  # than the source's quantity minus what orders hold there refuses with INVENTORY_TRANSFER_INSUFFICIENT_STOCK, and the
+  # message names every short line. INVENTORY_TRANSFER_EMPTY for a draft with no lines
+  shipInventoryTransfer(id: ID!): InventoryTransfer!
+  # Raises every line's product at the destination by what arrived and sets the transfer RECEIVED
+  receiveInventoryTransfer(input: ReceiveInventoryTransferInput!): InventoryTransfer!
+  # A DRAFT just closes. One IN_TRANSIT returns every line to the source
+  cancelInventoryTransfer(id: ID!): InventoryTransfer!
+}
