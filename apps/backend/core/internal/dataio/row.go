@@ -22,7 +22,10 @@ type Row struct {
 
 	values  map[string]string
 	present map[string]bool
-	errs    []string
+	// The columns of the file the row was read from, where every row of it has the same ones. A CSV row holds its filled
+	// cells and points here for the rest, so an empty cell costs it nothing
+	file *columnSet
+	errs []string
 	// The resource's declared columns, attached by the import driver - what makes Enum and RequireDeclared
 	// read the descriptor rather than a list repeated at the call site
 	fields *fieldSet
@@ -42,6 +45,53 @@ func newFieldSet(fields []Field) *fieldSet {
 	return fs
 }
 
+// The columns a file declares in its header, held once for all its rows
+type columnSet struct {
+	has   map[string]bool
+	names []string // sorted
+	// Alias headers and the columns their cells moved to, worked out once for the file
+	moved   map[string]string
+	settled bool
+}
+
+func newColumnSet(names []string) *columnSet {
+	c := &columnSet{has: make(map[string]bool, len(names)), names: slices.Clone(names)}
+	for _, n := range names {
+		c.has[n] = true
+	}
+	sort.Strings(c.names)
+	return c
+}
+
+// Renames each alias header to its column, unless the file carries that column too, and says which moved so a row can move
+// its cell. In name order, so two aliases of one column settle the same way every run
+func (c *columnSet) canonicalise(res Resource) map[string]string {
+	if c.settled {
+		return c.moved
+	}
+	c.settled = true
+	for _, name := range slices.Clone(c.names) {
+		canon := res.canonical(name)
+		if canon == name || c.has[canon] {
+			continue
+		}
+		if c.moved == nil {
+			c.moved = map[string]string{}
+		}
+		c.moved[name] = canon
+		delete(c.has, name)
+		c.has[canon] = true
+	}
+	if len(c.moved) > 0 {
+		c.names = c.names[:0]
+		for n := range c.has {
+			c.names = append(c.names, n)
+		}
+		sort.Strings(c.names)
+	}
+	return c.moved
+}
+
 func NewRow() *Row {
 	return &Row{values: map[string]string{}, present: map[string]bool{}}
 }
@@ -50,6 +100,7 @@ func (r *Row) Reset() {
 	r.Line, r.Ref = 0, ""
 	r.errs = r.errs[:0]
 	r.fields = nil
+	r.file = nil
 	clear(r.values)
 	clear(r.present)
 }
@@ -65,19 +116,51 @@ func (r *Row) renameAliases(res Resource) {
 		delete(r.values, name)
 		delete(r.present, name)
 	}
+	if r.file == nil {
+		return
+	}
+	for alias, canon := range r.file.canonicalise(res) {
+		if v, ok := r.values[alias]; ok {
+			r.values[canon] = v
+			delete(r.values, alias)
+		}
+	}
 }
 
 // Whether the column exists in the file at all, regardless of whether this row filled it - the difference between "clear this" and "leave it alone"
-func (r *Row) Column(name string) bool { return r.present[name] }
+func (r *Row) Column(name string) bool {
+	return r.present[name] || (r.file != nil && r.file.has[name])
+}
 
 // Every column on the row, sorted so a resource scanning for a prefix family gets a stable order
 func (r *Row) Names() []string {
+	if r.file != nil && len(r.present) == 0 {
+		return slices.Clone(r.file.names)
+	}
 	out := make([]string, 0, len(r.present))
 	for name := range r.present {
 		out = append(out, name)
 	}
+	if r.file != nil {
+		for _, name := range r.file.names {
+			if !r.present[name] {
+				out = append(out, name)
+			}
+		}
+	}
 	sort.Strings(out)
 	return out
+}
+
+// How many of the row's cells carry something - what an import's size is counted in
+func (r *Row) filled() int {
+	n := 0
+	for _, v := range r.values {
+		if v != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // Columns sharing a prefix, e.g. the attr: family - the prefix is kept on the returned names

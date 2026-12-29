@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 )
 
@@ -61,12 +60,13 @@ func (w *jsonlWriter) Close() error { return w.w.Flush() }
 func (jsonlCodec) Reader(r io.Reader) (RowReader, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), maxJSONLLineBytes) // a row with a long description blows the 64k default
-	return &jsonlReader{sc: sc}, nil
+	return &jsonlReader{sc: sc, seen: map[string]bool{}}, nil
 }
 
 type jsonlReader struct {
 	sc      *bufio.Scanner
 	headers []string
+	seen    map[string]bool
 	line    int
 }
 
@@ -91,6 +91,10 @@ func (r *jsonlReader) Next() (*Row, error) {
 		if err := dec.Decode(&obj); err != nil {
 			return nil, fmt.Errorf("line %d: %w", r.line, err)
 		}
+		// An object's keys are the file's columns, and nothing but the line length bounds how many one line can name
+		if len(obj) > MaxImportColumns {
+			return nil, fmt.Errorf("line %d: more than %d columns", r.line, MaxImportColumns)
+		}
 		row := NewRow()
 		row.Line = r.line
 		for k, v := range obj {
@@ -100,9 +104,13 @@ func (r *jsonlReader) Next() (*Row, error) {
 			}
 			row.values[k] = strings.TrimSpace(cell)
 			row.present[k] = true
-			if !slices.Contains(r.headers, k) {
+			if !r.seen[k] {
+				r.seen[k] = true
 				r.headers = append(r.headers, k)
 			}
+		}
+		if len(r.headers) > MaxImportColumns {
+			return nil, fmt.Errorf("line %d: the file has more than %d columns", r.line, MaxImportColumns)
 		}
 		return row, nil
 	}
