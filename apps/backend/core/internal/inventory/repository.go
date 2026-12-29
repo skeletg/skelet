@@ -829,6 +829,101 @@ func metadataFromJSON(raw json.RawMessage) Metadata {
 	return m
 }
 
+// ==================== Adjustment reasons ====================
+
+func (r *postgresRepository) ListAdjustmentReasons(ctx context.Context, includeInactive bool) ([]AdjustmentReason, error) {
+	rows, err := r.queries.ListInventoryAdjustmentReasons(ctx, includeInactive)
+	if err != nil {
+		return nil, fmt.Errorf("list adjustment reasons: %w", err)
+	}
+	out := make([]AdjustmentReason, len(rows))
+	for i, row := range rows {
+		out[i] = toAdjustmentReason(row)
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) GetAdjustmentReasonByID(ctx context.Context, id uuid.UUID) (AdjustmentReason, error) {
+	row, err := r.queries.GetInventoryAdjustmentReasonByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AdjustmentReason{}, ErrReasonNotFound
+		}
+		return AdjustmentReason{}, fmt.Errorf("get adjustment reason: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+func (r *postgresRepository) GetAdjustmentReasonByCode(ctx context.Context, code string) (AdjustmentReason, error) {
+	row, err := r.queries.GetInventoryAdjustmentReasonByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AdjustmentReason{}, ErrReasonNotFound
+		}
+		return AdjustmentReason{}, fmt.Errorf("get adjustment reason by code: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+func (r *postgresRepository) CreateAdjustmentReason(ctx context.Context, input CreateAdjustmentReasonInput) (AdjustmentReason, error) {
+	row, err := r.queries.CreateInventoryAdjustmentReason(ctx, db.CreateInventoryAdjustmentReasonParams{
+		Code:      input.Code,
+		Name:      input.Name,
+		IsActive:  input.IsActive,
+		SortOrder: input.SortOrder,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			return AdjustmentReason{}, ErrReasonCodeTaken
+		}
+		return AdjustmentReason{}, fmt.Errorf("create adjustment reason: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+func (r *postgresRepository) UpdateAdjustmentReason(ctx context.Context, input UpdateAdjustmentReasonInput) (AdjustmentReason, error) {
+	row, err := r.queries.UpdateInventoryAdjustmentReason(ctx, db.UpdateInventoryAdjustmentReasonParams{
+		ID:        input.ID,
+		Name:      sqlnull.String(input.Name),
+		IsActive:  sqlnull.Bool(input.IsActive),
+		SortOrder: sqlnull.Int32(input.SortOrder),
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AdjustmentReason{}, ErrReasonNotFound
+		}
+		return AdjustmentReason{}, fmt.Errorf("update adjustment reason: %w", err)
+	}
+	return toAdjustmentReason(row), nil
+}
+
+// The foreign keys that point at a reason are RESTRICT, so the database is what says "in use"
+func (r *postgresRepository) DeleteAdjustmentReason(ctx context.Context, id uuid.UUID) error {
+	n, err := r.queries.DeleteInventoryAdjustmentReason(ctx, id)
+	if err != nil {
+		if pgdb.IsForeignKeyViolation(err) {
+			return ErrReasonInUse
+		}
+		return fmt.Errorf("delete adjustment reason: %w", err)
+	}
+	if n == 0 {
+		return ErrReasonNotFound
+	}
+	return nil
+}
+
+func toAdjustmentReason(row db.InventoryAdjustmentReason) AdjustmentReason {
+	return AdjustmentReason{
+		ID:        row.ID,
+		Code:      row.Code,
+		Name:      row.Name,
+		IsActive:  row.IsActive,
+		SortOrder: row.SortOrder,
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
+	}
+}
+
 func isUniqueViolation(err error) bool { return pgdb.IsUniqueViolation(err) } // shared SQLSTATE-based check - the per-package copies drifted into fragile message matching
 
 // The inventory_locations_*_retail_check constraints are the one statement of "customer access needs a retail store"

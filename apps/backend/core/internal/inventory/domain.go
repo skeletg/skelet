@@ -339,4 +339,12 @@ type Repository interface {
 	ListLowStockLevels(ctx context.Context, limit int32) ([]LowStockLevel, error)
 	ListLowStockItemsFlat(ctx context.Context, limit int32) ([]LowStockLevel, error)
 	ListChannelLowStockLevels(ctx context.Context, channelID uuid.UUID, limit int32) ([]LowStockLevel, error)
+
+	ListAdjustmentReasons(ctx context.Context, includeInactive bool) ([]AdjustmentReason, error)
+	GetAdjustmentReasonByID(ctx context.Context, id uuid.UUID) (AdjustmentReason, error)
+	GetAdjustmentReasonByCode(ctx context.Context, code string) (AdjustmentReason, error)
+	CreateAdjustmentReason(ctx context.Context, input CreateAdjustmentReasonInput) (AdjustmentReason, error)
+	UpdateAdjustmentReason(ctx context.Context, input UpdateAdjustmentReasonInput) (AdjustmentReason, error)
+	// ErrReasonInUse while any stock change still names the reason
+	DeleteAdjustmentReason(ctx context.Context, id uuid.UUID) error
 }

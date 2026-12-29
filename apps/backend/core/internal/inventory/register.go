@@ -22,6 +22,13 @@ func init() {
 	apperr.RegisterSentinel(ErrLocationInactive, "INVENTORY_LOCATION_INACTIVE", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrLocationInUse, "INVENTORY_LOCATION_IN_USE", apperr.ClassConflict)
 
+	apperr.RegisterSentinel(ErrReasonNotFound, "INVENTORY_REASON_NOT_FOUND", apperr.ClassNotFound)
+	apperr.RegisterSentinel(ErrReasonInvalidCode, "INVENTORY_REASON_INVALID_CODE", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrReasonNameRequired, "INVENTORY_REASON_NAME_REQUIRED", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrReasonCodeTaken, "INVENTORY_REASON_CODE_TAKEN", apperr.ClassConflict)
+	apperr.RegisterSentinel(ErrReasonInUse, "INVENTORY_REASON_IN_USE", apperr.ClassConflict)
+	apperr.RegisterSentinel(ErrReasonUnknown, "INVENTORY_REASON_UNKNOWN", apperr.ClassValidation)
+
 	// A stock import's row error, in the words the importer shows - registered so it never reaches a caller as an internal one
 	apperr.RegisterSentinel(ErrStockOutOfScope, "INVENTORY_STOCK_OUT_OF_SCOPE", apperr.ClassForbidden)
 }
