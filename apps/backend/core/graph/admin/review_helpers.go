@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -12,6 +11,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
 	"github.com/skeletg/skelet/apps/backend/core/internal/review"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -39,7 +39,7 @@ func (r *mutationResolver) setReviewStatus(ctx context.Context, id string, statu
 			return nil, err
 		}
 	default:
-		return nil, fmt.Errorf("unsupported moderation status %q", status)
+		return nil, apperr.Invalidf("unsupported moderation status %q", status)
 	}
 	full, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {

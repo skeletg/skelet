@@ -2,10 +2,10 @@ package admin
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 )
@@ -164,7 +164,7 @@ func (r *mutationResolver) SuggestEmailSubjects(ctx context.Context, context str
 		return nil, ai.ErrDisabled
 	}
 	if !r.AISvc.Available(ctx) {
-		return nil, fmt.Errorf("AI copy assist is not configured")
+		return nil, apperr.Unavailable("AI copy assist is not configured")
 	}
 	n := 5
 	if count != nil && *count > 0 {
@@ -181,7 +181,7 @@ func (r *mutationResolver) RewriteEmailText(ctx context.Context, text string, in
 		return "", ai.ErrDisabled
 	}
 	if !r.AISvc.Available(ctx) {
-		return "", fmt.Errorf("AI copy assist is not configured")
+		return "", apperr.Unavailable("AI copy assist is not configured")
 	}
 	return r.AISvc.RewriteEmailText(ctx, text, optionalStr(instruction))
 }

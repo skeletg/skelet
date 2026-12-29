@@ -487,7 +487,7 @@ func computeOverallRating(answers []*model1.ReviewAnswer) *float64 {
 
 func productIDFromObj(obj *model1.Product) (uuid.UUID, error) { // fails fast on a malformed UUID rather than carrying it down through the layers
 	if obj == nil || obj.ID == "" {
-		return uuid.Nil, fmt.Errorf("product context missing")
+		return uuid.Nil, apperr.Internal("product context missing")
 	}
 	return uuid.Parse(obj.ID)
 }

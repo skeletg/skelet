@@ -74,6 +74,11 @@ func (e *Error) With(key string, v any) *Error {
 	return c
 }
 
+// At moves the origin up the stack: a helper that builds an error for the function that called it passes 1, so the error's origin is that function's line and not the helper's
+func (e *Error) At(skip int) *Error {
+	return e.derive(callerPC(2 + skip))
+}
+
 // Detail is a sentinel plus one extension, for an error that already has its code and class in the registry: apperr.Detail(ErrCurrencyInUse, "references", n) still matches errors.Is(err, ErrCurrencyInUse) and still reads as the sentinel does
 func Detail(sentinel error, key string, v any) *Error {
 	e := &Error{Cause: sentinel, ext: map[string]any{key: v}, pc: callerPC(2)}

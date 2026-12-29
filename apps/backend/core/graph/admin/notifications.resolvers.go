@@ -2,10 +2,11 @@ package admin
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -77,7 +78,7 @@ func (r *subscriptionResolver) NotificationAdded(ctx context.Context) (<-chan *m
 		return nil, err
 	}
 	if r.NotificationHub == nil {
-		return nil, fmt.Errorf("live notifications unavailable")
+		return nil, apperr.Unavailable("live notifications unavailable")
 	}
 	src, cancel := r.NotificationHub.Subscribe() // drop-on-slow, so this goroutine can never back-pressure producers - the dashboard's poll backfills any gap
 	out := make(chan *model.AdminNotification, 8)

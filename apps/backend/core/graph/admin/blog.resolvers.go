@@ -3,14 +3,15 @@ package admin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blog/preview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -575,7 +576,7 @@ func (r *queryResolver) BlogPost(ctx context.Context, slug *string, id *string, 
 		}
 		return toBlogPostModel(p), nil
 	}
-	return nil, fmt.Errorf("slug or id is required")
+	return nil, apperr.Invalid("slug or id is required")
 }
 
 func (r *queryResolver) BlogPosts(ctx context.Context, filter *model.BlogPostFilter, limit *int32, offset *int32) (*model.BlogPostList, error) {
@@ -675,7 +676,7 @@ func (r *queryResolver) BlogCategory(ctx context.Context, slug *string, id *stri
 		}
 		return toBlogCategoryModel(c), nil
 	}
-	return nil, fmt.Errorf("slug or id is required")
+	return nil, apperr.Invalid("slug or id is required")
 }
 
 func (r *queryResolver) BlogCategories(ctx context.Context, parentID *string) ([]*model.BlogCategory, error) {
@@ -732,7 +733,7 @@ func (r *queryResolver) BlogTag(ctx context.Context, slug *string, id *string) (
 		}
 		return toBlogTagModel(t), nil
 	}
-	return nil, fmt.Errorf("slug or id is required")
+	return nil, apperr.Invalid("slug or id is required")
 }
 
 func (r *queryResolver) BlogTags(ctx context.Context) ([]*model.BlogTag, error) {
@@ -777,7 +778,7 @@ func (r *queryResolver) BlogAuthor(ctx context.Context, slug *string, id *string
 		}
 		return toBlogAuthorModel(a), nil
 	}
-	return nil, fmt.Errorf("slug or id is required")
+	return nil, apperr.Invalid("slug or id is required")
 }
 
 func (r *queryResolver) BlogAuthors(ctx context.Context) ([]*model.BlogAuthor, error) {

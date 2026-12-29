@@ -3,12 +3,13 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -422,7 +423,7 @@ func (r *queryResolver) CmsAttribute(ctx context.Context, slug *string, id *stri
 		}
 		return nil, nil
 	}
-	return nil, errInvalidInput("slug or id", errors.New("one is required"))
+	return nil, apperr.Invalid("slug or id is not valid: one is required")
 }
 
 func (r *queryResolver) CmsAttributes(ctx context.Context) ([]*model.CMSAttribute, error) {
@@ -481,7 +482,7 @@ func (r *queryResolver) CmsPageType(ctx context.Context, slug *string, id *strin
 		}
 		return toCMSPageTypeModel(pt), nil
 	}
-	return nil, errInvalidInput("slug or id", errors.New("one is required"))
+	return nil, apperr.Invalid("slug or id is not valid: one is required")
 }
 
 func (r *queryResolver) CmsPageTypes(ctx context.Context) ([]*model.CMSPageType, error) {

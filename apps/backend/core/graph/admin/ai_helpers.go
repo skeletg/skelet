@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The backend fetches the bytes itself because Anthropic can't reach internal/dev object-storage URLs
@@ -22,14 +24,14 @@ func fetchImageBytes(ctx context.Context, url string) ([]byte, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("fetch image: HTTP %d", resp.StatusCode)
+		return nil, apperr.New("IMAGE_FETCH_FAILED", apperr.ClassUnavailable, fmt.Sprintf("fetch image: HTTP %d", resp.StatusCode))
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("fetch image: %w", err)
 	}
 	if len(b) > maxBytes {
-		return nil, fmt.Errorf("image exceeds %d bytes", maxBytes)
+		return nil, apperr.Invalidf("image exceeds %d bytes", maxBytes)
 	}
 	return b, nil
 }

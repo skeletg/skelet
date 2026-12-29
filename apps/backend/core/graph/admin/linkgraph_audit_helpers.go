@@ -1,11 +1,11 @@
 package admin
 
 import (
-	"fmt"
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/linkgraph"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func hasIssue(issues []linkgraph.Issue, want model.SeoIssue) bool {
@@ -90,7 +90,7 @@ func optCrawlID(raw *string, field string) (*uuid.UUID, error) {
 	}
 	parsed, err := uuid.Parse(*raw)
 	if err != nil {
-		return nil, fmt.Errorf("invalid %s", field)
+		return nil, apperr.Invalidf("invalid %s", field)
 	}
 	return &parsed, nil
 }

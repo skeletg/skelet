@@ -2,11 +2,12 @@ package admin
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 )
@@ -265,7 +266,7 @@ func (r *queryResolver) SynapseFlow(ctx context.Context, channelID string, event
 		return nil, err
 	}
 	if event == "" {
-		return nil, fmt.Errorf("event is required")
+		return nil, apperr.Invalid("event is required")
 	}
 	d := int32(3)
 	if depth != nil && *depth > 0 {
@@ -368,7 +369,7 @@ func (r *queryResolver) SynapseRetention(ctx context.Context, channelID string, 
 		return nil, err
 	}
 	if startEvent == "" || returnEvent == "" {
-		return nil, fmt.Errorf("startEvent and returnEvent are required")
+		return nil, apperr.Invalid("startEvent and returnEvent are required")
 	}
 	n := int32(14)
 	if periods != nil && *periods > 0 {
@@ -416,7 +417,7 @@ func (r *queryResolver) VisitorProfile(ctx context.Context, channelID string, an
 		return nil, err
 	}
 	if anonID == "" {
-		return nil, fmt.Errorf("anonId is required")
+		return nil, apperr.Invalid("anonId is required")
 	}
 	res, err := r.SignalsAPI.Synapse.GetVisitorProfile(authed, &signalsv1.GetVisitorProfileRequest{
 		ChannelId: channelID, AnonId: anonID, SinceDays: synapseWindow(sinceDays, 90, 365),

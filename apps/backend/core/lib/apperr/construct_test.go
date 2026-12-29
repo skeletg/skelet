@@ -177,3 +177,17 @@ func TestWrappingDoesNotHideWhatAnErrorSaysAboutItself(t *testing.T) {
 		t.Fatalf("the outer error's own detail should win: %v", got)
 	}
 }
+
+func helperBuiltError() *apperr.Error { return apperr.NotFound("admin").At(1) }
+
+func TestAtPointsTheOriginAtTheHelpersCaller(t *testing.T) {
+	err := helperBuiltError() // the origin is this line
+	_, want := apperr.Invalid("the line above this one").Source()
+	file, line := err.Source()
+	if !strings.HasSuffix(file, "construct_test.go") || line != want-1 {
+		t.Errorf("origin = %s:%d, want line %d, where the helper was called", file, line, want-1)
+	}
+	if apperr.CodeOf(err) != "NOT_FOUND" || err.Error() != "admin not found" {
+		t.Errorf("At changed the error: %s %q", apperr.CodeOf(err), err.Error())
+	}
+}

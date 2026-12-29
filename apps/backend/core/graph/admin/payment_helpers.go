@@ -2,14 +2,15 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/payment"
 	"github.com/skeletg/skelet/apps/backend/core/internal/plugin"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -24,7 +25,7 @@ func (r *mutationResolver) paymentMethodModel(ctx context.Context, channelID uui
 			return toPaymentMethodAdminModel(p), nil
 		}
 	}
-	return nil, fmt.Errorf("payment provider %q not found for channel", slug)
+	return nil, apperr.NotFoundf("payment provider %q not found for channel", slug)
 }
 
 func toPaymentMethodAdminModel(p payment.ProviderWithMethod) *model.PaymentMethodAdmin {

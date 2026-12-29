@@ -2,11 +2,11 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -18,7 +18,7 @@ func (r *mutationResolver) SuppressEmail(ctx context.Context, email string, note
 		return false, err
 	}
 	if strings.TrimSpace(email) == "" {
-		return false, fmt.Errorf("email is required")
+		return false, apperr.Invalid("email is required")
 	}
 	detail := "added by operator"
 	if note != nil && strings.TrimSpace(*note) != "" {

@@ -3,15 +3,16 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blockkit"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -31,7 +32,7 @@ func (r *mutationResolver) GenerateCMSPageSeo(ctx context.Context, pageID string
 		return nil, err
 	}
 	if page.Content == nil {
-		return nil, fmt.Errorf("page has no content for locale %q", locale)
+		return nil, apperr.Conflictf("page has no content for locale %q", locale)
 	}
 	var bodyText string
 	if doc, ok := blockkit.ParseDocument(page.Content.Body); ok {
@@ -71,7 +72,7 @@ func (r *mutationResolver) TranslateCMSPage(ctx context.Context, pageID string, 
 		return nil, errNotConfigured("ai")
 	}
 	if strings.TrimSpace(sourceLocale) == "" || strings.TrimSpace(targetLocale) == "" || sourceLocale == targetLocale {
-		return nil, fmt.Errorf("source and target locales must differ and be non-empty")
+		return nil, apperr.Invalid("source and target locales must differ and be non-empty")
 	}
 	pid, err := uuid.Parse(pageID)
 	if err != nil {
@@ -93,7 +94,7 @@ func (r *mutationResolver) TranslateCMSPage(ctx context.Context, pageID string, 
 		}
 	}
 	if src == nil {
-		return nil, fmt.Errorf("page has no content for source locale %q", sourceLocale)
+		return nil, apperr.Conflictf("page has no content for source locale %q", sourceLocale)
 	}
 
 	// Header fields (title + 3 meta) then the body's translatable strings, in a

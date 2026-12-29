@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -435,7 +437,7 @@ func productAttributeAssignmentFromGQL(in *model.ProductAttributeAssignmentInput
 		for _, sid := range in.ValueIds {
 			id, err := uuid.Parse(sid)
 			if err != nil {
-				return catalog.AttributeAssignment{}, fmt.Errorf("invalid attribute value id: %s", sid)
+				return catalog.AttributeAssignment{}, apperr.Invalidf("invalid attribute value id: %s", sid)
 			}
 			a.ValueIDs = append(a.ValueIDs, id)
 		}
@@ -533,5 +535,5 @@ func priceBound(field string, v *string) (string, error) {
 	if s == "" || priceBoundPattern.MatchString(s) {
 		return s, nil
 	}
-	return "", errInvalidInput(field, fmt.Errorf("want an amount like 12.50, got %q", s))
+	return "", apperr.InvalidField(field, fmt.Sprintf("%s is not valid: want an amount like 12.50, got %q", field, s))
 }

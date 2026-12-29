@@ -2,10 +2,10 @@ package admin
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func (r *mutationResolver) SetProductVariantMode(ctx context.Context, productID string, mode model.VariantMode) (*model.Product, error) {
@@ -23,7 +23,7 @@ func (r *mutationResolver) SetProductVariantMode(ctx context.Context, productID 
 	case model.VariantModeList:
 		dm = catalog.VariantModeList
 	default:
-		return nil, fmt.Errorf("invalid variant mode: %q", mode)
+		return nil, apperr.Invalidf("invalid variant mode: %q", mode)
 	}
 	p, err := r.CatalogSvc.SetProductVariantMode(ctx, pid, dm)
 	if err != nil {

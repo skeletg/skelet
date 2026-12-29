@@ -2,13 +2,13 @@ package front
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/graph/front/dataloaders"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func (r *Resolver) productTypeOf(ctx context.Context, obj *model.Product) (*model.ProductType, error) {
@@ -26,7 +26,7 @@ func (r *Resolver) productTypeOf(ctx context.Context, obj *model.Product) (*mode
 // Part stubs carry no type id, so resolve it by product id
 func (r *Resolver) productTypeIDOf(ctx context.Context, obj *model.Product) (uuid.UUID, error) {
 	if obj == nil {
-		return uuid.Nil, fmt.Errorf("product context missing")
+		return uuid.Nil, apperr.Internal("product context missing")
 	}
 	if obj.ProductType != nil {
 		if id, err := uuid.Parse(obj.ProductType.ID); err == nil && id != uuid.Nil {
@@ -42,7 +42,7 @@ func (r *Resolver) productTypeIDOf(ctx context.Context, obj *model.Product) (uui
 		return uuid.Nil, err
 	}
 	if typeID == uuid.Nil {
-		return uuid.Nil, fmt.Errorf("product %s has no product type", pid)
+		return uuid.Nil, apperr.Internalf("product %s has no product type", pid)
 	}
 	return typeID, nil
 }

@@ -7,17 +7,17 @@ func invalidID(what string) error { // `what` names the thing ("cart", "product"
 	if what != "" {
 		msg = "invalid " + what + " id"
 	}
-	return apperr.New("INVALID_ID", apperr.ClassValidation, msg)
+	return apperr.New("INVALID_ID", apperr.ClassValidation, msg).At(1)
 }
 
 func storeRequired() error { // no channel resolved - the caller omitted X-Channel-Id, or named one that isn't active
-	return apperr.New("STORE_REQUIRED", apperr.ClassValidation, "store required")
+	return apperr.New("STORE_REQUIRED", apperr.ClassValidation, "store required").At(1)
 }
 
 func selectorRequired(msg string) error { // a lookup that needs one of several selectors and got none
-	return apperr.New("SELECTOR_REQUIRED", apperr.ClassValidation, msg)
+	return apperr.New("SELECTOR_REQUIRED", apperr.ClassValidation, msg).At(1)
 }
 
 func errNotConfigured(subsystem string) error { // a subsystem the deployment didn't wire (uploads, promotions) - unavailable rather than broken
-	return apperr.New("NOT_CONFIGURED", apperr.ClassUnavailable, subsystem+" is not configured")
+	return apperr.Unavailable(subsystem + " is not configured").At(1)
 }

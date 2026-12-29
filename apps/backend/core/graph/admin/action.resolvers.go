@@ -2,11 +2,11 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/adminaction"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -14,7 +14,7 @@ func (r *mutationResolver) RunAdminAction(ctx context.Context, slug string, args
 	start := time.Now()
 	def, ok := adminaction.Find(slug)
 	if !ok {
-		err := fmt.Errorf("unknown admin action: %s", slug)
+		err := apperr.NotFoundf("unknown admin action: %s", slug)
 		r.recordAdminAction(ctx, slug, args, nil, err, time.Since(start))
 		return nil, err
 	}

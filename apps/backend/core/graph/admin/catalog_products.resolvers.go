@@ -6,10 +6,12 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/internal/recommend"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -155,7 +157,7 @@ func (r *mutationResolver) UpsertProductContent(ctx context.Context, productID s
 		return nil, err
 	}
 	if locale == nil || *locale == "" {
-		return nil, fmt.Errorf("locale is required")
+		return nil, apperr.Invalid("locale is required")
 	}
 	listings, err := r.CatalogSvc.ListProductChannelListings(ctx, pid)
 	if err != nil {
@@ -194,7 +196,7 @@ func (r *mutationResolver) DeleteProductContent(ctx context.Context, productID s
 		return false, err
 	}
 	if locale == nil || *locale == "" {
-		return false, fmt.Errorf("locale is required")
+		return false, apperr.Invalid("locale is required")
 	}
 	listings, err := r.CatalogSvc.ListProductChannelListings(ctx, pid)
 	if err != nil {
@@ -385,13 +387,13 @@ func (r *mutationResolver) GenerateConfigurableChildren(ctx context.Context, par
 	inputs := make([]catalog.GenerateConfigurableChildInput, 0, len(variants))
 	for i, v := range variants {
 		if v == nil {
-			return nil, fmt.Errorf("variant %d: input is required", i)
+			return nil, apperr.Invalidf("variant %d: input is required", i)
 		}
 		valueIDs := make([]uuid.UUID, 0, len(v.AttributeValueIds))
 		for _, s := range v.AttributeValueIds {
 			id, err := uuid.Parse(s)
 			if err != nil {
-				return nil, fmt.Errorf("variant %d: invalid attribute value id %q", i, s)
+				return nil, apperr.Invalidf("variant %d: invalid attribute value id %q", i, s)
 			}
 			valueIDs = append(valueIDs, id)
 		}
@@ -816,7 +818,7 @@ func (r *queryResolver) ProductsPaged(ctx context.Context, channelID *string, se
 	for _, raw := range attributeValueIds {
 		id, perr := uuid.Parse(raw)
 		if perr != nil {
-			return nil, fmt.Errorf("invalid attribute value id %q", raw)
+			return nil, apperr.Invalidf("invalid attribute value id %q", raw)
 		}
 		valueIDs = append(valueIDs, id)
 	}

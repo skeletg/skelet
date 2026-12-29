@@ -1,19 +1,16 @@
 package admin // helpers for aichat.resolvers.go - free funcs kept out of the resolver file so gqlgen doesn't evict them
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
-// The raw provider error can carry the provider host and status, so it goes to the log and the dashboard gets a generic one
-func aiProviderError(ctx context.Context, err error) error {
-	slog.ErrorContext(ctx, "chat: AI provider error", "err", err)
-	return errors.New("the AI service had a problem - please try again in a moment")
+// The raw provider error can carry the provider host and status, so it rides along as the cause - which the presenter logs and never answers - and the dashboard gets a generic sentence
+func aiProviderError(err error) error {
+	return apperr.New("AI_PROVIDER_ERROR", apperr.ClassUnavailable, "the AI service had a problem - please try again in a moment").Because(err).At(1)
 }
 
 const compactSnapshotChars = 2500

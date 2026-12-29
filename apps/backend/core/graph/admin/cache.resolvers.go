@@ -2,12 +2,13 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/revalidate"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
@@ -27,7 +28,7 @@ func (r *mutationResolver) PurgeCache(ctx context.Context, surfaceKey *string, t
 	switch {
 	case surfaceKey != nil && *surfaceKey != "":
 		if s, ok := revalidate.Lookup(*surfaceKey); !ok || s.AllTag == "" {
-			return false, fmt.Errorf("surface %q is per-item only and can't be invalidated catalog-wide", *surfaceKey)
+			return false, apperr.Invalidf("surface %q is per-item only and can't be invalidated catalog-wide", *surfaceKey)
 		}
 		r.CacheClient.PurgeSurface(ctx, *surfaceKey, "manual invalidate (surface)", actor)
 	case len(tags) > 0 || len(paths) > 0:
@@ -46,12 +47,12 @@ func (r *mutationResolver) RebuildCache(ctx context.Context, paths []string) (bo
 		return false, errNotConfigured("cache revalidation")
 	}
 	if len(paths) == 0 {
-		return false, fmt.Errorf("at least one path is required")
+		return false, apperr.Invalid("at least one path is required")
 	}
 	// Synchronous rebuild blocks while the storefront re-renders, so it's capped
 	// (the storefront also warms at most 25/request). Larger sets must be queued.
 	if len(paths) > 25 {
-		return false, fmt.Errorf("rebuildCache is for up to 25 paths; use enqueueRebuild for %d", len(paths))
+		return false, apperr.Invalidf("rebuildCache is for up to 25 paths; use enqueueRebuild for %d", len(paths))
 	}
 	var actor *uuid.UUID
 	if claims, ok := auth.AdminFromContext(ctx); ok {

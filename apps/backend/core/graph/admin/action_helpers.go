@@ -3,13 +3,13 @@ package admin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/adminaction"
 	"github.com/skeletg/skelet/apps/backend/core/internal/audit"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -28,7 +28,7 @@ func (r *mutationResolver) runAdminAction(ctx context.Context, slug string, args
 	if args != nil {
 		m, ok := args.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("args must be a JSON object")
+			return nil, apperr.Invalid("args must be a JSON object")
 		}
 		rawArgs = m
 	} else {

@@ -133,7 +133,7 @@ func (r *mutationResolver) RefreshToken(ctx context.Context, token string) (*mod
 // Skipping the single-session revocation is deliberate: switching identities must not kill the session you'll switch back to
 func (r *mutationResolver) DevImpersonate(ctx context.Context, adminID string) (*model.AdminAuthPayload, error) {
 	if !r.DevMode {
-		return nil, fmt.Errorf("devImpersonate is only available in development")
+		return nil, apperr.New("DEV_ONLY", apperr.ClassForbidden, "devImpersonate is only available in development")
 	}
 	aid, err := parseID(adminID, "admin")
 	if err != nil {
@@ -144,7 +144,7 @@ func (r *mutationResolver) DevImpersonate(ctx context.Context, adminID string) (
 		return nil, errNotFound("admin")
 	}
 	if !user.IsActive {
-		return nil, fmt.Errorf("account is disabled")
+		return nil, admin.ErrAccountDisabled
 	}
 	ip, ua := clientMeta(ctx)
 	refreshToken, sessionID, err := r.RefreshStore.Create(ctx, user.ID, ip, ua)
@@ -457,7 +457,7 @@ func (r *queryResolver) Role(ctx context.Context, id string) (*model.Role, error
 // DEV ONLY and unauthenticated by design, gated on r.DevMode - after switching to a low-permission persona the switcher still has to render so you can switch back
 func (r *queryResolver) DevAdmins(ctx context.Context) ([]*model.AdminUser, error) {
 	if !r.DevMode {
-		return nil, fmt.Errorf("devAdmins is only available in development")
+		return nil, apperr.New("DEV_ONLY", apperr.ClassForbidden, "devAdmins is only available in development")
 	}
 	users, err := r.AdminSvc.List(ctx)
 	if err != nil {
