@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -584,6 +585,21 @@ func (r *Resolver) productOptionForUpload(ctx context.Context, p catalog.Product
 		}
 	}
 	return catalog.ProductOption{}, apperr.New("OPTION_NOT_ON_PRODUCT", apperr.ClassValidation, "option does not belong to this product")
+}
+
+// What an option-file upload may be, decided before anything is signed. The type the client declares has to be the type
+// the file's name says, and where the option lists extensions the name's has to be one of them - so the option's rule is a
+// rule about the file, not about what the client chose to call it. Whether the bytes are that type is read when the file
+// goes into a cart
+func validateOptionUpload(allowRaw, filename, mimeType string) error {
+	ext := ""
+	if _, e, found := strings.CutLast(filename, "."); found {
+		ext = strings.ToLower(e)
+	}
+	if ext == "" || !slices.Contains(media.ExtensionsFor(mimeType), ext) {
+		return apperr.New("FILE_TYPE_NOT_ALLOWED", apperr.ClassValidation, fmt.Sprintf("a file named %q can't be uploaded as %s", "."+ext, mimeType))
+	}
+	return validateUploadExtension(allowRaw, filename)
 }
 
 // validateUploadExtension mirrors the add-to-cart allow-list check ("jpg, PNG, .pdf") at presign time

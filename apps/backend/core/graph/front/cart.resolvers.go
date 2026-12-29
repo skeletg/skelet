@@ -191,6 +191,7 @@ func (r *mutationResolver) AddConfiguredToCart(ctx context.Context, input model1
 }
 
 // The client PUTs the bytes, then references the returned assetId via ProductOptionSelectionInput.fileAssetId - extension/size constraints are enforced again at addConfiguredToCart
+// The upload is signed into the private store: the file has no address until addConfiguredToCart has read it and found it the type it was declared as
 // Scoped to product-options/<productId> so admins can inspect or clean per-product uploads
 func (r *mutationResolver) RequestProductOptionFileUpload(ctx context.Context, sku string, optionID string, filename string, mimeType string, sizeBytes int32) (*model1.ProductOptionFileUpload, error) {
 	if err := r.checkRate(ctx, "option_file_upload"); err != nil {
@@ -218,11 +219,12 @@ func (r *mutationResolver) RequestProductOptionFileUpload(ctx context.Context, s
 	if opt.MaxFileBytes != nil && *opt.MaxFileBytes > 0 && int64(sizeBytes) > *opt.MaxFileBytes {
 		return nil, apperr.New("FILE_TOO_LARGE", apperr.ClassValidation, fmt.Sprintf("file exceeds the option's limit of %d bytes", *opt.MaxFileBytes))
 	}
-	if err := validateUploadExtension(opt.FileExtensions, filename); err != nil {
+	if err := validateOptionUpload(opt.FileExtensions, filename, mimeType); err != nil {
 		return nil, err
 	}
-	res, err := r.MediaLibrarySvc.RequestUpload(ctx, medialibrary.RequestUploadInput{
-		Path:      "product-options/" + p.ID.String(),
+	// Staged where nothing serves it. It is read, and only then published, when it goes into a cart
+	res, err := r.MediaLibrarySvc.RequestStagedUpload(ctx, medialibrary.StagedUploadInput{
+		Dir:       "product-options/" + p.ID.String(),
 		Filename:  filename,
 		MimeType:  mimeType,
 		SizeBytes: int64(sizeBytes),

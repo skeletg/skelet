@@ -153,27 +153,29 @@ type CartCatalogAdapter struct {
 	channels  *channel.Service  // the channel's currency decides which FIXED option surcharges can be charged
 }
 
-// CartFileAdapter resolves an uploaded media asset for a FILE-type product option pick - it reads the asset row (filename, mime, public URL) and HEADs object storage for the authoritative byte size + existence, so the cart validates against the real upload rather than client-claimed values
+// CartFileAdapter resolves an uploaded file for a FILE-type product option pick. The file was staged privately when its
+// upload was signed; this is where it is accepted - staged for THIS product's options, arrived, and the type it was declared
+// as - and published, so the cart line snapshots an address that works. A file already published is answered as it is: the
+// same upload going into a cart a second time is the same file
+// Its refusals are the media library's own, codes and all, and the cart hands them to the shopper as they are
 type CartFileAdapter struct {
 	media   *medialibrary.Service
 	storage objstore.Storage
 }
 
 func (a CartFileAdapter) ResolveFileAsset(ctx context.Context, productID, id uuid.UUID) (cart.FileAsset, error) {
-	asset, err := a.media.GetAsset(ctx, id)
+	got, err := a.media.AcceptStaged(ctx, medialibrary.AcceptInput{AssetID: id, Dir: "product-options/" + productID.String()})
 	if err != nil {
 		return cart.FileAsset{}, err
 	}
-	// Scope fence: a pick may only reference an upload the product-option presign flow minted for THIS product - not arbitrary media-library assets (admin catalog images, other uploads), and not another product's option upload
-	if asset.DirectoryPrefix != "product-options/"+productID.String() {
-		return cart.FileAsset{}, fmt.Errorf("asset is not an option upload for this product")
-	}
+	asset := got.Asset
+	// The size the option's limit is held to is the stored object's, not the one the client declared
 	size, _, exists, err := a.storage.Head(ctx, asset.ObjectKey)
 	if err != nil {
 		return cart.FileAsset{}, fmt.Errorf("verify uploaded file: %w", err)
 	}
 	if !exists {
-		return cart.FileAsset{}, fmt.Errorf("uploaded file not received")
+		return cart.FileAsset{}, medialibrary.ErrUploadNotReceived
 	}
 	return cart.FileAsset{
 		Filename:  asset.Filename,

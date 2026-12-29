@@ -567,6 +567,8 @@ extend type Mutation {
   # Add a simple product carrying product custom-option picks. The server resolves the product's options by SKU, validates the picks, prices them server-side (folding deltas into the line unit price), and snapshots them onto the line. Re-adding the same SKU REPLACES the prior config.
   addConfiguredToCart(input: AddConfiguredToCartInput!):                                               Cart!
   # Presign an upload for a FILE-type product option. The client PUTs the bytes to uploadUrl (with the exact Content-Type), then passes the returned assetId as fileAssetId in a ProductOptionSelectionInput. The server validates extension/size against the option's constraints at addConfiguredToCart time. sku + optionId scope the upload directory (product-options/<productId>/...).
+  # mimeType must be the type filename's extension says (a.pdf is application/pdf) and, where the option lists extensions, one of those: FILE_TYPE_NOT_ALLOWED otherwise.
+  # The file is held where it has no address until addConfiguredToCart names it. There it is refused with MEDIA_TYPE_MISMATCH and deleted if its bytes are not mimeType, with MEDIA_UPLOAD_NOT_RECEIVED if it was never sent, and with MEDIA_UPLOAD_INVALID if the id is not an upload made for this product's options.
   requestProductOptionFileUpload(
     sku:        String!
     optionId:   ID!

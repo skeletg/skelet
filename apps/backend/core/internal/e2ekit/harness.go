@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -51,6 +52,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/emailtrack"
+	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 	"github.com/skeletg/skelet/apps/backend/core/lib/observability"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
@@ -235,6 +237,10 @@ func Config() (wiring.Config, bool) {
 	}, true
 }
 
+// Where the graph believes it is served from, so where its upload and file addresses point. Nothing listens there - a
+// scenario swaps it for its own httptest server's address, which serves the same routes from Deps.Root
+const UploadOrigin = "http://127.0.0.1:9"
+
 // One graph per process - a second fx.New would replay the plugin/registry bootstrap, which the
 // SDK correctly refuses. Tests share it and isolate through their own fixtures instead
 var (
@@ -270,6 +276,21 @@ func New(t TB) *Harness {
 		setenvDefault("AWS_ACCESS_KEY_ID", "e2e-unused")
 		setenvDefault("AWS_SECRET_ACCESS_KEY", "e2e-unused")
 		setenvDefault("AWS_EC2_METADATA_DISABLED", "true")
+		// Both stores are directories of this run's own. The scenarios that upload write real files and fetch them back over
+		// the graph's own routes, and this container's variables point at the dev stack's buckets - where a test file must
+		// never land. Set outright, not defaulted, for that reason
+		stores, err := os.MkdirTemp("", "skelet-e2e-stores-")
+		if err != nil {
+			harnessErr = err
+			return
+		}
+		os.Setenv("STORAGE_DRIVER", objstore.DriverFilesystem)
+		os.Setenv("STORAGE_DIR", filepath.Join(stores, "media"))
+		os.Setenv(objstore.PrivateDirEnv, filepath.Join(stores, "private"))
+		os.Setenv("STORAGE_UPLOAD_URL", UploadOrigin)
+		os.Setenv("STORAGE_PUBLIC_URL", "")
+		os.Setenv("STORAGE_SIGNING_KEY", "e2e-storage-signing-key-0123456789abcdef")
+
 		// rate limiting ships OFF by default now - the ingest throttling scenarios test the ON behavior,
 		// so the suite opts in explicitly (memory limiter - no Valkey in the Harness)
 		setenvDefault("RATE_LIMIT_ENABLED", "true")
