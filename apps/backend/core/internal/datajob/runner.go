@@ -228,11 +228,30 @@ func (s *Service) runExport(ctx context.Context, job Job, run dataio.Run) error 
 		ObjectKey:     key,
 		ByteSize:      counted.n, // counted on the way past, so the size costs nothing extra
 	})
-	if errors.Is(err, errLostLease) {
-		_ = s.blobs.Delete(ctx, key) // the run that owns the job writes its own file
+	if err != nil {
+		s.dropUnrecorded(ctx, job.ID, key)
 	}
 	return err
 }
+
+// Removes an export's file when no row names it. The file is stored before its row is written, so a write that fails left
+// every row of the export in the private store under a key nothing held and no sweep would ever list
+// The row is read again first: a write whose reply was lost has landed all the same, and an attempt that took the job over
+// and finished first stored its file under this same key. When the row can't be read either, the file goes - a finished
+// export with nothing to download can be run again, and a file nobody knows about can't be found
+func (s *Service) dropUnrecorded(ctx context.Context, id uuid.UUID, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unrecordedDropTimeout)
+	defer cancel()
+	if row, err := s.q.GetDataJob(ctx, id); err == nil && row.ObjectKey == key {
+		return
+	}
+	if err := s.blobs.Delete(ctx, key); err != nil {
+		slog.Warn("an export's file could not be removed after its result was not recorded", "job", id, "key", key, "error", err)
+	}
+}
+
+// On a context of its own: the run's has usually ended by the time this is needed
+const unrecordedDropTimeout = 30 * time.Second
 
 // Writes the terminal row only while this runner still holds the job - a run whose lease was taken over, or that was cancelled, must not overwrite the current owner's result
 func (s *Service) finish(ctx context.Context, job Job, p db.FinishDataJobParams) error {
@@ -335,13 +354,8 @@ func (s *Service) Sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The object goes first and the key is cleared only once it's gone, so a failed delete is retried on the next sweep instead of orphaning the file
 	for _, row := range expired {
-		if err := s.blobs.Delete(ctx, row.ObjectKey); err != nil {
-			slog.Warn("could not delete an expired data job artifact", "job", row.ID, "key", row.ObjectKey, "error", err)
-			continue
-		}
-		if err := s.q.ClearDataJobArtifact(ctx, db.ClearDataJobArtifactParams(row)); err != nil {
+		if err := s.dropArtifact(ctx, row.ID, row.ObjectKey); err != nil {
 			return err
 		}
 	}
@@ -352,12 +366,33 @@ func (s *Service) Sweep(ctx context.Context) error {
 		slog.Warn("marked stuck data jobs failed", "count", n)
 	}
 
-	// The rows outlive their files by design, but not forever
+	// The rows outlive their files by design, but not forever - and never the other way round. A row leaving the history
+	// that still names a file loses the file first, and stays if the store wouldn't let it go: the row is the only record
+	// of where the file is
 	cutoff := s.now().Add(-s.historyRetention(ctx))
+	prunable, err := s.q.ListPrunableDataJobArtifacts(ctx, db.ListPrunableDataJobArtifactsParams{Before: cutoff, BatchSize: sweepBatch})
+	if err != nil {
+		return err
+	}
+	for _, row := range prunable {
+		if err := s.dropArtifact(ctx, row.ID, row.ObjectKey); err != nil {
+			return err
+		}
+	}
 	if _, err := s.q.DeleteDataJobsBefore(ctx, cutoff); err != nil {
 		return err
 	}
 	return nil
+}
+
+// The object goes first and the key is cleared only once it's gone, so a failed delete is retried on the next sweep instead
+// of orphaning the file
+func (s *Service) dropArtifact(ctx context.Context, id uuid.UUID, key string) error {
+	if err := s.blobs.Delete(ctx, key); err != nil {
+		slog.Warn("could not delete a data job artifact", "job", id, "key", key, "error", err)
+		return nil
+	}
+	return s.q.ClearDataJobArtifact(ctx, db.ClearDataJobArtifactParams{ID: id, ObjectKey: key})
 }
 
 // Tallies what passes through on the way to the store, so byte_size costs no extra round trip
