@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -29,6 +30,12 @@ const (
 	cfgReplaySamplingRate = "signals/lens/replay_sampling_rate"
 	cfgReplayMaxMinutes   = "signals/lens/replay_max_minutes"
 	cfgIngestRate         = "signals/lens/ingest_rate_per_min"
+	cfgReplayDailyMB      = "signals/lens/replay_daily_mb"
+	cfgSnapshotMaxPages   = "signals/lens/snapshot_max_pages"
+
+	// What a channel stores until its settings say otherwise: 5 GiB of recording a day, and backdrops for 5,000 pages
+	DefaultReplayDailyMB    = 5120
+	DefaultSnapshotMaxPages = 5000
 
 	// What one address may send to each of /t/collect and /t/rec in a minute, until the setting says otherwise
 	DefaultIngestRate = 300
@@ -58,6 +65,8 @@ type Service struct {
 	blobs  BlobStore // nil only on the CLI and test paths, where ingest drops blobs instead
 
 	ingestRate atomic.Pointer[ingestRateMemo]
+	// The channels found at their snapshot page limit, so a flood of made-up pages is turned away without a count each
+	pagesFull sync.Map
 }
 
 type ingestRateMemo struct {

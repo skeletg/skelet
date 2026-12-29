@@ -76,6 +76,11 @@ func (s *Service) PruneReplay(ctx context.Context, before time.Time) (int64, err
 	return s.q.LensPruneSessions(ctx, before)
 }
 
+// PruneReplayUsage drops the per-day counts of stored recording older than keepDays. Only today's is ever read
+func (s *Service) PruneReplayUsage(ctx context.Context, keepDays int) (int64, error) {
+	return s.q.LensPruneReplayUsage(ctx, int32(keepDays))
+}
+
 // Best-effort - a failed delete just leaves an orphan for a later sweep or lifecycle rule to reap
 func (s *Service) deleteObjects(ctx context.Context, keys []string) {
 	for _, k := range keys {

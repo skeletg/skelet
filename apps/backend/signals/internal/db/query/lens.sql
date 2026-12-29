@@ -157,6 +157,20 @@ WHERE (SELECT count(*) FROM lens_page_snapshots
          AND viewport_bucket = sqlc.arg(viewport_bucket) AND state_key = sqlc.arg(state_key)) < sqlc.arg(max_layouts)::bigint
 ON CONFLICT (channel_id, page_key, viewport_bucket, state_key, layout_hash) DO NOTHING;
 
+-- name: LensSnapshotPageKnown :one
+-- Whether the channel already keeps a backdrop for this page in this state, at any viewport
+SELECT EXISTS (
+    SELECT 1 FROM lens_page_snapshots
+    WHERE channel_id = sqlc.arg(channel_id) AND page_key = sqlc.arg(page_key) AND state_key = sqlc.arg(state_key)
+) AS known;
+
+-- name: LensSnapshotPageCount :one
+-- How many pages the channel keeps a backdrop for, a page in each of its states counting as one. Asked only for a page the
+-- channel has none for, and not at all while the channel is known to be at its limit
+SELECT count(*)::bigint FROM (
+    SELECT DISTINCT page_key, state_key FROM lens_page_snapshots WHERE channel_id = sqlc.arg(channel_id)
+) pages;
+
 -- name: LensTouchSnapshot :exec
 UPDATE lens_page_snapshots SET last_seen_at = NOW()
 WHERE channel_id = sqlc.arg(channel_id) AND page_key = sqlc.arg(page_key) AND viewport_bucket = sqlc.arg(viewport_bucket)
@@ -343,3 +357,22 @@ WHERE channel_id = sqlc.arg(channel_id) AND day >= sqlc.arg(since)::date AND dim
 GROUP BY key
 ORDER BY shown DESC, key
 LIMIT sqlc.arg(lim);
+
+-- Replay storage per channel and day -------------------------------------------
+-- The day is the database's own, in UTC, in every one of these: the ceiling is counted from midnight UTC whatever zone a
+-- session or a process runs in
+
+-- name: LensReplayUsage :one
+-- The bytes of recording the channel has stored today, 0 before its first chunk
+SELECT COALESCE((
+    SELECT bytes FROM lens_replay_usage
+    WHERE channel_id = sqlc.arg(channel_id) AND day = (now() AT TIME ZONE 'UTC')::date
+), 0)::bigint AS bytes;
+
+-- name: LensAddReplayUsage :exec
+INSERT INTO lens_replay_usage (channel_id, day, bytes)
+VALUES (sqlc.arg(channel_id), (now() AT TIME ZONE 'UTC')::date, sqlc.arg(bytes))
+ON CONFLICT (channel_id, day) DO UPDATE SET bytes = lens_replay_usage.bytes + EXCLUDED.bytes;
+
+-- name: LensPruneReplayUsage :execrows
+DELETE FROM lens_replay_usage WHERE day < (now() AT TIME ZONE 'UTC')::date - sqlc.arg(keep_days)::int;

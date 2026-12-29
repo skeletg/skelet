@@ -202,6 +202,22 @@ func (q *Queries) BotTrafficSummary(ctx context.Context, arg BotTrafficSummaryPa
 	return i, err
 }
 
+const lensAddReplayUsage = `-- name: LensAddReplayUsage :exec
+INSERT INTO lens_replay_usage (channel_id, day, bytes)
+VALUES ($1, (now() AT TIME ZONE 'UTC')::date, $2)
+ON CONFLICT (channel_id, day) DO UPDATE SET bytes = lens_replay_usage.bytes + EXCLUDED.bytes
+`
+
+type LensAddReplayUsageParams struct {
+	ChannelID uuid.UUID `json:"channel_id"`
+	Bytes     int64     `json:"bytes"`
+}
+
+func (q *Queries) LensAddReplayUsage(ctx context.Context, arg LensAddReplayUsageParams) error {
+	_, err := q.db.ExecContext(ctx, lensAddReplayUsage, arg.ChannelID, arg.Bytes)
+	return err
+}
+
 const lensBumpSessionSignal = `-- name: LensBumpSessionSignal :exec
 UPDATE lens_sessions SET
     rage_count  = rage_count  + (CASE WHEN $1::text = 'rage'  THEN 1 ELSE 0 END),
@@ -596,6 +612,18 @@ func (q *Queries) LensPlanIssues(ctx context.Context, arg LensPlanIssuesParams) 
 	return items, nil
 }
 
+const lensPruneReplayUsage = `-- name: LensPruneReplayUsage :execrows
+DELETE FROM lens_replay_usage WHERE day < (now() AT TIME ZONE 'UTC')::date - $1::int
+`
+
+func (q *Queries) LensPruneReplayUsage(ctx context.Context, keepDays int32) (int64, error) {
+	result, err := q.db.ExecContext(ctx, lensPruneReplayUsage, keepDays)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const lensPruneSessions = `-- name: LensPruneSessions :execrows
 DELETE FROM lens_sessions WHERE last_event_at < $1
 `
@@ -642,6 +670,25 @@ func (q *Queries) LensReplayState(ctx context.Context, arg LensReplayStateParams
 	var i LensReplayStateRow
 	err := row.Scan(&i.SeqTaken, &i.FirstTs)
 	return i, err
+}
+
+const lensReplayUsage = `-- name: LensReplayUsage :one
+
+SELECT COALESCE((
+    SELECT bytes FROM lens_replay_usage
+    WHERE channel_id = $1 AND day = (now() AT TIME ZONE 'UTC')::date
+), 0)::bigint AS bytes
+`
+
+// Replay storage per channel and day -------------------------------------------
+// The day is the database's own, in UTC, in every one of these: the ceiling is counted from midnight UTC whatever zone a
+// session or a process runs in
+// The bytes of recording the channel has stored today, 0 before its first chunk
+func (q *Queries) LensReplayUsage(ctx context.Context, channelID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lensReplayUsage, channelID)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
 }
 
 const lensSearchDaily = `-- name: LensSearchDaily :many
@@ -1036,6 +1083,42 @@ func (q *Queries) LensSnapshotBlobKeysBefore(ctx context.Context, before time.Ti
 		return nil, err
 	}
 	return items, nil
+}
+
+const lensSnapshotPageCount = `-- name: LensSnapshotPageCount :one
+SELECT count(*)::bigint FROM (
+    SELECT DISTINCT page_key, state_key FROM lens_page_snapshots WHERE channel_id = $1
+) pages
+`
+
+// How many pages the channel keeps a backdrop for, a page in each of its states counting as one. Asked only for a page the
+// channel has none for, and not at all while the channel is known to be at its limit
+func (q *Queries) LensSnapshotPageCount(ctx context.Context, channelID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lensSnapshotPageCount, channelID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const lensSnapshotPageKnown = `-- name: LensSnapshotPageKnown :one
+SELECT EXISTS (
+    SELECT 1 FROM lens_page_snapshots
+    WHERE channel_id = $1 AND page_key = $2 AND state_key = $3
+) AS known
+`
+
+type LensSnapshotPageKnownParams struct {
+	ChannelID uuid.UUID `json:"channel_id"`
+	PageKey   string    `json:"page_key"`
+	StateKey  string    `json:"state_key"`
+}
+
+// Whether the channel already keeps a backdrop for this page in this state, at any viewport
+func (q *Queries) LensSnapshotPageKnown(ctx context.Context, arg LensSnapshotPageKnownParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, lensSnapshotPageKnown, arg.ChannelID, arg.PageKey, arg.StateKey)
+	var known bool
+	err := row.Scan(&known)
+	return known, err
 }
 
 const lensStates = `-- name: LensStates :many

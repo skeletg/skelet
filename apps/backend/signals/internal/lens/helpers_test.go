@@ -370,3 +370,19 @@ func (c *countingSettings) Bool(context.Context, string, *uuid.UUID) (bool, erro
 func (c *countingSettings) String(context.Context, string, *uuid.UUID) (string, error) {
 	return "", nil
 }
+
+// The two ceilings an admin changes per channel, and the defaults the service falls back to
+func TestTheStorageCeilingSettings(t *testing.T) {
+	for path, want := range map[string]int{"signals/lens/replay_daily_mb": DefaultReplayDailyMB, "signals/lens/snapshot_max_pages": DefaultSnapshotMaxPages} {
+		def, ok := config.Find(path)
+		if !ok {
+			t.Fatalf("%s is not registered", path)
+		}
+		if def.Default != intStr(want) || def.Store != config.StoreSignals || config.ScopingFor(path) != config.ScopingChannel || def.Public {
+			t.Errorf("%s: default %q, store %q, scoping %q, public %v - want %d, a Signals setting, per channel, not public", path, def.Default, def.Store, config.ScopingFor(path), def.Public, want)
+		}
+		if def.Check == nil || def.Check("-1") == nil || def.Check("0") != nil {
+			t.Errorf("%s takes a negative number, or refuses 0", path)
+		}
+	}
+}
