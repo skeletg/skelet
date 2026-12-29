@@ -28,8 +28,10 @@ const (
 	exifProbeBytes = 256 << 10
 )
 
-// An upload's bytes are not the type it was declared as. One error for every confirm, whichever package's rows it guards
-var ErrTypeMismatch = errors.New("the file is not the type it was uploaded as")
+// An upload's bytes are not the type it was declared as. One error for every confirm, whichever package's rows it guards.
+// Its text is what an admin reads beside the file in the dashboard, so it names the usual cause: a browser declares a
+// file's type from its name, and a PNG saved as photo.jpg arrives declared a JPEG
+var ErrTypeMismatch = errors.New("the file is not the type it was uploaded as - a picture saved under another format's extension is the usual cause")
 
 // Review media is pictures and video. A PDF is a library type, not something a shopper attaches to a review
 var ReviewMediaTypes = slices.Concat(AllowedImageMimeTypes, AllowedVideoMimeTypes)
