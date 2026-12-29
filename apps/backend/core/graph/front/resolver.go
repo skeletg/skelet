@@ -114,9 +114,12 @@ type Resolver struct {
 	RateLimiter          ratelimit.Limiter   // per-IP cap on abuse-prone ops (login, password reset, signup, review submit/vote); optional - nil falls through, which is what tests and CLI paths get, while production wires ratelimit.NewRedis so every instance shares one set of counters
 	AuthLimiter          ratelimit.Limiter   // lower per-window cap than RateLimiter, reserved for credential surfaces
 	CheckoutLimiter      ratelimit.Limiter   // the checkout steps and Cart.checkout - looser than RateLimiter, since a shopper saves and re-reads several times a minute, and nil falls through like the others
+	UploadLimiter        ratelimit.Limiter   // counts the three upload requests per address per hour against each channel's upload budget settings - built whether or not RATE_LIMIT_ENABLED is set, nil falls through
 	LoginThrottle        *auth.LoginThrottle // locks an email after sustained failed logins, counting failures across rate windows; nil disables it
 
 	Bus *events.Bus // storefront-surface domain events (just the throttle-tripped admin-inbox signal today); nil drops them, matching tests and CLI
+
+	uploadBudgets sync.Map // each channel's three upload budgets at ~15s TTL, like catalogRate below
 
 	catalogRate sync.Map // per-channel catalog-query throttle config at ~15s TTL so the hottest reads never pay a per-request config lookup - zero value ready, nothing to wire in main.go
 }

@@ -197,6 +197,9 @@ func (r *mutationResolver) RequestProductOptionFileUpload(ctx context.Context, s
 	if err := r.checkRate(ctx, "option_file_upload"); err != nil {
 		return nil, err
 	}
+	if err := r.checkUploadBudget(ctx, uploadOptionFile); err != nil {
+		return nil, err
+	}
 	if r.MediaLibrarySvc == nil || r.CatalogSvc == nil {
 		return nil, errNotConfigured("file uploads")
 	}

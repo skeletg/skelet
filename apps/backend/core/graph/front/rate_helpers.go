@@ -70,6 +70,87 @@ func rateByIP(ctx context.Context, lim ratelimit.Limiter, op string) error {
 	return nil
 }
 
+// The three requests that sign a write to the store for an anonymous visitor. Each has a budget of its own per client
+// address per hour, set per channel, and - unlike every budget above - it holds whether or not RATE_LIMIT_ENABLED is
+// set: with that off, nothing else stands between one address and the store's disk
+type uploadKind string
+
+const (
+	uploadReviewMedia uploadKind = "review_media"
+	uploadOptionFile  uploadKind = "option_file"
+	uploadWebForm     uploadKind = "web_form"
+
+	uploadBudgetMemoTTL = 15 * time.Second
+)
+
+func (k uploadKind) settingPath() string {
+	switch k {
+	case uploadReviewMedia:
+		return config.UploadBudgetReviewMediaPath
+	case uploadOptionFile:
+		return config.UploadBudgetOptionFilePath
+	default:
+		return config.UploadBudgetWebFormPath
+	}
+}
+
+type uploadBudgetEntry struct {
+	rate    int
+	expires time.Time
+}
+
+type budgetLimiter interface { // both ratelimit implementations have it - asserted here for the same reason as counterLimiter below
+	AllowN(ctx context.Context, key string, rate int) bool
+}
+
+// The channel's budget for one kind of upload, and the key its counters go under. Memoized like catalogQueryRate. A
+// setting that cannot be read falls back to the default rather than to no limit
+func (r *Resolver) uploadBudget(ctx context.Context, kind uploadKind) (channelKey string, rate int) {
+	channelKey = "default"
+	scope := config.DefaultScope
+	if ch, ok := channel.FromContext(ctx); ok && ch != nil {
+		channelKey = ch.ID.String()
+		cid := ch.ID
+		scope = config.Scope{Kind: config.ScopeChannel, ChannelID: &cid}
+	}
+	memoKey := channelKey + ":" + string(kind)
+	if v, ok := r.uploadBudgets.Load(memoKey); ok {
+		if m, ok2 := v.(uploadBudgetEntry); ok2 && time.Now().Before(m.expires) {
+			return channelKey, m.rate
+		}
+	}
+	rate = config.DefaultUploadBudget
+	if r.ConfigSvc != nil {
+		if n, err := r.ConfigSvc.GetInt(ctx, kind.settingPath(), scope); err == nil {
+			rate = int(max(n, 0))
+		}
+	}
+	r.uploadBudgets.Store(memoKey, uploadBudgetEntry{rate: rate, expires: time.Now().Add(uploadBudgetMemoTTL)})
+	return channelKey, rate
+}
+
+// Like rateByIP it lets through what it cannot attribute: no limiter wired (tests, a boot path without one), no HTTP
+// request on the context, or no resolvable address
+func (r *Resolver) checkUploadBudget(ctx context.Context, kind uploadKind) error {
+	lim, ok := r.UploadLimiter.(budgetLimiter)
+	if !ok {
+		return nil
+	}
+	req, ok := auth.RequestFromContext(ctx)
+	if !ok {
+		return nil
+	}
+	ip := auth.ClientIP(req)
+	if ip == "" {
+		return nil
+	}
+	channelKey, rate := r.uploadBudget(ctx, kind)
+	if !lim.AllowN(ctx, "upload:"+string(kind)+":"+channelKey+":"+ip, rate) {
+		return ErrRateLimited
+	}
+	return nil
+}
+
 // Catalog reads (product / browseProducts / searchProducts) are the storefront's hottest surface and normally must NEVER be gated, but they're also what a scraper or L7 flood hammers - general/security/catalog_query_throttle is per-channel requests/min per IP, default 0 = off, flipped on from Settings mid-attack with no deploy, and all three queries share one per-IP budget
 // A THROTTLE, not a rate limit: past the soft budget requests are SLOWED by a growing delay capped at throttleMaxDelay, so a shopper sharing a NAT with a scraper gets a slow page and never an error - only past throttleRejectMult x budget, which means seconds of ignored backpressure and therefore not a browser, does it refuse with RATE_LIMITED
 

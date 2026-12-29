@@ -43,6 +43,9 @@ func (r *mutationResolver) RequestReviewMediaUpload(ctx context.Context, product
 	if err := r.checkRate(ctx, "review_media_upload"); err != nil {
 		return nil, err
 	}
+	if err := r.checkUploadBudget(ctx, uploadReviewMedia); err != nil {
+		return nil, err
+	}
 	if channel.OptionalCustomerID(ctx) == nil {
 		policy := r.ReviewSvc.ReadPolicy(ctx)
 		if policy.RequireAuthentication {
