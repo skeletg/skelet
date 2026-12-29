@@ -360,7 +360,7 @@ func (q *Queries) LensGetSession(ctx context.Context, id uuid.UUID) (LensSession
 	return i, err
 }
 
-const lensInsertChunk = `-- name: LensInsertChunk :exec
+const lensInsertChunk = `-- name: LensInsertChunk :execrows
 INSERT INTO lens_session_chunks (session_id, seq, blob_key, event_count, first_ts, last_ts)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (session_id, seq) DO NOTHING
@@ -375,9 +375,10 @@ type LensInsertChunkParams struct {
 	LastTs     int64     `json:"last_ts"`
 }
 
-// blob_key names the gzip bytes in object storage
-func (q *Queries) LensInsertChunk(ctx context.Context, arg LensInsertChunkParams) error {
-	_, err := q.db.ExecContext(ctx, lensInsertChunk,
+// blob_key names the gzip bytes in object storage. No row written means another flush of the same sequence got there first,
+// and the caller's object is then the one nothing points at
+func (q *Queries) LensInsertChunk(ctx context.Context, arg LensInsertChunkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, lensInsertChunk,
 		arg.SessionID,
 		arg.Seq,
 		arg.BlobKey,
@@ -385,7 +386,10 @@ func (q *Queries) LensInsertChunk(ctx context.Context, arg LensInsertChunkParams
 		arg.FirstTs,
 		arg.LastTs,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const lensInsertSnapshot = `-- name: LensInsertSnapshot :execrows

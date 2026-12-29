@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -106,7 +107,9 @@ func (s *Service) IngestReplay(ctx context.Context, channelID uuid.UUID, userAge
 	if err := s.blobs.PutBytes(ctx, key, buf.Bytes(), "application/octet-stream"); err != nil {
 		return // best-effort: drop the chunk rather than insert a row pointing at nothing
 	}
-	_ = s.q.LensInsertChunk(ctx, signalsdb.LensInsertChunkParams{
+	// The row is the only thing that names the object: retention deletes by the rows, so an object without one is never
+	// removed. Two flushes of one sequence both get this far, each with a key of its own, and one row wins
+	written, err := s.q.LensInsertChunk(ctx, signalsdb.LensInsertChunkParams{
 		SessionID:  sid,
 		Seq:        b.Seq,
 		BlobKey:    key,
@@ -114,7 +117,22 @@ func (s *Service) IngestReplay(ctx context.Context, channelID uuid.UUID, userAge
 		FirstTs:    firstTS,
 		LastTs:     lastTS,
 	})
+	if err != nil || written == 0 {
+		s.dropBlob(ctx, key)
+	}
 }
+
+// Removes an object whose row was never written. The request that brought it may be what ended - the usual reason the row
+// failed - so the delete runs on a context of its own
+func (s *Service) dropBlob(ctx context.Context, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), blobDropTimeout)
+	defer cancel()
+	if err := s.blobs.Delete(ctx, key); err != nil {
+		slog.Warn("lens: an object with no row was left in the store", "key", key, "err", err)
+	}
+}
+
+const blobDropTimeout = 10 * time.Second
 
 func (s *Service) replayMaxMinutes(ctx context.Context, channelID uuid.UUID) int64 {
 	if s.cfg == nil {

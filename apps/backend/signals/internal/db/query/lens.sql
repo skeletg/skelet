@@ -233,8 +233,9 @@ WHERE id = sqlc.arg(id) AND channel_id = sqlc.arg(channel_id);
 SELECT EXISTS (SELECT 1 FROM lens_session_chunks t WHERE t.session_id = sqlc.arg(session_id)::uuid AND t.seq = sqlc.arg(seq)::int)::boolean AS seq_taken,
        COALESCE((SELECT min(f.first_ts) FROM lens_session_chunks f WHERE f.session_id = sqlc.arg(session_id)::uuid), 0)::bigint AS first_ts;
 
--- name: LensInsertChunk :exec
--- blob_key names the gzip bytes in object storage
+-- name: LensInsertChunk :execrows
+-- blob_key names the gzip bytes in object storage. No row written means another flush of the same sequence got there first,
+-- and the caller's object is then the one nothing points at
 INSERT INTO lens_session_chunks (session_id, seq, blob_key, event_count, first_ts, last_ts)
 VALUES (sqlc.arg(session_id), sqlc.arg(seq), sqlc.arg(blob_key), sqlc.arg(event_count), sqlc.arg(first_ts), sqlc.arg(last_ts))
 ON CONFLICT (session_id, seq) DO NOTHING;
