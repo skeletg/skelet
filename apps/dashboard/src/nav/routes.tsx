@@ -129,6 +129,12 @@ registerNavNode({
       permission: 'inventory.view',
     },
     {
+      title: 'Transfers',
+      path: '/inventory/transfers',
+      element: lazyPage(() => import('@/features/inventory/InventoryTransfersList'), 'InventoryTransfersList'),
+      permission: 'inventory.view',
+    },
+    {
       title: 'Low stock',
       path: '/inventory/low-stock',
       element: lazyPage(() => import('@/features/inventory/LowStockList'), 'LowStockList'),

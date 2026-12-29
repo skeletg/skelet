@@ -331,3 +331,33 @@ mutation UpdateInventoryAdjustmentReason($input: UpdateInventoryAdjustmentReason
 mutation DeleteInventoryAdjustmentReason($id: ID!) {
   deleteInventoryAdjustmentReason(id: $id)
 }
+
+# The id and name of every location - what a picker or a filter needs, without the address and hours
+query InventoryLocationOptions {
+  inventoryLocations {
+    id
+    name
+    isActive
+  }
+}
+
+query InventoryTransfersPaged($search: String, $filter: InventoryTransferFilter, $limit: Int, $offset: Int) {
+  inventoryTransfers(search: $search, filter: $filter, limit: $limit, offset: $offset) {
+    id
+    number
+    status
+    lineCount
+    createdAt
+    shippedAt
+    receivedAt
+    source {
+      id
+      name
+    }
+    destination {
+      id
+      name
+    }
+  }
+  inventoryTransfersCount(search: $search, filter: $filter)
+}
