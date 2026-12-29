@@ -2204,6 +2204,13 @@ type CreateIntegrationPayload struct {
 	Integration *Integration `json:"integration"`
 }
 
+type CreateInventoryAdjustmentReasonInput struct {
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	IsActive  *bool  `json:"isActive,omitempty"`
+	SortOrder *int32 `json:"sortOrder,omitempty"`
+}
+
 type CreateInventoryLocationInput struct {
 	PickupEnabled      *bool                  `json:"pickupEnabled,omitempty"`
 	PickupInstructions *string                `json:"pickupInstructions,omitempty"`
@@ -3298,6 +3305,16 @@ type Integration struct {
 	ExpiresAt   *time.Time    `json:"expiresAt,omitempty"`
 	CreatedAt   time.Time     `json:"createdAt"`
 	ChannelID   *string       `json:"channelId,omitempty"`
+}
+
+type InventoryAdjustmentReason struct {
+	ID        string    `json:"id"`
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	IsActive  bool      `json:"isActive"`
+	SortOrder int32     `json:"sortOrder"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 type InventoryItem struct {
@@ -6313,6 +6330,13 @@ type UpdateIntegrationInput struct {
 	ClearExpiresAt  *bool      `json:"clearExpiresAt,omitempty"`
 	ChannelID       *string    `json:"channelId,omitempty"`
 	ClearChannel    *bool      `json:"clearChannel,omitempty"`
+}
+
+type UpdateInventoryAdjustmentReasonInput struct {
+	ID        string  `json:"id"`
+	Name      *string `json:"name,omitempty"`
+	IsActive  *bool   `json:"isActive,omitempty"`
+	SortOrder *int32  `json:"sortOrder,omitempty"`
 }
 
 type UpdateInventoryLocationInput struct {

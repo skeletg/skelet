@@ -183,6 +183,34 @@ input UpdateInventoryLocationInput {
   metadata:           [MetadataInput!]
 }
 
+# Why a location's quantity was changed by hand, from the merchant's own list. code is what an integration sends and
+# receives and never changes once the reason exists; name is what an admin reads.
+type InventoryAdjustmentReason {
+  id:        ID!
+  code:      String!
+  name:      String!
+  # An inactive reason is left out of pickers and refused on new stock changes, and still shown wherever it was used.
+  isActive:  Boolean!
+  sortOrder: Int!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+input CreateInventoryAdjustmentReasonInput {
+  code:      String!  # lowercase letters, digits, hyphens or underscores
+  name:      String!
+  isActive:  Boolean  # true when omitted
+  sortOrder: Int
+}
+
+# There is no code here: it is fixed at creation.
+input UpdateInventoryAdjustmentReasonInput {
+  id:        ID!
+  name:      String
+  isActive:  Boolean
+  sortOrder: Int
+}
+
 input LocationAssignmentInput {
   locationId: ID!
   priority:   Int!
@@ -225,6 +253,8 @@ extend type Query {
   productInventory(productId: ID!): InventoryItem           # requires inventory.view
   # Tracked items whose physical quantity is at or below their configured low_stock_threshold. Sorted most-urgent first, so the limit (default 200, max 1000) keeps the worst cases
   lowStockLevels(limit: Int): [LowStockLevel!]!             # requires inventory.view
+  # Active reasons only unless includeInactive is true - a picker wants the first, the page that manages them the second
+  inventoryAdjustmentReasons(includeInactive: Boolean): [InventoryAdjustmentReason!]!  # requires inventory.view
   # Current global inventory mode. Drives whether the dashboard
   # renders the per-location editor or the flat-quantity input.
   inventoryMode: InventoryMode!                             # public - no permission gate
@@ -244,6 +274,11 @@ extend type Mutation {
     lowStockThreshold: Float
   ): InventoryItem!                                                                   # requires inventory.manage
   adjustInventoryLevel(input: AdjustInventoryLevelInput!): InventoryLevel!            # requires inventory.manage
+
+  createInventoryAdjustmentReason(input: CreateInventoryAdjustmentReasonInput!): InventoryAdjustmentReason!  # requires inventory.manage on every channel
+  updateInventoryAdjustmentReason(input: UpdateInventoryAdjustmentReasonInput!): InventoryAdjustmentReason!  # requires inventory.manage on every channel
+  # Refused with INVENTORY_REASON_IN_USE once a stock change names the reason - deactivate it instead
+  deleteInventoryAdjustmentReason(id: ID!): Boolean!                                                         # requires inventory.manage on every channel
 
   # Flat-mode writes. Overwrites the product's flat quantity column and stamps last_synced_at / last_synced_source. Idempotent. Permitted in both modes - in multi-location mode it updates the audit fields without affecting salability so mode flips later have a meaningful history.
   syncProductInventory(input: SyncProductInventoryInput!): InventoryItem!             # requires inventory.manage

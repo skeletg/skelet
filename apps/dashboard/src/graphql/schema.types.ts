@@ -2601,6 +2601,13 @@ export type CreateIntegrationPayload = {
   rawToken: Scalars['String']['output'];
 };
 
+export type CreateInventoryAdjustmentReasonInput = {
+  code: Scalars['String']['input'];
+  isActive?: InputMaybe<Scalars['Boolean']['input']>;
+  name: Scalars['String']['input'];
+  sortOrder?: InputMaybe<Scalars['Int']['input']>;
+};
+
 export type CreateInventoryLocationInput = {
   city?: InputMaybe<Scalars['String']['input']>;
   contactName?: InputMaybe<Scalars['String']['input']>;
@@ -3785,6 +3792,17 @@ export type Integration = {
   permissions: Array<Permission>;
 };
 
+export type InventoryAdjustmentReason = {
+  __typename?: 'InventoryAdjustmentReason';
+  code: Scalars['String']['output'];
+  createdAt: Scalars['Time']['output'];
+  id: Scalars['ID']['output'];
+  isActive: Scalars['Boolean']['output'];
+  name: Scalars['String']['output'];
+  sortOrder: Scalars['Int']['output'];
+  updatedAt: Scalars['Time']['output'];
+};
+
 export type InventoryItem = {
   __typename?: 'InventoryItem';
   backorderable: Scalars['Boolean']['output'];
@@ -4560,6 +4578,7 @@ export type Mutation = {
   createFlow: Flow;
   createFulfillment: Order;
   createIntegration: CreateIntegrationPayload;
+  createInventoryAdjustmentReason: InventoryAdjustmentReason;
   createInventoryLocation: InventoryLocation;
   createLocale: Locale;
   createMediaDirectory: MediaDirectoryChild;
@@ -4632,6 +4651,7 @@ export type Mutation = {
   deleteExperiment: Scalars['Boolean']['output'];
   deleteFlow: Scalars['Boolean']['output'];
   deleteIntegration: Scalars['Boolean']['output'];
+  deleteInventoryAdjustmentReason: Scalars['Boolean']['output'];
   deleteInventoryLocation: Scalars['Boolean']['output'];
   deleteLibraryEmail: Scalars['Boolean']['output'];
   deleteLocale: Scalars['Boolean']['output'];
@@ -4914,6 +4934,7 @@ export type Mutation = {
   updateFlow: Flow;
   updateGroupedMember: Product;
   updateIntegration: Integration;
+  updateInventoryAdjustmentReason: InventoryAdjustmentReason;
   updateInventoryLocation: InventoryLocation;
   updateKitComponent: Product;
   updateLocale: Locale;
@@ -5623,6 +5644,11 @@ export type MutationCreateIntegrationArgs = {
 };
 
 
+export type MutationCreateInventoryAdjustmentReasonArgs = {
+  input: CreateInventoryAdjustmentReasonInput;
+};
+
+
 export type MutationCreateInventoryLocationArgs = {
   input: CreateInventoryLocationInput;
 };
@@ -5997,6 +6023,11 @@ export type MutationDeleteFlowArgs = {
 
 
 export type MutationDeleteIntegrationArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type MutationDeleteInventoryAdjustmentReasonArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -7617,6 +7648,11 @@ export type MutationUpdateIntegrationArgs = {
 };
 
 
+export type MutationUpdateInventoryAdjustmentReasonArgs = {
+  input: UpdateInventoryAdjustmentReasonInput;
+};
+
+
 export type MutationUpdateInventoryLocationArgs = {
   input: UpdateInventoryLocationInput;
 };
@@ -9088,6 +9124,7 @@ export type Query = {
   giftCards: Array<GiftCard>;
   giftCardsPaged: GiftCardPage;
   integrations: Array<Integration>;
+  inventoryAdjustmentReasons: Array<InventoryAdjustmentReason>;
   inventoryLocation: InventoryLocation;
   inventoryLocations: Array<InventoryLocation>;
   inventoryLocationsCount: Scalars['Int']['output'];
@@ -9811,6 +9848,11 @@ export type QueryGiftCardsPagedArgs = {
   limit?: InputMaybe<Scalars['Int']['input']>;
   offset?: InputMaybe<Scalars['Int']['input']>;
   search?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryInventoryAdjustmentReasonsArgs = {
+  includeInactive?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
 
@@ -12515,6 +12557,13 @@ export type UpdateIntegrationInput = {
   id: Scalars['ID']['input'];
   name?: InputMaybe<Scalars['String']['input']>;
   permissionSlugs?: InputMaybe<Array<Scalars['String']['input']>>;
+};
+
+export type UpdateInventoryAdjustmentReasonInput = {
+  id: Scalars['ID']['input'];
+  isActive?: InputMaybe<Scalars['Boolean']['input']>;
+  name?: InputMaybe<Scalars['String']['input']>;
+  sortOrder?: InputMaybe<Scalars['Int']['input']>;
 };
 
 export type UpdateInventoryLocationInput = {

@@ -2361,6 +2361,16 @@ type ComplexityRoot struct {
 		Permissions func(childComplexity int) int
 	}
 
+	InventoryAdjustmentReason struct {
+		Code      func(childComplexity int) int
+		CreatedAt func(childComplexity int) int
+		ID        func(childComplexity int) int
+		IsActive  func(childComplexity int) int
+		Name      func(childComplexity int) int
+		SortOrder func(childComplexity int) int
+		UpdatedAt func(childComplexity int) int
+	}
+
 	InventoryItem struct {
 		Backorderable     func(childComplexity int) int
 		ID                func(childComplexity int) int
@@ -2970,6 +2980,7 @@ type ComplexityRoot struct {
 		CreateFlow                        func(childComplexity int, input model.SaveFlowInput) int
 		CreateFulfillment                 func(childComplexity int, input model.CreateFulfillmentInput) int
 		CreateIntegration                 func(childComplexity int, input model.CreateIntegrationInput) int
+		CreateInventoryAdjustmentReason   func(childComplexity int, input model.CreateInventoryAdjustmentReasonInput) int
 		CreateInventoryLocation           func(childComplexity int, input model.CreateInventoryLocationInput) int
 		CreateLocale                      func(childComplexity int, input model.CreateLocaleInput) int
 		CreateMediaDirectory              func(childComplexity int, path string, name string, visibility *model.MediaVisibility) int
@@ -3042,6 +3053,7 @@ type ComplexityRoot struct {
 		DeleteExperiment                  func(childComplexity int, id string) int
 		DeleteFlow                        func(childComplexity int, id string) int
 		DeleteIntegration                 func(childComplexity int, id string) int
+		DeleteInventoryAdjustmentReason   func(childComplexity int, id string) int
 		DeleteInventoryLocation           func(childComplexity int, id string) int
 		DeleteLibraryEmail                func(childComplexity int, id string) int
 		DeleteLocale                      func(childComplexity int, code string) int
@@ -3323,6 +3335,7 @@ type ComplexityRoot struct {
 		UpdateFlow                        func(childComplexity int, id string, input model.SaveFlowInput) int
 		UpdateGroupedMember               func(childComplexity int, input model.UpdateGroupedMemberInput) int
 		UpdateIntegration                 func(childComplexity int, input model.UpdateIntegrationInput) int
+		UpdateInventoryAdjustmentReason   func(childComplexity int, input model.UpdateInventoryAdjustmentReasonInput) int
 		UpdateInventoryLocation           func(childComplexity int, input model.UpdateInventoryLocationInput) int
 		UpdateKitComponent                func(childComplexity int, input model.UpdateKitComponentInput) int
 		UpdateLocale                      func(childComplexity int, input model.UpdateLocaleInput) int
@@ -4262,6 +4275,7 @@ type ComplexityRoot struct {
 		GiftCards                    func(childComplexity int, limit *int32, offset *int32) int
 		GiftCardsPaged               func(childComplexity int, search *string, limit *int32, offset *int32) int
 		Integrations                 func(childComplexity int) int
+		InventoryAdjustmentReasons   func(childComplexity int, includeInactive *bool) int
 		InventoryLocation            func(childComplexity int, id string) int
 		InventoryLocations           func(childComplexity int, search *string, limit *int32, offset *int32, filter *model.InventoryLocationFilter) int
 		InventoryLocationsCount      func(childComplexity int, search *string, filter *model.InventoryLocationFilter) int
@@ -5961,6 +5975,9 @@ type MutationResolver interface {
 	SetInventoryItemTracking(ctx context.Context, productID string, tracked bool) (*model.InventoryItem, error)
 	SetInventoryItemBackorder(ctx context.Context, productID string, backorderable bool, lowStockThreshold *float64) (*model.InventoryItem, error)
 	AdjustInventoryLevel(ctx context.Context, input model.AdjustInventoryLevelInput) (*model.InventoryLevel, error)
+	CreateInventoryAdjustmentReason(ctx context.Context, input model.CreateInventoryAdjustmentReasonInput) (*model.InventoryAdjustmentReason, error)
+	UpdateInventoryAdjustmentReason(ctx context.Context, input model.UpdateInventoryAdjustmentReasonInput) (*model.InventoryAdjustmentReason, error)
+	DeleteInventoryAdjustmentReason(ctx context.Context, id string) (bool, error)
 	SyncProductInventory(ctx context.Context, input model.SyncProductInventoryInput) (*model.InventoryItem, error)
 	SyncProductInventoryBatch(ctx context.Context, items []*model.SyncProductInventoryInput) (*model.SyncProductInventoryBatchResult, error)
 	StartSiteCrawl(ctx context.Context, input model.StartSiteCrawlInput) (*model.SiteCrawl, error)
@@ -6341,6 +6358,7 @@ type QueryResolver interface {
 	InventoryLocation(ctx context.Context, id string) (*model.InventoryLocation, error)
 	ProductInventory(ctx context.Context, productID string) (*model.InventoryItem, error)
 	LowStockLevels(ctx context.Context, limit *int32) ([]*model.LowStockLevel, error)
+	InventoryAdjustmentReasons(ctx context.Context, includeInactive *bool) ([]*model.InventoryAdjustmentReason, error)
 	InventoryMode(ctx context.Context) (model.InventoryMode, error)
 	LinkGraph(ctx context.Context, channelID string, crawlID *string, maxNodes *int32) (*model.LinkGraph, error)
 	SiteCrawls(ctx context.Context, channelID string, limit *int32) ([]*model.SiteCrawl, error)
@@ -16317,6 +16335,49 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Integration.Permissions(childComplexity), true
 
+	case "InventoryAdjustmentReason.code":
+		if e.ComplexityRoot.InventoryAdjustmentReason.Code == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InventoryAdjustmentReason.Code(childComplexity), true
+	case "InventoryAdjustmentReason.createdAt":
+		if e.ComplexityRoot.InventoryAdjustmentReason.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InventoryAdjustmentReason.CreatedAt(childComplexity), true
+	case "InventoryAdjustmentReason.id":
+		if e.ComplexityRoot.InventoryAdjustmentReason.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InventoryAdjustmentReason.ID(childComplexity), true
+	case "InventoryAdjustmentReason.isActive":
+		if e.ComplexityRoot.InventoryAdjustmentReason.IsActive == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InventoryAdjustmentReason.IsActive(childComplexity), true
+	case "InventoryAdjustmentReason.name":
+		if e.ComplexityRoot.InventoryAdjustmentReason.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InventoryAdjustmentReason.Name(childComplexity), true
+	case "InventoryAdjustmentReason.sortOrder":
+		if e.ComplexityRoot.InventoryAdjustmentReason.SortOrder == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InventoryAdjustmentReason.SortOrder(childComplexity), true
+	case "InventoryAdjustmentReason.updatedAt":
+		if e.ComplexityRoot.InventoryAdjustmentReason.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InventoryAdjustmentReason.UpdatedAt(childComplexity), true
+
 	case "InventoryItem.backorderable":
 		if e.ComplexityRoot.InventoryItem.Backorderable == nil {
 			break
@@ -19649,6 +19710,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateIntegration(childComplexity, args["input"].(model.CreateIntegrationInput)), true
+	case "Mutation.createInventoryAdjustmentReason":
+		if e.ComplexityRoot.Mutation.CreateInventoryAdjustmentReason == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createInventoryAdjustmentReason_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateInventoryAdjustmentReason(childComplexity, args["input"].(model.CreateInventoryAdjustmentReasonInput)), true
 	case "Mutation.createInventoryLocation":
 		if e.ComplexityRoot.Mutation.CreateInventoryLocation == nil {
 			break
@@ -20441,6 +20513,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteIntegration(childComplexity, args["id"].(string)), true
+	case "Mutation.deleteInventoryAdjustmentReason":
+		if e.ComplexityRoot.Mutation.DeleteInventoryAdjustmentReason == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteInventoryAdjustmentReason_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteInventoryAdjustmentReason(childComplexity, args["id"].(string)), true
 	case "Mutation.deleteInventoryLocation":
 		if e.ComplexityRoot.Mutation.DeleteInventoryLocation == nil {
 			break
@@ -23527,6 +23610,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateIntegration(childComplexity, args["input"].(model.UpdateIntegrationInput)), true
+	case "Mutation.updateInventoryAdjustmentReason":
+		if e.ComplexityRoot.Mutation.UpdateInventoryAdjustmentReason == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateInventoryAdjustmentReason_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateInventoryAdjustmentReason(childComplexity, args["input"].(model.UpdateInventoryAdjustmentReasonInput)), true
 	case "Mutation.updateInventoryLocation":
 		if e.ComplexityRoot.Mutation.UpdateInventoryLocation == nil {
 			break
@@ -28786,6 +28880,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Integrations(childComplexity), true
 
+	case "Query.inventoryAdjustmentReasons":
+		if e.ComplexityRoot.Query.InventoryAdjustmentReasons == nil {
+			break
+		}
+
+		args, err := ec.field_Query_inventoryAdjustmentReasons_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.InventoryAdjustmentReasons(childComplexity, args["includeInactive"].(*bool)), true
 	case "Query.inventoryLocation":
 		if e.ComplexityRoot.Query.InventoryLocation == nil {
 			break
@@ -35033,6 +35138,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputCreateDraftOrderInput,
 		ec.unmarshalInputCreateFulfillmentInput,
 		ec.unmarshalInputCreateIntegrationInput,
+		ec.unmarshalInputCreateInventoryAdjustmentReasonInput,
 		ec.unmarshalInputCreateInventoryLocationInput,
 		ec.unmarshalInputCreateLocaleInput,
 		ec.unmarshalInputCreateMenuInput,
@@ -35156,6 +35262,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputUpdateCustomerSegmentInput,
 		ec.unmarshalInputUpdateGroupedMemberInput,
 		ec.unmarshalInputUpdateIntegrationInput,
+		ec.unmarshalInputUpdateInventoryAdjustmentReasonInput,
 		ec.unmarshalInputUpdateInventoryLocationInput,
 		ec.unmarshalInputUpdateKitComponentInput,
 		ec.unmarshalInputUpdateLocaleInput,
@@ -41161,6 +41268,34 @@ input UpdateInventoryLocationInput {
   metadata:           [MetadataInput!]
 }
 
+# Why a location's quantity was changed by hand, from the merchant's own list. code is what an integration sends and
+# receives and never changes once the reason exists; name is what an admin reads.
+type InventoryAdjustmentReason {
+  id:        ID!
+  code:      String!
+  name:      String!
+  # An inactive reason is left out of pickers and refused on new stock changes, and still shown wherever it was used.
+  isActive:  Boolean!
+  sortOrder: Int!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+input CreateInventoryAdjustmentReasonInput {
+  code:      String!  # lowercase letters, digits, hyphens or underscores
+  name:      String!
+  isActive:  Boolean  # true when omitted
+  sortOrder: Int
+}
+
+# There is no code here: it is fixed at creation.
+input UpdateInventoryAdjustmentReasonInput {
+  id:        ID!
+  name:      String
+  isActive:  Boolean
+  sortOrder: Int
+}
+
 input LocationAssignmentInput {
   locationId: ID!
   priority:   Int!
@@ -41203,6 +41338,8 @@ extend type Query {
   productInventory(productId: ID!): InventoryItem           # requires inventory.view
   # Tracked items whose physical quantity is at or below their configured low_stock_threshold. Sorted most-urgent first, so the limit (default 200, max 1000) keeps the worst cases
   lowStockLevels(limit: Int): [LowStockLevel!]!             # requires inventory.view
+  # Active reasons only unless includeInactive is true - a picker wants the first, the page that manages them the second
+  inventoryAdjustmentReasons(includeInactive: Boolean): [InventoryAdjustmentReason!]!  # requires inventory.view
   # Current global inventory mode. Drives whether the dashboard
   # renders the per-location editor or the flat-quantity input.
   inventoryMode: InventoryMode!                             # public - no permission gate
@@ -41222,6 +41359,11 @@ extend type Mutation {
     lowStockThreshold: Float
   ): InventoryItem!                                                                   # requires inventory.manage
   adjustInventoryLevel(input: AdjustInventoryLevelInput!): InventoryLevel!            # requires inventory.manage
+
+  createInventoryAdjustmentReason(input: CreateInventoryAdjustmentReasonInput!): InventoryAdjustmentReason!  # requires inventory.manage on every channel
+  updateInventoryAdjustmentReason(input: UpdateInventoryAdjustmentReasonInput!): InventoryAdjustmentReason!  # requires inventory.manage on every channel
+  # Refused with INVENTORY_REASON_IN_USE once a stock change names the reason - deactivate it instead
+  deleteInventoryAdjustmentReason(id: ID!): Boolean!                                                         # requires inventory.manage on every channel
 
   # Flat-mode writes. Overwrites the product's flat quantity column and stamps last_synced_at / last_synced_source. Idempotent. Permitted in both modes - in multi-location mode it updates the audit fields without affecting salability so mode flips later have a meaningful history.
   syncProductInventory(input: SyncProductInventoryInput!): InventoryItem!             # requires inventory.manage
@@ -50609,6 +50751,26 @@ func (ec *executionContext) childFields_Integration(ctx context.Context, field g
 	return nil, fmt.Errorf("no field named %q was found under type Integration", field.Name)
 }
 
+func (ec *executionContext) childFields_InventoryAdjustmentReason(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_InventoryAdjustmentReason_id(ctx, field)
+	case "code":
+		return ec.fieldContext_InventoryAdjustmentReason_code(ctx, field)
+	case "name":
+		return ec.fieldContext_InventoryAdjustmentReason_name(ctx, field)
+	case "isActive":
+		return ec.fieldContext_InventoryAdjustmentReason_isActive(ctx, field)
+	case "sortOrder":
+		return ec.fieldContext_InventoryAdjustmentReason_sortOrder(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_InventoryAdjustmentReason_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_InventoryAdjustmentReason_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InventoryAdjustmentReason", field.Name)
+}
+
 func (ec *executionContext) childFields_InventoryItem(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -57723,6 +57885,20 @@ func (ec *executionContext) field_Mutation_createIntegration_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createInventoryAdjustmentReason_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.CreateInventoryAdjustmentReasonInput, error) {
+			return ec.unmarshalNCreateInventoryAdjustmentReasonInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCreateInventoryAdjustmentReasonInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createInventoryLocation_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -58862,6 +59038,20 @@ func (ec *executionContext) field_Mutation_deleteFlow_args(ctx context.Context, 
 }
 
 func (ec *executionContext) field_Mutation_deleteIntegration_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteInventoryAdjustmentReason_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
@@ -64523,6 +64713,20 @@ func (ec *executionContext) field_Mutation_updateIntegration_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_updateInventoryAdjustmentReason_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.UpdateInventoryAdjustmentReasonInput, error) {
+			return ec.unmarshalNUpdateInventoryAdjustmentReasonInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐUpdateInventoryAdjustmentReasonInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_updateInventoryLocation_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -67678,6 +67882,20 @@ func (ec *executionContext) field_Query_giftCards_args(ctx context.Context, rawA
 		return nil, err
 	}
 	args["offset"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_inventoryAdjustmentReasons_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "includeInactive",
+		func(ctx context.Context, v any) (*bool, error) {
+			return ec.unmarshalOBoolean2ᚖbool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["includeInactive"] = arg0
 	return args, nil
 }
 
@@ -109494,6 +109712,167 @@ func (ec *executionContext) fieldContext_Integration_channelId(_ context.Context
 	return graphql.NewScalarFieldContext("Integration", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _InventoryAdjustmentReason_id(ctx context.Context, field graphql.CollectedField, obj *model.InventoryAdjustmentReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InventoryAdjustmentReason_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InventoryAdjustmentReason_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InventoryAdjustmentReason", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _InventoryAdjustmentReason_code(ctx context.Context, field graphql.CollectedField, obj *model.InventoryAdjustmentReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InventoryAdjustmentReason_code(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Code, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InventoryAdjustmentReason_code(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InventoryAdjustmentReason", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InventoryAdjustmentReason_name(ctx context.Context, field graphql.CollectedField, obj *model.InventoryAdjustmentReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InventoryAdjustmentReason_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InventoryAdjustmentReason_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InventoryAdjustmentReason", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InventoryAdjustmentReason_isActive(ctx context.Context, field graphql.CollectedField, obj *model.InventoryAdjustmentReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InventoryAdjustmentReason_isActive(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsActive, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InventoryAdjustmentReason_isActive(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InventoryAdjustmentReason", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _InventoryAdjustmentReason_sortOrder(ctx context.Context, field graphql.CollectedField, obj *model.InventoryAdjustmentReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InventoryAdjustmentReason_sortOrder(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SortOrder, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InventoryAdjustmentReason_sortOrder(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InventoryAdjustmentReason", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _InventoryAdjustmentReason_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.InventoryAdjustmentReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InventoryAdjustmentReason_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InventoryAdjustmentReason_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InventoryAdjustmentReason", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _InventoryAdjustmentReason_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.InventoryAdjustmentReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InventoryAdjustmentReason_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InventoryAdjustmentReason_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InventoryAdjustmentReason", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
 func (ec *executionContext) _InventoryItem_id(ctx context.Context, field graphql.CollectedField, obj *model.InventoryItem) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -132578,6 +132957,138 @@ func (ec *executionContext) fieldContext_Mutation_adjustInventoryLevel(ctx conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_adjustInventoryLevel_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createInventoryAdjustmentReason(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createInventoryAdjustmentReason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateInventoryAdjustmentReason(ctx, fc.Args["input"].(model.CreateInventoryAdjustmentReasonInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.InventoryAdjustmentReason) graphql.Marshaler {
+			return ec.marshalNInventoryAdjustmentReason2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryAdjustmentReason(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createInventoryAdjustmentReason(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InventoryAdjustmentReason(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createInventoryAdjustmentReason_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateInventoryAdjustmentReason(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateInventoryAdjustmentReason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateInventoryAdjustmentReason(ctx, fc.Args["input"].(model.UpdateInventoryAdjustmentReasonInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.InventoryAdjustmentReason) graphql.Marshaler {
+			return ec.marshalNInventoryAdjustmentReason2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryAdjustmentReason(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateInventoryAdjustmentReason(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InventoryAdjustmentReason(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateInventoryAdjustmentReason_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteInventoryAdjustmentReason(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteInventoryAdjustmentReason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteInventoryAdjustmentReason(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteInventoryAdjustmentReason(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteInventoryAdjustmentReason_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -160180,6 +160691,50 @@ func (ec *executionContext) fieldContext_Query_lowStockLevels(ctx context.Contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_lowStockLevels_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_inventoryAdjustmentReasons(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_inventoryAdjustmentReasons(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().InventoryAdjustmentReasons(ctx, fc.Args["includeInactive"].(*bool))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.InventoryAdjustmentReason) graphql.Marshaler {
+			return ec.marshalNInventoryAdjustmentReason2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryAdjustmentReasonᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_inventoryAdjustmentReasons(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InventoryAdjustmentReason(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_inventoryAdjustmentReasons_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -189514,6 +190069,57 @@ func (ec *executionContext) unmarshalInputCreateIntegrationInput(ctx context.Con
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputCreateInventoryAdjustmentReasonInput(ctx context.Context, obj any) (model.CreateInventoryAdjustmentReasonInput, error) {
+	var it model.CreateInventoryAdjustmentReasonInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"code", "name", "isActive", "sortOrder"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "code":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("code"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Code = data
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "isActive":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("isActive"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.IsActive = data
+		case "sortOrder":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sortOrder"))
+			data, err := ec.unmarshalOInt2ᚖint32(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SortOrder = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputCreateInventoryLocationInput(ctx context.Context, obj any) (model.CreateInventoryLocationInput, error) {
 	var it model.CreateInventoryLocationInput
 	if obj == nil {
@@ -197533,6 +198139,57 @@ func (ec *executionContext) unmarshalInputUpdateIntegrationInput(ctx context.Con
 				return it, err
 			}
 			it.ClearChannel = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputUpdateInventoryAdjustmentReasonInput(ctx context.Context, obj any) (model.UpdateInventoryAdjustmentReasonInput, error) {
+	var it model.UpdateInventoryAdjustmentReasonInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "name", "isActive", "sortOrder"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "isActive":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("isActive"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.IsActive = data
+		case "sortOrder":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sortOrder"))
+			data, err := ec.unmarshalOInt2ᚖint32(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SortOrder = data
 		}
 	}
 	return it, nil
@@ -217048,6 +217705,74 @@ func (ec *executionContext) _Integration(ctx context.Context, sel ast.SelectionS
 	return out
 }
 
+var inventoryAdjustmentReasonImplementors = []string{"InventoryAdjustmentReason"}
+
+func (ec *executionContext) _InventoryAdjustmentReason(ctx context.Context, sel ast.SelectionSet, obj *model.InventoryAdjustmentReason) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, inventoryAdjustmentReasonImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InventoryAdjustmentReason")
+		case "id":
+			out.Values[i] = ec._InventoryAdjustmentReason_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "code":
+			out.Values[i] = ec._InventoryAdjustmentReason_code(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._InventoryAdjustmentReason_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "isActive":
+			out.Values[i] = ec._InventoryAdjustmentReason_isActive(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sortOrder":
+			out.Values[i] = ec._InventoryAdjustmentReason_sortOrder(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._InventoryAdjustmentReason_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updatedAt":
+			out.Values[i] = ec._InventoryAdjustmentReason_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var inventoryItemImplementors = []string{"InventoryItem"}
 
 func (ec *executionContext) _InventoryItem(ctx context.Context, sel ast.SelectionSet, obj *model.InventoryItem) graphql.Marshaler {
@@ -222926,6 +223651,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "adjustInventoryLevel":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_adjustInventoryLevel(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createInventoryAdjustmentReason":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createInventoryAdjustmentReason(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateInventoryAdjustmentReason":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateInventoryAdjustmentReason(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteInventoryAdjustmentReason":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteInventoryAdjustmentReason(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -233390,6 +234136,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_lowStockLevels(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "inventoryAdjustmentReasons":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_inventoryAdjustmentReasons(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -249422,6 +250190,11 @@ func (ec *executionContext) marshalNCreateIntegrationPayload2ᚖgithubᚗcomᚋs
 	return ec._CreateIntegrationPayload(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNCreateInventoryAdjustmentReasonInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCreateInventoryAdjustmentReasonInput(ctx context.Context, v any) (model.CreateInventoryAdjustmentReasonInput, error) {
+	res, err := ec.unmarshalInputCreateInventoryAdjustmentReasonInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNCreateInventoryLocationInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐCreateInventoryLocationInput(ctx context.Context, v any) (model.CreateInventoryLocationInput, error) {
 	res, err := ec.unmarshalInputCreateInventoryLocationInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -251431,6 +252204,36 @@ func (ec *executionContext) marshalNIntegration2ᚖgithubᚗcomᚋskeletgᚋskel
 		return graphql.Null
 	}
 	return ec._Integration(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNInventoryAdjustmentReason2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryAdjustmentReason(ctx context.Context, sel ast.SelectionSet, v model.InventoryAdjustmentReason) graphql.Marshaler {
+	return ec._InventoryAdjustmentReason(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNInventoryAdjustmentReason2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryAdjustmentReasonᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.InventoryAdjustmentReason) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNInventoryAdjustmentReason2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryAdjustmentReason(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNInventoryAdjustmentReason2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryAdjustmentReason(ctx context.Context, sel ast.SelectionSet, v *model.InventoryAdjustmentReason) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._InventoryAdjustmentReason(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNInventoryItem2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐInventoryItem(ctx context.Context, sel ast.SelectionSet, v model.InventoryItem) graphql.Marshaler {
@@ -258084,6 +258887,11 @@ func (ec *executionContext) unmarshalNUpdateGroupedMemberInput2githubᚗcomᚋsk
 
 func (ec *executionContext) unmarshalNUpdateIntegrationInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐUpdateIntegrationInput(ctx context.Context, v any) (model.UpdateIntegrationInput, error) {
 	res, err := ec.unmarshalInputUpdateIntegrationInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNUpdateInventoryAdjustmentReasonInput2githubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐUpdateInventoryAdjustmentReasonInput(ctx context.Context, v any) (model.UpdateInventoryAdjustmentReasonInput, error) {
+	res, err := ec.unmarshalInputUpdateInventoryAdjustmentReasonInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 

@@ -34,6 +34,18 @@ func resolveSyncProductID(ctx context.Context, catalogSvc *catalog.Service, inpu
 	return uuid.Nil, fmt.Errorf("productSku or productId is required")
 }
 
+func toAdjustmentReasonModel(reason inventory.AdjustmentReason) *model.InventoryAdjustmentReason {
+	return &model.InventoryAdjustmentReason{
+		ID:        reason.ID.String(),
+		Code:      reason.Code,
+		Name:      reason.Name,
+		IsActive:  reason.IsActive,
+		SortOrder: reason.SortOrder,
+		CreatedAt: reason.CreatedAt,
+		UpdatedAt: reason.UpdatedAt,
+	}
+}
+
 func toInventoryLocationModel(l inventory.Location) *model.InventoryLocation {
 	var lat, lng *float64
 	if l.Latitude != nil {
