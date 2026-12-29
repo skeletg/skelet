@@ -263,3 +263,61 @@ func TestRequireAllListedChannelsPermission_EmptyLocaleIsNil(t *testing.T) {
 		t.Errorf("checker asked %+v, want a nil locale", svc.asked)
 	}
 }
+
+// The rule for a write to something shared by every channel that lists a product - stock, above all. The dashboard's
+// mutations and the stock import both come through here, so a scoped role means the same thing in a file as on screen
+func TestRequireOnListedChannels(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	onA := &stubScoped{
+		granted: map[string]bool{"inventory.manage": true},
+		store:   map[scopeKey]bool{{slug: "inventory.manage", channelID: a}: true},
+	}
+	for name, tc := range map[string]struct {
+		listed []uuid.UUID
+		want   error
+	}{
+		"listed only where the admin manages": {[]uuid.UUID{a}, nil},
+		"listed on another channel":           {[]uuid.UUID{b}, ErrForbidden},
+		"listed on both":                      {[]uuid.UUID{a, b}, ErrForbidden},
+		"listed nowhere":                      {nil, nil},
+	} {
+		if err := RequireOnListedChannels(adminCtx(false), onA, "inventory.manage", tc.listed); !errors.Is(err, tc.want) {
+			t.Errorf("an admin on channel A, product %s: %v, want %v", name, err, tc.want)
+		}
+	}
+
+	// No grant at all is refused before any listing is looked at, listed nowhere included
+	if err := RequireOnListedChannels(adminCtx(false), &stubScoped{}, "inventory.manage", nil); !errors.Is(err, ErrForbidden) {
+		t.Errorf("an admin without the permission, product listed nowhere: %v, want ErrForbidden", err)
+	}
+	global := &stubScoped{granted: map[string]bool{"inventory.manage": true}, global: map[string]bool{"inventory.manage": true}}
+	if err := RequireOnListedChannels(adminCtx(false), global, "inventory.manage", []uuid.UUID{a, b}); err != nil {
+		t.Errorf("a global grant: %v", err)
+	}
+	if err := RequireOnListedChannels(adminCtx(true), &stubScoped{}, "inventory.manage", []uuid.UUID{a, b}); err != nil {
+		t.Errorf("a superuser: %v", err)
+	}
+	if err := RequireOnListedChannels(context.Background(), onA, "inventory.manage", []uuid.UUID{a}); !errors.Is(err, ErrUnauthenticated) {
+		t.Errorf("nobody: %v, want ErrUnauthenticated", err)
+	}
+
+	// A token's grants hold everywhere unless it is pinned, and a pinned one reaches a product only its channel lists
+	pinned := func(ch uuid.UUID, slugs ...string) context.Context {
+		ctx := tokenCtx(slugs...)
+		tok, _ := ApiTokenFromContext(ctx)
+		tok.ChannelID = &ch
+		return ctx
+	}
+	if err := RequireOnListedChannels(tokenCtx("inventory.manage"), &stubScoped{}, "inventory.manage", []uuid.UUID{a, b}); err != nil {
+		t.Errorf("an unpinned token: %v", err)
+	}
+	if err := RequireOnListedChannels(tokenCtx("inventory.view"), &stubScoped{}, "inventory.manage", []uuid.UUID{a}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a token without the permission: %v, want ErrForbidden", err)
+	}
+	if err := RequireOnListedChannels(pinned(a, "inventory.manage"), &stubScoped{}, "inventory.manage", []uuid.UUID{a}); err != nil {
+		t.Errorf("a token pinned to the only listing channel: %v", err)
+	}
+	if err := RequireOnListedChannels(pinned(a, "inventory.manage"), &stubScoped{}, "inventory.manage", []uuid.UUID{a, b}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a pinned token, product also on another channel: %v, want ErrForbidden", err)
+	}
+}

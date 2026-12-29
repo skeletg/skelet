@@ -10,10 +10,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/admin"
+	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	"github.com/skeletg/skelet/apps/backend/core/internal/datajob"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/integration"
+	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/permission"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
@@ -278,6 +281,102 @@ func TestALookupThatFailsIsNotARefusal(t *testing.T) {
 	cancel()
 	_, err := rig.actors.As(gone, u.ID, uuid.Nil)
 	if err == nil || errors.Is(err, datajob.ErrActorInactive) || errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("a lookup on a dead context: %v, want the failure itself", err)
+	}
+}
+
+// The real rule behind the stock import, on real listings and real grants: a row is the uploader's to change when they
+// hold inventory.manage on every channel that lists its product, which is what the inventory mutations ask
+func TestTheStockImportsScopeIsTheInventoryMutationsRule(t *testing.T) {
+	rig := newActorsRig(t)
+	conn := testdb.Require(t)
+	tx := txrunner.New(conn)
+	scope := catalogSKULookup{
+		cat:    catalog.NewService(catalog.Deps{Repo: catalog.NewRepository(db.New(conn), tx), Tx: tx, Bus: events.NewBus()}),
+		admins: rig.admins,
+	}
+	a, b := rig.channel, rig.other
+
+	sfx := uuid.NewString()[:8]
+	var typeID uuid.UUID
+	if err := conn.QueryRow(`INSERT INTO catalog_product_types (slug, name) VALUES ($1, 'scope fixture') RETURNING id`, "ss-"+sfx).Scan(&typeID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = conn.Exec(`DELETE FROM catalog_products WHERE product_type_id = $1`, typeID)
+		_, _ = conn.Exec(`DELETE FROM catalog_product_types WHERE id = $1`, typeID)
+	})
+	product := func(name string, listedOn ...uuid.UUID) uuid.UUID {
+		var id uuid.UUID
+		if err := conn.QueryRow(`INSERT INTO catalog_products (product_type_id, sku, url, kind) VALUES ($1, $2, $2, 'simple') RETURNING id`, typeID, name+"-"+sfx).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		for _, ch := range listedOn {
+			if _, err := conn.Exec(`INSERT INTO catalog_product_channel_listings (product_id, channel_id) VALUES ($1, $2)`, id, ch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	onA, onB, onBoth, nowhere := product("a", a), product("b", b), product("ab", a, b), product("none")
+
+	asAdmin := func(u admin.AdminUser) context.Context {
+		ctx, err := rig.actors.As(context.Background(), u.ID, uuid.Nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ctx
+	}
+	asToken := func(pin *uuid.UUID, perms ...string) context.Context {
+		made, err := rig.tokens.Create(context.Background(), integration.CreateIntegrationInput{Name: "ss-" + uuid.NewString()[:8], Permissions: perms, ChannelID: pin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = rig.tokens.Delete(context.Background(), made.Integration.ID) })
+		ctx, err := rig.actors.As(context.Background(), uuid.Nil, made.Integration.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ctx
+	}
+	super := rig.admin(t)
+	if _, err := conn.Exec(`UPDATE admin_users SET is_superuser = true WHERE id = $1`, super.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	type verdicts struct{ onA, onB, onBoth, nowhere bool } // true = may change
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		want verdicts
+	}{
+		"an admin on channel A":          {asAdmin(rig.admin(t, rig.role(t, admin.RolePermissionScopeInput{PermissionSlug: "inventory.manage", ChannelID: &a}))), verdicts{true, false, false, true}},
+		"an admin on both channels":      {asAdmin(rig.admin(t, rig.role(t, admin.RolePermissionScopeInput{PermissionSlug: "inventory.manage", ChannelID: &a}, admin.RolePermissionScopeInput{PermissionSlug: "inventory.manage", ChannelID: &b}))), verdicts{true, true, true, true}},
+		"an admin with the global grant": {asAdmin(rig.admin(t, rig.role(t, admin.RolePermissionScopeInput{PermissionSlug: "inventory.manage"}))), verdicts{true, true, true, true}},
+		"an admin who may only view":     {asAdmin(rig.admin(t, rig.role(t, admin.RolePermissionScopeInput{PermissionSlug: "inventory.view"}))), verdicts{}},
+		"a superuser":                    {asAdmin(super), verdicts{true, true, true, true}},
+		"an unpinned token":              {asToken(nil, "inventory.manage"), verdicts{true, true, true, true}},
+		"a token pinned to A":            {asToken(&a, "inventory.manage"), verdicts{true, false, false, true}},
+		"a token without the permission": {asToken(nil, "inventory.view"), verdicts{}},
+		"nobody":                         {context.Background(), verdicts{}},
+	} {
+		for product, tcase := range map[string]struct {
+			id   uuid.UUID
+			want bool
+		}{"listed on A": {onA, tc.want.onA}, "listed on B": {onB, tc.want.onB}, "listed on both": {onBoth, tc.want.onBoth}, "listed nowhere": {nowhere, tc.want.nowhere}} {
+			err := scope.MayChange(tc.ctx, tcase.id)
+			if tcase.want && err != nil {
+				t.Errorf("%s, a product %s: %v, want it allowed", name, product, err)
+			}
+			if !tcase.want && !errors.Is(err, inventory.ErrStockOutOfScope) {
+				t.Errorf("%s, a product %s: %v, want ErrStockOutOfScope", name, product, err)
+			}
+		}
+	}
+
+	// A product that isn't there is a lookup that found nothing to list, not a refusal dressed as one - and an outage says so
+	gone, cancel := context.WithCancel(asAdmin(rig.admin(t, rig.role(t, admin.RolePermissionScopeInput{PermissionSlug: "inventory.manage", ChannelID: &a}))))
+	cancel()
+	if err := scope.MayChange(gone, onB); err == nil || errors.Is(err, inventory.ErrStockOutOfScope) {
 		t.Errorf("a lookup on a dead context: %v, want the failure itself", err)
 	}
 }

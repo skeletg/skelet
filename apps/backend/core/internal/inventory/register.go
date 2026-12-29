@@ -21,4 +21,7 @@ func init() {
 	apperr.RegisterSentinel(ErrInvalidCoordinates, "INVENTORY_INVALID_COORDINATES", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrLocationInactive, "INVENTORY_LOCATION_INACTIVE", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrLocationInUse, "INVENTORY_LOCATION_IN_USE", apperr.ClassConflict)
+
+	// A stock import's row error, in the words the importer shows - registered so it never reaches a caller as an internal one
+	apperr.RegisterSentinel(ErrStockOutOfScope, "INVENTORY_STOCK_OUT_OF_SCOPE", apperr.ClassForbidden)
 }

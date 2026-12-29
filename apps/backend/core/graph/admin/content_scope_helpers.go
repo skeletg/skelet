@@ -193,6 +193,8 @@ func (r *mutationResolver) requireProductSlugScope(ctx context.Context, productI
 	return r.requireCatalogManageOnAllListingChannels(ctx, productID)
 }
 
+// The permission is asked for before the listings are read, as it always was, so a caller without it learns nothing from
+// how long the answer took - and then the shared rule decides, the one the stock import uses too
 func (r *Resolver) requireOnProductChannels(ctx context.Context, slug string, productID uuid.UUID) error {
 	if err := auth.RequirePermission(ctx, r.AdminSvc, slug); err != nil {
 		return err
@@ -205,7 +207,7 @@ func (r *Resolver) requireOnProductChannels(ctx context.Context, slug string, pr
 	for i, l := range listings {
 		ids[i] = l.ChannelID
 	}
-	return auth.RequireAllListedChannelsPermission(ctx, r.AdminSvc, slug, ids, "")
+	return auth.RequireOnListedChannels(ctx, r.AdminSvc, slug, ids)
 }
 
 func (r *Resolver) visiblePageListings(ctx context.Context, pages ...*model.CMSPage) error {

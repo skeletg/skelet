@@ -87,7 +87,8 @@ func newDataRegistry(d dataResourceDeps) *dataio.Registry { // registered here r
 	reg.Register(catalogio.CategoryResource(d.Catalog))
 	reg.Register(customerio.CustomerResource(d.Queries, d.Customer))
 	reg.Register(orderio.OrderLineResource(d.Queries))
-	reg.Register(inventory.LevelResource(d.Queries, d.Inventory, catalogSKULookup{d.Catalog}))
+	skus := catalogSKULookup{cat: d.Catalog, admins: d.Admin}
+	reg.Register(inventory.LevelResource(d.Queries, d.Inventory, skus, skus))
 	reg.Register(tax.RateResource(d.Tax))
 	reg.Register(promotion.CodeResource(d.Promotion))
 	// Membership is the suite's and addresses are core's, so the export asks each for its own half
@@ -130,7 +131,12 @@ func newDataRegistry(d dataResourceDeps) *dataio.Registry { // registered here r
 // A picker, not a report - past this many an admin wants search, which is its own feature
 const choiceLimit = 200
 
-type catalogSKULookup struct{ cat *catalog.Service } // keeps internal/inventory off internal/catalog - the resource only ever needs a SKU turned into an id
+// Keeps internal/inventory off internal/catalog and off the admin service: the stock resource needs a SKU turned into an
+// id, and to be told whether whoever is importing may change that product
+type catalogSKULookup struct {
+	cat    *catalog.Service
+	admins *admin.Service
+}
 
 func (l catalogSKULookup) ProductIDBySKU(ctx context.Context, sku string) (uuid.UUID, error) {
 	p, err := l.cat.GetProductBySKU(ctx, sku)
@@ -138,6 +144,28 @@ func (l catalogSKULookup) ProductIDBySKU(ctx context.Context, sku string) (uuid.
 		return uuid.Nil, err
 	}
 	return p.ID, nil
+}
+
+// The rule the inventory mutations apply, on the actor the import runs as: inventory.manage on every channel that lists the
+// product. Whoever holds it everywhere is answered without the listings being read, which is most stock files
+func (l catalogSKULookup) MayChange(ctx context.Context, productID uuid.UUID) error {
+	const slug = "inventory.manage"
+	if auth.RequireGlobalPermission(ctx, l.admins, slug) == nil {
+		return nil
+	}
+	listings, err := l.cat.ListProductChannelListings(ctx, productID)
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, len(listings))
+	for i, li := range listings {
+		ids[i] = li.ChannelID
+	}
+	err = auth.RequireOnListedChannels(ctx, l.admins, slug, ids)
+	if errors.Is(err, auth.ErrForbidden) || errors.Is(err, auth.ErrUnauthenticated) {
+		return inventory.ErrStockOutOfScope
+	}
+	return err
 }
 
 // A nil Storage is survivable: the hub still lists resources and history, and queueing a run says why it can't
