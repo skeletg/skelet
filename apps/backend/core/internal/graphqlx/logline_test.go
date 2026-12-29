@@ -160,3 +160,28 @@ func TestAFaultIsReportedWithANameAndTheScope(t *testing.T) {
 		t.Error("a refusal was sent to the reporter")
 	}
 }
+
+func TestTheQueryBehindAFaultIsOnItsLogLine(t *testing.T) {
+	log := applogtest.Capture(t)
+	ctx := resolverCtx("Orders", ast.Query, "Query", "orders")
+	failed := errors.New("pq: relation \"orders\" does not exist")
+	applog.RecordFault(ctx, applog.Fault{Err: failed, Query: "ListOrders", Origin: "order/repository.go:88"})
+	handled := errors.New("pq: duplicate key")
+	applog.RecordFault(ctx, applog.Fault{Err: handled, Query: "CreateOrder", Origin: "order/repository.go:40"})
+
+	if got := graphqlx.Presenter(graphqlx.SurfaceAdmin)(ctx, apperr.WrapClass(failed, apperr.ClassInternal, "order.Service.List")); got.Extensions["class"] != "INTERNAL" {
+		t.Fatalf("answered class %v", got.Extensions["class"])
+	}
+	r := log.Named("graphql error")[0]
+	if r.Text("db_query") != "ListOrders" || r.Text("db_origin") != "order/repository.go:88" {
+		t.Errorf("the line carries db_query=%q db_origin=%q", r.Text("db_query"), r.Text("db_origin"))
+	}
+
+	log = applogtest.Capture(t)
+	if got := graphqlx.Presenter(graphqlx.SurfaceAdmin)(ctx, apperr.Conflict("that order number is taken")); got.Extensions["class"] != "CONFLICT" {
+		t.Fatalf("answered class %v", got.Extensions["class"])
+	}
+	if r := log.Named("graphql error")[0]; r.Text("db_query") != "" {
+		t.Errorf("a refusal that wraps no failed query was given %q", r.Text("db_query"))
+	}
+}

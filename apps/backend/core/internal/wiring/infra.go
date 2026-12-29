@@ -55,7 +55,7 @@ func newQueryTracer(cfg Config) pgx.QueryTracer { // dev wraps the OTel tracer i
 	if cfg.IsDev() {
 		tracer = dbconn.CountingTracer(tracer)
 	}
-	return tracer
+	return dbconn.FailureTracer(tracer) // outermost, and always on: a failed query's name and source line reach the error's log line through it
 }
 
 func openPool(lc fx.Lifecycle, label, dsn string, tracer pgx.QueryTracer, maxConns int) (*sql.DB, error) {

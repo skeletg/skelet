@@ -15,6 +15,7 @@ type ctxKey struct{} // unexported, so the only way to put a scope on a context 
 type scope struct {
 	attrs     []slog.Attr
 	requestID string
+	faults    *faultBox // shared by every scope copied from the first one, so a fault recorded deep in a call is found by the boundary that holds the request's context
 }
 
 func scopeOf(ctx context.Context) *scope {
@@ -38,7 +39,10 @@ func With(ctx context.Context, args ...any) context.Context {
 	r.Add(args...)
 	old := scopeOf(ctx)
 	next := &scope{}
-	if old != nil {
+	if old == nil {
+		next.faults = &faultBox{}
+	} else {
+		next.faults = old.faults
 		next.requestID = old.requestID
 		next.attrs = make([]slog.Attr, 0, len(old.attrs)+r.NumAttrs())
 		next.attrs = append(next.attrs, old.attrs...)

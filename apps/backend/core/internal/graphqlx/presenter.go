@@ -142,6 +142,9 @@ func Presenter(s Surface, opts ...Option) graphql.ErrorPresenterFunc {
 			"path", gqlErr.Path.String(),
 			"err", logMessage,
 		}
+		if fault, ok := applog.FaultFor(ctx, err); ok { // the query behind this error, when one failed: its name and the repository line that issued it
+			attrs = append(attrs, "db_query", fault.Query, "db_origin", fault.Origin)
+		}
 		if applog.Value(ctx, "caller_kind") == "" { // nobody signed in is an answer too, and it is the one an operator filters on when a public form is being hammered
 			attrs = append(attrs, "caller_kind", "anonymous")
 		}

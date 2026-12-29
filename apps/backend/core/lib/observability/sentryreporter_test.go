@@ -81,3 +81,22 @@ func TestALongTagValueIsCutToWhatSentryKeeps(t *testing.T) {
 		t.Errorf("tag value is %d long, want %d", got, sentryTagValueMax)
 	}
 }
+
+func TestAReportedFaultNamesTheQueryBehindIt(t *testing.T) {
+	ctx, events := captureHub(t)
+	ctx = applog.WithRequestID(ctx, "rid-9")
+	failed := errors.New("pq: relation does not exist")
+	applog.RecordFault(ctx, applog.Fault{Err: failed, Query: "ListOrders", Origin: "order/repository.go:88"})
+
+	(&sentryReporter{}).CaptureAppError(ctx, apperr.WrapClass(failed, apperr.ClassInternal, "order.Service.List"))
+	tags := (*events)[0].Tags
+	if tags["db.query"] != "ListOrders" || tags["db.origin"] != "order/repository.go:88" {
+		t.Errorf("tags = %v", tags)
+	}
+
+	ctx, events = captureHub(t)
+	(&sentryReporter{}).CaptureAppError(applog.WithRequestID(ctx, "rid-9"), apperr.Internal("no query behind this"))
+	if _, has := (*events)[0].Tags["db.query"]; has {
+		t.Errorf("an error with no failed query was tagged %v", (*events)[0].Tags)
+	}
+}

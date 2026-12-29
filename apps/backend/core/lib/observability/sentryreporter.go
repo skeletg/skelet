@@ -51,6 +51,10 @@ func (r *sentryReporter) CaptureAppError(ctx context.Context, ae *apperr.Error) 
 				caller = caller || a.Key == "caller_kind"
 			}
 		}
+		if fault, ok := applog.FaultFor(ctx, ae); ok {
+			scope.SetTag("db.query", truncate(fault.Query, sentryTagValueMax))
+			scope.SetTag("db.origin", truncate(fault.Origin, sentryTagValueMax))
+		}
 		if !caller && applog.RequestID(ctx) != "" { // a request nobody signed in for; a job's run has no caller to name
 			scope.SetTag("caller_kind", "anonymous")
 		}
