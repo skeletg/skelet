@@ -3,10 +3,10 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // productHasAttribute matches when any cart line's product has attribute X with a value in the configured list - AttributeKVs is pre-resolved into a `slug → value` map per line, with multi-valued attributes comma-joined The comparison splits on `,` and matches if ANY of the product's values is in the list, so a rule on values ["red"] fires for a product whose colour is "red,blue" - comparing the joined string whole meant the operator had to guess the exact stored combination and its ordering
@@ -46,10 +46,10 @@ func (productHasAttribute) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.Attribute == "" {
-		return fmt.Errorf("attribute is required")
+		return apperr.Invalid("attribute is required")
 	}
 	if len(p.Values) == 0 {
-		return fmt.Errorf("values is required and must have at least one entry")
+		return apperr.Invalid("values is required and must have at least one entry")
 	}
 	return nil
 }

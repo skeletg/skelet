@@ -316,7 +316,7 @@ func (s *Service) validateRuleInputs(conds []Condition, actions []Action) error 
 	for _, c := range conds {
 		impl, ok := s.engine.registry.LookupCondition(c.Type)
 		if !ok {
-			return fmt.Errorf("unknown condition type %q", c.Type)
+			return apperr.Invalidf("unknown condition type %q", c.Type)
 		}
 		if err := impl.ValidateParams(c.Params); err != nil {
 			return fmt.Errorf("condition %s: %w", c.Type, err)
@@ -325,7 +325,7 @@ func (s *Service) validateRuleInputs(conds []Condition, actions []Action) error 
 	for _, a := range actions {
 		impl, ok := s.engine.registry.LookupAction(a.Type)
 		if !ok {
-			return fmt.Errorf("unknown action type %q", a.Type)
+			return apperr.Invalidf("unknown action type %q", a.Type)
 		}
 		if err := impl.ValidateParams(a.Params); err != nil {
 			return fmt.Errorf("action %s: %w", a.Type, err)
@@ -372,7 +372,7 @@ func (s *Service) insertCodes(ctx context.Context, ruleID uuid.UUID, codes []str
 
 func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern string, count int, prefix, suffix string) ([]string, error) {
 	if count <= 0 || count > 100000 {
-		return nil, fmt.Errorf("count must be 1..100000")
+		return nil, apperr.Invalid("count must be 1..100000")
 	}
 	if _, err := s.repo.GetRule(ctx, ruleID); err != nil {
 		return nil, err
@@ -395,7 +395,7 @@ func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern s
 		all = append(all, inserted...)
 	}
 	if len(all) == 0 {
-		return nil, fmt.Errorf("generate codes: 0 inserted after retries; check pattern uniqueness")
+		return nil, apperr.Conflict("generate codes: 0 inserted after retries; check pattern uniqueness")
 	}
 	return all, nil
 }
@@ -667,7 +667,7 @@ func NormalizeLocale(code string) string { return strings.ToLower(strings.TrimSp
 func (s *Service) UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error) {
 	in.Locale = NormalizeLocale(in.Locale)
 	if in.Locale == "" {
-		return RuleContent{}, fmt.Errorf("locale is required")
+		return RuleContent{}, apperr.Invalid("locale is required")
 	}
 	// A row for a locale the install doesn't have is never read by anything
 	if s.locales != nil {

@@ -3,9 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Clamps the cart's aggregate subtotal discount to a ceiling - designed to run last in a stacking chain, so admins put it on a high-priority no-op rule to guarantee the total discount never exceeds a set amount however many promotions stack
@@ -39,7 +39,7 @@ func (capTotalDiscount) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.MaxCents <= 0 {
-		return fmt.Errorf("max_cents must be > 0")
+		return apperr.Invalid("max_cents must be > 0")
 	}
 	return nil
 }

@@ -3,9 +3,9 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // customerInSegment matches when the customer belongs to any of the configured segments (by slug)
@@ -45,7 +45,7 @@ func (customerInSegment) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.Slugs) == 0 {
-		return fmt.Errorf("slugs is required and must have at least one entry")
+		return apperr.Invalid("slugs is required and must have at least one entry")
 	}
 	return nil
 }

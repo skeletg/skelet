@@ -3,10 +3,10 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // channelIn matches when the current channel slug is in the configured list - Redundant with the rule's own channel_id scoping for the common single-store case, but useful when one rule should apply to a hand-picked subset of stores (e.g. all EU stores share a rule via the slug list rather than maintaining N rules)
@@ -42,7 +42,7 @@ func (channelIn) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.Slugs) == 0 {
-		return fmt.Errorf("slugs is required and must have at least one entry")
+		return apperr.Invalid("slugs is required and must have at least one entry")
 	}
 	return nil
 }

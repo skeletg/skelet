@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -44,20 +45,20 @@ func (fixedOffMatching) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.CentsPerUnit <= 0 {
-		return fmt.Errorf("cents_per_unit must be > 0")
+		return apperr.Invalid("cents_per_unit must be > 0")
 	}
 	if p.Condition.Type == "" {
-		return fmt.Errorf("condition.type is required")
+		return apperr.Invalid("condition.type is required")
 	}
 	impl, ok := promotion.DefaultRegistry.LookupCondition(p.Condition.Type)
 	if !ok {
-		return fmt.Errorf("condition: unknown type %q", p.Condition.Type)
+		return apperr.Invalidf("condition: unknown type %q", p.Condition.Type)
 	}
 	if err := impl.ValidateParams(p.Condition.Params); err != nil {
 		return fmt.Errorf("condition: %w", err)
 	}
 	if p.MaxQty != nil && *p.MaxQty <= 0 {
-		return fmt.Errorf("max_qty must be > 0 when set")
+		return apperr.Invalid("max_qty must be > 0 when set")
 	}
 	return nil
 }

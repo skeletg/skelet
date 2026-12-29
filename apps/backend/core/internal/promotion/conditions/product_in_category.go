@@ -3,10 +3,11 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // productInCategory matches when any cart line's product belongs to one of the listed category IDs - Category membership is pre-resolved
@@ -46,11 +47,11 @@ func (productInCategory) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.CategoryIDs) == 0 {
-		return fmt.Errorf("category_ids is required and must have at least one entry")
+		return apperr.Invalid("category_ids is required and must have at least one entry")
 	}
 	for _, id := range p.CategoryIDs {
 		if _, err := uuid.Parse(id); err != nil {
-			return fmt.Errorf("category_ids: %q is not a valid uuid", id)
+			return apperr.Invalidf("category_ids: %q is not a valid uuid", id)
 		}
 	}
 	return nil

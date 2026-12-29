@@ -3,9 +3,9 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // productKind matches when any cart line is of one of the listed product kinds ("simple", "configurable", "bundle",
@@ -44,12 +44,12 @@ func (productKind) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.Kinds) == 0 {
-		return fmt.Errorf("kinds is required and must have at least one entry")
+		return apperr.Invalid("kinds is required and must have at least one entry")
 	}
 	allowed := map[string]struct{}{"simple": {}, "configurable": {}, "bundle": {}, "grouped": {}}
 	for _, k := range p.Kinds {
 		if _, ok := allowed[k]; !ok {
-			return fmt.Errorf("unknown product kind %q", k)
+			return apperr.Invalidf("unknown product kind %q", k)
 		}
 	}
 	return nil

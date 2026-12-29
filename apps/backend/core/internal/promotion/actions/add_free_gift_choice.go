@@ -3,9 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The multi-SKU variant of core.add_free_gift - instead of forcing one SKU the rule offers a list, and the engine queues each as a candidate on the Ledger at qty 0, meaning "offered, not picked" INCOMPLETE: nothing picks yet. Order placement grants qty > 0 gifts only, so a rule carrying just this action discounts nothing and adds no line What's missing is the selection round-trip - exposing the candidates through the cart API and recording the shopper's pick against the rule - until then use core.add_free_gift, which grants outright
@@ -46,10 +46,10 @@ func (addFreeGiftChoice) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.ProductSKUs) == 0 {
-		return fmt.Errorf("product_skus is required and must have at least one entry")
+		return apperr.Invalid("product_skus is required and must have at least one entry")
 	}
 	if p.MaxPicks <= 0 {
-		return fmt.Errorf("max_picks must be > 0")
+		return apperr.Invalid("max_picks must be > 0")
 	}
 	return nil
 }

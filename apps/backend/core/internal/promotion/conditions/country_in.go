@@ -3,10 +3,10 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // countryIn matches when the shipping country (2-letter ISO code) is in the configured list - Codes are normalised to
@@ -45,11 +45,11 @@ func (countryIn) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.Codes) == 0 {
-		return fmt.Errorf("codes is required and must have at least one entry")
+		return apperr.Invalid("codes is required and must have at least one entry")
 	}
 	for _, c := range p.Codes {
 		if len(c) != 2 {
-			return fmt.Errorf("country code %q must be 2 characters", c)
+			return apperr.Invalidf("country code %q must be 2 characters", c)
 		}
 	}
 	return nil
