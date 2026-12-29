@@ -55,6 +55,17 @@ func (f failAfter) Read(p []byte) (int, error) {
 
 func forbidden(w http.ResponseWriter) { http.Error(w, "forbidden", http.StatusForbidden) }
 
+// A file part past the parser's memory budget is spilled to the temp directory. The server deletes those only from the request it
+// read the headers into, and a handler behind any middleware holds a copy of it - so the route that parsed the form removes them
+func removeUploadTempFiles(r *http.Request) {
+	if r.MultipartForm == nil {
+		return
+	}
+	if err := r.MultipartForm.RemoveAll(); err != nil {
+		slog.Warn("upload: temp files left behind", "path", r.URL.Path, "err", err)
+	}
+}
+
 // 401 for no session, so the dashboard renews it and asks again, 403 for a missing grant, 502 when the grants couldn't be read
 func refuse(w http.ResponseWriter, err error) {
 	switch {
@@ -97,6 +108,7 @@ func dataImportHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handl
 			http.Error(w, "expected a multipart upload: "+err.Error(), http.StatusBadRequest)
 			return
 		}
+		defer removeUploadTempFiles(r)
 		slug := r.FormValue("resource")
 		res, err := svc.Registry().Get(slug)
 		if err != nil {
