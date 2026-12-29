@@ -29,6 +29,7 @@ import {
   SetInventoryItemTrackingDocument,
   SyncProductInventoryDocument,
 } from './Inventory.gql'
+import { ProductStockHistory } from './ProductStockHistory'
 
 // Radix has no empty-string item, so "no reason" needs a value of its own
 const NO_REASON = '__none__'
@@ -87,6 +88,8 @@ export function ProductInventorySection({ productId }: { productId: string }) {
   // Flat-mode single-quantity draft - String for the same partial-typing
   // reason as pendingLevels. null = "untouched, mirror server"
   const [pendingFlatQty, setPendingFlatQty] = useState<string | null>(null)
+  // Counts the saves that wrote a stock change - the history below is keyed on it, so it starts again from the newest
+  const [historyVersion, setHistoryVersion] = useState(0)
 
   // Adjust-state-during-render rather than an effect - keyed on item identity so a server
   // hydrate can't blow away in-flight edits, and save() resets pendingLevels via the refetch
@@ -112,6 +115,15 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     }
     return out
   }, [item])
+
+  // Stock shipped on transfers that have not arrived yet, by destination - in no level until it is received
+  const incomingByLocation = useMemo(() => {
+    const out: Record<string, number> = {}
+    for (const inc of item?.incoming ?? []) out[inc.location.id] = inc.quantity
+    return out
+  }, [item])
+  const hasIncoming = (item?.incoming.length ?? 0) > 0
+  const columnCount = hasIncoming ? 5 : 4
 
   // Drives every quantity input's `step` and display format - whole-unit fallback until an
   // inventory_items row exists, since the product join isn't available before then
@@ -225,9 +237,11 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     }
     // Then per-location quantity changes - Sequential so a later
     // failure doesn't hide an earlier one in the header's error
+    let adjusted = false
     for (const [locationId, pending] of Object.entries(pendingLevels)) {
       const qtyNum = stagedQuantity(pending, levelByLocation[locationId]?.quantity ?? null)
       if (qtyNum === null) continue
+      adjusted = true
       const why = pendingWhy[locationId]
       const note = why?.note.trim()
       await adjustLevelMut({
@@ -247,6 +261,7 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     // edits so the next render shows the now-server values
     setPendingLevels({})
     setPendingWhy({})
+    if (adjusted) setHistoryVersion((v) => v + 1)
   }
 
   useProductSaveSection({ id: 'inventory', title: 'Inventory', diff, save })
@@ -278,11 +293,12 @@ export function ProductInventorySection({ productId }: { productId: string }) {
     if (showAllLocations) return sortedLocations
     let unstocked = 0
     return sortedLocations.filter((l) => {
-      if (levelByLocation[l.id] || pendingLevels[l.id] != null) return true
+      // A location with stock on its way is never behind "show more", level or not
+      if (levelByLocation[l.id] || pendingLevels[l.id] != null || incomingByLocation[l.id] != null) return true
       unstocked++
       return unstocked <= UNSTOCKED_CAP
     })
-  }, [sortedLocations, locationSearch, showAllLocations, levelByLocation, pendingLevels])
+  }, [sortedLocations, locationSearch, showAllLocations, levelByLocation, pendingLevels, incomingByLocation])
   const hiddenCount = locationSearch.trim() === '' && !showAllLocations
     ? sortedLocations.length - visibleLocations.length
     : 0
@@ -417,12 +433,13 @@ export function ProductInventorySection({ productId }: { productId: string }) {
                 <TableHead className="w-28">Quantity</TableHead>
                 <TableHead className="w-24">Reserved</TableHead>
                 <TableHead className="w-24">Available</TableHead>
+                {hasIncoming && <TableHead className="w-24">Incoming</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {sortedLocations.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={columnCount} className="text-center text-sm text-muted-foreground">
                     No inventory locations configured. Add one under Inventory → Locations.
                   </TableCell>
                 </TableRow>
@@ -465,10 +482,18 @@ export function ProductInventorySection({ productId }: { productId: string }) {
                           {cur ? formatQty(available) : '-'}
                         </span>
                       </TableCell>
+                      {hasIncoming && (
+                        <TableCell>
+                          {/* On a transfer in transit: counted nowhere until it is received here */}
+                          <span className={`font-mono text-sm ${incomingByLocation[loc.id] != null ? 'text-info' : 'text-muted-foreground'}`}>
+                            {incomingByLocation[loc.id] != null ? `+${formatQty(incomingByLocation[loc.id])}` : '-'}
+                          </span>
+                        </TableCell>
+                      )}
                     </TableRow>
                     {edited && (
                       <TableRow className="bg-muted/30 hover:bg-muted/30">
-                        <TableCell colSpan={4} className="pt-0">
+                        <TableCell colSpan={columnCount} className="pt-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs text-muted-foreground">Why it changed</span>
                             <Select
@@ -514,6 +539,12 @@ export function ProductInventorySection({ productId }: { productId: string }) {
             </button>
           )}
         </div>
+      )}
+
+      {/* Flat mode writes no ledger rows of this kind, and a product never tracked has none to show. Waits for the mode
+          to be known, so a flat install never asks for a history it will not show */}
+      {modeQuery.data && !isFlatMode && item && has('inventory.view') && (
+        <ProductStockHistory key={historyVersion} productId={productId} formatQty={formatQty} />
       )}
     </section>
   )

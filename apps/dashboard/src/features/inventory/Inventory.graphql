@@ -101,6 +101,12 @@ query ProductInventory($productId: ID!) {
       reservedQuantity
       available
     }
+    incoming {
+      location {
+        id
+      }
+      quantity
+    }
     product {
       id
       url
@@ -438,4 +444,29 @@ mutation CancelInventoryTransfer($id: ID!) {
   cancelInventoryTransfer(id: $id) {
     ...InventoryTransferDetail
   }
+}
+
+query ProductStockHistory($productId: ID!, $limit: Int, $offset: Int) {
+  productStockHistory(productId: $productId, limit: $limit, offset: $offset) {
+    id
+    createdAt
+    kind
+    location {
+      id
+      name
+    }
+    quantityDelta
+    reason {
+      id
+      code
+      name
+    }
+    transfer {
+      id
+      number
+    }
+    note
+    actorName
+  }
+  productStockHistoryCount(productId: $productId)
 }
