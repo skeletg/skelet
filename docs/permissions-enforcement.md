@@ -274,6 +274,12 @@ The private store also holds form uploads and exports, which sit behind their ow
 permissions. The library refuses those paths (`ErrReservedPath`), so the private
 half's grants never reach them.
 
+A rejected review's media is there too, and is the review's, not the library's:
+`/api/admin/reviews/media/<asset id>` serves a file only when a review holds it and
+the caller has `reviews.view` on that review's channel. An asset no review holds is a
+404, the same as a file that isn't there, so a private library file's id gets nothing
+from this route.
+
 ## The "no channel at all" admin
 
 An admin whose roles grant `orders.view` only on Channel A will:

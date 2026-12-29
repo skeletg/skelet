@@ -335,6 +335,24 @@ through the values 50 at a time (200 at most) and, with `search`, returns only
 those whose name contains it. The Postgres tier answers for dropdown,
 multiselect and swatch attributes only, as it does for the facets themselves.
 
+**Shoppers' uploads** (`internal/medialibrary/staged.go`): a file from
+someone who isn't staff - review media, a product option's file - is never
+confirmed by the browser. `RequestStagedUpload` signs it into the private
+store under a folder that says what it is for (`reviews/<product id>`,
+`product-options/<product id>`), and `AcceptStaged` is what makes it public: staged in that
+folder, not an admin's file, present in the store, and its bytes the declared
+type (`media.Inspect`), then copied out under the same key and marked ready.
+The caller accepts before it attaches, so a review or a cart line never names
+a file that isn't there. `Place` moves a ready file between the halves - the
+review service calls it as a moderator's decision is saved, inside
+`ApproveReview` and `RejectReview`, and `PlaceMediaOutOfPlace` finishes what
+that could not. Web forms keep their own path (`internal/webform`): a signed
+upload is a `web_form_pending_uploads` row until a submission names it, and
+the submission takes that row's lock, so the sweep and a late submit can't
+both win. Each ask for an upload spends a per-address budget
+(`checkUploadBudget` in `graph/front`), on whatever `RATE_LIMIT_ENABLED`
+says. Operator's view: [env.md](env.md#private-store).
+
 **Events** (`internal/events/`): `Publish` (async, background goroutine,
 errors logged, panics recovered) · `PublishSync` (blocking, first error
 aborts chain). `-ing` events = pre-commit sync (can abort/enrich).

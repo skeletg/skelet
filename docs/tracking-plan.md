@@ -12,6 +12,9 @@ carry. Ingest holds every event to this plan:
 - **Each of these is counted** per shop and day, and shown under **Data health** on the Lens overview, so a tracker
   that drifts from the plan shows up instead of quietly losing data.
 - **Bots are flagged on every event,** not only page views, and their clicks and scrolls stay out of the heatmaps.
+- **A batch is read as far as its 2,000th event** and no further, whatever its size - the tracker sends far fewer.
+- **One address sends 300 batches a minute,** and as many pieces of a session recording
+  (`signals/lens/ingest_rate_per_min`). The rest are dropped with the same empty answer.
 
 Server-side events (carts, orders, email engagement, accounts) come from core and Signals themselves and aren't held to
 this plan. Their shapes are fixed in code.

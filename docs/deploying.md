@@ -69,9 +69,10 @@ stack, and `skelet setup core --small` writes it.
 the line each `.env` takes.
 
 Both shapes need a second bucket besides the media one, with no public access,
-named in `PRIVATE_S3_BUCKET` - exports, uploads and private media live there,
-and production won't start without it. [env.md](env.md#private-store) has what
-it needs.
+named in `PRIVATE_S3_BUCKET` - exports, shoppers' uploads and private media
+live there, and production won't start without it. Give the Signals services
+the same variable and Lens recordings go there too, off the media bucket.
+[env.md](env.md#private-store) has what it needs.
 
 ## The frontends
 
@@ -179,7 +180,8 @@ sits in front of the API, or forwarded client IPs are wrong.
 
 Uploads go from the browser straight to object storage, so whichever host that
 is has to be in `UPLOAD_ORIGINS`, or every CSP on the stack blocks the upload -
-see [env.md](env.md#object-storage).
+the private bucket's host included, since that is where a shopper's upload
+goes first. See [env.md](env.md#object-storage).
 
 ## Putting an edge in front
 
