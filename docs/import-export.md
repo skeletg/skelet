@@ -202,6 +202,12 @@ the resources or the driver changes - see `codec_jsonl.go`, which is the whole p
   the one importable resource that isn't idempotent, and the column reference says so.
 - **`quantity` on stock levels is absolute, not a delta.** The difference is written to the
   ledger as a `manual_adjustment`, so the ledger stays the story of how stock moved.
+- **A stock import can say why.** The `reason` option takes the code of one of the store's
+  adjustment reasons and puts it on every adjustment the run makes, beside the `note` option's
+  text (`--opt reason=stock_count --opt note="March count"`; the dashboard offers the active
+  reasons as a select). A code that doesn't exist or is inactive fails the run before its first
+  row, on a dry run too. Left empty, the adjustments carry no reason - see
+  [inventory.md](inventory.md).
 - **A row that only flips `tracked`** (no `quantity`) is a legitimate row, not a no-op.
 - **The import route is exempt from the global request-body cap.** That cap
   (`REQUEST_MAX_BODY_BYTES`, 8MB) is sized for JSON API payloads, and this store's own
