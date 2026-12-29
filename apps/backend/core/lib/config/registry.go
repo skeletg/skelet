@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The scalar types the config system can serialize and validate - JSON covers any structured value, stored as canonical whitespace-stripped JSON produced by json.Marshal after parse
@@ -127,7 +129,7 @@ func (d Definition) GetOptions(ctx context.Context) ([]Option, error) {
 		p, ok := providers[d.Source]
 		mu.RUnlock()
 		if !ok {
-			return nil, fmt.Errorf("unknown config source %q", d.Source)
+			return nil, apperr.Internalf("unknown config source %q", d.Source)
 		}
 		return p(ctx)
 	}
@@ -215,7 +217,7 @@ func Validate() error {
 	if len(problems) == 0 {
 		return nil
 	}
-	return fmt.Errorf("config registry invalid: %s", strings.Join(problems, "; "))
+	return apperr.Internalf("config registry invalid: %s", strings.Join(problems, "; "))
 }
 
 func AllSections() []Section {

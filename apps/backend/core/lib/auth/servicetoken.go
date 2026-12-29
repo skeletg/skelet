@@ -7,6 +7,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // A token for another skelet service acting on an admin's behalf - it carries the caller's grants so that service authorizes without the commerce database
@@ -81,13 +83,13 @@ func GenerateServiceToken(c ServiceClaims, audience string, keys ServiceKeys, tt
 		return "", ErrNoServiceKey
 	}
 	if audience == "" {
-		return "", fmt.Errorf("service token needs an audience") // an audience-less token would validate at every service
+		return "", apperr.Internal("service token needs an audience") // an audience-less token would validate at every service
 	}
 	if c.System && (c.IsSuperuser || len(c.Grants) > 0) {
-		return "", fmt.Errorf("a system token carries no authority of its own") // it would otherwise open the read surface too
+		return "", apperr.Internal("a system token carries no authority of its own") // it would otherwise open the read surface too
 	}
 	if c.CustomerID != uuid.Nil && (c.IsSuperuser || len(c.Grants) > 0 || c.System) {
-		return "", fmt.Errorf("a customer token carries no authority beyond that customer")
+		return "", apperr.Internal("a customer token carries no authority beyond that customer")
 	}
 	wire := make([]wireGrant, len(c.Grants))
 	for i, g := range c.Grants {
@@ -129,10 +131,10 @@ func ValidateServiceToken(tokenStr, audience string, keys ServiceKeys) (*Service
 		return nil, fmt.Errorf("validate service token: %w", err)
 	}
 	if c.Type != "service" { // an admin or customer token must never authorize here, and vice versa
-		return nil, fmt.Errorf("token type mismatch")
+		return nil, apperr.New("INVALID_TOKEN", apperr.ClassAuth, "token type mismatch")
 	}
 	if audience == "" || !slices.Contains(c.Audience, audience) {
-		return nil, fmt.Errorf("token audience mismatch")
+		return nil, apperr.New("INVALID_TOKEN", apperr.ClassAuth, "token audience mismatch")
 	}
 	grants := make([]Grant, len(c.Grants))
 	for i, g := range c.Grants {

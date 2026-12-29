@@ -131,7 +131,7 @@ func (c capped) RoundTrip(r *http.Request) (*http.Response, error) {
 func checkEndpoints(ep oauth2.Endpoint) error {
 	for _, raw := range []string{ep.AuthURL, ep.TokenURL} {
 		if err := checkIssuer(raw); err != nil || raw == "" {
-			return fmt.Errorf("discovered endpoint %q: %w", raw, cmp.Or(err, errors.New("missing")))
+			return fmt.Errorf("discovered endpoint %q: %w", raw, cmp.Or(err, error(apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "missing"))))
 		}
 	}
 	return nil
@@ -207,7 +207,7 @@ func (f *flow) complete(ctx context.Context, a Audience, channelID uuid.UUID, st
 	rawID, _ := t.Extra("id_token").(string)
 	idt, err := op.Verifier(&oidc.Config{ClientID: p.ClientID}).Verify(cctx, rawID)
 	if err == nil && subtle.ConstantTimeCompare([]byte(idt.Nonce), []byte(pend.Nonce)) != 1 {
-		err = errors.New("nonce mismatch")
+		err = apperr.New("SSO_REFUSED", apperr.ClassAuth, "nonce mismatch")
 	}
 	if err != nil {
 		return Identity{}, provider{}, refused(ctx, "id token", err)

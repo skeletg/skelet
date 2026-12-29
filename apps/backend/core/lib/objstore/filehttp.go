@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type uploadGrant struct {
@@ -23,10 +25,10 @@ type uploadGrant struct {
 
 func (s *FileStore) PresignUpload(_ context.Context, key, contentType string, sizeBytes int64, ttl time.Duration) (string, error) {
 	if s.cfg.SigningKey == "" {
-		return "", fmt.Errorf("media: presign upload: STORAGE_SIGNING_KEY is not set")
+		return "", apperr.Unavailable("media: presign upload: STORAGE_SIGNING_KEY is not set")
 	}
 	if s.cfg.PresignEndpoint == "" {
-		return "", fmt.Errorf("media: presign upload: STORAGE_UPLOAD_URL is not set, so a browser has nowhere to upload to")
+		return "", apperr.Unavailable("media: presign upload: STORAGE_UPLOAD_URL is not set, so a browser has nowhere to upload to")
 	}
 	if err := checkKey(key); err != nil {
 		return "", fmt.Errorf("media: presign upload: %w", err)

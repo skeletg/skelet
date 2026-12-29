@@ -2,13 +2,13 @@ package sso
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
@@ -62,13 +62,13 @@ func checkIssuer(v string) error {
 	}
 	u, err := url.Parse(v)
 	if err != nil || u.Host == "" {
-		return errors.New("the issuer is a full URL, like https://accounts.google.com")
+		return apperr.Invalid("the issuer is a full URL, like https://accounts.google.com")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && isLocal(u.Hostname())) {
-		return errors.New("the issuer has to be an https address")
+		return apperr.Invalid("the issuer has to be an https address")
 	}
 	if tenant, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/"); strings.EqualFold(u.Hostname(), "login.microsoftonline.com") && slices.Contains(sharedTenants, strings.ToLower(tenant)) {
-		return errors.New("use your own tenant's issuer, https://login.microsoftonline.com/<tenant id>/v2.0 - a shared one lets in any Microsoft account")
+		return apperr.Invalid("use your own tenant's issuer, https://login.microsoftonline.com/<tenant id>/v2.0 - a shared one lets in any Microsoft account")
 	}
 	return nil
 }

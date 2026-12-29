@@ -7,6 +7,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The audience each token type is minted for - checked on every parse, so even a deploy that reused one value for both keys can't cross a customer token over to the admin surface
@@ -112,7 +114,7 @@ func parseAdmin(tokenStr string, keys AdminKeys) (*jwtClaims, error) {
 		return nil, err
 	}
 	if c.Type != "admin" {
-		return nil, fmt.Errorf("token type mismatch")
+		return nil, apperr.New("INVALID_TOKEN", apperr.ClassAuth, "token type mismatch")
 	}
 	return c, nil
 }
@@ -126,7 +128,7 @@ func parseCustomer(tokenStr string, v CustomerVerifier) (*jwtClaims, error) {
 		return nil, err
 	}
 	if c.Type != "customer" {
-		return nil, fmt.Errorf("token type mismatch")
+		return nil, apperr.New("INVALID_TOKEN", apperr.ClassAuth, "token type mismatch")
 	}
 	return c, nil
 }

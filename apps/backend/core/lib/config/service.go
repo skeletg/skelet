@@ -3,7 +3,6 @@ package config
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -227,7 +226,7 @@ func (s *Service) Set(ctx context.Context, path, value string, scope Scope) (Ent
 	}
 	if def.Check != nil {
 		if err := def.Check(normalized); err != nil {
-			return Entry{}, apperr.New("CONFIG_VALUE_INVALID", apperr.ClassValidation, fmt.Sprintf("%s: %s", def.Label, err))
+			return Entry{}, apperr.New("CONFIG_VALUE_INVALID", apperr.ClassValidation, def.Label+": "+apperr.Quote(err))
 		}
 	}
 	// Encrypt secret values at rest, storing plaintext when no cipher is configured (dev) - the returned Entry always carries the plaintext, so callers like the admin resolver computing "is set" never see ciphertext
@@ -586,7 +585,7 @@ func parseAndValidate(t Type, raw string) (string, error) {
 		}
 		return string(out), nil
 	}
-	return "", errors.New("unknown config type")
+	return "", apperr.Internal("unknown config type")
 }
 
 // A 7-char #rrggbb hex color, case-insensitive - callers lowercase before storing

@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
@@ -92,7 +91,7 @@ func NewCustomerVerifier(publicKeys ...string) (CustomerVerifier, error) {
 		}
 		b, err := base64.StdEncoding.DecodeString(raw)
 		if err != nil || len(b) != ed25519.PublicKeySize {
-			return CustomerVerifier{}, fmt.Errorf("customer session public key must be base64 of %d bytes", ed25519.PublicKeySize)
+			return CustomerVerifier{}, apperr.Internalf("customer session public key must be base64 of %d bytes", ed25519.PublicKeySize)
 		}
 		v.keys[keyID(b)] = ed25519.PublicKey(b)
 	}
@@ -113,7 +112,7 @@ type CustomerSigner struct {
 func NewCustomerSigner(privateSeed string, previousPublic ...string) (CustomerSigner, error) {
 	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(privateSeed))
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return CustomerSigner{}, fmt.Errorf("CUSTOMER_JWT_PRIVATE_KEY must be base64 of a %d-byte Ed25519 seed", ed25519.SeedSize)
+		return CustomerSigner{}, apperr.Internalf("CUSTOMER_JWT_PRIVATE_KEY must be base64 of a %d-byte Ed25519 seed", ed25519.SeedSize)
 	}
 	priv := ed25519.NewKeyFromSeed(seed)
 	pub := priv.Public().(ed25519.PublicKey)

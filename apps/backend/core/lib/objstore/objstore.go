@@ -2,12 +2,13 @@ package objstore
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -53,7 +54,7 @@ func New(ctx context.Context, cfg Config) (Storage, error) {
 		}
 		return s, nil
 	}
-	return nil, fmt.Errorf("media: STORAGE_DRIVER %q is neither %q nor %q", cfg.Driver, DriverS3, DriverFilesystem)
+	return nil, apperr.Unavailablef("media: STORAGE_DRIVER %q is neither %q nor %q", cfg.Driver, DriverS3, DriverFilesystem)
 }
 
 // Where core serves the filesystem driver's objects - GET and HEAD read one, a PUT signed by PresignUpload writes it

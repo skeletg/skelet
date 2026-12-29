@@ -7,6 +7,8 @@ import (
 	"regexp"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -46,7 +48,7 @@ func (s *Service) Strings(ctx context.Context, adminID uuid.UUID, key string) ([
 // Upserts one preference - a nil value deletes the key, so the client has one call for both
 func (s *Service) Set(ctx context.Context, adminID uuid.UUID, key string, value any) error {
 	if len(key) == 0 || len(key) > maxKeyLen || !keyPattern.MatchString(key) {
-		return fmt.Errorf("invalid preference key")
+		return apperr.Invalid("invalid preference key")
 	}
 	if value == nil {
 		return s.repo.Delete(ctx, adminID, key)
@@ -56,14 +58,14 @@ func (s *Service) Set(ctx context.Context, adminID uuid.UUID, key string, value 
 		return fmt.Errorf("encode preference: %w", err)
 	}
 	if len(raw) > maxValueBytes {
-		return fmt.Errorf("preference value too large")
+		return apperr.Invalid("preference value too large")
 	}
 	others, err := s.repo.CountOthers(ctx, adminID, key)
 	if err != nil {
 		return err
 	}
 	if others >= maxKeys {
-		return fmt.Errorf("too many preferences - clear some before saving new ones")
+		return apperr.Conflict("too many preferences - clear some before saving new ones")
 	}
 	return s.repo.Set(ctx, adminID, key, raw)
 }

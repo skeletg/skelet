@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const RefreshTokenTTL = 30 * 24 * time.Hour
@@ -92,7 +94,7 @@ func (s *RefreshStore) Create(ctx context.Context, id uuid.UUID, ip, userAgent s
 func (s *RefreshStore) Validate(ctx context.Context, token string) (uuid.UUID, error) {
 	id, err := s.backend.Get(ctx, hashToken(token))
 	if errors.Is(err, ErrTokenNotFound) {
-		return uuid.Nil, fmt.Errorf("invalid or expired refresh token")
+		return uuid.Nil, apperr.New("INVALID_REFRESH_TOKEN", apperr.ClassAuth, "invalid or expired refresh token")
 	}
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("lookup refresh token: %w", err)
@@ -104,7 +106,7 @@ func (s *RefreshStore) ValidateAndRevoke(ctx context.Context, token string) (uui
 	hash := hashToken(token)
 	id, err := s.backend.Consume(ctx, hash)
 	if errors.Is(err, ErrTokenNotFound) {
-		return uuid.Nil, fmt.Errorf("invalid or expired refresh token")
+		return uuid.Nil, apperr.New("INVALID_REFRESH_TOKEN", apperr.ClassAuth, "invalid or expired refresh token")
 	}
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("consume refresh token: %w", err)
@@ -122,7 +124,7 @@ func (s *RefreshStore) ValidateAndRevoke(ctx context.Context, token string) (uui
 
 func (s *RefreshStore) Rotate(ctx context.Context, oldToken string) (newToken string, ownerID uuid.UUID, err error) { // customer path only, since admin sessions don't rotate - it refuses the admin store
 	if s.prefix == "admin" {
-		return "", uuid.Nil, fmt.Errorf("rotate not supported for admin tokens")
+		return "", uuid.Nil, apperr.Internal("rotate not supported for admin tokens")
 	}
 	raw := make([]byte, 32)
 	if _, err = rand.Read(raw); err != nil {
@@ -152,7 +154,7 @@ func (s *RefreshStore) Rotate(ctx context.Context, oldToken string) (newToken st
 			}
 			s.publish(ctx, &RefreshRevoked{Subject: s.subject(), SubjectID: owner, Reason: "reuse_detected"})
 		}
-		return "", uuid.Nil, fmt.Errorf("invalid or expired refresh token")
+		return "", uuid.Nil, apperr.New("INVALID_REFRESH_TOKEN", apperr.ClassAuth, "invalid or expired refresh token")
 	}
 }
 

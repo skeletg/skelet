@@ -2,8 +2,9 @@ package auth
 
 import (
 	"errors"
-	"fmt"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The environment the session keys load from - each *_PREVIOUS is a comma-separated list kept verifying while its tokens run out
@@ -39,7 +40,7 @@ func CustomerSignerFromEnv(getenv func(string) string) (CustomerSigner, error) {
 		return CustomerSigner{}, err
 	}
 	if pub := strings.TrimSpace(getenv(EnvCustomerPublicKey)); pub != "" && pub != s.PublicKey() {
-		return CustomerSigner{}, fmt.Errorf("%s is not the public half of %s - it should be %s", EnvCustomerPublicKey, EnvCustomerPrivateKey, s.PublicKey())
+		return CustomerSigner{}, apperr.Internalf("%s is not the public half of %s - it should be %s", EnvCustomerPublicKey, EnvCustomerPrivateKey, s.PublicKey())
 	}
 	return s, nil
 }

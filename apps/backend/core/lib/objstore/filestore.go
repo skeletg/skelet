@@ -13,6 +13,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // FileStore is the Storage on a local directory - os.Root confines every operation to it, so no key or symlink reaches past it
@@ -29,7 +31,7 @@ const (
 
 func newFileStore(cfg Config) (*FileStore, error) {
 	if cfg.Dir == "" {
-		return nil, fmt.Errorf("media: STORAGE_DIR is required for the filesystem driver")
+		return nil, apperr.Unavailable("media: STORAGE_DIR is required for the filesystem driver")
 	}
 	if cfg.MaxUploadBytes <= 0 {
 		cfg.MaxUploadBytes = 10 * 1024 * 1024

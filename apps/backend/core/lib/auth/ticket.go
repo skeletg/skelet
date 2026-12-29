@@ -2,12 +2,13 @@ package auth
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // A link an admin's browser opens to save one file straight to disk. It stands in for the bearer a navigation can't carry -
@@ -63,7 +64,7 @@ func parseDownloadTicket(tokenStr string, keys AdminKeys) (*jwtClaims, error) {
 		return nil, err
 	}
 	if c.Type != "download" || c.Path == "" {
-		return nil, fmt.Errorf("not a download ticket")
+		return nil, apperr.New("INVALID_TOKEN", apperr.ClassAuth, "not a download ticket")
 	}
 	return c, nil
 }

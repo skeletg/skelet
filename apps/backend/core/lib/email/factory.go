@@ -2,8 +2,9 @@ package email
 
 import (
 	"context"
-	"fmt"
 	"os"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Picks a Sender - SMTP_* set gives SMTPSender, dev without SMTP gives LogSender, and anything else gives errSender, which fails loudly in prod rather than silently dropping mail - Never errors
@@ -25,5 +26,5 @@ func New(appEnv string) Sender {
 type errSender struct{ reason string }
 
 func (e errSender) Send(context.Context, Message) error {
-	return fmt.Errorf("email sender not configured: %s", e.reason)
+	return apperr.Unavailablef("email sender not configured: %s", e.reason)
 }

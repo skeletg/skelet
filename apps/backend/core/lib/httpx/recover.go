@@ -2,7 +2,6 @@ package httpx
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -78,7 +77,7 @@ func panicAsError(rec any) error {
 		return apperr.WrapClass(v, apperr.ClassInternal, "httpx.Recover")
 	default:
 		return apperr.WrapClass(
-			fmt.Errorf("panic: %v", v),
+			apperr.Internalf("panic: %v", v),
 			apperr.ClassInternal,
 			"httpx.Recover",
 		)

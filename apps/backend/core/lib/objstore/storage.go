@@ -21,6 +21,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type Config struct {
@@ -58,7 +60,7 @@ type S3Store struct {
 // Credentials come from the SDK's default chain (env, shared config, IAM role), so a prod deployment with a role attached needs no explicit creds
 func newS3(ctx context.Context, cfg Config) (*S3Store, error) {
 	if cfg.Bucket == "" {
-		return nil, fmt.Errorf("media: S3_BUCKET_NAME is required")
+		return nil, apperr.Unavailable("media: S3_BUCKET_NAME is required")
 	}
 	if cfg.Region == "" {
 		cfg.Region = "us-east-1"
