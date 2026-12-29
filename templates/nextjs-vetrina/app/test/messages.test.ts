@@ -5,6 +5,7 @@ import en from "@/messages/en.json";
 import { COMPANY_REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/company-reviews/codes";
 import { INVALIDATED_MESSAGE_KEYS } from "@skelet/storefront-core/promotions/applied-code";
 import { REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/reviews/codes";
+import { UPLOAD_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/uploads/codes";
 
 type Messages = { [key: string]: string | Messages };
 
@@ -41,6 +42,20 @@ describe("messages", () => {
   it.each(["en", "de"] as const)("has %s words for every review refusal", (locale) => {
     const errors = at(locale === "en" ? en : de, "forms.errors");
     expect(REVIEW_CODE_MESSAGE_KEYS.filter((key) => typeof errors[key] !== "string")).toEqual([]);
+  });
+
+  // A refused upload - a review's photo, a product option's file - is said by the key its code maps to, under the
+  // review form, the option's file picker and the add-to-cart button alike
+  it.each(["en", "de"] as const)("has %s words for every upload refusal", (locale) => {
+    const errors = at(locale === "en" ? en : de, "forms.errors");
+    expect(UPLOAD_CODE_MESSAGE_KEYS.length).toBeGreaterThan(0);
+    expect(UPLOAD_CODE_MESSAGE_KEYS.filter((key) => typeof errors[key] !== "string")).toEqual([]);
+  });
+
+  // forms.errors is read by key alone, with nothing to fill a placeholder in: one in a message would print the key
+  it.each(["en", "de"] as const)("keeps placeholders out of the %s form errors", (locale) => {
+    const errors = at(locale === "en" ? en : de, "forms.errors");
+    expect(keys(errors).filter((key) => /[{}]/.test(String(errors[key])))).toEqual([]);
   });
 
   // A company review's refusal is worded in the browser from its code, so a code with no words in a shipped language

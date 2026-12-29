@@ -13,6 +13,7 @@ import { getProduct } from "../catalog/read";
 import { parseForm, type FormResult } from "../forms/schema";
 import { errorMessage } from "../forms/reply";
 import { reviewCodeKey } from "./codes";
+import { uploadRequestCodeKey } from "../uploads/codes";
 import { reviewSchema } from "./schemas";
 import { signVoterToken } from "./voter-token";
 import { productHref } from "../entity-href";
@@ -79,7 +80,8 @@ export async function requestReviewMediaUploadAction(input: {
       expiresAt: res.data.requestReviewMediaUpload.expiresAt as string,
     };
   } catch (err) {
-    return { ok: false, error: reviewError(err, "uploadFailed") };
+    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
+    return { ok: false, error: uploadRequestCodeKey(code) ?? reviewError(err, "uploadFailed") };
   }
 }
 
