@@ -2992,6 +2992,11 @@ type WebForm struct {
 	DeletedAt sql.NullTime    `json:"deleted_at"`
 }
 
+type WebFormPendingUpload struct {
+	ObjectKey string    `json:"object_key"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type WebFormSubmission struct {
 	ID         uuid.UUID       `json:"id"`
 	FormID     uuid.UUID       `json:"form_id"`
