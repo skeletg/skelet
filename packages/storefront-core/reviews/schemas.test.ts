@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseForm } from "../forms/schema";
-import { REVIEW_LIMITS, reviewSchema } from "./schemas";
+import { REVIEW_LIMITS, reviewMediaIds, reviewSchema } from "./schemas";
 
 describe("reviewSchema", () => {
   it("reads per-question answers keyed by question id", () => {
@@ -26,6 +26,25 @@ describe("reviewSchema", () => {
       "required",
     ]);
     expect(parseForm(fd, reviewSchema({ guest: false })).status).toBe("success");
+  });
+
+  // The backend refuses an eleventh file with REVIEW_TOO_MANY_FILES. The form stops before that, and this is what
+  // holds a post that did not come from the form
+  it("takes ten files and refuses an eleventh, counting a file named twice once", () => {
+    const withFiles = (ids: string[]) => {
+      const fd = new FormData();
+      fd.set("productId", "p1");
+      fd.set("mediaAssetIds", ids.join(","));
+      return parseForm(fd, reviewSchema({ guest: false }));
+    };
+    const ids = Array.from({ length: REVIEW_LIMITS.mediaFiles + 1 }, (_, i) => `asset-${i}`);
+    expect(REVIEW_LIMITS.mediaFiles).toBe(10);
+    expect(withFiles(ids.slice(0, REVIEW_LIMITS.mediaFiles)).status).toBe("success");
+    const over = withFiles(ids);
+    expect(over.status === "error" && over.error?.mediaAssetIds).toEqual(["reviewTooManyFiles"]);
+    expect(withFiles([...ids.slice(0, REVIEW_LIMITS.mediaFiles), "asset-0", " asset-1 "]).status).toBe("success");
+    expect(reviewMediaIds(" a, b ,,a ")).toEqual(["a", "b"]);
+    expect(reviewMediaIds(null)).toEqual([]);
   });
 
   it("asks for the product the review is of", () => {

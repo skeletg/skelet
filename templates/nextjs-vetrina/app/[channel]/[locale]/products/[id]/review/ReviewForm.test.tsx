@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,9 +15,16 @@ const submitReviewAction = vi.fn(async (_prev: FormResult | undefined, formData:
   if (submission.status !== "success") return submission.reply();
   return submission.reply({ formErrors: ["reviewAnswerRequired"] });
 });
+// Every upload is allowed, and answers with an id made from the file's name
+const requestReviewMediaUploadAction = vi.fn(async (input: { filename: string }) => ({
+  ok: true as const,
+  assetId: `asset-${input.filename}`,
+  uploadUrl: `https://store.test/put/${input.filename}`,
+  expiresAt: "2026-12-29T12:00:00Z",
+}));
 vi.mock("@skelet/storefront-next/reviews/actions", () => ({
   submitReviewAction: (prev: FormResult | undefined, fd: FormData) => submitReviewAction(prev, fd),
-  requestReviewMediaUploadAction: vi.fn(),
+  requestReviewMediaUploadAction: (input: { filename: string }) => requestReviewMediaUploadAction(input),
 }));
 
 const { ReviewForm } = await import("./ReviewForm");
@@ -61,9 +68,15 @@ const mine: OwnReview = {
   },
 };
 
+const photos = (count: number, from = 1) =>
+  Array.from({ length: count }, (_, i) => new File(["x"], `photo-${from + i}.jpg`, { type: "image/jpeg" }));
+
 beforeEach(() => {
   submitted.length = 0;
   submitReviewAction.mockClear();
+  requestReviewMediaUploadAction.mockClear();
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
+  URL.createObjectURL = vi.fn((file: Blob) => `blob:${(file as File).name}`);
 });
 
 describe("ReviewForm", () => {
@@ -101,6 +114,66 @@ describe("ReviewForm", () => {
     renderInGerman(<ReviewForm productId="p1" questions={[]} isGuest={false} />);
     await user.click(screen.getByRole("button", { name: "Bewertung senden" }));
     expect(await screen.findByText("Beantworten Sie alle Pflichtfragen.")).toBeInTheDocument();
+  });
+
+  // The backend refuses a review that names an eleventh file. Nothing in the form said so, and every file picked was
+  // uploaded before the submission failed
+  it("takes ten files, uploads no eleventh, and names what it left out", async () => {
+    const user = userEvent.setup();
+    renderWithIntl(<ReviewForm productId="p1" questions={[]} isGuest={false} />);
+    const picker = screen.getByLabelText("Photos & videos (optional)");
+    expect(picker).toHaveAccessibleDescription(`Up to ${REVIEW_LIMITS.mediaFiles} photos or videos.`);
+
+    await user.upload(picker, photos(REVIEW_LIMITS.mediaFiles + 2));
+    await waitFor(() => expect(screen.getAllByRole("img")).toHaveLength(REVIEW_LIMITS.mediaFiles));
+    expect(requestReviewMediaUploadAction).toHaveBeenCalledTimes(REVIEW_LIMITS.mediaFiles);
+    expect(screen.getByRole("alert")).toHaveTextContent("A review takes up to 10 files. Not added: photo-11.jpg, photo-12.jpg");
+    expect(picker).toBeDisabled();
+    expect(picker).toHaveAccessibleDescription("A review takes 10 files, and this one has them. Remove one to add another.");
+
+    // Removing one makes room for one, and the note about the last pick goes with it
+    await user.click(screen.getByRole("button", { name: "Remove photo-1.jpg" }));
+    expect(picker).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.upload(picker, photos(2, 20));
+    await waitFor(() => expect(screen.getAllByRole("img")).toHaveLength(REVIEW_LIMITS.mediaFiles));
+    expect(screen.getByRole("alert")).toHaveTextContent("Not added: photo-21.jpg");
+
+    await user.click(screen.getByRole("button", { name: "Submit review" }));
+    expect(String(submitted[0]!.get("mediaAssetIds")).split(",")).toHaveLength(REVIEW_LIMITS.mediaFiles);
+  });
+
+  // The files an edit opens with count: a review that already has nine takes one more
+  it("counts the files a review already has", async () => {
+    const user = userEvent.setup();
+    const nine = Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, url: `/media/${i}.jpg`, mimeType: "image/jpeg", width: null, height: null }));
+    const edited: OwnReview = { ...mine, mediaAssetIds: nine.map((m) => `asset-${m.id}`), review: { ...mine.review, media: nine } };
+    renderWithIntl(<ReviewForm productId="p1" questions={questions} isGuest={false} initial={edited} />);
+    await user.upload(screen.getByLabelText("Photos & videos (optional)"), photos(2));
+    await waitFor(() => expect(screen.getAllByRole("img")).toHaveLength(REVIEW_LIMITS.mediaFiles));
+    expect(requestReviewMediaUploadAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Not added: photo-2.jpg");
+  });
+
+  // A file that failed to upload is not attached, so it takes no place
+  it("gives a failed upload's place to the next file", async () => {
+    const user = userEvent.setup();
+    requestReviewMediaUploadAction.mockResolvedValueOnce({ ok: false, error: "fileTypeNotAllowed" } as never);
+    renderWithIntl(<ReviewForm productId="p1" questions={[]} isGuest={false} />);
+    const picker = screen.getByLabelText("Photos & videos (optional)");
+    await user.upload(picker, photos(REVIEW_LIMITS.mediaFiles));
+    expect(await screen.findByText("That type of file isn't accepted here.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("img")).toHaveLength(REVIEW_LIMITS.mediaFiles - 1));
+    expect(picker).toBeEnabled();
+  });
+
+  it("says the limit in German on a German page", async () => {
+    const user = userEvent.setup();
+    renderInGerman(<ReviewForm productId="p1" questions={[]} isGuest={false} />);
+    const picker = screen.getByLabelText("Fotos & Videos (optional)");
+    expect(picker).toHaveAccessibleDescription("Bis zu 10 Fotos oder Videos.");
+    await user.upload(picker, photos(REVIEW_LIMITS.mediaFiles + 1));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Eine Bewertung nimmt bis zu 10 Dateien auf. Nicht hinzugefügt: photo-11.jpg");
   });
 
   // The boxes take what the backend takes - the old 140 and 80 cut a title and a name the backend would have accepted

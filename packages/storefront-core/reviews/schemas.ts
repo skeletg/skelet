@@ -11,7 +11,15 @@ export const REVIEW_LIMITS = {
   guestName: 120,
   guestEmail: 254,
   answerText: 2000,
+  // Photos and videos on one review (the backend's REVIEW_TOO_MANY_FILES), each file counted once
+  mediaFiles: 10,
 } as const;
+
+// The files a review names, as the form posts them: asset ids with commas between. The backend counts an id once
+// however often it is named, and so does this
+export function reviewMediaIds(posted: string | null | undefined): string[] {
+  return [...new Set((posted ?? "").split(",").map((id) => id.trim()).filter(Boolean))];
+}
 
 // Per-question answers post as answer.<questionId>.{inputType,rating,bool,text}, which Conform reads as a nested
 // object. They stay strings here - the action turns them into the canonical GraphQL leaf, and required questions are
@@ -33,7 +41,10 @@ export function reviewSchema({ guest }: { guest: boolean }) {
       ? requiredText().max(REVIEW_LIMITS.guestName, "tooLong")
       : optionalText(REVIEW_LIMITS.guestName),
     guestEmail: z.email({ error: "email" }).max(REVIEW_LIMITS.guestEmail, "tooLong").optional(),
-    mediaAssetIds: optionalText(),
+    mediaAssetIds: optionalText().refine(
+      (posted) => reviewMediaIds(posted).length <= REVIEW_LIMITS.mediaFiles,
+      "reviewTooManyFiles",
+    ),
     answer: z.record(z.string(), answer).optional(),
   });
 }

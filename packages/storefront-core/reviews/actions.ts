@@ -14,7 +14,7 @@ import { parseForm, type FormResult } from "../forms/schema";
 import { errorMessage } from "../forms/reply";
 import { reviewCodeKey } from "./codes";
 import { uploadRequestCodeKey } from "../uploads/codes";
-import { reviewSchema } from "./schemas";
+import { reviewMediaIds, reviewSchema } from "./schemas";
 import { signVoterToken } from "./voter-token";
 import { productHref } from "../entity-href";
 import type { ReviewAnswerInput } from "../graphql/schema.types";
@@ -126,10 +126,7 @@ export async function submitReviewAction(
   const submission = parseForm(formData, reviewSchema({ guest }));
   if (submission.status !== "success") return submission.reply();
   const { productId, title, body, guestName, guestEmail } = submission.value;
-  const mediaAssetIds = (submission.value.mediaAssetIds ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const mediaAssetIds = reviewMediaIds(submission.value.mediaAssetIds);
 
   const answers: ReviewAnswerInput[] = [];
   for (const [questionId, raw] of Object.entries(submission.value.answer ?? {})) {

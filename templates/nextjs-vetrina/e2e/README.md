@@ -28,5 +28,10 @@ never hydrates - forms then post natively and everything looks half-working. The
 - **Scope to `main`.** The header mounts a sign-in drawer with the same field labels as the auth pages.
 - **Product images fail to load** from inside the container (they point at the object store's host port). Specs
   ignore them.
+- **An upload goes to the object store from the browser**, at the address the dev stack signs it for: the host's
+  `localhost`, which inside the container is the container. `review-media.spec.ts` starts its browser with
+  `--host-resolver-rules` so that name leads to the host; a spec that uploads needs the same.
+- **A spec that changes the store puts it back.** `company-reviews.spec.ts` and `review-media.spec.ts` change the
+  channel's settings through the admin API for the run, and restore what was there in `afterAll`.
 - **Catalogue assumptions:** `/casual-t-shirt` is the dev catalogue's simple, in-stock product, and US is in the
   countries reference data.
