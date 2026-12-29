@@ -26,6 +26,7 @@ type libraryFiles struct {
 
 func (l *libraryFiles) source() mediaFiles {
 	return mediaFiles{
+		prefix: mediaFilePath,
 		open: func(_ context.Context, id uuid.UUID) (io.ReadCloser, medialibrary.Asset, error) {
 			a, ok := l.assets[id]
 			if l.fail != nil {

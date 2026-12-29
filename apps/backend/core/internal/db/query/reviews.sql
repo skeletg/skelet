@@ -361,6 +361,14 @@ JOIN media_assets ma ON ma.id = rm.asset_id AND (ma.visibility = 'public' OR sql
 WHERE rm.review_id = ANY(sqlc.arg(review_ids)::uuid[])
 ORDER BY rm.review_id, rm.sort_order;
 
+-- The channels of the reviews that hold a file - whoever may view a review on one of them may open the file. None when no
+-- review holds it
+-- name: ReviewChannelsForMediaAsset :many
+SELECT DISTINCT r.channel_id
+FROM review_media rm
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = $1;
+
 -- Where each of a review's files belongs. A file is private only while every review that holds it is rejected: one review
 -- holds a file now, but reviews written before that was enforced can share one, and a file an approved review shows must
 -- not be taken from it because another review of it was rejected

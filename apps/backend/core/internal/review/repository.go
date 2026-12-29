@@ -903,6 +903,14 @@ func (r *postgresRepository) ListMediaByReviewIDs(ctx context.Context, reviewIDs
 	return out, nil
 }
 
+func (r *postgresRepository) MediaChannels(ctx context.Context, assetID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.queries.ReviewChannelsForMediaAsset(ctx, assetID)
+	if err != nil {
+		return nil, fmt.Errorf("list review media channels: %w", err)
+	}
+	return ids, nil
+}
+
 func (r *postgresRepository) MediaPlacement(ctx context.Context, reviewID uuid.UUID) ([]MediaPlacement, error) {
 	rows, err := r.queries.ListReviewMediaPlacement(ctx, reviewID)
 	if err != nil {

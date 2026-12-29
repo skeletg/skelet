@@ -4925,6 +4925,8 @@ type ReviewMedia struct {
 	Width     *int32 `json:"width,omitempty"`
 	Height    *int32 `json:"height,omitempty"`
 	SizeBytes int32  `json:"sizeBytes"`
+	AssetID   string `json:"assetId"`
+	Private   bool   `json:"private"`
 }
 
 type ReviewModerationTag struct {

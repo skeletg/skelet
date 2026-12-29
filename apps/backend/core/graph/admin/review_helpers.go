@@ -41,7 +41,7 @@ func (r *mutationResolver) setReviewStatus(ctx context.Context, id string, statu
 	default:
 		return nil, fmt.Errorf("unsupported moderation status %q", status)
 	}
-	full, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	full, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -306,9 +306,14 @@ func reviewToModel(
 	for _, m := range r.Media {
 		mm := &model.ReviewMedia{
 			ID:        m.ID.String(),
-			URL:       publicURL(m.ObjectKey),
+			AssetID:   m.AssetID.String(),
+			Private:   m.Private,
 			MimeType:  m.MimeType,
 			SizeBytes: int32(m.SizeBytes),
+		}
+		// A file out of public reach has no address: it is read through the review media route, which asks who is reading
+		if !m.Private {
+			mm.URL = publicURL(m.ObjectKey)
 		}
 		if m.Width != nil {
 			v := *m.Width
@@ -347,7 +352,7 @@ func (r *mutationResolver) requireReviewModerate(ctx context.Context, id string)
 	if err != nil {
 		return errInvalidID("review id", nil)
 	}
-	rev, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	rev, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return errNotFound("review")
 	}

@@ -278,6 +278,7 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 		privateTransformer = mediaTransformer.ForStore(s.PrivateStorage.Storage)
 	}
 	mux.Handle(mediaFilePath, otelx.WrapHTTP(fileAuth(mediaFileHandler(s.MediaLibrary, s.Admin, mediaTransformer, privateTransformer)), "media.file"))
+	mux.Handle(reviewMediaPath, otelx.WrapHTTP(fileAuth(reviewMediaHandler(s.MediaLibrary, s.Review, s.Admin, mediaTransformer, privateTransformer)), "reviews.media"))
 	mux.Handle(webformFilePath, otelx.WrapHTTP(fileAuth(webformFileHandler(s.WebForm, s.Admin)), "webforms.file"))
 
 	adminMCPOn, frontMCPOn := mcpSwitches()

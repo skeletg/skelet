@@ -23,6 +23,8 @@ const mediaFilePath = "/api/admin/media/file/"
 var mediaFileMaxWidth = media.AllowedWidths[len(media.AllowedWidths)-1]
 
 type mediaFiles struct {
+	// The route the handler is mounted at: the asset id is what follows it
+	prefix  string
 	open    func(ctx context.Context, id uuid.UUID) (io.ReadCloser, medialibrary.Asset, error)
 	asset   func(ctx context.Context, id uuid.UUID) (medialibrary.Asset, error)
 	resize  func(ctx context.Context, a medialibrary.Asset, width int) ([]byte, string, error)
@@ -32,21 +34,13 @@ type mediaFiles struct {
 // Each half of the library resizes out of, and caches into, its own store - a private picture's copies stay private
 func mediaFileHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker, public, private *media.Transformer) http.Handler {
 	serve := serveMediaFile(mediaFiles{
-		open:  lib.Open,
-		asset: lib.GetAnyAsset,
+		prefix: mediaFilePath,
+		open:   lib.Open,
+		asset:  lib.GetAnyAsset,
 		allowed: func(ctx context.Context, a medialibrary.Asset) error {
 			return medialibrary.RequireHalf(ctx, adminSvc, medialibrary.PermPrivateView, a.Visibility)
 		},
-		resize: func(ctx context.Context, a medialibrary.Asset, width int) ([]byte, string, error) {
-			t := public
-			if a.Visibility == medialibrary.Private {
-				t = private
-			}
-			if t == nil {
-				return nil, "", medialibrary.ErrNoPrivateStore
-			}
-			return t.Transform(ctx, a.ObjectKey, width, 0, 0.5, 0.5, media.CanEncodeWebP)
-		},
+		resize: resizeInItsHalf(public, private),
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := auth.RequirePermission(r.Context(), adminSvc, "media.view"); err != nil {
@@ -57,6 +51,20 @@ func mediaFileHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker
 	})
 }
 
+// Each half of the library resizes out of, and caches into, its own store
+func resizeInItsHalf(public, private *media.Transformer) func(ctx context.Context, a medialibrary.Asset, width int) ([]byte, string, error) {
+	return func(ctx context.Context, a medialibrary.Asset, width int) ([]byte, string, error) {
+		t := public
+		if a.Visibility == medialibrary.Private {
+			t = private
+		}
+		if t == nil {
+			return nil, "", medialibrary.ErrNoPrivateStore
+		}
+		return t.Transform(ctx, a.ObjectKey, width, 0, 0.5, 0.5, media.CanEncodeWebP)
+	}
+}
+
 func serveMediaFile(files mediaFiles) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -64,7 +72,7 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, mediaFilePath))
+		id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, files.prefix))
 		if err != nil {
 			http.Error(w, "invalid asset id", http.StatusBadRequest)
 			return
@@ -87,6 +95,11 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 			return
 		}
 		if err := files.allowed(r.Context(), asset); err != nil {
+			// A gate may find the file is not one this route serves at all, which reads the same as a file that is not there
+			if errors.Is(err, medialibrary.ErrAssetNotFound) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
 			refuse(w, err)
 			return
 		}

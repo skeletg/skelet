@@ -187,6 +187,13 @@ func TestARejectedReviewsMediaLeavesTheMediaStore(t *testing.T) {
 	if shown, err := r.reviews.GetReviewWithDetails(ctx, rev.ID); err != nil || len(shown.Media) != 0 {
 		t.Errorf("the storefront's read of the rejected review lists %d files (%v)", len(shown.Media), err)
 	}
+	if held, err := r.reviews.GetReviewForModeration(ctx, rev.ID); err != nil || len(held.Media) != 1 || !held.Media[0].Private || held.Media[0].AssetID != a.ID {
+		t.Errorf("the moderator's read of the rejected review: %+v (%v), want its photo, marked private", held.Media, err)
+	}
+	queue, _, err := r.reviews.ListReviewsForModeration(ctx, review.ListReviewsFilter{ProductID: &r.product}, 10, 0)
+	if err != nil || len(queue) != 1 || len(queue[0].Media) != 1 || !queue[0].Media[0].Private {
+		t.Errorf("the moderation queue lists the rejected review as %+v (%v), want it with its photo, marked private", queue, err)
+	}
 	// Named again by its author, a file taken down is not a file waiting to be published
 	if _, err := r.submit(a.ID); apperr.CodeOf(err) != "MEDIA_UPLOAD_INVALID" {
 		t.Errorf("a rewrite naming the photo that was taken down: %v, want MEDIA_UPLOAD_INVALID", err)

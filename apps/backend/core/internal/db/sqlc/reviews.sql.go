@@ -1876,6 +1876,38 @@ func (q *Queries) MarkProductReviewSummariesStale(ctx context.Context, arg MarkP
 	return err
 }
 
+const reviewChannelsForMediaAsset = `-- name: ReviewChannelsForMediaAsset :many
+SELECT DISTINCT r.channel_id
+FROM review_media rm
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = $1
+`
+
+// The channels of the reviews that hold a file - whoever may view a review on one of them may open the file. None when no
+// review holds it
+func (q *Queries) ReviewChannelsForMediaAsset(ctx context.Context, assetID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, reviewChannelsForMediaAsset, assetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var channel_id uuid.UUID
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reviewMediaHolders = `-- name: ReviewMediaHolders :many
 SELECT rm.asset_id, r.id AS review_id, r.product_id, r.customer_id
 FROM review_media rm

@@ -801,7 +801,18 @@ func (s *Service) GetReview(ctx context.Context, id uuid.UUID) (Review, error) {
 }
 
 // GetReviewWithDetails returns the header plus answers + media in three round-trips
+// The media is what has an address: a file taken out of public reach - the review was rejected - is not in it
 func (s *Service) GetReviewWithDetails(ctx context.Context, id uuid.UUID) (Review, error) {
+	return s.reviewWithDetails(ctx, id, false)
+}
+
+// GetReviewForModeration is the same review as a moderator has it: every file it holds, the private ones marked. Only a
+// caller that has checked the reader may view the review should ask for it
+func (s *Service) GetReviewForModeration(ctx context.Context, id uuid.UUID) (Review, error) {
+	return s.reviewWithDetails(ctx, id, true)
+}
+
+func (s *Service) reviewWithDetails(ctx context.Context, id uuid.UUID, includePrivate bool) (Review, error) {
 	rev, err := s.repo.GetReview(ctx, id)
 	if err != nil {
 		return Review{}, err
@@ -810,13 +821,18 @@ func (s *Service) GetReviewWithDetails(ctx context.Context, id uuid.UUID) (Revie
 	if err != nil {
 		return Review{}, err
 	}
-	media, err := s.repo.ListMedia(ctx, id, false)
+	media, err := s.repo.ListMedia(ctx, id, includePrivate)
 	if err != nil {
 		return Review{}, err
 	}
 	rev.Answers = answers
 	rev.Media = media
 	return rev, nil
+}
+
+// MediaChannels is the channels of the reviews holding a file, for the gate on reading it: none when no review holds it
+func (s *Service) MediaChannels(ctx context.Context, assetID uuid.UUID) ([]uuid.UUID, error) {
+	return s.repo.MediaChannels(ctx, assetID)
 }
 
 // Looks up the (customer, product) row, ErrNotFound when there is none - the storefront uses it for eligibility
@@ -830,7 +846,7 @@ func (s *Service) GetCustomerReviewWithDetails(ctx context.Context, customerID, 
 	if err != nil {
 		return Review{}, err
 	}
-	rows, _, err := s.hydrate(ctx, []Review{rev}, 1)
+	rows, _, err := s.hydrate(ctx, []Review{rev}, 1, false)
 	if err != nil {
 		return Review{}, err
 	}
@@ -876,7 +892,7 @@ func (s *Service) listApproved(ctx context.Context, productID uuid.UUID, channel
 	if err != nil {
 		return nil, 0, err
 	}
-	return s.hydrate(ctx, rows, total)
+	return s.hydrate(ctx, rows, total, false)
 }
 
 // The batched form - the same page of approved reviews for many products in one windowed query, hydrated in a round-trip each, for the storefront DataLoader
@@ -920,7 +936,7 @@ func (s *Service) ListReviewsForModeration(ctx context.Context, filter ListRevie
 	if err != nil {
 		return nil, 0, err
 	}
-	return s.hydrate(ctx, rows, total)
+	return s.hydrate(ctx, rows, total, true) // the moderation queue is a moderator's read: a rejected review's files are in it, marked private
 }
 
 // Per-status tallies for the moderation tiles, channel-scoped with nil for all - exact regardless of paging, so the tiles don't drift
@@ -928,7 +944,7 @@ func (s *Service) CountReviewsByStatus(ctx context.Context, channelIDs []uuid.UU
 	return s.repo.CountByStatus(ctx, channelIDs, productID)
 }
 
-func (s *Service) hydrate(ctx context.Context, rows []Review, total int64) ([]Review, int64, error) {
+func (s *Service) hydrate(ctx context.Context, rows []Review, total int64, includePrivate bool) ([]Review, int64, error) {
 	if len(rows) == 0 {
 		return rows, total, nil
 	}
@@ -940,7 +956,7 @@ func (s *Service) hydrate(ctx context.Context, rows []Review, total int64) ([]Re
 	if err != nil {
 		return nil, 0, err
 	}
-	media, err := s.repo.ListMediaByReviewIDs(ctx, ids, false)
+	media, err := s.repo.ListMediaByReviewIDs(ctx, ids, includePrivate)
 	if err != nil {
 		return nil, 0, err
 	}

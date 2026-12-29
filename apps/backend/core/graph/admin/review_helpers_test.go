@@ -136,3 +136,22 @@ func TestAvgReviewRatingStaysInRange(t *testing.T) {
 		}
 	}
 }
+
+// A rejected review's media is out of the media store. The moderator's read still lists it - with no address, since it
+// has none, and with the id the review media route takes
+func TestAdminReviewListsPrivateMediaWithNoAddress(t *testing.T) {
+	address := func(key string) string { return "https://cdn.test/" + key }
+	shown := review.Media{ID: uuid.New(), AssetID: uuid.New(), ObjectKey: "reviews/p/front.jpg", MimeType: "image/jpeg", SizeBytes: 10}
+	hidden := review.Media{ID: uuid.New(), AssetID: uuid.New(), ObjectKey: "reviews/p/back.jpg", MimeType: "image/jpeg", SizeBytes: 20, Private: true}
+
+	got := reviewToModel(review.Review{ID: uuid.New(), Status: review.StatusRejected, Media: []review.Media{shown, hidden}}, address, nil)
+	if len(got.Media) != 2 {
+		t.Fatalf("the moderator's review lists %d files, want both", len(got.Media))
+	}
+	if m := got.Media[0]; m.URL != address(shown.ObjectKey) || m.Private || m.AssetID != shown.AssetID.String() {
+		t.Errorf("a public file maps to %+v, want its address and its asset id", m)
+	}
+	if m := got.Media[1]; m.URL != "" || !m.Private || m.AssetID != hidden.AssetID.String() || m.SizeBytes != 20 {
+		t.Errorf("a private file maps to %+v, want no address, marked private, with its asset id", m)
+	}
+}

@@ -44,11 +44,16 @@ type ReviewAnswer {
 
 type ReviewMedia {
   id:        ID!
+  # The file's public address. Empty while the file is private: read it from GET /api/admin/reviews/media/<assetId> instead, which takes ?w=<pixels> for a smaller copy of a picture.
   url:       String!
   mimeType:  String!
   width:     Int
   height:    Int
   sizeBytes: Int!
+  # The file's id in the media library, and in the review media route.
+  assetId:   ID!
+  # True while the file is out of the public store, which is where rejecting the review puts it on an install with a private store. Approving the review brings it back.
+  private:   Boolean!
 }
 
 type Review {
