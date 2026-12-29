@@ -374,13 +374,18 @@ func (s *Service) AdjustLevel(ctx context.Context, input AdjustLevelInput) (Leve
 	if input.NewQuantity < 0 {
 		return Level{}, ErrNegativeQuantity
 	}
+	// Before anything is written, so an unknown or switched-off reason changes no stock
+	adjReason, err := s.resolveReason(ctx, input.ReasonCode)
+	if err != nil {
+		return Level{}, err
+	}
 	var (
 		out       Level
 		before    float64
 		threshold float64
 		productID uuid.UUID
 	)
-	err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+	err = s.tx.InTransaction(ctx, func(t *sql.Tx) error {
 		r := s.repo.WithTx(t)
 
 		// Capture the threshold and product mapping for the post-tx event
@@ -405,15 +410,19 @@ func (s *Service) AdjustLevel(ctx context.Context, input AdjustLevelInput) (Leve
 		}
 		delta := input.NewQuantity - current
 		if delta != 0 {
-			_, err = r.InsertReservation(ctx, Reservation{
+			row := Reservation{
 				InventoryItemID: input.InventoryItemID,
 				LocationID:      input.LocationID,
 				QuantityDelta:   delta,
 				Reason:          ReasonManualAdjustment,
 				AdminID:         input.AdminID,
+				IntegrationID:   input.IntegrationID,
 				Note:            input.Note,
-			})
-			if err != nil {
+			}
+			if adjReason != nil {
+				row.AdjustmentReasonID = &adjReason.ID
+			}
+			if _, err = r.InsertReservation(ctx, row); err != nil {
 				return err
 			}
 		}
@@ -423,7 +432,7 @@ func (s *Service) AdjustLevel(ctx context.Context, input AdjustLevelInput) (Leve
 	if err != nil {
 		return Level{}, err
 	}
-	s.publishCellChange(ctx, cellChange{
+	change := cellChange{
 		InventoryItemID: input.InventoryItemID,
 		LocationID:      input.LocationID,
 		ProductID:       productID,
@@ -431,7 +440,11 @@ func (s *Service) AdjustLevel(ctx context.Context, input AdjustLevelInput) (Leve
 		After:           out.Quantity,
 		Threshold:       threshold,
 		Reason:          ReasonManualAdjustment,
-	})
+	}
+	if adjReason != nil {
+		change.AdjustmentReason = &adjReason.Code
+	}
+	s.publishCellChange(ctx, change)
 	return out, nil
 }
 
@@ -444,6 +457,8 @@ type cellChange struct {
 	After           float64
 	Threshold       float64 // the item's low_stock_threshold - zero disables stock_low
 	Reason          Reason
+	// The merchant's reason code on a manual adjustment that was given one
+	AdjustmentReason *string
 }
 
 // Announces a cell's change - callers MUST have committed already, so subscribers only see committed state. stock.changed
@@ -454,13 +469,14 @@ func (s *Service) publishCellChange(ctx context.Context, c cellChange) {
 		return
 	}
 	s.bus.Publish(ctx, &StockChanged{
-		InventoryItemID: c.InventoryItemID,
-		LocationID:      c.LocationID,
-		ProductID:       c.ProductID,
-		Before:          c.Before,
-		After:           c.After,
-		Delta:           c.After - c.Before,
-		Reason:          c.Reason,
+		InventoryItemID:  c.InventoryItemID,
+		LocationID:       c.LocationID,
+		ProductID:        c.ProductID,
+		Before:           c.Before,
+		After:            c.After,
+		Delta:            c.After - c.Before,
+		Reason:           c.Reason,
+		AdjustmentReason: c.AdjustmentReason,
 	})
 	if c.Before > 0 && c.After <= 0 {
 		s.bus.Publish(ctx, &StockOut{

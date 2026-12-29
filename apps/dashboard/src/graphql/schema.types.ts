@@ -211,6 +211,7 @@ export type AdjustInventoryLevelInput = {
   newQuantity: Scalars['Float']['input'];
   note?: InputMaybe<Scalars['String']['input']>;
   productId: Scalars['ID']['input'];
+  reasonCode?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type AdminAction = {

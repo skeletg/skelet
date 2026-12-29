@@ -524,14 +524,16 @@ func (r *postgresRepository) ListLevelsByItems(ctx context.Context, itemIDs []uu
 
 func (r *postgresRepository) InsertReservation(ctx context.Context, res Reservation) (Reservation, error) {
 	row, err := r.queries.InsertInventoryReservation(ctx, db.InsertInventoryReservationParams{
-		InventoryItemID: res.InventoryItemID,
-		LocationID:      res.LocationID,
-		QuantityDelta:   res.QuantityDelta,
-		Reason:          string(res.Reason),
-		OrderID:         sqlnull.UUID(res.OrderID),
-		OrderLineID:     sqlnull.UUID(res.OrderLineID),
-		AdminID:         sqlnull.UUID(res.AdminID),
-		Note:            res.Note,
+		InventoryItemID:    res.InventoryItemID,
+		LocationID:         res.LocationID,
+		QuantityDelta:      res.QuantityDelta,
+		Reason:             string(res.Reason),
+		OrderID:            sqlnull.UUID(res.OrderID),
+		OrderLineID:        sqlnull.UUID(res.OrderLineID),
+		AdminID:            sqlnull.UUID(res.AdminID),
+		Note:               res.Note,
+		AdjustmentReasonID: sqlnull.UUID(res.AdjustmentReasonID),
+		IntegrationID:      sqlnull.UUID(res.IntegrationID),
 	})
 	if err != nil {
 		return Reservation{}, fmt.Errorf("insert reservation: %w", err)
@@ -781,6 +783,8 @@ func toReservation(row db.InventoryReservation) Reservation {
 		id := row.AdminID.UUID
 		r.AdminID = &id
 	}
+	r.IntegrationID = sqlnull.UUIDPtr(row.IntegrationID)
+	r.AdjustmentReasonID = sqlnull.UUIDPtr(row.AdjustmentReasonID)
 	return r
 }
 

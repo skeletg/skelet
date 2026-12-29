@@ -168,8 +168,9 @@ SELECT * FROM inventory_levels WHERE inventory_item_id = ANY($1::uuid[]);
 
 -- name: InsertInventoryReservation :one
 INSERT INTO inventory_reservations
-    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note,
+     adjustment_reason_id, integration_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(adjustment_reason_id), sqlc.narg(integration_id))
 RETURNING *;
 
 -- name: ListReservationsForOrder :many

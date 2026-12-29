@@ -196,6 +196,7 @@ type AdjustInventoryLevelInput struct {
 	LocationID  string  `json:"locationId"`
 	NewQuantity float64 `json:"newQuantity"`
 	Note        *string `json:"note,omitempty"`
+	ReasonCode  *string `json:"reasonCode,omitempty"`
 }
 
 type AdminAction struct {

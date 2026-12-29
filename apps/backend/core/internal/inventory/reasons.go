@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -82,4 +83,20 @@ func (s *Service) UpdateAdjustmentReason(ctx context.Context, input UpdateAdjust
 // statement of "in use", so a new place that stores a reason is covered the day its column exists
 func (s *Service) DeleteAdjustmentReason(ctx context.Context, id uuid.UUID) error {
 	return s.repo.DeleteAdjustmentReason(ctx, id)
+}
+
+// The active reason a caller named by code - nil when it named none, ErrReasonUnknown for a code that is missing or
+// switched off, so a typo can't quietly file a stock change under nothing
+func (s *Service) resolveReason(ctx context.Context, code string) (*AdjustmentReason, error) {
+	if code == "" {
+		return nil, nil
+	}
+	reason, err := s.repo.GetAdjustmentReasonByCode(ctx, code)
+	if errors.Is(err, ErrReasonNotFound) || (err == nil && !reason.IsActive) {
+		return nil, fmt.Errorf("%w: %q", ErrReasonUnknown, code)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &reason, nil
 }

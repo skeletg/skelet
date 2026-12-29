@@ -479,7 +479,7 @@ func init() {
 		Type:        inventory.EventStockChanged,
 		Kind:        KindAsync,
 		Name:        "Stock Changed",
-		Description: "Fires on any salable-quantity change for a product at a location. Chatty - payload includes productId, locationId, and the new quantity.",
+		Description: "Fires on any salable-quantity change for a product at a location. Chatty - payload includes productId, locationId, and the new quantity. Reason is the ledger's code; a manual_adjustment that was given one of the merchant's adjustment reasons carries its code in AdjustmentReason, null otherwise.",
 	})
 
 	// Merchandising + storefront config

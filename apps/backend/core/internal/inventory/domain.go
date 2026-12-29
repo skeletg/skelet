@@ -131,8 +131,12 @@ type Reservation struct {
 	OrderID         *uuid.UUID
 	OrderLineID     *uuid.UUID
 	AdminID         *uuid.UUID
-	Note            string
-	CreatedAt       time.Time
+	// The integration whose token wrote the row, when no admin did
+	IntegrationID *uuid.UUID
+	// The merchant's reason for a manual change - only ever set beside Reason manual_adjustment
+	AdjustmentReasonID *uuid.UUID
+	Note               string
+	CreatedAt          time.Time
 }
 
 type CreateLocationInput struct {
@@ -225,8 +229,12 @@ type AdjustLevelInput struct {
 	InventoryItemID uuid.UUID
 	LocationID      uuid.UUID
 	NewQuantity     float64
-	AdminID         *uuid.UUID
-	Note            string
+	// Who is making the change: a signed-in admin, or the integration whose token it came through
+	AdminID       *uuid.UUID
+	IntegrationID *uuid.UUID
+	// The code of an active adjustment reason, or empty for none - ErrReasonUnknown for any other
+	ReasonCode string
+	Note       string
 }
 
 // The flat-mode write - one quantity per product, no location - Source is free-text attribution for the "Last synced X by Y" audit line

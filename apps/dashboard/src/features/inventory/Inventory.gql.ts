@@ -10,6 +10,7 @@ export type AdjustInventoryLevelInput = {
   newQuantity: number;
   note?: string | null | undefined;
   productId: string | number;
+  reasonCode?: string | null | undefined;
 };
 
 export type CreateInventoryLocationInput = {

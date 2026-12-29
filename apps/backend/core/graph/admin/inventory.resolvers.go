@@ -204,10 +204,9 @@ func (r *mutationResolver) AdjustInventoryLevel(ctx context.Context, input model
 		LocationID:      lid,
 		NewQuantity:     input.NewQuantity,
 		Note:            ptr.Deref(input.Note),
+		ReasonCode:      strings.TrimSpace(ptr.Deref(input.ReasonCode)),
 	}
-	if claims, ok := auth.AdminFromContext(ctx); ok {
-		domainInput.AdminID = &claims.AdminID
-	}
+	domainInput.AdminID, domainInput.IntegrationID = stockActor(ctx)
 	level, err := r.InventorySvc.AdjustLevel(ctx, domainInput)
 	if err != nil {
 		return nil, err

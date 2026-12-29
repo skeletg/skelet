@@ -697,20 +697,23 @@ func (q *Queries) InsertChannelLocation(ctx context.Context, arg InsertChannelLo
 const insertInventoryReservation = `-- name: InsertInventoryReservation :one
 
 INSERT INTO inventory_reservations
-    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note,
+     adjustment_reason_id, integration_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id, integration_id
 `
 
 type InsertInventoryReservationParams struct {
-	InventoryItemID uuid.UUID     `json:"inventory_item_id"`
-	LocationID      uuid.UUID     `json:"location_id"`
-	QuantityDelta   float64       `json:"quantity_delta"`
-	Reason          string        `json:"reason"`
-	OrderID         uuid.NullUUID `json:"order_id"`
-	OrderLineID     uuid.NullUUID `json:"order_line_id"`
-	AdminID         uuid.NullUUID `json:"admin_id"`
-	Note            string        `json:"note"`
+	InventoryItemID    uuid.UUID     `json:"inventory_item_id"`
+	LocationID         uuid.UUID     `json:"location_id"`
+	QuantityDelta      float64       `json:"quantity_delta"`
+	Reason             string        `json:"reason"`
+	OrderID            uuid.NullUUID `json:"order_id"`
+	OrderLineID        uuid.NullUUID `json:"order_line_id"`
+	AdminID            uuid.NullUUID `json:"admin_id"`
+	Note               string        `json:"note"`
+	AdjustmentReasonID uuid.NullUUID `json:"adjustment_reason_id"`
+	IntegrationID      uuid.NullUUID `json:"integration_id"`
 }
 
 // ==================== Reservations (append-only ledger) ====================
@@ -724,6 +727,8 @@ func (q *Queries) InsertInventoryReservation(ctx context.Context, arg InsertInve
 		arg.OrderLineID,
 		arg.AdminID,
 		arg.Note,
+		arg.AdjustmentReasonID,
+		arg.IntegrationID,
 	)
 	var i InventoryReservation
 	err := row.Scan(

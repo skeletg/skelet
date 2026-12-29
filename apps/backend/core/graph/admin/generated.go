@@ -41306,6 +41306,9 @@ input AdjustInventoryLevelInput {
   locationId:       ID!
   newQuantity:      Float!
   note:             String
+  # Why the quantity changed: the code of an active adjustment reason. Omit it for none. An unknown or inactive code
+  # is refused with INVENTORY_REASON_UNKNOWN and changes no stock.
+  reasonCode:       String
 }
 
 # Flat-mode write. Identify the product by SKU (preferred, matches ERP record format) or by ID. Source attribution flows through to inventory_items.last_synced_source - pass the integration name, "manual", etc. Empty falls back to the calling admin.
@@ -186223,7 +186226,7 @@ func (ec *executionContext) unmarshalInputAdjustInventoryLevelInput(ctx context.
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"productId", "locationId", "newQuantity", "note"}
+	fieldsInOrder := [...]string{"productId", "locationId", "newQuantity", "note", "reasonCode"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -186258,6 +186261,13 @@ func (ec *executionContext) unmarshalInputAdjustInventoryLevelInput(ctx context.
 				return it, err
 			}
 			it.Note = data
+		case "reasonCode":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reasonCode"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ReasonCode = data
 		}
 	}
 	return it, nil

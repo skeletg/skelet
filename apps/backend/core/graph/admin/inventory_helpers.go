@@ -34,6 +34,20 @@ func resolveSyncProductID(ctx context.Context, catalogSvc *catalog.Service, inpu
 	return uuid.Nil, fmt.Errorf("productSku or productId is required")
 }
 
+// Who a stock change is recorded against: the signed-in admin, or the integration whose token made it - never both,
+// with the admin winning as every guard has it
+func stockActor(ctx context.Context) (adminID, integrationID *uuid.UUID) {
+	actor, ok := auth.ActorFromContext(ctx)
+	if !ok {
+		return nil, nil
+	}
+	id := actor.ID
+	if actor.Kind == auth.ActorIntegration {
+		return nil, &id
+	}
+	return &id, nil
+}
+
 func toAdjustmentReasonModel(reason inventory.AdjustmentReason) *model.InventoryAdjustmentReason {
 	return &model.InventoryAdjustmentReason{
 		ID:        reason.ID.String(),
