@@ -259,6 +259,45 @@ func (q *Queries) ListFilteredInventoryTransfers(ctx context.Context, arg ListFi
 	return items, nil
 }
 
+const listIncomingForProduct = `-- name: ListIncomingForProduct :many
+SELECT t.destination_location_id, SUM(l.quantity)::float8 AS quantity
+FROM inventory_transfer_lines l
+JOIN inventory_transfers t ON t.id = l.transfer_id
+WHERE l.product_id = $1::uuid AND t.status = 'in_transit'
+GROUP BY t.destination_location_id
+ORDER BY t.destination_location_id
+`
+
+type ListIncomingForProductRow struct {
+	DestinationLocationID uuid.UUID `json:"destination_location_id"`
+	Quantity              float64   `json:"quantity"`
+}
+
+// What is on its way to each location for one product: the lines of the transfers in transit. No column stores this -
+// it is only ever this sum, so there is no counter to drift
+func (q *Queries) ListIncomingForProduct(ctx context.Context, productID uuid.UUID) ([]ListIncomingForProductRow, error) {
+	rows, err := q.db.QueryContext(ctx, listIncomingForProduct, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIncomingForProductRow{}
+	for rows.Next() {
+		var i ListIncomingForProductRow
+		if err := rows.Scan(&i.DestinationLocationID, &i.Quantity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInventoryTransferEvents = `-- name: ListInventoryTransferEvents :many
 SELECT e.action, e.created_at, e.admin_id, e.integration_id,
        a.first_name AS admin_first_name, a.last_name AS admin_last_name, a.email AS admin_email,
@@ -369,6 +408,54 @@ func (q *Queries) ListInventoryTransferNumbersInTransit(ctx context.Context) ([]
 			return nil, err
 		}
 		items = append(items, number)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryTransfersByIDs = `-- name: ListInventoryTransfersByIDs :many
+SELECT t.id, t.number, t.source_location_id, t.destination_location_id, t.status, t.note, t.shipped_at, t.received_at, t.cancelled_at, t.created_at, t.updated_at,
+       (SELECT count(*) FROM inventory_transfer_lines l WHERE l.transfer_id = t.id)::int AS line_count
+FROM inventory_transfers t
+WHERE t.id = ANY($1::uuid[])
+`
+
+type ListInventoryTransfersByIDsRow struct {
+	InventoryTransfer InventoryTransfer `json:"inventory_transfer"`
+	LineCount         int32             `json:"line_count"`
+}
+
+func (q *Queries) ListInventoryTransfersByIDs(ctx context.Context, ids []uuid.UUID) ([]ListInventoryTransfersByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInventoryTransfersByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInventoryTransfersByIDsRow{}
+	for rows.Next() {
+		var i ListInventoryTransfersByIDsRow
+		if err := rows.Scan(
+			&i.InventoryTransfer.ID,
+			&i.InventoryTransfer.Number,
+			&i.InventoryTransfer.SourceLocationID,
+			&i.InventoryTransfer.DestinationLocationID,
+			&i.InventoryTransfer.Status,
+			&i.InventoryTransfer.Note,
+			&i.InventoryTransfer.ShippedAt,
+			&i.InventoryTransfer.ReceivedAt,
+			&i.InventoryTransfer.CancelledAt,
+			&i.InventoryTransfer.CreatedAt,
+			&i.InventoryTransfer.UpdatedAt,
+			&i.LineCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

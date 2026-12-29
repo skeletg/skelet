@@ -1200,6 +1200,67 @@ func (r *postgresRepository) CountTransfers(ctx context.Context, search string, 
 	return n, nil
 }
 
+func (r *postgresRepository) GetTransfersByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Transfer, error) {
+	out := make(map[uuid.UUID]Transfer, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.queries.ListInventoryTransfersByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get transfers by ids: %w", err)
+	}
+	for _, row := range rows {
+		t := toTransfer(row.InventoryTransfer)
+		t.LineCount = int(row.LineCount)
+		out[t.ID] = t
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) ListStockHistory(ctx context.Context, itemID uuid.UUID, limit, offset int32) ([]StockHistoryEntry, error) {
+	rows, err := r.queries.ListStockHistory(ctx, db.ListStockHistoryParams{InventoryItemID: itemID, Lim: limit, Off: offset})
+	if err != nil {
+		return nil, fmt.Errorf("list stock history: %w", err)
+	}
+	out := make([]StockHistoryEntry, len(rows))
+	for i, row := range rows {
+		out[i] = StockHistoryEntry{
+			ID:                 row.ID,
+			CreatedAt:          row.CreatedAt,
+			LocationID:         row.LocationID,
+			QuantityDelta:      row.QuantityDelta,
+			Reason:             Reason(row.Reason),
+			AdjustmentReasonID: sqlnull.UUIDPtr(row.AdjustmentReasonID),
+			TransferID:         sqlnull.UUIDPtr(row.TransferID),
+			Note:               row.Note,
+			AdminID:            sqlnull.UUIDPtr(row.AdminID),
+			IntegrationID:      sqlnull.UUIDPtr(row.IntegrationID),
+			ActorName:          actorName(row.AdminFirstName, row.AdminLastName, row.AdminEmail, row.IntegrationName),
+		}
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) CountStockHistory(ctx context.Context, itemID uuid.UUID) (int64, error) {
+	n, err := r.queries.CountStockHistory(ctx, itemID)
+	if err != nil {
+		return 0, fmt.Errorf("count stock history: %w", err)
+	}
+	return n, nil
+}
+
+func (r *postgresRepository) ListIncomingForProduct(ctx context.Context, productID uuid.UUID) ([]Incoming, error) {
+	rows, err := r.queries.ListIncomingForProduct(ctx, productID)
+	if err != nil {
+		return nil, fmt.Errorf("list incoming stock: %w", err)
+	}
+	out := make([]Incoming, len(rows))
+	for i, row := range rows {
+		out[i] = Incoming{LocationID: row.DestinationLocationID, Quantity: row.Quantity}
+	}
+	return out, nil
+}
+
 // Never nil: the query tells "no filter" by an empty array, and a nil slice reaches Postgres as NULL
 func transferStatuses(statuses []TransferStatus) []string {
 	out := make([]string, len(statuses))

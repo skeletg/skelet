@@ -201,6 +201,19 @@ func (q *Queries) CountLocationCommitments(ctx context.Context, locationID uuid.
 	return total, err
 }
 
+const countStockHistory = `-- name: CountStockHistory :one
+SELECT COUNT(*) FROM inventory_reservations r
+WHERE r.inventory_item_id = $1
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
+`
+
+func (q *Queries) CountStockHistory(ctx context.Context, inventoryItemID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countStockHistory, inventoryItemID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createInventoryItem = `-- name: CreateInventoryItem :one
 
 INSERT INTO inventory_items (product_id, tracked, backorderable, low_stock_threshold)
@@ -1504,6 +1517,84 @@ func (q *Queries) ListReservationsForOrder(ctx context.Context, orderID uuid.Nul
 			&i.AdjustmentReasonID,
 			&i.IntegrationID,
 			&i.TransferID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStockHistory = `-- name: ListStockHistory :many
+SELECT r.id, r.created_at, r.location_id, r.quantity_delta, r.reason, r.note,
+       r.adjustment_reason_id, r.transfer_id, r.admin_id, r.integration_id,
+       a.first_name AS admin_first_name, a.last_name AS admin_last_name, a.email AS admin_email,
+       i.name AS integration_name
+FROM inventory_reservations r
+LEFT JOIN admin_users a ON a.id = r.admin_id
+LEFT JOIN integrations i ON i.id = r.integration_id
+WHERE r.inventory_item_id = $1
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListStockHistoryParams struct {
+	InventoryItemID uuid.UUID `json:"inventory_item_id"`
+	Off             int32     `json:"off"`
+	Lim             int32     `json:"lim"`
+}
+
+type ListStockHistoryRow struct {
+	ID                 uuid.UUID      `json:"id"`
+	CreatedAt          time.Time      `json:"created_at"`
+	LocationID         uuid.UUID      `json:"location_id"`
+	QuantityDelta      float64        `json:"quantity_delta"`
+	Reason             string         `json:"reason"`
+	Note               string         `json:"note"`
+	AdjustmentReasonID uuid.NullUUID  `json:"adjustment_reason_id"`
+	TransferID         uuid.NullUUID  `json:"transfer_id"`
+	AdminID            uuid.NullUUID  `json:"admin_id"`
+	IntegrationID      uuid.NullUUID  `json:"integration_id"`
+	AdminFirstName     sql.NullString `json:"admin_first_name"`
+	AdminLastName      sql.NullString `json:"admin_last_name"`
+	AdminEmail         sql.NullString `json:"admin_email"`
+	IntegrationName    sql.NullString `json:"integration_name"`
+}
+
+// How an item's stock was changed by hand and by transfers, newest first - the rows idx_inv_res_item_history holds. An
+// order's holds are left out: they are the order's story, and PruneSettledReservations deletes them, which it never
+// does to these. The reason list is the index's, so the planner can use it
+func (q *Queries) ListStockHistory(ctx context.Context, arg ListStockHistoryParams) ([]ListStockHistoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStockHistory, arg.InventoryItemID, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStockHistoryRow{}
+	for rows.Next() {
+		var i ListStockHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.LocationID,
+			&i.QuantityDelta,
+			&i.Reason,
+			&i.Note,
+			&i.AdjustmentReasonID,
+			&i.TransferID,
+			&i.AdminID,
+			&i.IntegrationID,
+			&i.AdminFirstName,
+			&i.AdminLastName,
+			&i.AdminEmail,
+			&i.IntegrationName,
 		); err != nil {
 			return nil, err
 		}

@@ -395,6 +395,27 @@ WITH settled AS (
 )
 SELECT count(DISTINCT order_id)::bigint FROM gone;
 
+-- name: ListStockHistory :many
+-- How an item's stock was changed by hand and by transfers, newest first - the rows idx_inv_res_item_history holds. An
+-- order's holds are left out: they are the order's story, and PruneSettledReservations deletes them, which it never
+-- does to these. The reason list is the index's, so the planner can use it
+SELECT r.id, r.created_at, r.location_id, r.quantity_delta, r.reason, r.note,
+       r.adjustment_reason_id, r.transfer_id, r.admin_id, r.integration_id,
+       a.first_name AS admin_first_name, a.last_name AS admin_last_name, a.email AS admin_email,
+       i.name AS integration_name
+FROM inventory_reservations r
+LEFT JOIN admin_users a ON a.id = r.admin_id
+LEFT JOIN integrations i ON i.id = r.integration_id
+WHERE r.inventory_item_id = sqlc.arg(inventory_item_id)
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountStockHistory :one
+SELECT COUNT(*) FROM inventory_reservations r
+WHERE r.inventory_item_id = sqlc.arg(inventory_item_id)
+  AND r.reason IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled');
+
 -- name: LockOrderLedger :exec
 -- Serialises every read-then-compensate pass over one order's ledger - a replayed or racing event must see the winner's rows, which READ COMMITTED alone does not promise
 SELECT pg_advisory_xact_lock(hashtextextended('inventory-order:' || sqlc.arg(order_id)::uuid::text, 0));

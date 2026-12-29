@@ -390,6 +390,14 @@ type Repository interface {
 	ListTransferEvents(ctx context.Context, transferID uuid.UUID) ([]TransferEvent, error)
 	// The numbers of the transfers in transit, oldest first
 	ListTransferNumbersInTransit(ctx context.Context) ([]string, error)
+	// Each with its LineCount and no Lines - an id with no transfer is absent
+	GetTransfersByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Transfer, error)
+
+	// An item's manual changes and transfer movements, newest first
+	ListStockHistory(ctx context.Context, itemID uuid.UUID, limit, offset int32) ([]StockHistoryEntry, error)
+	CountStockHistory(ctx context.Context, itemID uuid.UUID) (int64, error)
+	// What transfers in transit are bringing to each location for a product
+	ListIncomingForProduct(ctx context.Context, productID uuid.UUID) ([]Incoming, error)
 	ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error)
 	CountTransfers(ctx context.Context, search string, filter TransferFilter) (int64, error)
 }

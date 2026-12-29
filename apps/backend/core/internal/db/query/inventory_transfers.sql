@@ -88,3 +88,19 @@ WHERE (sqlc.arg(search)::text = '' OR t.number ILIKE '%' || escape_like(sqlc.arg
 -- name: ListInventoryTransferNumbersInTransit :many
 -- Stock these hold is in no level and no item quantity - what a mode flip would lose
 SELECT number FROM inventory_transfers WHERE status = 'in_transit' ORDER BY created_at, id;
+
+-- name: ListInventoryTransfersByIDs :many
+SELECT sqlc.embed(t),
+       (SELECT count(*) FROM inventory_transfer_lines l WHERE l.transfer_id = t.id)::int AS line_count
+FROM inventory_transfers t
+WHERE t.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: ListIncomingForProduct :many
+-- What is on its way to each location for one product: the lines of the transfers in transit. No column stores this -
+-- it is only ever this sum, so there is no counter to drift
+SELECT t.destination_location_id, SUM(l.quantity)::float8 AS quantity
+FROM inventory_transfer_lines l
+JOIN inventory_transfers t ON t.id = l.transfer_id
+WHERE l.product_id = sqlc.arg(product_id)::uuid AND t.status = 'in_transit'
+GROUP BY t.destination_location_id
+ORDER BY t.destination_location_id;
