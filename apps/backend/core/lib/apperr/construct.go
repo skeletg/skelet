@@ -25,14 +25,27 @@ func NotFound(what string) *Error {
 	return &Error{Code: "NOT_FOUND", Class: ClassNotFound, Message: what + " not found", pc: callerPC(2)}
 }
 
+// NotFound with the whole sentence, for a miss that says more than "<what> not found" - which one was asked for, or why it does not count
+func NotFoundf(format string, a ...any) *Error {
+	return &Error{Code: "NOT_FOUND", Class: ClassNotFound, Message: fmt.Sprintf(format, a...), pc: callerPC(2)}
+}
+
 // The state the record is in forbids the request ("already", "not eligible", "cannot while"): CONFLICT
 func Conflict(msg string) *Error {
 	return &Error{Code: "CONFLICT", Class: ClassConflict, Message: msg, pc: callerPC(2)}
 }
 
+func Conflictf(format string, a ...any) *Error {
+	return &Error{Code: "CONFLICT", Class: ClassConflict, Message: fmt.Sprintf(format, a...), pc: callerPC(2)}
+}
+
 // A subsystem this deployment has not wired or switched on: NOT_CONFIGURED, class UNAVAILABLE. msg is the whole sentence; the storefront surface never shows it
 func Unavailable(msg string) *Error {
 	return &Error{Code: "NOT_CONFIGURED", Class: ClassUnavailable, Message: msg, pc: callerPC(2)}
+}
+
+func Unavailablef(format string, a ...any) *Error {
+	return &Error{Code: "NOT_CONFIGURED", Class: ClassUnavailable, Message: fmt.Sprintf(format, a...), pc: callerPC(2)}
 }
 
 // A state the code should never be in, said out loud: INTERNAL. It is what makes an unclassified error in a request path a mistake and never a choice
@@ -95,6 +108,15 @@ func (e *Error) ErrorExtensions() map[string]any {
 	maps.Copy(out, inner)
 	maps.Copy(out, e.ext)
 	return out
+}
+
+// Quote is an error's text for a refusal's message, for the one case where that is right: the error describes what the caller sent - a JSON syntax error, a number that would not parse, a bad date - and not what the system did
+// A refusal's message is answered verbatim on both surfaces, so the classification gate refuses an error among its arguments unless it comes through here. That makes each such site a decision someone took, and anything else goes in Because
+func Quote(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // Describe is err.Error() plus every cause a Because kept out of it - what a log line and the reporter record, and never what a caller is answered with

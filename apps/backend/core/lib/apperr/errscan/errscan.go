@@ -91,8 +91,11 @@ var constructors = map[string][2]string{
 	"Invalidf":     {"INVALID_INPUT", "ClassValidation"},
 	"InvalidField": {"INVALID_INPUT", "ClassValidation"},
 	"NotFound":     {"NOT_FOUND", "ClassNotFound"},
+	"NotFoundf":    {"NOT_FOUND", "ClassNotFound"},
 	"Conflict":     {"CONFLICT", "ClassConflict"},
+	"Conflictf":    {"CONFLICT", "ClassConflict"},
 	"Unavailable":  {"NOT_CONFIGURED", "ClassUnavailable"},
+	"Unavailablef": {"NOT_CONFIGURED", "ClassUnavailable"},
 	"Internal":     {"INTERNAL", "ClassInternal"},
 	"Internalf":    {"INTERNAL", "ClassInternal"},
 }

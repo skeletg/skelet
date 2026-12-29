@@ -21,8 +21,11 @@ func TestEveryClassHasAConstructor(t *testing.T) {
 		{"Invalidf", apperr.Invalidf("at most %d rows", 500), "INVALID_INPUT", apperr.ClassValidation, "at most 500 rows"},
 		{"InvalidField", apperr.InvalidField("slug", "slug is taken"), "INVALID_INPUT", apperr.ClassValidation, "slug is taken"},
 		{"NotFound", apperr.NotFound("price list"), "NOT_FOUND", apperr.ClassNotFound, "price list not found"},
+		{"NotFoundf", apperr.NotFoundf("no price list named %q", "trade"), "NOT_FOUND", apperr.ClassNotFound, `no price list named "trade"`},
 		{"Conflict", apperr.Conflict("the order is already shipped"), "CONFLICT", apperr.ClassConflict, "the order is already shipped"},
+		{"Conflictf", apperr.Conflictf("order %s is already shipped", "1001"), "CONFLICT", apperr.ClassConflict, "order 1001 is already shipped"},
 		{"Unavailable", apperr.Unavailable("search is not configured"), "NOT_CONFIGURED", apperr.ClassUnavailable, "search is not configured"},
+		{"Unavailablef", apperr.Unavailablef("%s is not configured", "search"), "NOT_CONFIGURED", apperr.ClassUnavailable, "search is not configured"},
 		{"Internal", apperr.Internal("a line with no order"), "INTERNAL", apperr.ClassInternal, "a line with no order"},
 		{"Internalf", apperr.Internalf("unknown state %q", "x"), "INTERNAL", apperr.ClassInternal, `unknown state "x"`},
 	}
@@ -41,6 +44,15 @@ func TestEveryClassHasAConstructor(t *testing.T) {
 				t.Errorf("origin = %s:%d, want the line in this file that built it", file, line)
 			}
 		})
+	}
+}
+
+func TestQuoteIsTheErrorsTextAndNothingForNil(t *testing.T) {
+	if got := apperr.Quote(errors.New("invalid character 'x'")); got != "invalid character 'x'" {
+		t.Errorf("Quote = %q", got)
+	}
+	if got := apperr.Quote(nil); got != "" {
+		t.Errorf("Quote(nil) = %q", got)
 	}
 }
 
