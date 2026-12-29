@@ -31,7 +31,8 @@ func (m *mediaFixture) status(reviewID uuid.UUID) Status {
 	return Status(s)
 }
 
-// The service on a bus of its own, with the subscribers that react to a moderator's decision
+// The service on a bus of its own, with the subscribers that react to a moderator's decision. Moving the files is not
+// theirs: it is done by the time the decision answers
 func (m *mediaFixture) moderated() *events.Bus {
 	bus := events.NewBus()
 	m.svc.SetEventBus(bus)
@@ -84,6 +85,34 @@ func TestRejectingAReviewTakesItsMediaDownAndApprovingPutsItBack(t *testing.T) {
 	moves := len(m.media.placed)
 	if err := m.svc.PlaceMedia(context.Background(), rev.ID); err != nil || len(m.media.placed) != moves {
 		t.Errorf("placing media that is in place: %v, %d moves", err, len(m.media.placed)-moves)
+	}
+}
+
+// The files have moved by the time the decision answers, with nothing listening: the answer the moderator's page is
+// drawn from says where they are, and a rejected photo is not at its address while some subscriber gets to it
+func TestADecisionAnswersWithItsMediaAlreadyMoved(t *testing.T) {
+	m := newMediaFixture(t)
+	customer := m.buyer(m.sku)
+	a := m.file(m.product)
+	rev, err := m.submit(customer, m.product, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.svc.RejectReview(on(m.ch), rev.ID, moderator, "no"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.visibility(a); got != "private" {
+		t.Fatalf("RejectReview answered with the file still %s", got)
+	}
+	seen, err := m.svc.GetReviewForModeration(on(m.ch), rev.ID)
+	if err != nil || len(seen.Media) != 1 || !seen.Media[0].Private {
+		t.Fatalf("the moderator's read straight after: %+v (%v), want the file marked private", seen.Media, err)
+	}
+	if _, err := m.svc.ApproveReview(on(m.ch), rev.ID, moderator, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.visibility(a); got != "public" {
+		t.Fatalf("ApproveReview answered with the file still %s", got)
 	}
 }
 

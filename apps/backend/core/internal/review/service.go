@@ -735,9 +735,19 @@ func (s *Service) acceptMedia(ctx context.Context, in SubmitReviewInput) error {
 	return nil
 }
 
+// A rejected review's media leaves the media store, and an approved one's comes back, before the decision is answered:
+// whoever made it is told where the files now are, and a rejected photo is not at its address a moment longer. The
+// decision is already recorded and stands whatever happens here - a file that could not be moved is logged, and the
+// review-media-placement job moves it
+func (s *Service) placeAfterDecision(ctx context.Context, reviewID uuid.UUID) {
+	if err := s.PlaceMedia(ctx, reviewID); err != nil {
+		slog.WarnContext(ctx, "review: media left where the decision does not put it, for the placement job", "review_id", reviewID, "err", err)
+	}
+}
+
 // PlaceMedia puts a review's files where its standing calls for: out of the media store while it is rejected, back at
-// their addresses when it is not. The moderator's decision never waits on it - it runs after the decision is recorded,
-// and whatever it could not move it leaves for PlaceMediaOutOfPlace
+// their addresses when it is not. It never undoes a decision: whatever it could not move it leaves for
+// PlaceMediaOutOfPlace
 func (s *Service) PlaceMedia(ctx context.Context, reviewID uuid.UUID) error {
 	if s.media == nil {
 		return nil
@@ -972,6 +982,7 @@ func (s *Service) ApproveReview(ctx context.Context, id uuid.UUID, by auth.Actor
 	if err != nil {
 		return Review{}, err
 	}
+	s.placeAfterDecision(ctx, rev.ID)
 	if s.bus != nil {
 		s.bus.Publish(ctx, &Approved{
 			ReviewID:               rev.ID,
@@ -989,6 +1000,7 @@ func (s *Service) RejectReview(ctx context.Context, id uuid.UUID, by auth.Actor,
 	if err != nil {
 		return Review{}, err
 	}
+	s.placeAfterDecision(ctx, rev.ID)
 	if s.bus != nil {
 		s.bus.Publish(ctx, &Rejected{
 			ReviewID:               rev.ID,

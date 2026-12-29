@@ -23,4 +23,7 @@ export const ADMIN_DOWNLOAD_TICKET_ENDPOINT = ADMIN_HTTP_BASE + '/download-ticke
 
 export const mediaFileUrl = (assetId: string, width?: number) => `${ADMIN_MEDIA_FILE_ENDPOINT}/${assetId}${width ? `?w=${width}` : ''}`
 
+// A review's photo or video, for whoever may view that review - the only way to the media of a rejected one
+export const reviewMediaFileUrl = (assetId: string, width?: number) => `${ADMIN_HTTP_BASE}/reviews/media/${assetId}${width ? `?w=${width}` : ''}`
+
 export const webformFileUrl = (submissionId: string, fieldKey: string) => `${ADMIN_HTTP_BASE}/webforms/submissions/${submissionId}/files/${encodeURIComponent(fieldKey)}`

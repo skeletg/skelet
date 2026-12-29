@@ -36,8 +36,11 @@ function trim() {
   }
 }
 
-function fetched(assetId: string, width?: number): Promise<string> {
-  const key = `${assetId}@${width ?? 'full'}`
+// Where a private file is asked for. The library's own route by default; another route serves the same bytes to a
+// different audience, so it is held apart: the address is the key
+export type FileAddress = (assetId: string, width?: number) => string
+
+function fetched(key: string): Promise<string> {
   const known = held.get(key)
   if (known) {
     held.delete(key)
@@ -45,7 +48,7 @@ function fetched(assetId: string, width?: number): Promise<string> {
     return known.url
   }
   const kept: Kept = { url: Promise.resolve(''), bytes: 0 }
-  kept.url = fetchWithSession(mediaFileUrl(assetId, width))
+  kept.url = fetchWithSession(key)
     .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(`HTTP ${res.status}`))))
     .then((blob) => {
       if (held.get(key) === kept) {
@@ -62,19 +65,19 @@ function fetched(assetId: string, width?: number): Promise<string> {
 
 export type PrivatePicture = { url: string | null; failed: boolean }
 
-export function usePrivateImage(assetId: string | null, width?: number): PrivatePicture {
+export function usePrivateImage(assetId: string | null, width?: number, address: FileAddress = mediaFileUrl): PrivatePicture {
   const [shown, setShown] = useState<{ key: string; url: string | null } | null>(null)
-  const key = assetId ? `${assetId}@${width ?? 'full'}` : null
+  const key = assetId ? address(assetId, width) : null
   useEffect(() => {
-    if (!assetId || !key) return
+    if (!key) return
     let live = true
-    fetched(assetId, width)
+    fetched(key)
       .then((url) => live && setShown({ key, url }))
       .catch(() => live && setShown({ key, url: null }))
     return () => {
       live = false
     }
-  }, [assetId, width, key])
+  }, [key])
   const mine = shown?.key === key ? shown : null
   return { url: mine?.url ?? null, failed: !!mine && mine.url === null }
 }

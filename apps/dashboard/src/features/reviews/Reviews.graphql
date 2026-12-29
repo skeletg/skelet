@@ -23,6 +23,8 @@ fragment ReviewQuestionFields on ReviewQuestion {
 
 fragment ReviewMediaFields on ReviewMedia {
   id
+  assetId
+  private
   url
   mimeType
   width
