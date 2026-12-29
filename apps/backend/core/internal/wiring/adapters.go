@@ -201,6 +201,14 @@ func (a ReviewMediaAdapter) Accept(ctx context.Context, productID, assetID uuid.
 	return err
 }
 
+func (a ReviewMediaAdapter) Place(ctx context.Context, assetID uuid.UUID, private bool) error {
+	to := medialibrary.Public
+	if private {
+		to = medialibrary.Private
+	}
+	return a.media.Place(ctx, assetID, to)
+}
+
 // WebformFileStore adapts objstore.Storage to webform.FileStore: presign uploads for form file fields and Head-validate them, translating the (size, mime, exists, err) shape into the (size, mime, err) the webform service expects
 type WebformFileStore struct {
 	storage objstore.Storage

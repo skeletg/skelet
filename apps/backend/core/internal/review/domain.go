@@ -170,6 +170,8 @@ type Media struct {
 	Width     *int32
 	Height    *int32
 	SizeBytes int64
+	// Out of public reach: the review was rejected, and the file has no address
+	Private bool
 }
 
 type CreateQuestionInput struct {
@@ -352,8 +354,18 @@ const MaxMediaFiles = 10
 // MediaFiles is what a review asks of the media library. Accept takes a file uploaded for productID's reviews out of
 // staging: it has arrived, it is the type it was declared as, and from here on it has an address. A file accepted before is
 // accepted again. Its refusals carry the library's own codes and reach the shopper as they are
+// Place puts a file where its review's standing calls for: out of public reach when private, back at its address
+// otherwise. Nothing to do, and no error, on an install with no private store
 type MediaFiles interface {
 	Accept(ctx context.Context, productID, assetID uuid.UUID) error
+	Place(ctx context.Context, assetID uuid.UUID, private bool) error
+}
+
+// MediaPlacement is where one of a review's files is, and where it belongs
+type MediaPlacement struct {
+	AssetID      uuid.UUID
+	Private      bool
+	WantsPrivate bool
 }
 
 // MediaHolder is a review that has a file attached

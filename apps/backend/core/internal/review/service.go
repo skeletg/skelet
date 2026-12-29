@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -667,6 +668,12 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	if wasPublished || out.Status == StatusApproved {
 		_ = s.MarkSummaryStale(ctx, out.ProductID, out.ChannelID)
 	}
+	// A submission the hook rejected outright never passes a moderator, so nothing else would take its files down
+	if out.Status == StatusRejected && len(in.MediaAssetIDs) > 0 {
+		if err := s.PlaceMedia(ctx, out.ID); err != nil {
+			slog.WarnContext(ctx, "review: a rejected submission's media is still public", "review_id", out.ID, "err", err)
+		}
+	}
 	if s.bus != nil {
 		s.bus.Publish(ctx, &Submitted{
 			ReviewID:   out.ID,
@@ -728,6 +735,67 @@ func (s *Service) acceptMedia(ctx context.Context, in SubmitReviewInput) error {
 	return nil
 }
 
+// PlaceMedia puts a review's files where its standing calls for: out of the media store while it is rejected, back at
+// their addresses when it is not. The moderator's decision never waits on it - it runs after the decision is recorded,
+// and whatever it could not move it leaves for PlaceMediaOutOfPlace
+func (s *Service) PlaceMedia(ctx context.Context, reviewID uuid.UUID) error {
+	if s.media == nil {
+		return nil
+	}
+	files, err := s.repo.MediaPlacement(ctx, reviewID)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, f := range files {
+		if f.Private == f.WantsPrivate {
+			continue
+		}
+		if err := s.media.Place(ctx, f.AssetID, f.WantsPrivate); err != nil {
+			failed = append(failed, fmt.Errorf("file %s: %w", f.AssetID, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+const mediaPlacementBatch = 200
+
+// PlaceMediaOutOfPlace finishes what PlaceMedia could not: every file that is still public under a rejected review, or
+// still private under one that is not. A file that will not move is logged and passed over, so the ones after it are not
+// kept waiting on it. Reports how many it moved
+func (s *Service) PlaceMediaOutOfPlace(ctx context.Context) (int, error) {
+	if s.media == nil {
+		return 0, nil
+	}
+	moved, failed := 0, 0
+	var after uuid.UUID
+	for {
+		files, err := s.repo.MediaOutOfPlace(ctx, after, mediaPlacementBatch)
+		if err != nil {
+			return moved, err
+		}
+		for _, f := range files {
+			after = f.AssetID
+			if err := s.media.Place(ctx, f.AssetID, f.WantsPrivate); err != nil {
+				failed++
+				slog.WarnContext(ctx, "review: a file is not where its review puts it", "asset_id", f.AssetID, "wants_private", f.WantsPrivate, "err", err)
+				continue
+			}
+			moved++
+		}
+		if len(files) < mediaPlacementBatch {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return moved, err
+		}
+	}
+	if failed > 0 {
+		return moved, fmt.Errorf("review media placement: %d files could not be moved", failed)
+	}
+	return moved, nil
+}
+
 func (s *Service) GetReview(ctx context.Context, id uuid.UUID) (Review, error) {
 	return s.repo.GetReview(ctx, id)
 }
@@ -742,7 +810,7 @@ func (s *Service) GetReviewWithDetails(ctx context.Context, id uuid.UUID) (Revie
 	if err != nil {
 		return Review{}, err
 	}
-	media, err := s.repo.ListMedia(ctx, id)
+	media, err := s.repo.ListMedia(ctx, id, false)
 	if err != nil {
 		return Review{}, err
 	}
@@ -832,7 +900,7 @@ func (s *Service) ListReviewsForProductIDs(ctx context.Context, productIDs []uui
 	if err != nil {
 		return nil, err
 	}
-	media, err := s.repo.ListMediaByReviewIDs(ctx, ids)
+	media, err := s.repo.ListMediaByReviewIDs(ctx, ids, false)
 	if err != nil {
 		return nil, err
 	}
@@ -872,7 +940,7 @@ func (s *Service) hydrate(ctx context.Context, rows []Review, total int64) ([]Re
 	if err != nil {
 		return nil, 0, err
 	}
-	media, err := s.repo.ListMediaByReviewIDs(ctx, ids)
+	media, err := s.repo.ListMediaByReviewIDs(ctx, ids, false)
 	if err != nil {
 		return nil, 0, err
 	}

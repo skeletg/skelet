@@ -160,6 +160,14 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 		})
 	jobScheduler.Register("media-cleanup", "@every 2h", "Delete unconfirmed (orphaned) media uploads older than 24h.",
 		func(ctx context.Context) error { d.Catalog.CleanupPendingMedia(ctx, 24*time.Hour); return nil })
+	jobScheduler.Register("review-media-placement", "@every 15m", "Move a rejected review's photos and videos out of the public media store, and an approved review's back, wherever the move made at the decision did not finish. Does nothing without a private store.",
+		func(ctx context.Context) error {
+			if !d.MediaLibrary.HasPrivate() {
+				return nil
+			}
+			_, err := d.Review.PlaceMediaOutOfPlace(ctx)
+			return err
+		})
 	jobScheduler.Register("option-uploads-prune", "@every 24h", "Delete customer product-option file uploads older than 7 days that no cart or order line references.",
 		func(ctx context.Context) error {
 			_, err := d.MediaLibrary.CleanupProductOptionUploads(ctx, 7*24*time.Hour, 500)

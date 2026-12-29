@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"io"
 	"testing"
 
 	"github.com/google/uuid"
@@ -13,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media/mediatest"
 	"github.com/skeletg/skelet/apps/backend/core/internal/review"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -144,5 +146,65 @@ func TestAReviewIsNotSavedWithAFileThatIsRefused(t *testing.T) {
 	// The shopper sends the review again with the file that was fine
 	if _, err := r.submit(good.ID); err != nil {
 		t.Errorf("the retry with the good file alone: %v", err)
+	}
+}
+
+// Over the real library and stores: rejecting a review takes its photo, and the resized copies made of it, out of the
+// store anyone can fetch from - and approving it afterwards puts the photo back
+func TestARejectedReviewsMediaLeavesTheMediaStore(t *testing.T) {
+	r := newReviewMediaRig(t)
+	photo := mediatest.JPEG(8, 6)
+	a := r.upload(reviewsOf(r.product), "front.jpg", "image/jpeg", photo)
+	rev, err := r.submit(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resized := "derived/w640-webp/" + a.ObjectKey
+	if err := r.media.PutBytes(r.ctx, resized, []byte("a smaller copy"), "image/webp"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := channel.WithChannel(context.Background(), &channel.Channel{ID: r.channelID, DefaultLocale: "en"})
+
+	if _, err := r.reviews.RejectReview(ctx, rev.ID, auth.Actor{}, "no"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.reviews.PlaceMedia(ctx, rev.ID); err != nil {
+		t.Fatal(err)
+	}
+	if keys := r.published(); len(keys) != 0 {
+		t.Fatalf("after the rejection the media store still holds %v", keys)
+	}
+	held, err := r.private.GetStream(r.ctx, a.ObjectKey)
+	if err != nil {
+		t.Fatalf("the private store does not hold the rejected review's photo: %v", err)
+	}
+	kept, _ := io.ReadAll(held)
+	_ = held.Close()
+	if !bytes.Equal(kept, photo) {
+		t.Error("the photo held privately is not the photo that was uploaded")
+	}
+	// What the storefront reads for the review has no media in it, and a moderator's read has the file, marked private
+	if shown, err := r.reviews.GetReviewWithDetails(ctx, rev.ID); err != nil || len(shown.Media) != 0 {
+		t.Errorf("the storefront's read of the rejected review lists %d files (%v)", len(shown.Media), err)
+	}
+	// Named again by its author, a file taken down is not a file waiting to be published
+	if _, err := r.submit(a.ID); apperr.CodeOf(err) != "MEDIA_UPLOAD_INVALID" {
+		t.Errorf("a rewrite naming the photo that was taken down: %v, want MEDIA_UPLOAD_INVALID", err)
+	}
+
+	if _, err := r.reviews.ApproveReview(ctx, rev.ID, auth.Actor{}, "fine after all"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.reviews.PlaceMedia(ctx, rev.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(r.served(a.ObjectKey), photo) {
+		t.Error("after the approval the media store does not hold the photo")
+	}
+	if _, _, staged, _ := r.private.Head(r.ctx, a.ObjectKey); staged {
+		t.Error("the private store still holds a photo that is public again")
+	}
+	if shown, err := r.reviews.GetReviewWithDetails(ctx, rev.ID); err != nil || len(shown.Media) != 1 {
+		t.Errorf("the approved review reads back with %d files (%v), want its photo", len(shown.Media), err)
 	}
 }

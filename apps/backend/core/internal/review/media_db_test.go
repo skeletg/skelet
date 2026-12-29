@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"testing"
@@ -15,10 +16,33 @@ import (
 // test tells it to
 type stubMedia struct {
 	t        *testing.T
+	conn     *sql.DB
 	accepted []uuid.UUID
 	refuse   map[uuid.UUID]error
 	// Set where the submission has to be refused before any file is looked at
 	untouched bool
+	// The moves it was asked for, and the ones it is to fail
+	placed  []string
+	stuck   map[uuid.UUID]bool
+	noVault bool
+}
+
+// Moves a file as the library would, which to the database is a change of the row's visibility - and with no private
+// store, as the library does then, changes nothing
+func (m *stubMedia) Place(_ context.Context, assetID uuid.UUID, private bool) error {
+	to := "public"
+	if private {
+		to = "private"
+	}
+	m.placed = append(m.placed, assetID.String()+" "+to)
+	if m.stuck[assetID] {
+		return errors.New("storage down")
+	}
+	if m.noVault {
+		return nil
+	}
+	_, err := m.conn.Exec(`UPDATE media_assets SET visibility = $2 WHERE id = $1`, assetID, to)
+	return err
 }
 
 func (m *stubMedia) Accept(_ context.Context, _, assetID uuid.UUID) error {
@@ -42,7 +66,7 @@ type mediaFixture struct {
 
 func newMediaFixture(t *testing.T) *mediaFixture {
 	f := newReviewFixture(t)
-	m := &mediaFixture{reviewFixture: f, ch: f.channel(), typeID: f.productType(), media: &stubMedia{t: t}}
+	m := &mediaFixture{reviewFixture: f, ch: f.channel(), typeID: f.productType(), media: &stubMedia{t: t, conn: f.conn}}
 	m.product, m.sku = f.product(m.typeID)
 	f.svc.SetMediaFiles(m.media)
 	return m

@@ -224,11 +224,28 @@ func (r *Resolver) ownReview(ctx context.Context, productID uuid.UUID) (*model.O
 	if err != nil {
 		return nil, err
 	}
-	out := &model.OwnReview{Review: m, Status: m.Status, MediaAssetIds: make([]string, len(rev.Media))}
-	for i, media := range rev.Media {
+	shown := storefrontMedia(rev)
+	out := &model.OwnReview{Review: m, Status: m.Status, MediaAssetIds: make([]string, len(shown))}
+	for i, media := range shown {
 		out.MediaAssetIds[i] = media.AssetID.String()
 	}
 	return out, nil
+}
+
+// The media of a review as the storefront may have it. A rejected review has none, for its author as for anyone: its files
+// are on their way out of the media store, and the moment between the rejection and the move is not a moment to hand out
+// their addresses. A file already out of reach is never listed, whatever the review's standing
+func storefrontMedia(rev review.Review) []review.Media {
+	if rev.Status == review.StatusRejected {
+		return nil
+	}
+	out := make([]review.Media, 0, len(rev.Media))
+	for _, m := range rev.Media {
+		if !m.Private {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // What a review submission carries besides the product it is about
@@ -429,8 +446,9 @@ func reviewToModel(
 		}
 		out.Answers = append(out.Answers, ans)
 	}
-	out.Media = make([]*model1.ReviewMedia, 0, len(r.Media))
-	for _, m := range r.Media {
+	shown := storefrontMedia(r)
+	out.Media = make([]*model1.ReviewMedia, 0, len(shown))
+	for _, m := range shown {
 		mm := &model1.ReviewMedia{
 			ID:        m.ID.String(),
 			URL:       publicURL(m.ObjectKey),

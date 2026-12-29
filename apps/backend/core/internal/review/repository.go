@@ -852,8 +852,8 @@ func (r *postgresRepository) DeleteMedia(ctx context.Context, reviewID uuid.UUID
 	return nil
 }
 
-func (r *postgresRepository) ListMedia(ctx context.Context, reviewID uuid.UUID) ([]Media, error) {
-	rows, err := r.queries.ListReviewMediaForReview(ctx, reviewID)
+func (r *postgresRepository) ListMedia(ctx context.Context, reviewID uuid.UUID, includePrivate bool) ([]Media, error) {
+	rows, err := r.queries.ListReviewMediaForReview(ctx, db.ListReviewMediaForReviewParams{ReviewID: reviewID, IncludePrivate: includePrivate})
 	if err != nil {
 		return nil, fmt.Errorf("list review media: %w", err)
 	}
@@ -870,16 +870,17 @@ func (r *postgresRepository) ListMedia(ctx context.Context, reviewID uuid.UUID) 
 			Width:     sqlnull.Int32Ptr(row.Width),
 			Height:    sqlnull.Int32Ptr(row.Height),
 			SizeBytes: row.SizeBytes,
+			Private:   row.Visibility == "private",
 		}
 	}
 	return out, nil
 }
 
-func (r *postgresRepository) ListMediaByReviewIDs(ctx context.Context, reviewIDs []uuid.UUID) (map[uuid.UUID][]Media, error) {
+func (r *postgresRepository) ListMediaByReviewIDs(ctx context.Context, reviewIDs []uuid.UUID, includePrivate bool) (map[uuid.UUID][]Media, error) {
 	if len(reviewIDs) == 0 {
 		return map[uuid.UUID][]Media{}, nil
 	}
-	rows, err := r.queries.ListReviewMediaByReviewIDs(ctx, reviewIDs)
+	rows, err := r.queries.ListReviewMediaByReviewIDs(ctx, db.ListReviewMediaByReviewIDsParams{ReviewIds: reviewIDs, IncludePrivate: includePrivate})
 	if err != nil {
 		return nil, fmt.Errorf("list review media by ids: %w", err)
 	}
@@ -896,7 +897,33 @@ func (r *postgresRepository) ListMediaByReviewIDs(ctx context.Context, reviewIDs
 			Width:     sqlnull.Int32Ptr(row.Width),
 			Height:    sqlnull.Int32Ptr(row.Height),
 			SizeBytes: row.SizeBytes,
+			Private:   row.Visibility == "private",
 		})
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) MediaPlacement(ctx context.Context, reviewID uuid.UUID) ([]MediaPlacement, error) {
+	rows, err := r.queries.ListReviewMediaPlacement(ctx, reviewID)
+	if err != nil {
+		return nil, fmt.Errorf("list review media placement: %w", err)
+	}
+	out := make([]MediaPlacement, len(rows))
+	for i, row := range rows {
+		out[i] = MediaPlacement{AssetID: row.AssetID, Private: row.Visibility == "private", WantsPrivate: row.WantsPrivate}
+	}
+	return out, nil
+}
+
+// The next page of files that are not where their reviews put them, after the given asset id
+func (r *postgresRepository) MediaOutOfPlace(ctx context.Context, after uuid.UUID, limit int32) ([]MediaPlacement, error) {
+	rows, err := r.queries.ListReviewMediaOutOfPlace(ctx, db.ListReviewMediaOutOfPlaceParams{After: after, MaxRows: limit})
+	if err != nil {
+		return nil, fmt.Errorf("list review media out of place: %w", err)
+	}
+	out := make([]MediaPlacement, len(rows))
+	for i, row := range rows {
+		out[i] = MediaPlacement{AssetID: row.AssetID, Private: !row.WantsPrivate, WantsPrivate: row.WantsPrivate}
 	}
 	return out, nil
 }
