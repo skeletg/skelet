@@ -1,10 +1,13 @@
 package inventory
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -132,6 +135,9 @@ var (
 	ErrTransferDuplicateProduct = errors.New("a product can be on a transfer only once")
 	ErrTransferProductNotFound  = errors.New("a transfer line names a product that does not exist")
 	ErrTransferWrongStatus      = errors.New("the transfer's status does not allow this")
+	ErrTransferEmpty            = errors.New("a transfer with no lines can't be shipped")
+	// Wrapped with every short line: "TEE-BLUE-M asked 10, available 4; MUG-RED asked 2, available 0"
+	ErrTransferInsufficientStock = errors.New("the source location does not have the stock to ship")
 )
 
 // Saves a draft. Nothing moves and nothing is held for it - that starts when it ships. Either location may be inactive:
@@ -226,6 +232,147 @@ func (s *Service) UpdateTransfer(ctx context.Context, input UpdateTransferInput)
 		return Transfer{}, err
 	}
 	return s.GetTransfer(ctx, input.ID)
+}
+
+// Ships a draft: every line's quantity leaves the source at once, so stock on a truck is not sold from the shelf it
+// left. It is all or nothing - one line asking for more than the source has free (its quantity minus what orders hold
+// there) refuses the whole shipment and names every such line. From here until it is received or cancelled the stock is
+// in no level, which is what keeps it unsalable everywhere
+func (s *Service) ShipTransfer(ctx context.Context, id uuid.UUID, actor Actor) (Transfer, error) {
+	var changes []cellChange
+	err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+		r := s.repo.WithTx(t)
+		transfer, err := r.GetTransferForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		if transfer.Status != TransferDraft {
+			return fmt.Errorf("%w: only a draft can be shipped, and this transfer is %s", ErrTransferWrongStatus, transfer.Status)
+		}
+		lines, err := r.ListTransferLines(ctx, id)
+		if err != nil {
+			return err
+		}
+		if len(lines) == 0 {
+			return ErrTransferEmpty
+		}
+		moves, unstocked, err := lockTransferCells(ctx, r, lines, transfer.SourceLocationID)
+		if err != nil {
+			return err
+		}
+		short := make(map[uuid.UUID]string, len(lines))
+		for _, line := range unstocked {
+			short[line.ID] = shortLine(line, 0)
+		}
+		for _, m := range moves {
+			if available := m.level.Quantity - clampReserved(m.level.ReservedQuantity); m.line.Quantity > available {
+				short[m.line.ID] = shortLine(m.line, available)
+			}
+		}
+		if len(short) > 0 {
+			named := make([]string, 0, len(short))
+			for _, line := range lines { // in the transfer's own order, not the locking one
+				if msg, ok := short[line.ID]; ok {
+					named = append(named, msg)
+				}
+			}
+			return fmt.Errorf("%w: %s", ErrTransferInsufficientStock, strings.Join(named, "; "))
+		}
+		for _, m := range moves {
+			change, err := applyTransferMove(ctx, r, id, m, transfer.SourceLocationID, -m.line.Quantity, ReasonTransferShipped, actor)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, change)
+		}
+		if _, err := r.SetTransferStatus(ctx, id, TransferInTransit); err != nil {
+			return err
+		}
+		return r.InsertTransferEvent(ctx, id, TransferActionShipped, actor)
+	})
+	if err != nil {
+		return Transfer{}, err
+	}
+	for _, change := range changes {
+		s.publishCellChange(ctx, change)
+	}
+	return s.GetTransfer(ctx, id)
+}
+
+// One line that moves stock in a step: its product's inventory item, and that item's cell at the step's location, locked
+type transferMove struct {
+	line  TransferLine
+	item  Item
+	level Level
+}
+
+// Resolves each line to its inventory item and locks the item's cell at the location, creating an empty one where the
+// product was never stocked there. Cells are locked in item order, so two transfers over the same products take their
+// locks the same way round and neither deadlocks the other. A line whose product was deleted has nothing left to move
+// and is in neither result; a product that has no inventory item comes back in unstocked
+func lockTransferCells(ctx context.Context, r Repository, lines []TransferLine, locationID uuid.UUID) (moves []transferMove, unstocked []TransferLine, err error) {
+	for _, line := range lines {
+		if line.ProductID == nil {
+			continue
+		}
+		item, err := r.GetItemByProductID(ctx, *line.ProductID)
+		if errors.Is(err, ErrItemNotFound) {
+			unstocked = append(unstocked, line)
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		moves = append(moves, transferMove{line: line, item: item})
+	}
+	sort.Slice(moves, func(i, j int) bool { return bytes.Compare(moves[i].item.ID[:], moves[j].item.ID[:]) < 0 })
+	for i := range moves {
+		if err := r.EnsureLevel(ctx, moves[i].item.ID, locationID); err != nil {
+			return nil, nil, err
+		}
+		if moves[i].level, err = r.GetLevelForUpdate(ctx, moves[i].item.ID, locationID); err != nil {
+			return nil, nil, err
+		}
+	}
+	return moves, unstocked, nil
+}
+
+// Changes a locked cell by delta and writes the ledger row that says which transfer did it. What comes back is announced
+// once the step has committed
+func applyTransferMove(ctx context.Context, r Repository, transferID uuid.UUID, m transferMove, locationID uuid.UUID, delta float64, reason Reason, actor Actor) (cellChange, error) {
+	level, err := r.AdjustLevelQuantity(ctx, m.item.ID, locationID, delta)
+	if err != nil {
+		return cellChange{}, err
+	}
+	if _, err := r.InsertReservation(ctx, Reservation{
+		InventoryItemID: m.item.ID,
+		LocationID:      locationID,
+		QuantityDelta:   delta,
+		Reason:          reason,
+		TransferID:      &transferID,
+		AdminID:         actor.AdminID,
+		IntegrationID:   actor.IntegrationID,
+	}); err != nil {
+		return cellChange{}, err
+	}
+	return cellChange{
+		InventoryItemID: m.item.ID,
+		LocationID:      locationID,
+		ProductID:       m.item.ProductID,
+		Before:          m.level.Quantity,
+		After:           level.Quantity,
+		Threshold:       m.item.LowStockThreshold,
+		Reason:          reason,
+		TransferID:      &transferID,
+	}, nil
+}
+
+// "TEE-BLUE-M asked 10, available 4" - available never reads below zero, whatever an oversold level holds
+func shortLine(line TransferLine, available float64) string {
+	if available < 0 {
+		available = 0
+	}
+	return fmt.Sprintf("%s asked %s, available %s", line.SKU, strconv.FormatFloat(line.Quantity, 'f', -1, 64), strconv.FormatFloat(available, 'f', -1, 64))
 }
 
 // The transfer with its lines, in the order they were saved

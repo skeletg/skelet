@@ -181,7 +181,8 @@ SELECT (
      WHERE l.location_id = $1::uuid AND (l.quantity <> 0 OR l.reserved_quantity <> 0)) +
     (SELECT count(*) FROM (
         SELECT 1 FROM inventory_reservations r
-        WHERE r.location_id = $1::uuid AND r.order_id IS NOT NULL AND r.reason <> 'manual_adjustment'
+        WHERE r.location_id = $1::uuid AND r.order_id IS NOT NULL
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
         GROUP BY r.order_id, r.inventory_item_id, r.order_line_id
         HAVING SUM(r.quantity_delta) <> 0
     ) open_chains)
@@ -698,8 +699,8 @@ const insertInventoryReservation = `-- name: InsertInventoryReservation :one
 
 INSERT INTO inventory_reservations
     (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note,
-     adjustment_reason_id, integration_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     adjustment_reason_id, integration_id, transfer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id, inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note, created_at, adjustment_reason_id, integration_id, transfer_id
 `
 
@@ -714,6 +715,7 @@ type InsertInventoryReservationParams struct {
 	Note               string        `json:"note"`
 	AdjustmentReasonID uuid.NullUUID `json:"adjustment_reason_id"`
 	IntegrationID      uuid.NullUUID `json:"integration_id"`
+	TransferID         uuid.NullUUID `json:"transfer_id"`
 }
 
 // ==================== Reservations (append-only ledger) ====================
@@ -729,6 +731,7 @@ func (q *Queries) InsertInventoryReservation(ctx context.Context, arg InsertInve
 		arg.Note,
 		arg.AdjustmentReasonID,
 		arg.IntegrationID,
+		arg.TransferID,
 	)
 	var i InventoryReservation
 	err := row.Scan(
@@ -1611,12 +1614,13 @@ SET reserved_quantity = GREATEST(0, COALESCE((
         FROM inventory_reservations r
         WHERE r.inventory_item_id = l.inventory_item_id
           AND r.location_id = l.location_id
-          AND r.reason <> 'manual_adjustment'
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
     ), 0)),
     updated_at = NOW()
 `
 
 // Reconcile: reset every level's reserved_quantity to the ledger truth (-net of its open reservations, clamped at 0) - the ledger is authoritative; this repairs counter drift manual_adjustment rows are quantity AUDIT entries (the change already lives in inventory_levels.quantity via the adjust upsert), NOT holds - counting them here wiped real holds and manufactured phantom ones
+// A transfer's three reasons are audit entries the same way. The list is Reason.IsHold's (internal/inventory/domain.go), spelled in SQL
 func (q *Queries) RecomputeAllLevelReserved(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, recomputeAllLevelReserved)
 	return err

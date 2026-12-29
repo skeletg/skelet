@@ -21,6 +21,17 @@ SET source_location_id = sqlc.arg(source_location_id),
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
+-- name: SetInventoryTransferStatus :one
+-- A step of the transfer's life, with the date that step owns
+UPDATE inventory_transfers
+SET status = sqlc.arg(status),
+    shipped_at = CASE WHEN sqlc.arg(status)::text = 'in_transit' THEN NOW() ELSE shipped_at END,
+    received_at = CASE WHEN sqlc.arg(status)::text = 'received' THEN NOW() ELSE received_at END,
+    cancelled_at = CASE WHEN sqlc.arg(status)::text = 'cancelled' THEN NOW() ELSE cancelled_at END,
+    updated_at = NOW()
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
 -- name: DeleteInventoryTransferLines :exec
 DELETE FROM inventory_transfer_lines WHERE transfer_id = $1;
 

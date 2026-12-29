@@ -138,13 +138,14 @@ SET reserved_quantity = inventory_levels.reserved_quantity + EXCLUDED.reserved_q
 
 -- name: RecomputeAllLevelReserved :exec
 -- Reconcile: reset every level's reserved_quantity to the ledger truth (-net of its open reservations, clamped at 0) - the ledger is authoritative; this repairs counter drift manual_adjustment rows are quantity AUDIT entries (the change already lives in inventory_levels.quantity via the adjust upsert), NOT holds - counting them here wiped real holds and manufactured phantom ones
+-- A transfer's three reasons are audit entries the same way. The list is Reason.IsHold's (internal/inventory/domain.go), spelled in SQL
 UPDATE inventory_levels l
 SET reserved_quantity = GREATEST(0, COALESCE((
         SELECT -SUM(r.quantity_delta)
         FROM inventory_reservations r
         WHERE r.inventory_item_id = l.inventory_item_id
           AND r.location_id = l.location_id
-          AND r.reason <> 'manual_adjustment'
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
     ), 0)),
     updated_at = NOW();
 
@@ -169,8 +170,8 @@ SELECT * FROM inventory_levels WHERE inventory_item_id = ANY($1::uuid[]);
 -- name: InsertInventoryReservation :one
 INSERT INTO inventory_reservations
     (inventory_item_id, location_id, quantity_delta, reason, order_id, order_line_id, admin_id, note,
-     adjustment_reason_id, integration_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(adjustment_reason_id), sqlc.narg(integration_id))
+     adjustment_reason_id, integration_id, transfer_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(adjustment_reason_id), sqlc.narg(integration_id), sqlc.narg(transfer_id))
 RETURNING *;
 
 -- name: ListReservationsForOrder :many
@@ -413,7 +414,8 @@ SELECT (
      WHERE l.location_id = sqlc.arg(location_id)::uuid AND (l.quantity <> 0 OR l.reserved_quantity <> 0)) +
     (SELECT count(*) FROM (
         SELECT 1 FROM inventory_reservations r
-        WHERE r.location_id = sqlc.arg(location_id)::uuid AND r.order_id IS NOT NULL AND r.reason <> 'manual_adjustment'
+        WHERE r.location_id = sqlc.arg(location_id)::uuid AND r.order_id IS NOT NULL
+          AND r.reason NOT IN ('manual_adjustment', 'transfer_shipped', 'transfer_received', 'transfer_cancelled')
         GROUP BY r.order_id, r.inventory_item_id, r.order_line_id
         HAVING SUM(r.quantity_delta) <> 0
     ) open_chains)

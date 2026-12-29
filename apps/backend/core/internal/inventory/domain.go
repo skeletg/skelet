@@ -44,13 +44,22 @@ const (
 	// The deduct-at-placement comp: positive when placement consumes a hold on the spot, negative
 	// when a cancel or edit restores - so a chain's order_deducted sum IS its outstanding deduction
 	ReasonOrderDeducted Reason = "order_deducted"
+	// A stock transfer's movements, each row naming its transfer: shipped lowers the source, received raises the
+	// destination, cancelled returns a shipment in transit to the source
+	ReasonTransferShipped   Reason = "transfer_shipped"
+	ReasonTransferReceived  Reason = "transfer_received"
+	ReasonTransferCancelled Reason = "transfer_cancelled"
 )
 
 // Whether a ledger row holds stock for an order, and so moves reserved_quantity. The rest are audit entries for a
 // quantity that already changed on the level itself - counting one of those as a hold wipes real holds and makes phantom
 // ones. The two queries that sum holds (RecomputeAllLevelReserved, CountLocationCommitments) spell the same list in SQL
 func (r Reason) IsHold() bool {
-	return r != ReasonManualAdjustment
+	switch r {
+	case ReasonManualAdjustment, ReasonTransferShipped, ReasonTransferReceived, ReasonTransferCancelled:
+		return false
+	}
+	return true
 }
 
 // A physical place stock is held - warehouse, shop, drop-shipper - A channel sees N locations through the inventory_channel_locations junction
@@ -135,8 +144,10 @@ type Reservation struct {
 	IntegrationID *uuid.UUID
 	// The merchant's reason for a manual change - only ever set beside Reason manual_adjustment
 	AdjustmentReasonID *uuid.UUID
-	Note               string
-	CreatedAt          time.Time
+	// The transfer a movement belongs to - set on exactly the rows whose Reason is one of the three transfer reasons
+	TransferID *uuid.UUID
+	Note       string
+	CreatedAt  time.Time
 }
 
 type CreateLocationInput struct {
@@ -368,6 +379,8 @@ type Repository interface {
 	// Row-locks the transfer - every step that changes one reads it this way first
 	GetTransferForUpdate(ctx context.Context, id uuid.UUID) (Transfer, error)
 	UpdateTransferHeader(ctx context.Context, id, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error)
+	// Moves the transfer to a status and stamps the date that status owns
+	SetTransferStatus(ctx context.Context, id uuid.UUID, status TransferStatus) (Transfer, error)
 	// Drops the transfer's lines and writes these in their place
 	ReplaceTransferLines(ctx context.Context, transferID uuid.UUID, lines []TransferLine) error
 	ListTransferLines(ctx context.Context, transferID uuid.UUID) ([]TransferLine, error)

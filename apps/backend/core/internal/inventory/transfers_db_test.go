@@ -303,3 +303,241 @@ func TestADraftTransferCanBeChangedUntilItShips(t *testing.T) {
 }
 
 func ptrTo[T any](v T) *T { return &v }
+
+// One ledger row a transfer wrote, as the ledger stores it
+type transferLedgerRow struct {
+	location    uuid.UUID
+	delta       float64
+	reason      string
+	transfer    uuid.NullUUID
+	admin       uuid.NullUUID
+	integration uuid.NullUUID
+}
+
+func (r *transferRig) ledger(item uuid.UUID) []transferLedgerRow {
+	r.t.Helper()
+	rows, err := r.conn.Query(`SELECT location_id, quantity_delta, reason, transfer_id, admin_id, integration_id
+		FROM inventory_reservations WHERE inventory_item_id = $1 ORDER BY created_at, id`, item)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []transferLedgerRow
+	for rows.Next() {
+		var row transferLedgerRow
+		if err := rows.Scan(&row.location, &row.delta, &row.reason, &row.transfer, &row.admin, &row.integration); err != nil {
+			r.t.Fatal(err)
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		r.t.Fatal(err)
+	}
+	return out
+}
+
+// A channel that sells from both of the rig's locations
+func (r *transferRig) channel() uuid.UUID {
+	r.t.Helper()
+	channel := someChannel(r.t, r.conn)
+	attachLocation(r.t, r.conn, channel, r.source, 1)
+	attachLocation(r.t, r.conn, channel, r.destination, 2)
+	return channel
+}
+
+func (r *transferRig) salable(channel uuid.UUID) float64 {
+	r.t.Helper()
+	got, err := r.svc.Salable(context.Background(), r.product, channel)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return got
+}
+
+func (r *transferRig) timeline(transfer uuid.UUID) []TransferAction {
+	r.t.Helper()
+	events, err := r.svc.ListTransferEvents(context.Background(), transfer)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	out := make([]TransferAction, len(events))
+	for i, e := range events {
+		out[i] = e.Action
+	}
+	return out
+}
+
+// The stock events of one item, in no promised order across items
+func changesFor(seen []*StockChanged, item uuid.UUID) []*StockChanged {
+	var out []*StockChanged
+	for _, e := range seen {
+		if e.InventoryItemID == item {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func TestShippingATransferTakesItsStockOffTheSourceAtOnce(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	channel := rig.channel()
+	admin := rig.admin()
+	otherItem, other := rig.secondProduct(5)
+	// 10 -> 6 crosses this; the other product ships every unit it has
+	if _, err := rig.conn.Exec(`UPDATE inventory_items SET low_stock_threshold = 7 WHERE id = $1`, rig.item); err != nil {
+		t.Fatal(err)
+	}
+	if got := rig.salable(channel); got != 12 {
+		t.Fatalf("salable before = %g, want 12", got)
+	}
+	draft := rig.draft(TransferLineInput{ProductID: rig.product, Quantity: 4}, TransferLineInput{ProductID: other, Quantity: 5})
+
+	shipped, err := rig.svc.ShipTransfer(ctx, draft.ID, Actor{AdminID: &admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shipped.Status != TransferInTransit || shipped.ShippedAt == nil || shipped.ReceivedAt != nil || shipped.CancelledAt != nil || len(shipped.Lines) != 2 {
+		t.Errorf("shipped = %+v, want it in transit with its shipping date and both lines", shipped)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 6 {
+		t.Errorf("source = %g, want 6", got)
+	}
+	if got := levelQuantity(t, rig.conn, otherItem, rig.source); got != 0 {
+		t.Errorf("the other product at the source = %g, want 0", got)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.destination); got != 2 {
+		t.Errorf("destination = %g, want it untouched at 2 until the transfer is received", got)
+	}
+	// In transit is in no level: the channel that sells from both ends has four fewer to sell
+	if got := rig.salable(channel); got != 8 {
+		t.Errorf("salable in transit = %g, want 8", got)
+	}
+
+	for item, want := range map[uuid.UUID]float64{rig.item: -4, otherItem: -5} {
+		rows := rig.ledger(item)
+		if len(rows) != 1 {
+			t.Fatalf("ledger rows = %+v, want one per line", rows)
+		}
+		row := rows[0]
+		if row.location != rig.source || row.delta != want || row.reason != string(ReasonTransferShipped) || row.transfer.UUID != draft.ID || row.admin.UUID != admin || row.integration.Valid {
+			t.Errorf("ledger row = %+v, want %g off the source under this transfer, by the admin", row, want)
+		}
+	}
+	// A movement is not a hold
+	if reserved := readReserved(t, rig.conn, rig.item, rig.source); reserved != 0 {
+		t.Errorf("reserved at the source = %g, want 0", reserved)
+	}
+	if got := rig.timeline(draft.ID); len(got) != 2 || got[1] != TransferActionShipped {
+		t.Errorf("timeline = %v, want created then shipped", got)
+	}
+
+	seen := rig.sink.drain(t)
+	if len(seen) != 2 {
+		t.Fatalf("stock.changed fired %d times, want once per line", len(seen))
+	}
+	mine, theirs := changesFor(seen, rig.item), changesFor(seen, otherItem)
+	if len(mine) != 1 || mine[0].Reason != ReasonTransferShipped || mine[0].TransferID == nil || *mine[0].TransferID != draft.ID ||
+		mine[0].LocationID != rig.source || mine[0].ProductID != rig.product || mine[0].Before != 10 || mine[0].After != 6 || mine[0].Delta != -4 || mine[0].AdjustmentReason != nil {
+		t.Errorf("event = %+v, want 10 -> 6 at the source under transfer_shipped with the transfer's id", mine)
+	}
+	if len(theirs) != 1 || theirs[0].ProductID != other || theirs[0].Before != 5 || theirs[0].After != 0 {
+		t.Errorf("the other product's event = %+v, want 5 -> 0", theirs)
+	}
+	if rig.sink.counts(EventStockLow) != 1 || rig.sink.counts(EventStockOut) != 1 {
+		t.Errorf("stock_low fired %d and stock_out %d times, want one each", rig.sink.counts(EventStockLow), rig.sink.counts(EventStockOut))
+	}
+
+	// Shipped once: a second ship moves nothing
+	if _, err := rig.svc.ShipTransfer(ctx, draft.ID, Actor{AdminID: &admin}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("second ship: err = %v, want ErrTransferWrongStatus", err)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 6 || len(rig.ledger(rig.item)) != 1 {
+		t.Errorf("after a refused second ship: source = %g with %d ledger rows, want 6 and 1", got, len(rig.ledger(rig.item)))
+	}
+
+	// On the truck its note can still change, and nothing else
+	note := "left at 14:00"
+	lines := []TransferLineInput{{ProductID: rig.product, Quantity: 1}}
+	noted, err := rig.svc.UpdateTransfer(ctx, UpdateTransferInput{ID: draft.ID, Note: &note})
+	if err != nil || noted.Note != note || noted.Status != TransferInTransit {
+		t.Errorf("a note in transit = %+v, %v - want it saved", noted, err)
+	}
+	for name, in := range map[string]UpdateTransferInput{
+		"lines":       {ID: draft.ID, Lines: &lines},
+		"source":      {ID: draft.ID, SourceLocationID: &rig.destination},
+		"destination": {ID: draft.ID, DestinationLocationID: &rig.source},
+	} {
+		if _, err := rig.svc.UpdateTransfer(ctx, in); !errors.Is(err, ErrTransferWrongStatus) {
+			t.Errorf("changing the %s in transit: err = %v, want ErrTransferWrongStatus", name, err)
+		}
+	}
+	if after, err := rig.svc.GetTransfer(ctx, draft.ID); err != nil || len(after.Lines) != 2 || after.SourceLocationID != rig.source || after.DestinationLocationID != rig.destination {
+		t.Errorf("after refused edits = %+v, %v - want its locations and lines as shipped", after, err)
+	}
+}
+
+func TestATransferTheSourceCannotCoverShipsNothing(t *testing.T) {
+	rig := newTransferRig(t, 10, 0)
+	ctx := context.Background()
+	otherItem, other := rig.secondProduct(5)
+	// A product that was never stocked anywhere: it has no inventory item at all
+	unstockedItem, unstocked := rig.secondProduct(0)
+	if _, err := rig.conn.Exec(`DELETE FROM inventory_items WHERE id = $1`, unstockedItem); err != nil {
+		t.Fatal(err)
+	}
+	// Three of the ten are held for orders, so seven are free to leave
+	if _, err := rig.conn.Exec(`UPDATE inventory_levels SET reserved_quantity = 3 WHERE inventory_item_id = $1 AND location_id = $2`, rig.item, rig.source); err != nil {
+		t.Fatal(err)
+	}
+
+	empty := rig.draft()
+	if _, err := rig.svc.ShipTransfer(ctx, empty.ID, Actor{}); !errors.Is(err, ErrTransferEmpty) {
+		t.Errorf("an empty draft: err = %v, want ErrTransferEmpty", err)
+	}
+
+	draft := rig.draft(
+		TransferLineInput{ProductID: rig.product, Quantity: 8},
+		TransferLineInput{ProductID: other, Quantity: 5},
+		TransferLineInput{ProductID: unstocked, Quantity: 1.5},
+	)
+	_, err := rig.svc.ShipTransfer(ctx, draft.ID, Actor{})
+	if !errors.Is(err, ErrTransferInsufficientStock) {
+		t.Fatalf("err = %v, want ErrTransferInsufficientStock", err)
+	}
+	// Every short line is named, in the transfer's order, and the line that could have shipped is not
+	want := ErrTransferInsufficientStock.Error() + ": " + rig.sku + " asked 8, available 7; " + rig.skuOf(unstocked) + " asked 1.5, available 0"
+	if err.Error() != want {
+		t.Errorf("message = %q\n   want %q", err.Error(), want)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 10 {
+		t.Errorf("source = %g, want 10", got)
+	}
+	if got := levelQuantity(t, rig.conn, otherItem, rig.source); got != 5 {
+		t.Errorf("the line that had enough still moved: %g, want 5", got)
+	}
+	if n := rig.ledgerRows(rig.item) + rig.ledgerRows(otherItem); n != 0 {
+		t.Errorf("a refused shipment wrote %d ledger rows", n)
+	}
+	if after, err := rig.svc.GetTransfer(ctx, draft.ID); err != nil || after.Status != TransferDraft || after.ShippedAt != nil {
+		t.Errorf("after a refused shipment = %+v, %v - want it still a draft", after, err)
+	}
+	if got := rig.timeline(draft.ID); len(got) != 1 {
+		t.Errorf("timeline = %v, want only created", got)
+	}
+	if seen := rig.sink.drain(t); len(seen) != 0 {
+		t.Errorf("a refused shipment fired %d stock events", len(seen))
+	}
+
+	// Exactly what is free ships
+	exact := []TransferLineInput{{ProductID: rig.product, Quantity: 7}, {ProductID: other, Quantity: 5}}
+	if _, err := rig.svc.UpdateTransfer(ctx, UpdateTransferInput{ID: draft.ID, Lines: &exact}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.svc.ShipTransfer(ctx, draft.ID, Actor{}); err != nil {
+		t.Fatalf("shipping exactly what is free: %v", err)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 3 {
+		t.Errorf("source = %g, want the 3 that orders hold", got)
+	}
+}

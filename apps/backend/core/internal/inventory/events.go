@@ -52,6 +52,8 @@ type StockChanged struct {
 	Reason          Reason
 	// The code of the merchant's adjustment reason, on a manual_adjustment that was given one - null otherwise
 	AdjustmentReason *string
+	// The stock transfer that moved the stock, under the three transfer_ reasons - null otherwise
+	TransferID *uuid.UUID
 }
 
 func (*StockChanged) Type() string { return EventStockChanged }

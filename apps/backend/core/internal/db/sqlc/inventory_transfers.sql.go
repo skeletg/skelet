@@ -351,6 +351,42 @@ func (q *Queries) ListInventoryTransferLines(ctx context.Context, transferID uui
 	return items, nil
 }
 
+const setInventoryTransferStatus = `-- name: SetInventoryTransferStatus :one
+UPDATE inventory_transfers
+SET status = $1,
+    shipped_at = CASE WHEN $1::text = 'in_transit' THEN NOW() ELSE shipped_at END,
+    received_at = CASE WHEN $1::text = 'received' THEN NOW() ELSE received_at END,
+    cancelled_at = CASE WHEN $1::text = 'cancelled' THEN NOW() ELSE cancelled_at END,
+    updated_at = NOW()
+WHERE id = $2
+RETURNING id, number, source_location_id, destination_location_id, status, note, shipped_at, received_at, cancelled_at, created_at, updated_at
+`
+
+type SetInventoryTransferStatusParams struct {
+	Status string    `json:"status"`
+	ID     uuid.UUID `json:"id"`
+}
+
+// A step of the transfer's life, with the date that step owns
+func (q *Queries) SetInventoryTransferStatus(ctx context.Context, arg SetInventoryTransferStatusParams) (InventoryTransfer, error) {
+	row := q.db.QueryRowContext(ctx, setInventoryTransferStatus, arg.Status, arg.ID)
+	var i InventoryTransfer
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.SourceLocationID,
+		&i.DestinationLocationID,
+		&i.Status,
+		&i.Note,
+		&i.ShippedAt,
+		&i.ReceivedAt,
+		&i.CancelledAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateInventoryTransferHeader = `-- name: UpdateInventoryTransferHeader :one
 UPDATE inventory_transfers
 SET source_location_id = $1,

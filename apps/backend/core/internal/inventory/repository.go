@@ -535,6 +535,7 @@ func (r *postgresRepository) InsertReservation(ctx context.Context, res Reservat
 		Note:               res.Note,
 		AdjustmentReasonID: sqlnull.UUID(res.AdjustmentReasonID),
 		IntegrationID:      sqlnull.UUID(res.IntegrationID),
+		TransferID:         sqlnull.UUID(res.TransferID),
 	})
 	if err != nil {
 		return Reservation{}, fmt.Errorf("insert reservation: %w", err)
@@ -786,6 +787,7 @@ func toReservation(row db.InventoryReservation) Reservation {
 	}
 	r.IntegrationID = sqlnull.UUIDPtr(row.IntegrationID)
 	r.AdjustmentReasonID = sqlnull.UUIDPtr(row.AdjustmentReasonID)
+	r.TransferID = sqlnull.UUIDPtr(row.TransferID)
 	return r
 }
 
@@ -1063,6 +1065,17 @@ func (r *postgresRepository) UpdateTransferHeader(ctx context.Context, id, sourc
 			return Transfer{}, ErrTransferNotFound
 		}
 		return Transfer{}, fmt.Errorf("update transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) SetTransferStatus(ctx context.Context, id uuid.UUID, status TransferStatus) (Transfer, error) {
+	row, err := r.queries.SetInventoryTransferStatus(ctx, db.SetInventoryTransferStatusParams{ID: id, Status: string(status)})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("set transfer status: %w", err)
 	}
 	return toTransfer(row), nil
 }

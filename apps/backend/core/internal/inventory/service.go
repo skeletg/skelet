@@ -461,6 +461,8 @@ type cellChange struct {
 	Reason          Reason
 	// The merchant's reason code on a manual adjustment that was given one
 	AdjustmentReason *string
+	// The transfer behind a transfer movement
+	TransferID *uuid.UUID
 }
 
 // Announces a cell's change - callers MUST have committed already, so subscribers only see committed state. stock.changed
@@ -479,6 +481,7 @@ func (s *Service) publishCellChange(ctx context.Context, c cellChange) {
 		Delta:            c.After - c.Before,
 		Reason:           c.Reason,
 		AdjustmentReason: c.AdjustmentReason,
+		TransferID:       c.TransferID,
 	})
 	if c.Before > 0 && c.After <= 0 {
 		s.bus.Publish(ctx, &StockOut{

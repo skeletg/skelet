@@ -35,6 +35,8 @@ func init() {
 	apperr.RegisterSentinel(ErrTransferDuplicateProduct, "INVENTORY_TRANSFER_DUPLICATE_PRODUCT", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrTransferProductNotFound, "INVENTORY_TRANSFER_PRODUCT_NOT_FOUND", apperr.ClassNotFound)
 	apperr.RegisterSentinel(ErrTransferWrongStatus, "INVENTORY_TRANSFER_WRONG_STATUS", apperr.ClassConflict)
+	apperr.RegisterSentinel(ErrTransferEmpty, "INVENTORY_TRANSFER_EMPTY", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrTransferInsufficientStock, "INVENTORY_TRANSFER_INSUFFICIENT_STOCK", apperr.ClassConflict)
 
 	// A stock import's row error, in the words the importer shows - registered so it never reaches a caller as an internal one
 	apperr.RegisterSentinel(ErrStockOutOfScope, "INVENTORY_STOCK_OUT_OF_SCOPE", apperr.ClassForbidden)

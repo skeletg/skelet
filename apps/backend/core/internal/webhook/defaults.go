@@ -479,7 +479,7 @@ func init() {
 		Type:        inventory.EventStockChanged,
 		Kind:        KindAsync,
 		Name:        "Stock Changed",
-		Description: "Fires on any salable-quantity change for a product at a location. Chatty - payload includes productId, locationId, and the new quantity. Reason is the ledger's code; a manual_adjustment that was given one of the merchant's adjustment reasons carries its code in AdjustmentReason, null otherwise.",
+		Description: "Fires on any salable-quantity change for a product at a location. Chatty - payload includes productId, locationId, and the new quantity. Reason is the ledger's code; a manual_adjustment that was given one of the merchant's adjustment reasons carries its code in AdjustmentReason, null otherwise. A stock transfer arrives as transfer_shipped (the source goes down), transfer_received (the destination goes up) or transfer_cancelled (the source gets a shipment back), one event per line, with the transfer's id in TransferID, null otherwise.",
 	})
 
 	// Merchandising + storefront config
