@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type categoryStore interface {
@@ -29,10 +31,10 @@ func (s *categoryService) CreateCategory(ctx context.Context, in CreateCategoryI
 		return Category{}, err
 	}
 	if strings.TrimSpace(in.Locale) == "" {
-		return Category{}, fmt.Errorf("locale is required")
+		return Category{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Name) == "" {
-		return Category{}, fmt.Errorf("name is required")
+		return Category{}, apperr.Invalid("name is required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
@@ -215,10 +217,10 @@ func (s *categoryService) DeleteCategory(ctx context.Context, id uuid.UUID) erro
 
 func (s *categoryService) UpsertCategoryContent(ctx context.Context, categoryID uuid.UUID, in CategoryContentInput) (Category, error) {
 	if strings.TrimSpace(in.Locale) == "" {
-		return Category{}, fmt.Errorf("locale is required")
+		return Category{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Name) == "" {
-		return Category{}, fmt.Errorf("name is required")
+		return Category{}, apperr.Invalid("name is required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {

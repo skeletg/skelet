@@ -5,8 +5,6 @@ package sitecrawl
 import (
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -144,10 +144,10 @@ func New(opts Options) (*Crawler, error) {
 		return nil, err
 	}
 	if base.Scheme != "http" && base.Scheme != "https" {
-		return nil, errors.New("base url must be http or https")
+		return nil, apperr.Invalid("base url must be http or https")
 	}
 	if base.Host == "" {
-		return nil, errors.New("base url has no host")
+		return nil, apperr.Invalid("base url has no host")
 	}
 	base.Path = strings.TrimSuffix(base.Path, "/")
 	base.RawQuery = ""
@@ -178,10 +178,10 @@ func guardedTransport() *http.Transport {
 			}
 			ip := net.ParseIP(host)
 			if ip == nil {
-				return fmt.Errorf("sitecrawl: unresolvable address %q", address)
+				return apperr.Internalf("sitecrawl: unresolvable address %q", address)
 			}
 			if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-				return fmt.Errorf("sitecrawl: refusing to crawl link-local address %s", ip)
+				return apperr.Invalidf("sitecrawl: refusing to crawl link-local address %s", ip)
 			}
 			return nil
 		},

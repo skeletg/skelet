@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type postgresRepository struct {
@@ -64,7 +66,7 @@ func (r *postgresRepository) SitemapEntries(ctx context.Context, entityType Enti
 			out = append(out, SitemapEntry{Path: row.Path, UpdatedAt: row.UpdatedAt})
 		}
 	default:
-		return nil, fmt.Errorf("sitemap entries: unsupported entity type %q", entityType)
+		return nil, apperr.Invalidf("sitemap entries: unsupported entity type %q", entityType)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("sitemap entries (%s): %w", entityType, err)
@@ -85,7 +87,7 @@ func (r *postgresRepository) SitemapCount(ctx context.Context, entityType Entity
 	case EntityTypeCollection:
 		n, err = r.queries.SitemapCollectionCount(ctx, uuid.NullUUID{UUID: channelID, Valid: true})
 	default:
-		return 0, fmt.Errorf("sitemap count: unsupported entity type %q", entityType)
+		return 0, apperr.Invalidf("sitemap count: unsupported entity type %q", entityType)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("sitemap count (%s): %w", entityType, err)

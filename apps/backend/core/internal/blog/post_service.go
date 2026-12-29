@@ -3,7 +3,6 @@ package blog
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
@@ -47,10 +47,10 @@ func (s *postService) CreatePost(ctx context.Context, in CreatePostInput) (Post,
 		return Post{}, err
 	}
 	if strings.TrimSpace(in.Locale) == "" {
-		return Post{}, fmt.Errorf("locale is required")
+		return Post{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Title) == "" {
-		return Post{}, fmt.Errorf("title is required")
+		return Post{}, apperr.Invalid("title is required")
 	}
 	if in.Status == "" {
 		in.Status = PostStatusDraft
@@ -412,10 +412,10 @@ func (s *postService) DeletePost(ctx context.Context, id uuid.UUID) error {
 
 func (s *postService) UpsertPostContent(ctx context.Context, postID uuid.UUID, in PostContentInput) (Post, error) {
 	if strings.TrimSpace(in.Locale) == "" {
-		return Post{}, fmt.Errorf("locale is required")
+		return Post{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Title) == "" {
-		return Post{}, fmt.Errorf("title is required")
+		return Post{}, apperr.Invalid("title is required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
@@ -442,7 +442,7 @@ func (s *postService) DeletePostContent(ctx context.Context, postID uuid.UUID, l
 		}
 		for _, c := range all {
 			if c.Locale != def {
-				return errors.New("cannot delete default-locale content while translations exist")
+				return apperr.Conflict("cannot delete default-locale content while translations exist")
 			}
 		}
 	}

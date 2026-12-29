@@ -3,11 +3,11 @@ package blog
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
@@ -30,7 +30,7 @@ func (s *tagService) CreateTag(ctx context.Context, in CreateTagInput) (Tag, err
 	hasContent := strings.TrimSpace(in.Locale) != ""
 	if hasContent {
 		if strings.TrimSpace(in.Name) == "" {
-			return Tag{}, fmt.Errorf("name is required for initial content")
+			return Tag{}, apperr.Invalid("name is required for initial content")
 		}
 		if s.locales != nil {
 			if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
@@ -135,10 +135,10 @@ func (s *tagService) DeleteTag(ctx context.Context, id uuid.UUID) error {
 
 func (s *tagService) UpsertTagContent(ctx context.Context, tagID uuid.UUID, in TagContentInput) (Tag, error) {
 	if strings.TrimSpace(in.Locale) == "" {
-		return Tag{}, fmt.Errorf("locale is required")
+		return Tag{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Name) == "" {
-		return Tag{}, fmt.Errorf("name is required")
+		return Tag{}, apperr.Invalid("name is required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {

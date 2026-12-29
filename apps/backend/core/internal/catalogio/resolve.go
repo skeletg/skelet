@@ -10,6 +10,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // resolver turns the human-friendly references in a CSV (product-type slugs, attribute slugs, attribute value slugs/names, category slugs) into the IDs the catalog service needs - Every lookup is memoised for the lifetime of one import so a thousand rows sharing a product type cost one query
@@ -105,7 +106,7 @@ func (rs *resolver) productTypeBySlug(ctx context.Context, slug string) (catalog
 	}
 	id, ok := rs.typeIDBySlug[slug]
 	if !ok {
-		return catalog.ProductType{}, fmt.Errorf("unknown product_type %q", slug)
+		return catalog.ProductType{}, apperr.NotFoundf("unknown product_type %q", slug)
 	}
 	return rs.productTypeByID(ctx, id)
 }
@@ -131,7 +132,7 @@ func (rs *resolver) attributeBySlug(ctx context.Context, slug string) (catalog.A
 	}
 	a, ok := rs.attrBySlug[slug]
 	if !ok {
-		return catalog.Attribute{}, fmt.Errorf("unknown attribute %q", slug)
+		return catalog.Attribute{}, apperr.NotFoundf("unknown attribute %q", slug)
 	}
 	return a, nil
 }
@@ -175,7 +176,7 @@ func (rs *resolver) valueID(ctx context.Context, attr catalog.Attribute, cell st
 		m[strings.ToLower(v.Name)] = v.ID
 		return v.ID, nil
 	}
-	return uuid.Nil, fmt.Errorf("attribute %q has no value %q (enable create-missing-values to add it)", attr.Slug, cell)
+	return uuid.Nil, apperr.NotFoundf("attribute %q has no value %q (enable create-missing-values to add it)", attr.Slug, cell)
 }
 
 func (rs *resolver) categoryBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
@@ -184,7 +185,7 @@ func (rs *resolver) categoryBySlug(ctx context.Context, slug string) (uuid.UUID,
 	}
 	c, err := rs.cat.GetCategoryBySlug(ctx, slug)
 	if errors.Is(err, catalog.ErrCategoryNotFound) {
-		return uuid.Nil, fmt.Errorf("category %q not found", slug)
+		return uuid.Nil, apperr.NotFoundf("category %q not found", slug)
 	}
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("lookup category %q: %w", slug, err)
@@ -223,7 +224,7 @@ func (rs *resolver) assignmentsForRow(ctx context.Context, row *dataio.Row, pt c
 		slug := strings.TrimPrefix(h, attrPrefix)
 		attr, ok := ptAttrs[slug]
 		if !ok {
-			return nil, fmt.Errorf("attribute %q is not assigned to product type %q", slug, pt.Slug)
+			return nil, apperr.Invalidf("attribute %q is not assigned to product type %q", slug, pt.Slug)
 		}
 		if attr.InputType.AcceptsValues() {
 			var ids []uuid.UUID

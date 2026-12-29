@@ -5,7 +5,6 @@ package catalogio
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -31,7 +31,7 @@ func runLocale(ctx context.Context, cat *catalog.Service, o dataio.Opts) (string
 	if l := cat.DefaultLocale(ctx); l != "" {
 		return l, nil
 	}
-	return "", errors.New("no locale selected and no default locale configured")
+	return "", apperr.Invalid("no locale selected and no default locale configured")
 }
 
 func splitMulti(s string) []string {
@@ -51,7 +51,7 @@ func coerceScalar(it catalog.InputType, cell string) (any, error) {
 	case catalog.InputTypeNumeric:
 		f, err := strconv.ParseFloat(cell, 64)
 		if err != nil {
-			return nil, fmt.Errorf("invalid number %q", cell)
+			return nil, apperr.Invalidf("invalid number %q", cell)
 		}
 		return f, nil
 	case catalog.InputTypeBoolean:
@@ -61,7 +61,7 @@ func coerceScalar(it catalog.InputType, cell string) (any, error) {
 		case "0", "false", "no", "n", "f":
 			return false, nil
 		}
-		return nil, fmt.Errorf("invalid boolean %q", cell)
+		return nil, apperr.Invalidf("invalid boolean %q", cell)
 	default: // plain_text, date, date_time - the service validates date formats
 		return cell, nil
 	}

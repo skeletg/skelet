@@ -3,11 +3,11 @@ package blog
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
@@ -29,12 +29,12 @@ func (s *authorService) CreateAuthor(ctx context.Context, in CreateAuthorInput) 
 		return Author{}, err
 	}
 	if strings.TrimSpace(in.DisplayName) == "" {
-		return Author{}, fmt.Errorf("display_name is required")
+		return Author{}, apperr.Invalid("display_name is required")
 	}
 	hasContent := strings.TrimSpace(in.Locale) != ""
 	if hasContent {
 		if strings.TrimSpace(in.Name) == "" {
-			return Author{}, fmt.Errorf("name is required for initial content")
+			return Author{}, apperr.Invalid("name is required for initial content")
 		}
 		if s.locales != nil {
 			if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
@@ -178,10 +178,10 @@ func (s *authorService) DeleteAuthor(ctx context.Context, id uuid.UUID) error {
 
 func (s *authorService) UpsertAuthorContent(ctx context.Context, authorID uuid.UUID, in AuthorContentInput) (Author, error) {
 	if strings.TrimSpace(in.Locale) == "" {
-		return Author{}, fmt.Errorf("locale is required")
+		return Author{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Name) == "" {
-		return Author{}, fmt.Errorf("name is required")
+		return Author{}, apperr.Invalid("name is required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {

@@ -14,6 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const DefaultTTL = 15 * time.Minute
@@ -66,10 +68,10 @@ func (s *Store) Mint(ctx context.Context, in MintInput) (MintResult, error) { //
 		return MintResult{}, ErrUnavailable
 	}
 	if in.PostID == uuid.Nil {
-		return MintResult{}, fmt.Errorf("preview: post_id is required")
+		return MintResult{}, apperr.Invalid("preview: post_id is required")
 	}
 	if in.AdminID == uuid.Nil {
-		return MintResult{}, fmt.Errorf("preview: admin_id is required")
+		return MintResult{}, apperr.Invalid("preview: admin_id is required")
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {

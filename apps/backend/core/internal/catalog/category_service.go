@@ -685,7 +685,7 @@ func (s *categoryService) ListPrimaryCategoryByProductIDs(ctx context.Context, p
 
 func (s *categoryService) RequestCategoryCoverUpload(ctx context.Context, input RequestCategoryCoverInput) (RequestCategoryCoverResult, error) {
 	if s.media == nil {
-		return RequestCategoryCoverResult{}, fmt.Errorf("media storage not configured")
+		return RequestCategoryCoverResult{}, apperr.Unavailable("media storage not configured")
 	}
 	if !media.IsAllowedImage(input.MimeType) {
 		return RequestCategoryCoverResult{}, fmt.Errorf("%w: %s", ErrInvalidMimeType, input.MimeType)

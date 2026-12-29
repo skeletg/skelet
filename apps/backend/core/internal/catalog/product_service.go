@@ -1742,7 +1742,7 @@ func decodeSelectableDefaultIDs(inputType InputType, raw json.RawMessage) ([]uui
 		}
 		return out, nil
 	default:
-		return nil, fmt.Errorf("input type %q does not accept selectable defaults", inputType)
+		return nil, apperr.Invalidf("input type %q does not accept selectable defaults", inputType)
 	}
 }
 

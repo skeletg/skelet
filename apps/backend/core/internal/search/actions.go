@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/adminaction"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Called from main.go after the search tier exists so the handler closes over the live registry - which by then holds the core indexes plus
@@ -49,7 +50,7 @@ func RegisterActions(registry *IndexRegistry) {
 		Handler: func(ctx context.Context, args adminaction.Args) (adminaction.Result, error) {
 			target, ok := args.String("target")
 			if !ok {
-				return adminaction.Result{}, fmt.Errorf("target is required")
+				return adminaction.Result{}, apperr.Invalid("target is required")
 			}
 			if len(registry.List()) == 0 {
 				return adminaction.Result{Output: "Search is disabled (OPENSEARCH_URL not set) - nothing to reindex."}, nil

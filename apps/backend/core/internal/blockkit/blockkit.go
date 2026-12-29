@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 var ErrInvalidDocument = errors.New("invalid block document")
@@ -168,25 +170,25 @@ func Validate(doc Document, custom CustomTypeChecker) error { // every block nee
 
 func validateBlocks(blocks []Block, custom CustomTypeChecker, depth int, ids map[string]bool) error {
 	if depth > maxDepth {
-		return fmt.Errorf("block nesting exceeds %d levels", maxDepth)
+		return apperr.Invalidf("block nesting exceeds %d levels", maxDepth)
 	}
 	for i, b := range blocks {
 		if b.Type == "" {
-			return fmt.Errorf("block %d has no type", i)
+			return apperr.Invalidf("block %d has no type", i)
 		}
 		if b.ID == "" {
-			return fmt.Errorf("block %d (%s) has no id", i, b.Type)
+			return apperr.Invalidf("block %d (%s) has no id", i, b.Type)
 		}
 		if ids[b.ID] {
-			return fmt.Errorf("block id %q is used twice", b.ID)
+			return apperr.Invalidf("block id %q is used twice", b.ID)
 		}
 		ids[b.ID] = true
 		if !BuiltinTypes[b.Type] && (custom == nil || !custom(b.Type)) {
-			return fmt.Errorf("unknown block type %q", b.Type)
+			return apperr.Invalidf("unknown block type %q", b.Type)
 		}
 		if b.Type == TypeRef {
 			if _, ok := b.Props["slug"].(string); !ok {
-				return fmt.Errorf("ref block %d missing slug", i)
+				return apperr.Invalidf("ref block %d missing slug", i)
 			}
 		}
 		if len(b.Blocks) > 0 {

@@ -442,7 +442,7 @@ func (s *collectionService) ListCollectionsByProductIDs(ctx context.Context, pro
 
 func (s *collectionService) RequestCollectionCoverUpload(ctx context.Context, input RequestCollectionCoverInput) (RequestCollectionCoverResult, error) {
 	if s.media == nil {
-		return RequestCollectionCoverResult{}, fmt.Errorf("media storage not configured")
+		return RequestCollectionCoverResult{}, apperr.Unavailable("media storage not configured")
 	}
 	if !media.IsAllowedImage(input.MimeType) {
 		return RequestCollectionCoverResult{}, fmt.Errorf("%w: %s", ErrInvalidMimeType, input.MimeType)
