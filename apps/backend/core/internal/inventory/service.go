@@ -22,6 +22,8 @@ import (
 // The slim catalog view inventory needs to resolve SKUs to items - local, so the inventory to catalog dependency stays one-way
 type ProductLookup interface {
 	GetProductIDBySKU(ctx context.Context, sku string) (uuid.UUID, error)
+	// The SKU of each product that exists - an id with no product is simply absent. A transfer line keeps its own copy
+	ProductSKUs(ctx context.Context, productIDs []uuid.UUID) (map[uuid.UUID]string, error)
 	// A kit's component breakdown (product id plus qty per unit), nil for non-kits, used to expand a kit line into per-component reservations
 	KitComponents(ctx context.Context, productID uuid.UUID) ([]KitComponentRef, error)
 }

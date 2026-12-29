@@ -30,6 +30,10 @@ func (m mapProducts) GetProductIDBySKU(context.Context, string) (uuid.UUID, erro
 	return uuid.Nil, errors.New("not used")
 }
 
+func (mapProducts) ProductSKUs(context.Context, []uuid.UUID) (map[uuid.UUID]string, error) {
+	return nil, nil
+}
+
 func (m mapProducts) KitComponents(context.Context, uuid.UUID) ([]KitComponentRef, error) {
 	return nil, nil
 }

@@ -362,4 +362,17 @@ type Repository interface {
 	UpdateAdjustmentReason(ctx context.Context, input UpdateAdjustmentReasonInput) (AdjustmentReason, error)
 	// ErrReasonInUse while any stock change still names the reason
 	DeleteAdjustmentReason(ctx context.Context, id uuid.UUID) error
+
+	CreateTransfer(ctx context.Context, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error)
+	GetTransfer(ctx context.Context, id uuid.UUID) (Transfer, error)
+	// Row-locks the transfer - every step that changes one reads it this way first
+	GetTransferForUpdate(ctx context.Context, id uuid.UUID) (Transfer, error)
+	UpdateTransferHeader(ctx context.Context, id, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error)
+	// Drops the transfer's lines and writes these in their place
+	ReplaceTransferLines(ctx context.Context, transferID uuid.UUID, lines []TransferLine) error
+	ListTransferLines(ctx context.Context, transferID uuid.UUID) ([]TransferLine, error)
+	InsertTransferEvent(ctx context.Context, transferID uuid.UUID, action TransferAction, actor Actor) error
+	ListTransferEvents(ctx context.Context, transferID uuid.UUID) ([]TransferEvent, error)
+	ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error)
+	CountTransfers(ctx context.Context, search string, filter TransferFilter) (int64, error)
 }

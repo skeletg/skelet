@@ -42,6 +42,10 @@ func (s stubProducts) GetProductIDBySKU(context.Context, string) (uuid.UUID, err
 	return s.id, s.err
 }
 
+func (stubProducts) ProductSKUs(context.Context, []uuid.UUID) (map[uuid.UUID]string, error) {
+	return nil, nil
+}
+
 func (s stubProducts) KitComponents(context.Context, uuid.UUID) ([]KitComponentRef, error) {
 	return s.comps, nil
 }

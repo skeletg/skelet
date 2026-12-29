@@ -708,6 +708,18 @@ func (l CatalogProductLookup) GetProductIDBySKU(ctx context.Context, sku string)
 	return p.ID, nil
 }
 
+func (l CatalogProductLookup) ProductSKUs(ctx context.Context, productIDs []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := l.svc.ListProductRowsByIDs(ctx, productIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]string, len(rows))
+	for id, p := range rows {
+		out[id] = p.SKU
+	}
+	return out, nil
+}
+
 func (l CatalogProductLookup) KitComponents(ctx context.Context, productID uuid.UUID) ([]inventory.KitComponentRef, error) {
 	comps, err := l.svc.KitComponentRefs(ctx, productID)
 	if err != nil {

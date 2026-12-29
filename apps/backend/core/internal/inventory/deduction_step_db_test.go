@@ -231,6 +231,10 @@ func (s skuProducts) GetProductIDBySKU(_ context.Context, sku string) (uuid.UUID
 	return uuid.Nil, ErrItemNotFound
 }
 
+func (skuProducts) ProductSKUs(context.Context, []uuid.UUID) (map[uuid.UUID]string, error) {
+	return nil, nil
+}
+
 func (s skuProducts) KitComponents(context.Context, uuid.UUID) ([]KitComponentRef, error) {
 	return nil, nil
 }

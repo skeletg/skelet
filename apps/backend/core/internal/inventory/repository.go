@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -1021,4 +1022,197 @@ func optionalLocationText(value *string) sql.NullString {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: *value, Valid: true}
+}
+
+// ==================== Transfers ====================
+
+func (r *postgresRepository) CreateTransfer(ctx context.Context, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error) {
+	row, err := r.queries.CreateInventoryTransfer(ctx, db.CreateInventoryTransferParams{SourceLocationID: sourceLocationID, DestinationLocationID: destinationLocationID, Note: note})
+	if err != nil {
+		return Transfer{}, fmt.Errorf("create transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) GetTransfer(ctx context.Context, id uuid.UUID) (Transfer, error) {
+	row, err := r.queries.GetInventoryTransfer(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("get transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) GetTransferForUpdate(ctx context.Context, id uuid.UUID) (Transfer, error) {
+	row, err := r.queries.GetInventoryTransferForUpdate(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("lock transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) UpdateTransferHeader(ctx context.Context, id, sourceLocationID, destinationLocationID uuid.UUID, note string) (Transfer, error) {
+	row, err := r.queries.UpdateInventoryTransferHeader(ctx, db.UpdateInventoryTransferHeaderParams{ID: id, SourceLocationID: sourceLocationID, DestinationLocationID: destinationLocationID, Note: note})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transfer{}, ErrTransferNotFound
+		}
+		return Transfer{}, fmt.Errorf("update transfer: %w", err)
+	}
+	return toTransfer(row), nil
+}
+
+func (r *postgresRepository) ReplaceTransferLines(ctx context.Context, transferID uuid.UUID, lines []TransferLine) error {
+	if err := r.queries.DeleteInventoryTransferLines(ctx, transferID); err != nil {
+		return fmt.Errorf("clear transfer lines: %w", err)
+	}
+	for _, line := range lines {
+		_, err := r.queries.InsertInventoryTransferLine(ctx, db.InsertInventoryTransferLineParams{
+			TransferID: transferID,
+			ProductID:  sqlnull.UUID(line.ProductID),
+			Sku:        line.SKU,
+			Quantity:   line.Quantity,
+			Position:   line.Position,
+		})
+		if err != nil {
+			// The product was deleted between the SKU read and this insert
+			if pgdb.IsForeignKeyViolation(err) {
+				return fmt.Errorf("%w: %s", ErrTransferProductNotFound, line.SKU)
+			}
+			return fmt.Errorf("insert transfer line: %w", err)
+		}
+	}
+	return nil
+}
+
+func (r *postgresRepository) ListTransferLines(ctx context.Context, transferID uuid.UUID) ([]TransferLine, error) {
+	rows, err := r.queries.ListInventoryTransferLines(ctx, transferID)
+	if err != nil {
+		return nil, fmt.Errorf("list transfer lines: %w", err)
+	}
+	out := make([]TransferLine, len(rows))
+	for i, row := range rows {
+		out[i] = toTransferLine(row)
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) InsertTransferEvent(ctx context.Context, transferID uuid.UUID, action TransferAction, actor Actor) error {
+	err := r.queries.InsertInventoryTransferEvent(ctx, db.InsertInventoryTransferEventParams{
+		TransferID:    transferID,
+		Action:        string(action),
+		AdminID:       sqlnull.UUID(actor.AdminID),
+		IntegrationID: sqlnull.UUID(actor.IntegrationID),
+	})
+	if err != nil {
+		return fmt.Errorf("insert transfer event: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepository) ListTransferEvents(ctx context.Context, transferID uuid.UUID) ([]TransferEvent, error) {
+	rows, err := r.queries.ListInventoryTransferEvents(ctx, transferID)
+	if err != nil {
+		return nil, fmt.Errorf("list transfer events: %w", err)
+	}
+	out := make([]TransferEvent, len(rows))
+	for i, row := range rows {
+		out[i] = TransferEvent{
+			Action:        TransferAction(row.Action),
+			At:            row.CreatedAt,
+			AdminID:       sqlnull.UUIDPtr(row.AdminID),
+			IntegrationID: sqlnull.UUIDPtr(row.IntegrationID),
+			ActorName:     actorName(row.AdminFirstName, row.AdminLastName, row.AdminEmail, row.IntegrationName),
+		}
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error) {
+	rows, err := r.queries.ListFilteredInventoryTransfers(ctx, db.ListFilteredInventoryTransfersParams{
+		Search:                search,
+		Statuses:              transferStatuses(filter.Statuses),
+		SourceLocationID:      sqlnull.UUID(filter.SourceLocationID),
+		DestinationLocationID: sqlnull.UUID(filter.DestinationLocationID),
+		Lim:                   limit,
+		Off:                   offset,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list transfers: %w", err)
+	}
+	out := make([]Transfer, len(rows))
+	for i, row := range rows {
+		out[i] = toTransfer(row.InventoryTransfer)
+		out[i].LineCount = int(row.LineCount)
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) CountTransfers(ctx context.Context, search string, filter TransferFilter) (int64, error) {
+	n, err := r.queries.CountFilteredInventoryTransfers(ctx, db.CountFilteredInventoryTransfersParams{
+		Search:                search,
+		Statuses:              transferStatuses(filter.Statuses),
+		SourceLocationID:      sqlnull.UUID(filter.SourceLocationID),
+		DestinationLocationID: sqlnull.UUID(filter.DestinationLocationID),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count transfers: %w", err)
+	}
+	return n, nil
+}
+
+// Never nil: the query tells "no filter" by an empty array, and a nil slice reaches Postgres as NULL
+func transferStatuses(statuses []TransferStatus) []string {
+	out := make([]string, len(statuses))
+	for i, status := range statuses {
+		out[i] = string(status)
+	}
+	return out
+}
+
+// An admin by name, or by email when the name is empty; else the integration - nil when the row that would say is gone
+func actorName(adminFirst, adminLast, adminEmail, integration sql.NullString) *string {
+	if adminEmail.Valid {
+		name := strings.TrimSpace(adminFirst.String + " " + adminLast.String)
+		if name == "" {
+			name = adminEmail.String
+		}
+		return &name
+	}
+	return sqlnull.StringPtr(integration)
+}
+
+func toTransfer(row db.InventoryTransfer) Transfer {
+	return Transfer{
+		ID:                    row.ID,
+		Number:                row.Number,
+		SourceLocationID:      row.SourceLocationID,
+		DestinationLocationID: row.DestinationLocationID,
+		Status:                TransferStatus(row.Status),
+		Note:                  row.Note,
+		ShippedAt:             sqlnull.TimePtr(row.ShippedAt),
+		ReceivedAt:            sqlnull.TimePtr(row.ReceivedAt),
+		CancelledAt:           sqlnull.TimePtr(row.CancelledAt),
+		CreatedAt:             row.CreatedAt,
+		UpdatedAt:             row.UpdatedAt,
+	}
+}
+
+func toTransferLine(row db.InventoryTransferLine) TransferLine {
+	return TransferLine{
+		ID:                row.ID,
+		TransferID:        row.TransferID,
+		ProductID:         sqlnull.UUIDPtr(row.ProductID),
+		SKU:               row.Sku,
+		Quantity:          row.Quantity,
+		ReceivedQuantity:  nullStringToFloat(row.ReceivedQuantity),
+		ShortfallReasonID: sqlnull.UUIDPtr(row.ShortfallReasonID),
+		ShortfallNote:     row.ShortfallNote,
+		Position:          row.Position,
+	}
 }
