@@ -138,11 +138,11 @@ type ReceiveTransferInput struct {
 	Actor Actor
 }
 
-// Empty fields don't filter
+// Empty fields don't filter. Each list is "any of these", and the three narrow one another
 type TransferFilter struct {
-	Statuses              []TransferStatus
-	SourceLocationID      *uuid.UUID
-	DestinationLocationID *uuid.UUID
+	Statuses               []TransferStatus
+	SourceLocationIDs      []uuid.UUID
+	DestinationLocationIDs []uuid.UUID
 }
 
 var (

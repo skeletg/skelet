@@ -3424,9 +3424,9 @@ type InventoryTransferEvent struct {
 }
 
 type InventoryTransferFilter struct {
-	Statuses              []InventoryTransferStatus `json:"statuses,omitempty"`
-	SourceLocationID      *string                   `json:"sourceLocationId,omitempty"`
-	DestinationLocationID *string                   `json:"destinationLocationId,omitempty"`
+	Statuses               []InventoryTransferStatus `json:"statuses,omitempty"`
+	SourceLocationIds      []string                  `json:"sourceLocationIds,omitempty"`
+	DestinationLocationIds []string                  `json:"destinationLocationIds,omitempty"`
 }
 
 type InventoryTransferLine struct {

@@ -3935,8 +3935,8 @@ export type InventoryTransferEvent = {
 };
 
 export type InventoryTransferFilter = {
-  destinationLocationId?: InputMaybe<Scalars['ID']['input']>;
-  sourceLocationId?: InputMaybe<Scalars['ID']['input']>;
+  destinationLocationIds?: InputMaybe<Array<Scalars['ID']['input']>>;
+  sourceLocationIds?: InputMaybe<Array<Scalars['ID']['input']>>;
   statuses?: InputMaybe<Array<InventoryTransferStatus>>;
 };
 

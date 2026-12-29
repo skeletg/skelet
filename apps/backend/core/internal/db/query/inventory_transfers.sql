@@ -73,8 +73,8 @@ SELECT sqlc.embed(t),
 FROM inventory_transfers t
 WHERE (sqlc.arg(search)::text = '' OR t.number ILIKE '%' || escape_like(sqlc.arg(search)::text) || '%')
   AND (cardinality(sqlc.arg(statuses)::text[]) = 0 OR t.status = ANY(sqlc.arg(statuses)::text[]))
-  AND (sqlc.narg(source_location_id)::uuid IS NULL OR t.source_location_id = sqlc.narg(source_location_id))
-  AND (sqlc.narg(destination_location_id)::uuid IS NULL OR t.destination_location_id = sqlc.narg(destination_location_id))
+  AND (cardinality(sqlc.arg(source_location_ids)::uuid[]) = 0 OR t.source_location_id = ANY(sqlc.arg(source_location_ids)::uuid[]))
+  AND (cardinality(sqlc.arg(destination_location_ids)::uuid[]) = 0 OR t.destination_location_id = ANY(sqlc.arg(destination_location_ids)::uuid[]))
 ORDER BY t.created_at DESC, t.id DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
@@ -82,8 +82,8 @@ LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 SELECT COUNT(*) FROM inventory_transfers t
 WHERE (sqlc.arg(search)::text = '' OR t.number ILIKE '%' || escape_like(sqlc.arg(search)::text) || '%')
   AND (cardinality(sqlc.arg(statuses)::text[]) = 0 OR t.status = ANY(sqlc.arg(statuses)::text[]))
-  AND (sqlc.narg(source_location_id)::uuid IS NULL OR t.source_location_id = sqlc.narg(source_location_id))
-  AND (sqlc.narg(destination_location_id)::uuid IS NULL OR t.destination_location_id = sqlc.narg(destination_location_id));
+  AND (cardinality(sqlc.arg(source_location_ids)::uuid[]) = 0 OR t.source_location_id = ANY(sqlc.arg(source_location_ids)::uuid[]))
+  AND (cardinality(sqlc.arg(destination_location_ids)::uuid[]) = 0 OR t.destination_location_id = ANY(sqlc.arg(destination_location_ids)::uuid[]));
 
 -- name: ListInventoryTransferNumbersInTransit :many
 -- Stock these hold is in no level and no item quantity - what a mode flip would lose

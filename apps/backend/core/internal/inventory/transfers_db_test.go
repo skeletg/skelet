@@ -958,7 +958,7 @@ func TestFlatModeRefusesTransfersButStillListsAndCancelsThem(t *testing.T) {
 	}
 
 	// What is already there can still be read
-	listed, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationID: &rig.source}, 10, 0)
+	listed, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationIDs: []uuid.UUID{rig.source}}, 10, 0)
 	if err != nil || len(listed) != 2 {
 		t.Errorf("list in flat mode = %v, %v - want both transfers", transferIDs(listed), err)
 	}

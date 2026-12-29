@@ -57,15 +57,17 @@ func TestTransfersListByStatusLocationAndNumberWithACountThatMatches(t *testing.
 		filter TransferFilter
 		want   []uuid.UUID // newest first
 	}{
-		"from a":                               {"", TransferFilter{SourceLocationID: &a}, []uuid.UUID{second.ID, first.ID}},
-		"to c":                                 {"", TransferFilter{DestinationLocationID: &c}, []uuid.UUID{third.ID, second.ID}},
-		"from a to c":                          {"", TransferFilter{SourceLocationID: &a, DestinationLocationID: &c}, []uuid.UUID{second.ID}},
-		"from a, draft":                        {"", TransferFilter{SourceLocationID: &a, Statuses: []TransferStatus{TransferDraft}}, []uuid.UUID{first.ID}},
-		"to c, two statuses":                   {"", TransferFilter{DestinationLocationID: &c, Statuses: []TransferStatus{TransferInTransit, TransferReceived}}, []uuid.UUID{third.ID, second.ID}},
-		"to c, cancelled":                      {"", TransferFilter{DestinationLocationID: &c, Statuses: []TransferStatus{TransferCancelled}}, nil},
+		"from a":                               {"", TransferFilter{SourceLocationIDs: []uuid.UUID{a}}, []uuid.UUID{second.ID, first.ID}},
+		"to c":                                 {"", TransferFilter{DestinationLocationIDs: []uuid.UUID{c}}, []uuid.UUID{third.ID, second.ID}},
+		"from a to c":                          {"", TransferFilter{SourceLocationIDs: []uuid.UUID{a}, DestinationLocationIDs: []uuid.UUID{c}}, []uuid.UUID{second.ID}},
+		"from a, draft":                        {"", TransferFilter{SourceLocationIDs: []uuid.UUID{a}, Statuses: []TransferStatus{TransferDraft}}, []uuid.UUID{first.ID}},
+		"to c, two statuses":                   {"", TransferFilter{DestinationLocationIDs: []uuid.UUID{c}, Statuses: []TransferStatus{TransferInTransit, TransferReceived}}, []uuid.UUID{third.ID, second.ID}},
+		"from a or b":                          {"", TransferFilter{SourceLocationIDs: []uuid.UUID{a, b}}, []uuid.UUID{third.ID, second.ID, first.ID}},
+		"from a or b, to b":                    {"", TransferFilter{SourceLocationIDs: []uuid.UUID{a, b}, DestinationLocationIDs: []uuid.UUID{b}}, []uuid.UUID{first.ID}},
+		"to c, cancelled":                      {"", TransferFilter{DestinationLocationIDs: []uuid.UUID{c}, Statuses: []TransferStatus{TransferCancelled}}, nil},
 		"by number":                            {second.Number, TransferFilter{}, []uuid.UUID{second.ID}},
 		"by number, lowercase":                 {" tr-" + third.Number[3:] + " ", TransferFilter{}, []uuid.UUID{third.ID}},
-		"number and a filter that excludes it": {first.Number, TransferFilter{SourceLocationID: &b}, nil},
+		"number and a filter that excludes it": {first.Number, TransferFilter{SourceLocationIDs: []uuid.UUID{b}}, nil},
 	} {
 		page, err := rig.svc.ListTransfers(ctx, tc.search, tc.filter, 100, 0)
 		if err != nil {
@@ -84,7 +86,7 @@ func TestTransfersListByStatusLocationAndNumberWithACountThatMatches(t *testing.
 	}
 
 	// The list carries each transfer's line count, and not its lines
-	fromA, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationID: &a}, 100, 0)
+	fromA, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationIDs: []uuid.UUID{a}}, 100, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +96,7 @@ func TestTransfersListByStatusLocationAndNumberWithACountThatMatches(t *testing.
 
 	// Pages cut the same order, and the count does not move with the page
 	for offset, want := range []uuid.UUID{second.ID, first.ID} {
-		page, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationID: &a}, 1, int32(offset))
+		page, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationIDs: []uuid.UUID{a}}, 1, int32(offset))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +104,7 @@ func TestTransfersListByStatusLocationAndNumberWithACountThatMatches(t *testing.
 			t.Errorf("page at offset %d = %v, want %v", offset, transferIDs(page), want)
 		}
 	}
-	if page, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationID: &a}, 1, 2); err != nil || len(page) != 0 {
+	if page, err := rig.svc.ListTransfers(ctx, "", TransferFilter{SourceLocationIDs: []uuid.UUID{a}}, 1, 2); err != nil || len(page) != 0 {
 		t.Errorf("page past the end = %v, %v", transferIDs(page), err)
 	}
 

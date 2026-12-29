@@ -59,10 +59,11 @@ type InventoryTransferEvent {
   actorName: String
 }
 
+# Each list is "any of these"; an empty or omitted one does not filter. The three narrow one another.
 input InventoryTransferFilter {
-  statuses:              [InventoryTransferStatus!]
-  sourceLocationId:      ID
-  destinationLocationId: ID
+  statuses:               [InventoryTransferStatus!]
+  sourceLocationIds:      [ID!]
+  destinationLocationIds: [ID!]
 }
 
 input InventoryTransferLineInput {

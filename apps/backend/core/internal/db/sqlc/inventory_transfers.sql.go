@@ -18,23 +18,23 @@ const countFilteredInventoryTransfers = `-- name: CountFilteredInventoryTransfer
 SELECT COUNT(*) FROM inventory_transfers t
 WHERE ($1::text = '' OR t.number ILIKE '%' || escape_like($1::text) || '%')
   AND (cardinality($2::text[]) = 0 OR t.status = ANY($2::text[]))
-  AND ($3::uuid IS NULL OR t.source_location_id = $3)
-  AND ($4::uuid IS NULL OR t.destination_location_id = $4)
+  AND (cardinality($3::uuid[]) = 0 OR t.source_location_id = ANY($3::uuid[]))
+  AND (cardinality($4::uuid[]) = 0 OR t.destination_location_id = ANY($4::uuid[]))
 `
 
 type CountFilteredInventoryTransfersParams struct {
-	Search                string        `json:"search"`
-	Statuses              []string      `json:"statuses"`
-	SourceLocationID      uuid.NullUUID `json:"source_location_id"`
-	DestinationLocationID uuid.NullUUID `json:"destination_location_id"`
+	Search                 string      `json:"search"`
+	Statuses               []string    `json:"statuses"`
+	SourceLocationIds      []uuid.UUID `json:"source_location_ids"`
+	DestinationLocationIds []uuid.UUID `json:"destination_location_ids"`
 }
 
 func (q *Queries) CountFilteredInventoryTransfers(ctx context.Context, arg CountFilteredInventoryTransfersParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFilteredInventoryTransfers,
 		arg.Search,
 		pq.Array(arg.Statuses),
-		arg.SourceLocationID,
-		arg.DestinationLocationID,
+		pq.Array(arg.SourceLocationIds),
+		pq.Array(arg.DestinationLocationIds),
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -195,19 +195,19 @@ SELECT t.id, t.number, t.source_location_id, t.destination_location_id, t.status
 FROM inventory_transfers t
 WHERE ($1::text = '' OR t.number ILIKE '%' || escape_like($1::text) || '%')
   AND (cardinality($2::text[]) = 0 OR t.status = ANY($2::text[]))
-  AND ($3::uuid IS NULL OR t.source_location_id = $3)
-  AND ($4::uuid IS NULL OR t.destination_location_id = $4)
+  AND (cardinality($3::uuid[]) = 0 OR t.source_location_id = ANY($3::uuid[]))
+  AND (cardinality($4::uuid[]) = 0 OR t.destination_location_id = ANY($4::uuid[]))
 ORDER BY t.created_at DESC, t.id DESC
 LIMIT $6 OFFSET $5
 `
 
 type ListFilteredInventoryTransfersParams struct {
-	Search                string        `json:"search"`
-	Statuses              []string      `json:"statuses"`
-	SourceLocationID      uuid.NullUUID `json:"source_location_id"`
-	DestinationLocationID uuid.NullUUID `json:"destination_location_id"`
-	Off                   int32         `json:"off"`
-	Lim                   int32         `json:"lim"`
+	Search                 string      `json:"search"`
+	Statuses               []string    `json:"statuses"`
+	SourceLocationIds      []uuid.UUID `json:"source_location_ids"`
+	DestinationLocationIds []uuid.UUID `json:"destination_location_ids"`
+	Off                    int32       `json:"off"`
+	Lim                    int32       `json:"lim"`
 }
 
 type ListFilteredInventoryTransfersRow struct {
@@ -220,8 +220,8 @@ func (q *Queries) ListFilteredInventoryTransfers(ctx context.Context, arg ListFi
 	rows, err := q.db.QueryContext(ctx, listFilteredInventoryTransfers,
 		arg.Search,
 		pq.Array(arg.Statuses),
-		arg.SourceLocationID,
-		arg.DestinationLocationID,
+		pq.Array(arg.SourceLocationIds),
+		pq.Array(arg.DestinationLocationIds),
 		arg.Off,
 		arg.Lim,
 	)

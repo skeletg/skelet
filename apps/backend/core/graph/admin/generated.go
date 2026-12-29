@@ -41900,10 +41900,11 @@ type InventoryTransferEvent {
   actorName: String
 }
 
+# Each list is "any of these"; an empty or omitted one does not filter. The three narrow one another.
 input InventoryTransferFilter {
-  statuses:              [InventoryTransferStatus!]
-  sourceLocationId:      ID
-  destinationLocationId: ID
+  statuses:               [InventoryTransferStatus!]
+  sourceLocationIds:      [ID!]
+  destinationLocationIds: [ID!]
 }
 
 input InventoryTransferLineInput {
@@ -195208,7 +195209,7 @@ func (ec *executionContext) unmarshalInputInventoryTransferFilter(ctx context.Co
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"statuses", "sourceLocationId", "destinationLocationId"}
+	fieldsInOrder := [...]string{"statuses", "sourceLocationIds", "destinationLocationIds"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -195222,20 +195223,20 @@ func (ec *executionContext) unmarshalInputInventoryTransferFilter(ctx context.Co
 				return it, err
 			}
 			it.Statuses = data
-		case "sourceLocationId":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sourceLocationId"))
-			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
+		case "sourceLocationIds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sourceLocationIds"))
+			data, err := ec.unmarshalOID2ᚕstringᚄ(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.SourceLocationID = data
-		case "destinationLocationId":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("destinationLocationId"))
-			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
+			it.SourceLocationIds = data
+		case "destinationLocationIds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("destinationLocationIds"))
+			data, err := ec.unmarshalOID2ᚕstringᚄ(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.DestinationLocationID = data
+			it.DestinationLocationIds = data
 		}
 	}
 	return it, nil

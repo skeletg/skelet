@@ -1169,12 +1169,12 @@ func (r *postgresRepository) ListTransferNumbersInTransit(ctx context.Context) (
 
 func (r *postgresRepository) ListTransfers(ctx context.Context, search string, filter TransferFilter, limit, offset int32) ([]Transfer, error) {
 	rows, err := r.queries.ListFilteredInventoryTransfers(ctx, db.ListFilteredInventoryTransfersParams{
-		Search:                search,
-		Statuses:              transferStatuses(filter.Statuses),
-		SourceLocationID:      sqlnull.UUID(filter.SourceLocationID),
-		DestinationLocationID: sqlnull.UUID(filter.DestinationLocationID),
-		Lim:                   limit,
-		Off:                   offset,
+		Search:                 search,
+		Statuses:               transferStatuses(filter.Statuses),
+		SourceLocationIds:      idsOrNone(filter.SourceLocationIDs),
+		DestinationLocationIds: idsOrNone(filter.DestinationLocationIDs),
+		Lim:                    limit,
+		Off:                    offset,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list transfers: %w", err)
@@ -1189,10 +1189,10 @@ func (r *postgresRepository) ListTransfers(ctx context.Context, search string, f
 
 func (r *postgresRepository) CountTransfers(ctx context.Context, search string, filter TransferFilter) (int64, error) {
 	n, err := r.queries.CountFilteredInventoryTransfers(ctx, db.CountFilteredInventoryTransfersParams{
-		Search:                search,
-		Statuses:              transferStatuses(filter.Statuses),
-		SourceLocationID:      sqlnull.UUID(filter.SourceLocationID),
-		DestinationLocationID: sqlnull.UUID(filter.DestinationLocationID),
+		Search:                 search,
+		Statuses:               transferStatuses(filter.Statuses),
+		SourceLocationIds:      idsOrNone(filter.SourceLocationIDs),
+		DestinationLocationIds: idsOrNone(filter.DestinationLocationIDs),
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count transfers: %w", err)
@@ -1268,6 +1268,14 @@ func transferStatuses(statuses []TransferStatus) []string {
 		out[i] = string(status)
 	}
 	return out
+}
+
+// The same for a list of ids
+func idsOrNone(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
 }
 
 // An admin by name, or by email when the name is empty; else the integration - nil when the row that would say is gone

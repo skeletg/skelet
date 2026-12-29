@@ -91,12 +91,19 @@ func inventoryTransferFilter(filter *model.InventoryTransferFilter) (inventory.T
 	for _, status := range filter.Statuses {
 		out.Statuses = append(out.Statuses, inventory.TransferStatus(strings.ToLower(string(status))))
 	}
-	var err error
-	if out.SourceLocationID, err = optionalID(filter.SourceLocationID, "source location"); err != nil {
-		return out, err
+	for _, id := range filter.SourceLocationIds {
+		parsed, err := parseID(id, "source location")
+		if err != nil {
+			return out, err
+		}
+		out.SourceLocationIDs = append(out.SourceLocationIDs, parsed)
 	}
-	if out.DestinationLocationID, err = optionalID(filter.DestinationLocationID, "destination location"); err != nil {
-		return out, err
+	for _, id := range filter.DestinationLocationIds {
+		parsed, err := parseID(id, "destination location")
+		if err != nil {
+			return out, err
+		}
+		out.DestinationLocationIDs = append(out.DestinationLocationIDs, parsed)
 	}
 	return out, nil
 }

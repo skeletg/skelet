@@ -297,7 +297,7 @@ func TestTransfersAreReadWithInventoryViewAndWrittenUnderTheStockRule(t *testing
 
 	// The list finds it by number and by filter, with a count that matches, and loads lines only when asked
 	source := rig.source.String()
-	filter := &model.InventoryTransferFilter{Statuses: []model.InventoryTransferStatus{model.InventoryTransferStatusReceived}, SourceLocationID: &source}
+	filter := &model.InventoryTransferFilter{Statuses: []model.InventoryTransferStatus{model.InventoryTransferStatusReceived}, SourceLocationIds: []string{source}}
 	listed, err := q.InventoryTransfers(viewer, &both.Number, filter, nil, nil)
 	if err != nil || len(listed) != 1 || listed[0].ID != both.ID || listed[0].LineCount != 2 || listed[0].Lines != nil {
 		t.Fatalf("list = %+v, %v - want the one transfer with a line count and no lines loaded", listed, err)
@@ -305,7 +305,7 @@ func TestTransfersAreReadWithInventoryViewAndWrittenUnderTheStockRule(t *testing
 	if n, err := q.InventoryTransfersCount(viewer, &both.Number, filter); err != nil || n != 1 {
 		t.Errorf("count = %d, %v - want 1", n, err)
 	}
-	drafts := &model.InventoryTransferFilter{Statuses: []model.InventoryTransferStatus{model.InventoryTransferStatusDraft}, SourceLocationID: &source}
+	drafts := &model.InventoryTransferFilter{Statuses: []model.InventoryTransferStatus{model.InventoryTransferStatusDraft}, SourceLocationIds: []string{source}}
 	if rows, err := q.InventoryTransfers(viewer, nil, drafts, nil, nil); err != nil || len(rows) != 1 || rows[0].ID != own.ID {
 		t.Errorf("drafts from the source = %+v, %v - want the scoped manager's one", rows, err)
 	}
