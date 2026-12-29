@@ -173,6 +173,16 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 			_, err := d.MediaLibrary.CleanupProductOptionUploads(ctx, 7*24*time.Hour, 500)
 			return err
 		})
+	jobScheduler.Register("review-uploads-prune", "@every 2h", "Delete customer review photo and video uploads older than 24h that no review holds.",
+		func(ctx context.Context) error {
+			_, err := d.MediaLibrary.CleanupReviewUploads(ctx, 24*time.Hour)
+			return err
+		})
+	jobScheduler.Register("staged-uploads-prune", "@every 6h", "Delete files older than 24h in the private store's review and product-option upload folders that no upload record names. Does nothing without a private store.",
+		func(ctx context.Context) error {
+			_, err := d.MediaLibrary.CleanupStagedObjects(ctx, 24*time.Hour)
+			return err
+		})
 	// The reconciliation half of redirect/BNPL flows - a shopper who closes the tab mid-3DS leaves an unpaid order no webhook will ever settle, so this asks the gateway directly and applies the answer through the same amount-aware settle path the webhooks use
 	jobScheduler.Register("payment-sync-sweep", "@every 15m", "Ask gateways where stuck unpaid gateway payments stand (abandoned redirect/3DS flows) and settle what they report.",
 		func(ctx context.Context) error { return SweepUnsettledPayments(ctx, d.Order, d.Payment) })

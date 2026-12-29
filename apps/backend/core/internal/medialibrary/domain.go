@@ -241,6 +241,9 @@ type Repository interface {
 	ListAssetsByDirectory(ctx context.Context, path string, in Visibility) ([]Asset, error)
 	ListAssetsByPathRecursive(ctx context.Context, path string, in Visibility) ([]Asset, error)
 	ListOrphanProductOptionAssets(ctx context.Context, cutoff time.Time, maxRows int32) ([]Asset, error)
+	ListUnattachedReviewUploads(ctx context.Context, cutoff time.Time, maxRows int32) ([]Asset, error)
+	// Which of the keys a private row names
+	ListPrivateAssetKeys(ctx context.Context, keys []string) ([]string, error)
 	SearchAssets(ctx context.Context, input SearchInput) (SearchResult, error)
 	ConfirmAssetUpload(ctx context.Context, id uuid.UUID, width, height *int32, updatedBy *uuid.UUID) (Asset, error)
 	UpdateAssetMetadata(ctx context.Context, input UpdateAssetInput, updatedBy *uuid.UUID) (Asset, error)

@@ -691,30 +691,6 @@ func (s *Service) dropResizedCopies(ctx context.Context, st Storage, keyOrPrefix
 	return errors.Join(failed...)
 }
 
-// CleanupProductOptionUploads deletes customer option uploads that never attached to a cart line (or whose line was removed) - presigned uploads land here with no confirm step, so without this sweep abandoned artwork accumulates forever. Assets referenced by any cart or order line are kept
-func (s *Service) CleanupProductOptionUploads(ctx context.Context, olderThan time.Duration, maxRows int32) (int, error) {
-	orphans, err := s.repo.ListOrphanProductOptionAssets(ctx, time.Now().Add(-olderThan), maxRows)
-	if err != nil {
-		return 0, err
-	}
-	deleted := 0
-	for _, a := range orphans {
-		st, err := s.store(a.Visibility)
-		if err != nil {
-			return deleted, err
-		}
-		// object first - if the row delete then fails the next sweep still sees the row and retries, whereas a deleted row would leak the object forever
-		if err := st.Delete(ctx, a.ObjectKey); err != nil {
-			return deleted, fmt.Errorf("delete orphan option object %q: %w", a.ObjectKey, err)
-		}
-		if err := s.repo.DeleteAsset(ctx, a.ID); err != nil {
-			return deleted, fmt.Errorf("delete orphan option upload %s: %w", a.ID, err)
-		}
-		deleted++
-	}
-	return deleted, nil
-}
-
 func (s *Service) DeleteDirectory(ctx context.Context, dirPath string, recursive bool, in Visibility) error {
 	st, err := s.store(in)
 	if err != nil {

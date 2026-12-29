@@ -31,6 +31,7 @@ type memStore struct {
 	failWrite  error
 	reads      int
 	onRead     func(key string) // runs after a read has been opened, as a second writer to the same key would
+	modified   map[string]time.Time
 }
 
 func newMemStore(keys ...string) *memStore {
@@ -149,7 +150,7 @@ func (m *memStore) ListDirectoryContents(ctx context.Context, prefix string) ([]
 	var objs []objstore.StorageObject
 	for k := range m.objects {
 		if rest, ok := strings.CutPrefix(k, prefix); ok && !strings.Contains(rest, "/") {
-			objs = append(objs, objstore.StorageObject{Key: k})
+			objs = append(objs, objstore.StorageObject{Key: k, LastModified: m.modified[k]})
 		}
 	}
 	return dirs, objs, nil

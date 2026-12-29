@@ -496,6 +496,98 @@ func (q *Queries) ListOrphanProductOptionAssets(ctx context.Context, arg ListOrp
 	return items, nil
 }
 
+const listPrivateAssetKeys = `-- name: ListPrivateAssetKeys :many
+SELECT object_key FROM media_assets
+WHERE visibility = 'private'
+  AND object_key = ANY($1::text[])
+`
+
+// Which of these keys a private row names, whatever its status: a file still staged, or one taken out of public reach.
+// An object in the private store under any other key belongs to no row
+func (q *Queries) ListPrivateAssetKeys(ctx context.Context, objectKeys []string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPrivateAssetKeys, pq.Array(objectKeys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var object_key string
+		if err := rows.Scan(&object_key); err != nil {
+			return nil, err
+		}
+		items = append(items, object_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnattachedReviewUploads = `-- name: ListUnattachedReviewUploads :many
+SELECT id, directory_prefix, filename, object_key, mime_type, size_bytes, width, height, status, title, alt_text, caption, notes, created_by, updated_by, created_at, updated_at, focal_x, focal_y, visibility FROM media_assets
+WHERE media_assets.directory_prefix LIKE 'reviews/%'
+  AND media_assets.created_by IS NULL
+  AND media_assets.created_at < $1
+  AND NOT EXISTS (SELECT 1 FROM review_media rm WHERE rm.asset_id = media_assets.id)
+ORDER BY media_assets.created_at, media_assets.id
+LIMIT $2
+`
+
+type ListUnattachedReviewUploadsParams struct {
+	Cutoff  time.Time `json:"cutoff"`
+	MaxRows int32     `json:"max_rows"`
+}
+
+// A shopper's review upload that no review took: staged and never submitted, or published by a submission that was then
+// refused and never sent again. created_by IS NULL leaves alone a file an admin put in that folder through the library
+func (q *Queries) ListUnattachedReviewUploads(ctx context.Context, arg ListUnattachedReviewUploadsParams) ([]MediaAsset, error) {
+	rows, err := q.db.QueryContext(ctx, listUnattachedReviewUploads, arg.Cutoff, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaAsset{}
+	for rows.Next() {
+		var i MediaAsset
+		if err := rows.Scan(
+			&i.ID,
+			&i.DirectoryPrefix,
+			&i.Filename,
+			&i.ObjectKey,
+			&i.MimeType,
+			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
+			&i.Status,
+			&i.Title,
+			&i.AltText,
+			&i.Caption,
+			&i.Notes,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FocalX,
+			&i.FocalY,
+			&i.Visibility,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchMediaAssets = `-- name: SearchMediaAssets :many
 SELECT id, directory_prefix, filename, object_key, mime_type, size_bytes, width, height, status, title, alt_text, caption, notes, created_by, updated_by, created_at, updated_at, focal_x, focal_y, visibility FROM media_assets
 WHERE
