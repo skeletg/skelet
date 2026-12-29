@@ -1782,6 +1782,41 @@ type InventoryReservation struct {
 	IntegrationID      uuid.NullUUID `json:"integration_id"`
 }
 
+type InventoryTransfer struct {
+	ID                    uuid.UUID    `json:"id"`
+	Number                string       `json:"number"`
+	SourceLocationID      uuid.UUID    `json:"source_location_id"`
+	DestinationLocationID uuid.UUID    `json:"destination_location_id"`
+	Status                string       `json:"status"`
+	Note                  string       `json:"note"`
+	ShippedAt             sql.NullTime `json:"shipped_at"`
+	ReceivedAt            sql.NullTime `json:"received_at"`
+	CancelledAt           sql.NullTime `json:"cancelled_at"`
+	CreatedAt             time.Time    `json:"created_at"`
+	UpdatedAt             time.Time    `json:"updated_at"`
+}
+
+type InventoryTransferEvent struct {
+	ID            uuid.UUID     `json:"id"`
+	TransferID    uuid.UUID     `json:"transfer_id"`
+	Action        string        `json:"action"`
+	AdminID       uuid.NullUUID `json:"admin_id"`
+	IntegrationID uuid.NullUUID `json:"integration_id"`
+	CreatedAt     time.Time     `json:"created_at"`
+}
+
+type InventoryTransferLine struct {
+	ID                uuid.UUID      `json:"id"`
+	TransferID        uuid.UUID      `json:"transfer_id"`
+	ProductID         uuid.NullUUID  `json:"product_id"`
+	Sku               string         `json:"sku"`
+	Quantity          float64        `json:"quantity"`
+	ReceivedQuantity  sql.NullString `json:"received_quantity"`
+	ShortfallReasonID uuid.NullUUID  `json:"shortfall_reason_id"`
+	ShortfallNote     string         `json:"shortfall_note"`
+	Position          int32          `json:"position"`
+}
+
 type Locale struct {
 	Code                  string          `json:"code"`
 	Name                  string          `json:"name"`
