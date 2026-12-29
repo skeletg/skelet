@@ -361,3 +361,63 @@ query InventoryTransfersPaged($search: String, $filter: InventoryTransferFilter,
   }
   inventoryTransfersCount(search: $search, filter: $filter)
 }
+
+fragment InventoryTransferDetail on InventoryTransfer {
+  id
+  number
+  status
+  note
+  createdAt
+  shippedAt
+  receivedAt
+  cancelledAt
+  source {
+    id
+    name
+    isActive
+  }
+  destination {
+    id
+    name
+    isActive
+  }
+  lines {
+    id
+    productId
+    productName
+    sku
+    quantity
+    receivedQuantity
+    shortfall
+    shortfallNote
+    shortfallReason {
+      id
+      code
+      name
+    }
+  }
+  events {
+    action
+    at
+    actorName
+  }
+}
+
+query InventoryTransfer($id: ID!) {
+  inventoryTransfer(id: $id) {
+    ...InventoryTransferDetail
+  }
+}
+
+mutation CreateInventoryTransfer($input: CreateInventoryTransferInput!) {
+  createInventoryTransfer(input: $input) {
+    id
+    number
+  }
+}
+
+mutation UpdateInventoryTransfer($input: UpdateInventoryTransferInput!) {
+  updateInventoryTransfer(input: $input) {
+    ...InventoryTransferDetail
+  }
+}

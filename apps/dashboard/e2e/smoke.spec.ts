@@ -225,6 +225,9 @@ function detailResolvers(channelId: string, currencyCode: string): Record<string
       `/integrations/${await made('mutation($i:CreateIntegrationInput!){ createIntegration(input:$i){ integration { id } } }', { name: `${RUN} detail integration`, permissionSlugs: ['customers.view'] }, 'deleteIntegration')}`,
     '/inventory/locations/:id': async () =>
       `/inventory/locations/${await made('mutation($i:CreateInventoryLocationInput!){ createInventoryLocation(input:$i){ id } }', { slug: `${RUN}-detail-location`, name: 'Detail location', type: 'WAREHOUSE' }, 'deleteInventoryLocation')}`,
+    // A transfer can't be deleted and holds its two locations in place, so the walk opens one that is there rather than making its own
+    '/inventory/transfers/:id': () =>
+      or((id) => `/inventory/transfers/${id}`, first<{ id: string }>('{ inventoryTransfers(limit:1){ id } }').then((r) => r?.id), 'the dev data has no stock transfer'),
     '/lens/sessions/:id': () =>
       or((id) => `/lens/sessions/${id}`, first<{ id: string }>('query($c:ID!){ lensSessions(channelId:$c, limit:1){ id } }', { c: channelId }).then((r) => r?.id), 'the dev data has no recorded session'),
     '/locales/:code': async () => '/locales/en',
