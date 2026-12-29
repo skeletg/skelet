@@ -309,3 +309,37 @@ func TestToCartModelHandlesAnEmptyCart(t *testing.T) {
 		t.Errorf("subtotal = %d, want 0", got.Subtotal)
 	}
 }
+
+// An option's extension list was checked against the name the client sent and nothing else, so a file called x.pdf and
+// declared image/png passed a PDF-only option - and was then stored, and served, as a PNG
+func TestAnOptionUploadIsTheTypeItsNameSays(t *testing.T) {
+	for name, tc := range map[string]struct {
+		allow, filename, mime string
+		ok                    bool
+	}{
+		"a PDF on a PDF-only option":                       {"pdf", "artwork.pdf", "application/pdf", true},
+		"a PDF name declared a PNG, on a PDF-only option":  {"pdf", "x.pdf", "image/png", false},
+		"a PNG on a PDF-only option":                       {"pdf", "x.png", "image/png", false},
+		"a PDF name declared a type nobody takes":          {"pdf", "x.pdf", "application/octet-stream", false},
+		"a PDF name declared a page":                       {"pdf", "x.pdf", "text/html", false},
+		"either spelling of a JPEG, where both are listed": {"jpg, jpeg, png", "Photo.JPEG", "image/jpeg", true},
+		"a phone's picture under either of its two names":  {"heic", "IMG_0001.HEIC", "image/heif", true},
+		"no list: a JPEG":                                  {"", "photo.jpg", "image/jpeg", true},
+		"no list: a film":                                  {"", "clip.mov", "video/quicktime", true},
+		"no list: a program declared a picture":            {"", "setup.exe", "image/png", false},
+		"no list: a page declared a picture":               {"", "index.html", "image/jpeg", false},
+		"no list: a picture declared a page":               {"", "photo.jpg", "text/html", false},
+		"no list: a name with no extension":                {"", "README", "image/png", false},
+		"no list: a name that ends in a dot":               {"", "photo.", "image/jpeg", false},
+		"a list: a name with no extension":                 {"pdf", "artwork", "application/pdf", false},
+		"only the last extension counts":                   {"", "photo.jpg.exe", "image/jpeg", false},
+	} {
+		err := validateOptionUpload(tc.allow, tc.filename, tc.mime)
+		if tc.ok && err != nil {
+			t.Errorf("%s: %v, want it accepted", name, err)
+		}
+		if !tc.ok && apperr.CodeOf(err) != "FILE_TYPE_NOT_ALLOWED" {
+			t.Errorf("%s: %v (%s), want FILE_TYPE_NOT_ALLOWED", name, err, apperr.CodeOf(err))
+		}
+	}
+}

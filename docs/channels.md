@@ -242,6 +242,21 @@ What follows the locale:
   carries a stable `code` the storefront words itself (`reviews/codes.ts` in
   `@skelet/storefront-core`).
 
+**A review's photos and videos** are uploaded for one product on one channel, and a review
+takes ten of them (`REVIEW_TOO_MANY_FILES`), pictures and video only. They wait in the
+private store and are published when the review is submitted, after the backend has read
+them - [env.md](env.md#private-store) has the whole path. `mediaAssetIds` on
+`submitProductReview` therefore takes only ids `requestReviewMediaUpload` handed out for
+that product, which no other review holds; any other id is `MEDIA_UPLOAD_INVALID`, where it
+used to be ignored. How many a visitor may ask for in an hour is the channel's
+`general/security/upload_budget_review_media`.
+
+A rejected review's media leaves the media store, so on the admin API `ReviewMedia.url`
+is empty for it and `private` is true; `assetId` is what
+`/api/admin/reviews/media/<asset id>` serves it by (`?w=` for a resized picture), to an
+admin with `reviews.view` on the review's channel. The storefront never returns a rejected
+review's media, to its author either.
+
 ### Company reviews per channel and locale
 
 A company review - a buyer's rating of the shop itself - belongs to the channel it was

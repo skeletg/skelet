@@ -16,6 +16,38 @@ const HOP_BY_HOP = [
   "content-length",
 ];
 
+// The most a proxied request may carry. The backend takes no more than this on any of these routes, so a storefront that
+// held a larger body would be the one place in front of it without a limit
+export const MAX_PROXIED_BODY_BYTES = 8 << 20;
+
+// The body, or null once it is known to be over the limit - from its declared length without reading a byte, or by reading
+// it a chunk at a time and letting the rest go the moment the total passes the limit
+async function bodyWithin(req: Request, limit: number): Promise<ArrayBuffer | null> {
+  const declared = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > limit) return null;
+  if (!req.body) return new ArrayBuffer(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const whole = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    whole.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return whole.buffer;
+}
+
 // Who the request is for is the storefront's word, read from its own cookies - never what the browser put in these
 const SHOPPER = ["x-consent", "x-anon-id", "x-session-id", "x-click-ids", "x-skelet-client-ip", "x-skelet-proxy-key"];
 
@@ -30,10 +62,16 @@ export async function proxyToBackend(req: Request, backend: string = BACKEND_INT
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   let res: Response;
   try {
+    let body: ArrayBuffer | undefined;
+    if (hasBody) {
+      const within = await bodyWithin(req, MAX_PROXIED_BODY_BYTES);
+      if (within === null) return new Response("Payload too large", { status: 413 });
+      body = within;
+    }
     res = await fetch(backend.replace(/\/+$/, "") + src.pathname + src.search, {
       method: req.method,
       headers,
-      body: hasBody ? await req.arrayBuffer() : undefined,
+      body,
       redirect: "manual",
       cache: "no-store",
     });

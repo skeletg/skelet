@@ -41,6 +41,10 @@ type FileStore interface {
 	Head(ctx context.Context, objectKey string) (size int64, mime string, err error)
 	Open(ctx context.Context, objectKey string) (io.ReadCloser, error)
 	MaxUploadBytes() int64
+	// Public says the store hands its objects out at an address: form uploads are sharing the media store, as they do on
+	// an install with no private one. What is stored there is served as the type it was uploaded as
+	Public() bool
+	Delete(ctx context.Context, objectKey string) error
 }
 
 type Service struct {
@@ -104,12 +108,81 @@ func (s *Service) PresignUpload(ctx context.Context, formID, channelID uuid.UUID
 	if sizeBytes > maxBytes {
 		return "", "", fmt.Errorf("%w: file exceeds the %d byte limit", ErrInvalidSubmission, maxBytes)
 	}
+	// The type is signed into the URL, so what is refused here cannot be stored. The field's own list was only held to at
+	// submit, after the file was already in the store; and where uploads share the media store, a type a browser runs
+	// would be a page of the visitor's on the shop's media address
+	if len(field.AcceptMimes) > 0 && !mimeAllowed(field.AcceptMimes, contentType) {
+		return "", "", fmt.Errorf("%w: file type is not allowed", ErrInvalidSubmission)
+	}
+	if s.files.Public() && browserRuns(contentType) {
+		return "", "", fmt.Errorf("%w: file type is not allowed", ErrInvalidSubmission)
+	}
 	objectKey = uploadPrefix(form.ID, fieldKey) + uuid.New().String() + "-" + sanitizeFilename(filename)
+	// Recorded before it is signed: an upload nobody sends the form for is found by this row, and by nothing else
+	if err := s.repo.AddPendingUpload(ctx, objectKey); err != nil {
+		return "", "", err
+	}
 	url, err = s.files.PresignUpload(ctx, objectKey, contentType, sizeBytes, uploadTTL)
 	if err != nil {
 		return "", "", fmt.Errorf("presign upload: %w", err)
 	}
 	return url, objectKey, nil
+}
+
+// The types a browser renders or runs when it is handed one from a web address: markup, anything XML, and script. An
+// empty type is among them, because nothing would then be signed and the uploader could send whichever it liked
+func browserRuns(contentType string) bool {
+	mime, _, _ := strings.Cut(strings.ToLower(contentType), ";")
+	mime = strings.TrimSpace(mime)
+	switch mime {
+	case "", "text/html", "application/xhtml+xml", "image/svg+xml",
+		"text/javascript", "application/javascript", "application/x-javascript",
+		"text/ecmascript", "application/ecmascript", "text/jscript", "text/livescript":
+		return true
+	}
+	return strings.HasSuffix(mime, "+xml") || strings.HasSuffix(mime, "/xml")
+}
+
+const pendingSweepBatch = 200
+
+// CleanupPendingUploads deletes the form uploads that were signed more than olderThan ago and that no submission named:
+// a visitor picked a file and never sent the form. A file a submission kept is not pending and is never listed
+// Each file goes with its row in one transaction, so a submission arriving at that moment either keeps the file or finds
+// it gone - never a submission pointing at a file this deleted
+func (s *Service) CleanupPendingUploads(ctx context.Context, olderThan time.Duration) (int, error) {
+	if s.files == nil {
+		return 0, nil
+	}
+	cutoff := time.Now().Add(-olderThan)
+	deleted, failed, after := 0, 0, ""
+	for {
+		keys, err := s.repo.ListStalePendingUploads(ctx, cutoff, after, pendingSweepBatch)
+		if err != nil {
+			return deleted, err
+		}
+		for _, key := range keys {
+			after = key
+			swept, err := s.repo.SweepPendingUpload(ctx, key, func(ctx context.Context) error { return s.files.Delete(ctx, key) })
+			if err != nil {
+				failed++
+				slog.WarnContext(ctx, "webform: an abandoned upload could not be removed", "key", key, "err", err)
+				continue
+			}
+			if swept {
+				deleted++
+			}
+		}
+		if len(keys) < pendingSweepBatch {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return deleted, err
+		}
+	}
+	if failed > 0 {
+		return deleted, fmt.Errorf("webform: %d abandoned uploads could not be removed", failed)
+	}
+	return deleted, nil
 }
 
 var unsafeFilename = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -338,23 +411,42 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (SubmitResult, err
 		}
 	}
 
-	// 5) Validate
+	// 5) Validate, and 6) persist. The files are checked and the submission written with their pending rows held, and the
+	// rows of the files it kept go in the same write: from then on they are the submission's, and the sweep of abandoned
+	// uploads has nothing to find them by
 	fieldErrs := validateAnswers(visible, answers)
-	files, fileErrs := s.validateFiles(ctx, form.ID, visible, in.Files)
-	fieldErrs = append(fieldErrs, fileErrs...)
-	if len(fieldErrs) > 0 {
-		return SubmitResult{}, &SubmissionError{Fields: fieldErrs}
+	var sub Submission
+	record := func(repo Repository) error {
+		files, fileErrs := s.validateFiles(ctx, form.ID, visible, in.Files)
+		if errs := append(fieldErrs, fileErrs...); len(errs) > 0 {
+			return &SubmissionError{Fields: errs}
+		}
+		var err error
+		sub, err = repo.RecordSubmission(ctx, Submission{
+			FormID:     form.ID,
+			ChannelID:  form.ChannelID,
+			Answers:    answers,
+			Files:      files,
+			CustomerID: in.CustomerID,
+			Meta:       in.Meta,
+		})
+		if err != nil {
+			return err
+		}
+		if len(files) == 0 {
+			return nil
+		}
+		kept := make([]string, len(files))
+		for i, f := range files {
+			kept[i] = f.ObjectKey
+		}
+		return repo.ClearPendingUploads(ctx, kept)
 	}
-
-	// 6) Persist
-	sub, err := s.repo.RecordSubmission(ctx, Submission{
-		FormID:     form.ID,
-		ChannelID:  form.ChannelID,
-		Answers:    answers,
-		Files:      files,
-		CustomerID: in.CustomerID,
-		Meta:       in.Meta,
-	})
+	if named := namedUploads(visible, in.Files); len(named) > 0 {
+		err = s.repo.HoldingUploads(ctx, named, record)
+	} else {
+		err = record(s.repo)
+	}
 	if err != nil {
 		return SubmitResult{}, err
 	}
@@ -620,6 +712,22 @@ func validateRepeater(f Field, v any, add func(key, msg string)) {
 // Where PresignUpload puts a field's uploads - submit accepts only keys under it, so a submission can't point at another form's file or anything else in the bucket
 func uploadPrefix(formID uuid.UUID, fieldKey string) string {
 	return fmt.Sprintf("%s/%s/%s/", media.FormsRoot, formID, fieldKey)
+}
+
+// The upload each visible file field was sent - at most one a field, so the list is as long as the form, whatever the
+// submission carries
+func namedUploads(visible []Field, provided []SubmissionFile) []string {
+	byField := map[string]string{}
+	for _, pf := range provided {
+		byField[pf.FieldKey] = strings.TrimSpace(pf.ObjectKey)
+	}
+	var keys []string
+	for _, f := range visible {
+		if key := byField[f.Key]; f.Type == FieldFile && key != "" {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 func (s *Service) validateFiles(ctx context.Context, formID uuid.UUID, visible []Field, provided []SubmissionFile) ([]SubmissionFile, []FieldError) {

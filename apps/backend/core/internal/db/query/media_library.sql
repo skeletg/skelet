@@ -135,3 +135,21 @@ WHERE media_assets.object_key LIKE 'product-options/%'
   AND NOT EXISTS (SELECT 1 FROM catalog_product_option_values pv WHERE pv.image_asset_id = media_assets.id)
 ORDER BY media_assets.created_at
 LIMIT sqlc.arg(max_rows);
+
+-- A shopper's review upload that no review took: staged and never submitted, or published by a submission that was then
+-- refused and never sent again. created_by IS NULL leaves alone a file an admin put in that folder through the library
+-- name: ListUnattachedReviewUploads :many
+SELECT * FROM media_assets
+WHERE media_assets.directory_prefix LIKE 'reviews/%'
+  AND media_assets.created_by IS NULL
+  AND media_assets.created_at < sqlc.arg(cutoff)
+  AND NOT EXISTS (SELECT 1 FROM review_media rm WHERE rm.asset_id = media_assets.id)
+ORDER BY media_assets.created_at, media_assets.id
+LIMIT sqlc.arg(max_rows);
+
+-- Which of these keys a private row names, whatever its status: a file still staged, or one taken out of public reach.
+-- An object in the private store under any other key belongs to no row
+-- name: ListPrivateAssetKeys :many
+SELECT object_key FROM media_assets
+WHERE visibility = 'private'
+  AND object_key = ANY(sqlc.arg(object_keys)::text[]);

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -59,6 +60,8 @@ type Service struct {
 	channelLocales ChannelLocaleProvider
 	// products optional - nil leaves a summary prompt without the product's name
 	products ProductNamer
+	// media optional - nil (the CLI, most tests) refuses a submission that names files, since nothing could accept them
+	media MediaFiles
 }
 
 func NewService(repo *postgresRepository, txMgr *txrunner.Manager) *Service {
@@ -90,6 +93,8 @@ func (s *Service) SetLocaleValidator(v LocaleValidator) { s.locales = v }
 func (s *Service) SetChannelLocaleProvider(p ChannelLocaleProvider) { s.channelLocales = p }
 
 func (s *Service) SetProductNamer(p ProductNamer) { s.products = p }
+
+func (s *Service) SetMediaFiles(m MediaFiles) { s.media = m }
 
 // minReviewsForSummary - below this a product gets no AI summary (too few opinions, not worth the cost)
 const minReviewsForSummary = 3
@@ -488,6 +493,11 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	if err := validateFieldLengths(in); err != nil {
 		return Review{}, err
 	}
+	// The same file named twice is named once, and the count is taken before any file is looked up
+	in.MediaAssetIDs = distinctIDs(in.MediaAssetIDs)
+	if len(in.MediaAssetIDs) > MaxMediaFiles {
+		return Review{}, ErrTooManyFiles
+	}
 
 	// Verified-purchase only applies to the authenticated path - guests are always !purchased
 	var purchased bool
@@ -562,6 +572,11 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 		if err := s.bus.PublishSync(ctx, submitting); err != nil {
 			return Review{}, fmt.Errorf("review rejected: %w", err)
 		}
+	}
+
+	// Last before the write, so a submission refused for anything above publishes nothing
+	if err := s.acceptMedia(ctx, in); err != nil {
+		return Review{}, err
 	}
 
 	var out Review
@@ -653,6 +668,12 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	if wasPublished || out.Status == StatusApproved {
 		_ = s.MarkSummaryStale(ctx, out.ProductID, out.ChannelID)
 	}
+	// A submission the hook rejected outright never passes a moderator, so nothing else would take its files down
+	if out.Status == StatusRejected && len(in.MediaAssetIDs) > 0 {
+		if err := s.PlaceMedia(ctx, out.ID); err != nil {
+			slog.WarnContext(ctx, "review: a rejected submission's media is still public", "review_id", out.ID, "err", err)
+		}
+	}
 	if s.bus != nil {
 		s.bus.Publish(ctx, &Submitted{
 			ReviewID:   out.ID,
@@ -666,12 +687,142 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	return out, nil
 }
 
+// A list of ids with each one once, in the order first named
+func distinctIDs(ids []uuid.UUID) []uuid.UUID {
+	if len(ids) < 2 {
+		return ids
+	}
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+var errNoMediaFiles = errors.New("review: this service was built without a media library, so a review cannot carry files")
+
+// What a submission's files have to pass before any of them is attached. Nobody else's review may hold one: a file on
+// another customer's review, on a guest's, or on a review of another product is not this submission's to name, however
+// its id was come by. A file on the review being rewritten stays where it is. Then each is accepted out of staging - and
+// one accepted on an earlier try, by a submission that was then refused for something else, is accepted again
+func (s *Service) acceptMedia(ctx context.Context, in SubmitReviewInput) error {
+	if len(in.MediaAssetIDs) == 0 {
+		return nil
+	}
+	if s.media == nil {
+		return errNoMediaFiles
+	}
+	holders, err := s.repo.MediaHolders(ctx, in.MediaAssetIDs)
+	if err != nil {
+		return err
+	}
+	for _, h := range holders {
+		own := in.CustomerID != nil && h.CustomerID != nil && *h.CustomerID == *in.CustomerID && h.ProductID == in.ProductID
+		if !own {
+			return ErrMediaHeldElsewhere
+		}
+	}
+	for _, id := range in.MediaAssetIDs {
+		if err := s.media.Accept(ctx, in.ProductID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A rejected review's media leaves the media store, and an approved one's comes back, before the decision is answered:
+// whoever made it is told where the files now are, and a rejected photo is not at its address a moment longer. The
+// decision is already recorded and stands whatever happens here - a file that could not be moved is logged, and the
+// review-media-placement job moves it
+func (s *Service) placeAfterDecision(ctx context.Context, reviewID uuid.UUID) {
+	if err := s.PlaceMedia(ctx, reviewID); err != nil {
+		slog.WarnContext(ctx, "review: media left where the decision does not put it, for the placement job", "review_id", reviewID, "err", err)
+	}
+}
+
+// PlaceMedia puts a review's files where its standing calls for: out of the media store while it is rejected, back at
+// their addresses when it is not. It never undoes a decision: whatever it could not move it leaves for
+// PlaceMediaOutOfPlace
+func (s *Service) PlaceMedia(ctx context.Context, reviewID uuid.UUID) error {
+	if s.media == nil {
+		return nil
+	}
+	files, err := s.repo.MediaPlacement(ctx, reviewID)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, f := range files {
+		if f.Private == f.WantsPrivate {
+			continue
+		}
+		if err := s.media.Place(ctx, f.AssetID, f.WantsPrivate); err != nil {
+			failed = append(failed, fmt.Errorf("file %s: %w", f.AssetID, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+const mediaPlacementBatch = 200
+
+// PlaceMediaOutOfPlace finishes what PlaceMedia could not: every file that is still public under a rejected review, or
+// still private under one that is not. A file that will not move is logged and passed over, so the ones after it are not
+// kept waiting on it. Reports how many it moved
+func (s *Service) PlaceMediaOutOfPlace(ctx context.Context) (int, error) {
+	if s.media == nil {
+		return 0, nil
+	}
+	moved, failed := 0, 0
+	var after uuid.UUID
+	for {
+		files, err := s.repo.MediaOutOfPlace(ctx, after, mediaPlacementBatch)
+		if err != nil {
+			return moved, err
+		}
+		for _, f := range files {
+			after = f.AssetID
+			if err := s.media.Place(ctx, f.AssetID, f.WantsPrivate); err != nil {
+				failed++
+				slog.WarnContext(ctx, "review: a file is not where its review puts it", "asset_id", f.AssetID, "wants_private", f.WantsPrivate, "err", err)
+				continue
+			}
+			moved++
+		}
+		if len(files) < mediaPlacementBatch {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return moved, err
+		}
+	}
+	if failed > 0 {
+		return moved, fmt.Errorf("review media placement: %d files could not be moved", failed)
+	}
+	return moved, nil
+}
+
 func (s *Service) GetReview(ctx context.Context, id uuid.UUID) (Review, error) {
 	return s.repo.GetReview(ctx, id)
 }
 
 // GetReviewWithDetails returns the header plus answers + media in three round-trips
+// The media is what has an address: a file taken out of public reach - the review was rejected - is not in it
 func (s *Service) GetReviewWithDetails(ctx context.Context, id uuid.UUID) (Review, error) {
+	return s.reviewWithDetails(ctx, id, false)
+}
+
+// GetReviewForModeration is the same review as a moderator has it: every file it holds, the private ones marked. Only a
+// caller that has checked the reader may view the review should ask for it
+func (s *Service) GetReviewForModeration(ctx context.Context, id uuid.UUID) (Review, error) {
+	return s.reviewWithDetails(ctx, id, true)
+}
+
+func (s *Service) reviewWithDetails(ctx context.Context, id uuid.UUID, includePrivate bool) (Review, error) {
 	rev, err := s.repo.GetReview(ctx, id)
 	if err != nil {
 		return Review{}, err
@@ -680,13 +831,18 @@ func (s *Service) GetReviewWithDetails(ctx context.Context, id uuid.UUID) (Revie
 	if err != nil {
 		return Review{}, err
 	}
-	media, err := s.repo.ListMedia(ctx, id)
+	media, err := s.repo.ListMedia(ctx, id, includePrivate)
 	if err != nil {
 		return Review{}, err
 	}
 	rev.Answers = answers
 	rev.Media = media
 	return rev, nil
+}
+
+// MediaChannels is the channels of the reviews holding a file, for the gate on reading it: none when no review holds it
+func (s *Service) MediaChannels(ctx context.Context, assetID uuid.UUID) ([]uuid.UUID, error) {
+	return s.repo.MediaChannels(ctx, assetID)
 }
 
 // Looks up the (customer, product) row, ErrNotFound when there is none - the storefront uses it for eligibility
@@ -700,7 +856,7 @@ func (s *Service) GetCustomerReviewWithDetails(ctx context.Context, customerID, 
 	if err != nil {
 		return Review{}, err
 	}
-	rows, _, err := s.hydrate(ctx, []Review{rev}, 1)
+	rows, _, err := s.hydrate(ctx, []Review{rev}, 1, false)
 	if err != nil {
 		return Review{}, err
 	}
@@ -746,7 +902,7 @@ func (s *Service) listApproved(ctx context.Context, productID uuid.UUID, channel
 	if err != nil {
 		return nil, 0, err
 	}
-	return s.hydrate(ctx, rows, total)
+	return s.hydrate(ctx, rows, total, false)
 }
 
 // The batched form - the same page of approved reviews for many products in one windowed query, hydrated in a round-trip each, for the storefront DataLoader
@@ -770,7 +926,7 @@ func (s *Service) ListReviewsForProductIDs(ctx context.Context, productIDs []uui
 	if err != nil {
 		return nil, err
 	}
-	media, err := s.repo.ListMediaByReviewIDs(ctx, ids)
+	media, err := s.repo.ListMediaByReviewIDs(ctx, ids, false)
 	if err != nil {
 		return nil, err
 	}
@@ -790,7 +946,7 @@ func (s *Service) ListReviewsForModeration(ctx context.Context, filter ListRevie
 	if err != nil {
 		return nil, 0, err
 	}
-	return s.hydrate(ctx, rows, total)
+	return s.hydrate(ctx, rows, total, true) // the moderation queue is a moderator's read: a rejected review's files are in it, marked private
 }
 
 // Per-status tallies for the moderation tiles, channel-scoped with nil for all - exact regardless of paging, so the tiles don't drift
@@ -798,7 +954,7 @@ func (s *Service) CountReviewsByStatus(ctx context.Context, channelIDs []uuid.UU
 	return s.repo.CountByStatus(ctx, channelIDs, productID)
 }
 
-func (s *Service) hydrate(ctx context.Context, rows []Review, total int64) ([]Review, int64, error) {
+func (s *Service) hydrate(ctx context.Context, rows []Review, total int64, includePrivate bool) ([]Review, int64, error) {
 	if len(rows) == 0 {
 		return rows, total, nil
 	}
@@ -810,7 +966,7 @@ func (s *Service) hydrate(ctx context.Context, rows []Review, total int64) ([]Re
 	if err != nil {
 		return nil, 0, err
 	}
-	media, err := s.repo.ListMediaByReviewIDs(ctx, ids)
+	media, err := s.repo.ListMediaByReviewIDs(ctx, ids, includePrivate)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -826,6 +982,7 @@ func (s *Service) ApproveReview(ctx context.Context, id uuid.UUID, by auth.Actor
 	if err != nil {
 		return Review{}, err
 	}
+	s.placeAfterDecision(ctx, rev.ID)
 	if s.bus != nil {
 		s.bus.Publish(ctx, &Approved{
 			ReviewID:               rev.ID,
@@ -843,6 +1000,7 @@ func (s *Service) RejectReview(ctx context.Context, id uuid.UUID, by auth.Actor,
 	if err != nil {
 		return Review{}, err
 	}
+	s.placeAfterDecision(ctx, rev.ID)
 	if s.bus != nil {
 		s.bus.Publish(ctx, &Rejected{
 			ReviewID:               rev.ID,

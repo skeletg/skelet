@@ -438,6 +438,18 @@ and Caddy reads it from the root `.env` when it starts. Without it uploads fail
 with a CSP error in the browser console. Dev needs nothing - its local hosts
 are already allowed.
 
+Name the private store's host there too when it isn't the media store's, as
+on AWS, where each bucket has its own. What a shopper uploads - a photo on a
+review, a file for a product option, a form attachment - is signed for the
+[private store](#private-store), not the media store.
+
+Whoever uploads, the file is checked when it is confirmed: its first bytes
+have to be the type it was uploaded as, and a picture's width and height are
+read from the file, not taken from the browser. One that is something else is
+refused with `MEDIA_TYPE_MISMATCH` and never served. A browser takes a file's
+type from its name, so the usual cause is a picture saved under another
+format's extension - a PNG named `photo.jpg`.
+
 A card gateway's fields load from the gateway's own hosts, which the Next
 storefront's CSP blocks until `PAYMENT_ORIGINS` names them - separated by spaces
 or commas, baked in at build like `UPLOAD_ORIGINS` from the storefront's
@@ -511,10 +523,12 @@ Files are served with `nosniff` and a sandboxing CSP, and anything that isn't
 an image, video, audio or PDF downloads rather than rendering - they share the
 API's origin, so nothing uploaded may run there.
 
-Signals reads the same variables. Its Lens recordings go in core's directory
-unless `LENS_STORAGE_DIR` gives them their own, which keeps them off the
-public `/files/` route - the filesystem twin of `LENS_S3_BUCKET`. The database
-backup archive stays S3-only.
+Signals reads the same variables. Its Lens recordings go to the private
+directory when `PRIVATE_STORAGE_DIR` is set for it, which means mounting that
+directory on `signals` and `ingest` as well. `LENS_STORAGE_DIR` gives them a
+directory of their own instead - the filesystem twin of `LENS_S3_BUCKET`.
+With neither they go in core's media directory, behind the public `/files/`
+route. The database backup archive stays S3-only.
 
 In dev, `skelet up` points all of it at the Garage sidecar, so leave it
 blank in `go.env`.
@@ -551,13 +565,50 @@ or a CV someone sent through a form, which until now sat in the same bucket
 behind nothing but a random address.
 
 Set `PRIVATE_S3_BUCKET` (or `PRIVATE_STORAGE_DIR` on the filesystem driver)
-and three kinds of file go to a second store instead: exports, import uploads,
-and whatever shoppers upload through forms. It uses the same endpoint and
-credentials as the media store, and it has no public address at all. Nothing
-in it is ever linked to, and the only way to read a file is a route that
-checks the admin's permission first: the job download for exports, and
-`/api/admin/webforms/submissions/<id>/files/<field>` for a form upload, which
-the dashboard's submissions page uses.
+and these go to a second store instead: exports, import uploads, whatever
+shoppers upload through forms, a shopper's review photos and option files
+until they are accepted, the media of a review a moderator rejected, and Lens
+recordings once Signals is given the same variable ([below](#database-backups)).
+It uses the same endpoint and credentials as the media store, and it has no
+public address at all. Nothing in it is ever linked to, and the only way to
+read a file is a route that checks the admin's permission first: the job
+download for exports, `/api/admin/webforms/submissions/<id>/files/<field>`
+for a form upload, which the dashboard's submissions page uses, and
+`/api/admin/reviews/media/<asset id>` for a rejected review's photo or video,
+which the review's page uses.
+
+**What a shopper uploads waits there.** A photo or video for a review, and
+the file for a product option that takes one (artwork for a print), is signed
+for the private store, so it has no address while it waits. When the review is
+submitted, or the item goes into the cart, the backend takes the file only if
+it was uploaded for that product, the store received it, and its bytes are
+the type it was uploaded as. Then it is copied to the media
+store and gets its address. Anything else is refused with a code the
+storefront words itself - `MEDIA_UPLOAD_INVALID`, `MEDIA_UPLOAD_NOT_RECEIVED`,
+`MEDIA_TYPE_MISMATCH` - and never reaches the media store. What was accepted
+is the copy in the media store, which the signed link can't reach: it stays
+good for its fifteen minutes, and can no longer change what the shop shows.
+
+A review takes ten files, pictures and video only (JPEG, PNG, WebP, GIF,
+HEIC and HEIF; MP4, WebM and QuickTime). An option's file has to be a type
+the option lists, under a name whose extension belongs to that type. A form
+upload has to be a type its field accepts.
+
+**Rejecting a review takes its media back out.** The files move to the
+private store as the moderator's decision is saved, and their old addresses
+stop answering; approving the review again moves them back. The review's page
+in the dashboard still shows them, to whoever holds `reviews.view` on that
+review's channel, marked as not on the storefront. A file that could not be
+moved at that moment is moved by the `review-media-placement` job, every
+fifteen minutes.
+
+**What nobody used is removed.** A review upload no review holds, and a form
+upload never submitted with its form, are deleted after a day
+(`review-uploads-prune` and `webform-uploads-prune`, every two hours). An
+option file no cart or order line holds goes after seven days
+(`option-uploads-prune`). `staged-uploads-prune` removes, every six hours,
+files a day old in the private store's review and option folders that no
+upload record names - what an interrupted upload leaves behind.
 
 It also gives the media library a second half. With a private store set, the
 library page gets a Public / Private switch, and the private half is a
@@ -600,7 +651,8 @@ erased.
   and give it no public-read policy, no website hosting and no CDN in front.
   On Garage that just means not running `bucket website --allow` on it. A
   browser sends a file straight to it with a signed link - a shopper's form
-  upload, an admin's upload into the private half - so it needs a CORS rule
+  upload, review photo or option file, an admin's upload into the private
+  half - so it needs a CORS rule
   that allows `PUT` from your storefront's and your dashboard's origins, and
   nothing else: a signed link can write one file and can't read any. One
   Garage trap: a bucket made over the S3 API is named for that access key
@@ -666,12 +718,31 @@ jobs export aged spine events and send-log months as identity-stripped
 `BACKUP_S3_BUCKET` the sweep fails closed - it deletes nothing rather than
 archiving nowhere.
 
-Lens session recordings and heatmap page snapshots go to the media bucket by
-default, and that bucket is usually served publicly. Their object keys are
-random, so nobody can guess one, but `LENS_S3_BUCKET` moves them to a private
-bucket of their own on the same endpoint and credentials, which keeps them off
-the public endpoint entirely. Set it on both the `signals` and `ingest`
-services; production logs a warning while Lens shares the public bucket.
+Lens session recordings and heatmap page snapshots go to the private store
+when the `signals` and `ingest` services are given `PRIVATE_S3_BUCKET` (or
+`PRIVATE_STORAGE_DIR`) - the same value core has, since all three read the
+same variables. Without it they go to the media bucket, which is usually
+served publicly: their object keys are random, so nobody can guess one, and
+production logs a warning for as long as it stays that way. `LENS_S3_BUCKET`
+(`LENS_STORAGE_DIR`) names a store of their own on the same endpoint and
+credentials, and wins over both. Naming the media bucket there, or a
+directory that is the media directory, inside it or around it, stops a
+production boot and is warned about in development: it reads as a private
+store and isn't one.
+
+Changing where they go moves nothing already stored. Recordings written
+before are still read from the media store, and deleted from it when their
+retention runs out.
+
+How much a channel can store is its own setting, since recordings arrive from
+visitors' browsers with nothing to sign them. `signals/lens/replay_daily_mb`
+(5120) is the megabytes of recording one channel stores in a day, counted from
+midnight UTC; past it new recordings are dropped until the next day, and
+everything else is still collected. `signals/lens/snapshot_max_pages` (5000)
+is how many pages a channel keeps a heatmap backdrop for; at the limit a page
+that has one keeps being updated and a new page gets none. 0 lifts either. A
+channel found full of pages isn't counted again for 30 seconds, so room that
+retention makes can take that long to be used.
 
 ## Email and SMS
 
@@ -814,6 +885,10 @@ Media tier knobs: `MEDIA_PORT` (8083), `MEDIA_MAX_SOURCE_PIXELS` (~40 MP -
 uploads go straight to object storage via presigned PUT so nothing else
 bounds their dimensions, and decode allocates roughly w*h*4 bytes no
 matter how small the output; over the cap is a 422, not a retry),
+`MEDIA_MAX_SOURCE_BYTES` (32 MiB - an original larger than that is refused on
+its size alone, before a byte of it is read, since the store holds videos and
+PDFs under the same keys the route takes; also a 422, and a refusal is
+remembered for a minute so asking again costs the store nothing),
 `MEDIA_RENDER_SLOTS` (cmd/server defaults to half the CPUs since it has
 requests to protect, the media tier to all of them; callers queue ~3s for
 a slot then get a 503 with Retry-After, so a burst throttles before it
@@ -919,7 +994,7 @@ Once it's on, each surface has its own per-minute budget:
 | `CHECKOUT_RATE_LIMIT_PER_MIN` | 120 | checkout step saves and checkout reads, each its own budget |
 | `MEDIA_TRANSFORM_RATE_LIMIT_PER_MIN` | 120 | `/media/t/*` and `/api/media/t/*`, one budget |
 | `TOKEN_RATE_LIMIT_PER_MIN` | 60 | download, unsubscribe, signup confirmation, email open/click |
-| `INGEST_RATE_LIMIT_PER_MIN` | 300 | `/t/*` beacons, per endpoint |
+| `INGEST_RATE_LIMIT_PER_MIN` | 300 | the `/t/config`, `/t/experiments` and `/t/crawl` beacons, per endpoint. `/t/collect` and `/t/rec` have a budget of their own, below |
 | `MCP_RATE_LIMIT_PER_MIN` | 120 | MCP tool calls, per integration token or admin ([mcp.md](mcp.md)) |
 | `SIGNUP_CONFIRM_RATE_LIMIT_PER_HOUR` | 3 | signup-form confirmation emails, per address (an hourly budget, unlike the rest) |
 | `PAYMENT_METHOD_SAVE_RATE_LIMIT_PER_HOUR` | 5 | saved-card attempts per customer, failures included (an hourly budget) - each is a gateway vault call, the card-testing surface |
@@ -930,6 +1005,23 @@ start refusing traffic.
 
 `MCP_FRONT_MAX_IN_FLIGHT` (32) caps the storefront MCP calls one client address runs at once. Unlike the
 budgets above it's always on, `RATE_LIMIT_ENABLED` or not.
+
+So are the budgets on what makes the store keep something for a visitor nobody has signed in, each a setting
+rather than a variable ([settings.md](settings.md)):
+
+- **Uploads.** Asking to upload a review photo or video, a file for a product option, or a file for a web form
+  is counted per visitor address and channel, 30 an hour each
+  (`general/security/upload_budget_review_media`, `..._option_file`, `..._web_form`). Past it the request is
+  refused with `RATE_LIMITED`. A shared office or carrier address can reach 30; raise it for that channel,
+  or set 0 for no budget.
+- **Lens ingest.** `/t/collect` and `/t/rec` each take 300 requests a minute from one address
+  (`signals/lens/ingest_rate_per_min`, one value for the install). Past it the rest are dropped with the same
+  empty answer, so a shopper never sees it. `INGEST_RATE_LIMIT_PER_MIN` no longer applies to these two.
+  A batch is read only as far as its 2,000th event, whatever its size.
+
+A change to any of them takes up to 15 seconds to apply. All four count per address, so the process that
+counts has to see the visitor's and not a proxy's: `TRUSTED_PROXIES` on core and on Signals, and
+`TRUSTED_PROXY_KEY` for the storefronts ([Networking](#networking)).
 
 Everything on the storefront that reaches an AI provider is limited per store in the settings instead, on
 whatever `RATE_LIMIT_ENABLED` says, since each call is paid for: `sales/agents/assistant_per_minute`,

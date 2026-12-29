@@ -273,7 +273,10 @@ all out of tree. This is what the SDK gives it.
   the columns, a view permission and an import permission you registered, and give an `Import`
   per row and an `Export` that streams records. Core handles the CSV or JSON Lines file, the
   column reference and template, dry runs, per-row errors and progress; honour `run.DryRun` by
-  writing nothing. A run with no channel needs the permission unscoped, like core's own, and a
+  writing nothing. Your `Import` runs with the admin or token that queued the file in its
+  context, on the grants they hold when the job starts, so a guard it calls answers for them -
+  it used to run with nobody, which every guard read as unrestricted. The file is held to
+  core's limits: 500 columns, 1 MiB a field, five million filled cells. A run with no channel needs the permission unscoped, like core's own, and a
   resource marked `Global` - rows the whole installation shares - always does. Left
   channel-scoped, a resource has to keep to `run.ChannelID` itself: core checks the admin's grant
   on that channel, not what your code reads or writes. `row.JSON` reads a JSON column and

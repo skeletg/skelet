@@ -23,7 +23,9 @@ func (s *anyObjectStore) Head(_ context.Context, key string) (int64, string, err
 func (s *anyObjectStore) Open(context.Context, string) (io.ReadCloser, error) {
 	return nil, errors.New("unused")
 }
-func (s *anyObjectStore) MaxUploadBytes() int64 { return 1 << 20 }
+func (s *anyObjectStore) MaxUploadBytes() int64                { return 1 << 20 }
+func (s *anyObjectStore) Public() bool                         { return false }
+func (s *anyObjectStore) Delete(context.Context, string) error { return nil }
 
 func TestSubmittedFilesMustBeThisFieldsOwnUploads(t *testing.T) {
 	formID, otherForm := uuid.New(), uuid.New()

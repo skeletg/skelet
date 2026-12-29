@@ -275,9 +275,10 @@ func (q *Queries) CreateDataJob(ctx context.Context, arg CreateDataJobParams) (D
 
 const deleteDataJobsBefore = `-- name: DeleteDataJobsBefore :execrows
 DELETE FROM data_jobs
-WHERE finished_at IS NOT NULL AND finished_at < $1::timestamptz
+WHERE finished_at IS NOT NULL AND finished_at < $1::timestamptz AND object_key = ''
 `
 
+// Only a row with no file left: one whose file could not be deleted stays, so the file can still be found and tried again
 func (q *Queries) DeleteDataJobsBefore(ctx context.Context, before time.Time) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteDataJobsBefore, before)
 	if err != nil {
@@ -596,6 +597,48 @@ func (q *Queries) ListExpiredDataJobArtifacts(ctx context.Context, batchSize int
 	items := []ListExpiredDataJobArtifactsRow{}
 	for rows.Next() {
 		var i ListExpiredDataJobArtifactsRow
+		if err := rows.Scan(&i.ID, &i.ObjectKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPrunableDataJobArtifacts = `-- name: ListPrunableDataJobArtifacts :many
+SELECT id, object_key FROM data_jobs
+WHERE object_key <> '' AND finished_at IS NOT NULL AND finished_at < $1::timestamptz
+ORDER BY finished_at
+LIMIT $2
+`
+
+type ListPrunableDataJobArtifactsParams struct {
+	Before    time.Time `json:"before"`
+	BatchSize int32     `json:"batch_size"`
+}
+
+type ListPrunableDataJobArtifactsRow struct {
+	ID        uuid.UUID `json:"id"`
+	ObjectKey string    `json:"object_key"`
+}
+
+// Rows about to leave the history that still name a file. A run that was reaped or cancelled is never given an expiry, and
+// a delete the store refused leaves its key behind - the file goes before the row that is the only record of where it is
+func (q *Queries) ListPrunableDataJobArtifacts(ctx context.Context, arg ListPrunableDataJobArtifactsParams) ([]ListPrunableDataJobArtifactsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPrunableDataJobArtifacts, arg.Before, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPrunableDataJobArtifactsRow{}
+	for rows.Next() {
+		var i ListPrunableDataJobArtifactsRow
 		if err := rows.Scan(&i.ID, &i.ObjectKey); err != nil {
 			return nil, err
 		}

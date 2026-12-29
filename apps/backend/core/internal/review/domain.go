@@ -3,6 +3,7 @@
 package review
 
 import (
+	"context"
 	"errors"
 	"time"
 	"unicode/utf8"
@@ -169,6 +170,8 @@ type Media struct {
 	Width     *int32
 	Height    *int32
 	SizeBytes int64
+	// Out of public reach: the review was rejected, and the file has no address
+	Private bool
 }
 
 type CreateQuestionInput struct {
@@ -338,7 +341,40 @@ var (
 	ErrAnswerMissing     = errors.New("review: an answer carries no value for its question")
 	ErrLocaleRequired    = errors.New("review: a translation needs a locale")
 	ErrLastTranslation   = errors.New("review: a question keeps at least one translation")
+	ErrTooManyFiles      = errors.New("review: a review carries at most ten files")
+	// Under the media library's own code for a file that was not uploaded for this: to the shopper it is the same refusal,
+	// whichever side found it
+	ErrMediaHeldElsewhere = errors.New("review: that file belongs to another review")
 )
+
+// How many files one review carries. Each one named costs a database read and a read of the stored file, so the list is
+// bounded before any of them is looked at
+const MaxMediaFiles = 10
+
+// MediaFiles is what a review asks of the media library. Accept takes a file uploaded for productID's reviews out of
+// staging: it has arrived, it is the type it was declared as, and from here on it has an address. A file accepted before is
+// accepted again. Its refusals carry the library's own codes and reach the shopper as they are
+// Place puts a file where its review's standing calls for: out of public reach when private, back at its address
+// otherwise. Nothing to do, and no error, on an install with no private store
+type MediaFiles interface {
+	Accept(ctx context.Context, productID, assetID uuid.UUID) error
+	Place(ctx context.Context, assetID uuid.UUID, private bool) error
+}
+
+// MediaPlacement is where one of a review's files is, and where it belongs
+type MediaPlacement struct {
+	AssetID      uuid.UUID
+	Private      bool
+	WantsPrivate bool
+}
+
+// MediaHolder is a review that has a file attached
+type MediaHolder struct {
+	AssetID    uuid.UUID
+	ReviewID   uuid.UUID
+	ProductID  uuid.UUID
+	CustomerID *uuid.UUID
+}
 
 // Server-side length caps, the backstop against a client bypassing the storefront form's limits and abusing storage with oversized payloads
 // Counted in characters, as the form counts them - a byte count would cut a Cyrillic or CJK title at half or a third of what the form allows

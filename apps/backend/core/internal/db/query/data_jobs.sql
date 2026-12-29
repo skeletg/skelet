@@ -122,6 +122,15 @@ LIMIT sqlc.arg(batch_size);
 UPDATE data_jobs SET object_key = '', byte_size = 0
 WHERE id = sqlc.arg(id) AND object_key = sqlc.arg(object_key);
 
+-- name: ListPrunableDataJobArtifacts :many
+-- Rows about to leave the history that still name a file. A run that was reaped or cancelled is never given an expiry, and
+-- a delete the store refused leaves its key behind - the file goes before the row that is the only record of where it is
+SELECT id, object_key FROM data_jobs
+WHERE object_key <> '' AND finished_at IS NOT NULL AND finished_at < sqlc.arg(before)::timestamptz
+ORDER BY finished_at
+LIMIT sqlc.arg(batch_size);
+
 -- name: DeleteDataJobsBefore :execrows
+-- Only a row with no file left: one whose file could not be deleted stays, so the file can still be found and tried again
 DELETE FROM data_jobs
-WHERE finished_at IS NOT NULL AND finished_at < sqlc.arg(before)::timestamptz;
+WHERE finished_at IS NOT NULL AND finished_at < sqlc.arg(before)::timestamptz AND object_key = '';

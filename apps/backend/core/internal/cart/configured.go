@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -142,6 +143,11 @@ func (s *Service) resolveOptionFileAssets(ctx context.Context, productID uuid.UU
 		}
 		asset, err := s.files.ResolveFileAsset(ctx, productID, *in.FileAssetID)
 		if err != nil {
+			// A refusal that names itself - the file is not the type it was uploaded as, was not uploaded for this product,
+			// never arrived - is the shopper's to read, and wrapping it here would hide which it was
+			if apperr.CodeOf(err) != "" {
+				return nil, err
+			}
 			return nil, fmt.Errorf("%w: file upload %s: %w", ErrProductOptionInvalid, *in.FileAssetID, err)
 		}
 		if out == nil {

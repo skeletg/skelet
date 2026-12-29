@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +41,14 @@ func (s *Service) IngestReplay(ctx context.Context, channelID uuid.UUID, userAge
 	cfg := s.IngestConfig(ctx, channelID)
 	if !cfg.ReplayEnabled || (verifiedCustomer == uuid.Nil && !sampledIn(b.AnonID, cfg.ReplaySamplingRate)) {
 		return
+	}
+	// Session ids are the sender's own, so nothing above bounds how many sessions a channel is sent. What it stores in a
+	// day is bounded here, before anything is written: at the ceiling no session row, no object
+	if limit := s.replayDailyBytes(ctx, channelID); limit > 0 {
+		used, err := s.q.LensReplayUsage(ctx, channelID)
+		if err != nil || used >= limit {
+			return
+		}
 	}
 	// Just the timestamps - rrweb events all carry one in epoch ms - for the chunk's time range and event count
 	var stamped []struct {
@@ -106,7 +115,9 @@ func (s *Service) IngestReplay(ctx context.Context, channelID uuid.UUID, userAge
 	if err := s.blobs.PutBytes(ctx, key, buf.Bytes(), "application/octet-stream"); err != nil {
 		return // best-effort: drop the chunk rather than insert a row pointing at nothing
 	}
-	_ = s.q.LensInsertChunk(ctx, signalsdb.LensInsertChunkParams{
+	// The row is the only thing that names the object: retention deletes by the rows, so an object without one is never
+	// removed. Two flushes of one sequence both get this far, each with a key of its own, and one row wins
+	written, err := s.q.LensInsertChunk(ctx, signalsdb.LensInsertChunkParams{
 		SessionID:  sid,
 		Seq:        b.Seq,
 		BlobKey:    key,
@@ -114,7 +125,40 @@ func (s *Service) IngestReplay(ctx context.Context, channelID uuid.UUID, userAge
 		FirstTs:    firstTS,
 		LastTs:     lastTS,
 	})
+	if err != nil || written == 0 {
+		s.dropBlob(ctx, key)
+		return
+	}
+	// Counted once it is kept, at the size it takes in the store. A count that fails leaves the day a chunk short, which
+	// errs towards storing
+	if err := s.q.LensAddReplayUsage(ctx, signalsdb.LensAddReplayUsageParams{ChannelID: channelID, Bytes: int64(buf.Len())}); err != nil {
+		slog.WarnContext(ctx, "lens: replay usage not counted", "channel", channelID, "err", err)
+	}
 }
+
+// The most recording the channel stores in a day, in bytes - 0 for no limit. A setting that cannot be read is the
+// default, not no limit
+func (s *Service) replayDailyBytes(ctx context.Context, channelID uuid.UUID) int64 {
+	mb := int64(DefaultReplayDailyMB)
+	if s.cfg != nil {
+		if v, err := s.cfg.Int(ctx, cfgReplayDailyMB, &channelID); err == nil && v >= 0 {
+			mb = v
+		}
+	}
+	return mb << 20
+}
+
+// Removes an object whose row was never written. The request that brought it may be what ended - the usual reason the row
+// failed - so the delete runs on a context of its own
+func (s *Service) dropBlob(ctx context.Context, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), blobDropTimeout)
+	defer cancel()
+	if err := s.blobs.Delete(ctx, key); err != nil {
+		slog.Warn("lens: an object with no row was left in the store", "key", key, "err", err)
+	}
+}
+
+const blobDropTimeout = 10 * time.Second
 
 func (s *Service) replayMaxMinutes(ctx context.Context, channelID uuid.UUID) int64 {
 	if s.cfg == nil {

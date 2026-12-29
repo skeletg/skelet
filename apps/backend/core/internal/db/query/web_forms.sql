@@ -53,3 +53,29 @@ SELECT * FROM web_form_submissions
 WHERE form_id = sqlc.arg(form_id)
 ORDER BY created_at DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- A form upload that has been signed and that no submission has named yet
+-- name: InsertWebFormPendingUpload :exec
+INSERT INTO web_form_pending_uploads (object_key) VALUES (sqlc.arg(object_key))
+ON CONFLICT (object_key) DO NOTHING;
+
+-- Holds these uploads' rows until the transaction ends. A submission takes this before it looks at its files, and the
+-- sweep deletes a row before it deletes the file, so the two never decide about the same file at once
+-- name: LockWebFormPendingUploads :many
+SELECT object_key FROM web_form_pending_uploads
+WHERE object_key = ANY(sqlc.arg(object_keys)::text[])
+ORDER BY object_key
+FOR UPDATE;
+
+-- name: DeleteWebFormPendingUploads :exec
+DELETE FROM web_form_pending_uploads WHERE object_key = ANY(sqlc.arg(object_keys)::text[]);
+
+-- name: DeleteWebFormPendingUpload :execrows
+DELETE FROM web_form_pending_uploads WHERE object_key = sqlc.arg(object_key);
+
+-- name: ListStaleWebFormPendingUploads :many
+SELECT object_key FROM web_form_pending_uploads
+WHERE created_at < sqlc.arg(cutoff)
+  AND object_key > sqlc.arg(after)
+ORDER BY object_key
+LIMIT sqlc.arg(max_rows);

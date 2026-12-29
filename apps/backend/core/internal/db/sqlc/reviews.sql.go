@@ -1382,28 +1382,34 @@ func (q *Queries) ListReviewChannelsForProduct(ctx context.Context, productID uu
 }
 
 const listReviewMediaByReviewIDs = `-- name: ListReviewMediaByReviewIDs :many
-SELECT rm.id, rm.review_id, rm.asset_id, rm.sort_order, rm.created_at, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes
+SELECT rm.id, rm.review_id, rm.asset_id, rm.sort_order, rm.created_at, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes, ma.visibility
 FROM review_media rm
-JOIN media_assets ma ON ma.id = rm.asset_id AND ma.visibility = 'public'
-WHERE rm.review_id = ANY($1::uuid[])
+JOIN media_assets ma ON ma.id = rm.asset_id AND (ma.visibility = 'public' OR $1::boolean)
+WHERE rm.review_id = ANY($2::uuid[])
 ORDER BY rm.review_id, rm.sort_order
 `
 
-type ListReviewMediaByReviewIDsRow struct {
-	ID        uuid.UUID     `json:"id"`
-	ReviewID  uuid.UUID     `json:"review_id"`
-	AssetID   uuid.UUID     `json:"asset_id"`
-	SortOrder int32         `json:"sort_order"`
-	CreatedAt time.Time     `json:"created_at"`
-	ObjectKey string        `json:"object_key"`
-	MimeType  string        `json:"mime_type"`
-	Width     sql.NullInt32 `json:"width"`
-	Height    sql.NullInt32 `json:"height"`
-	SizeBytes int64         `json:"size_bytes"`
+type ListReviewMediaByReviewIDsParams struct {
+	IncludePrivate bool        `json:"include_private"`
+	ReviewIds      []uuid.UUID `json:"review_ids"`
 }
 
-func (q *Queries) ListReviewMediaByReviewIDs(ctx context.Context, reviewIds []uuid.UUID) ([]ListReviewMediaByReviewIDsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listReviewMediaByReviewIDs, pq.Array(reviewIds))
+type ListReviewMediaByReviewIDsRow struct {
+	ID         uuid.UUID     `json:"id"`
+	ReviewID   uuid.UUID     `json:"review_id"`
+	AssetID    uuid.UUID     `json:"asset_id"`
+	SortOrder  int32         `json:"sort_order"`
+	CreatedAt  time.Time     `json:"created_at"`
+	ObjectKey  string        `json:"object_key"`
+	MimeType   string        `json:"mime_type"`
+	Width      sql.NullInt32 `json:"width"`
+	Height     sql.NullInt32 `json:"height"`
+	SizeBytes  int64         `json:"size_bytes"`
+	Visibility string        `json:"visibility"`
+}
+
+func (q *Queries) ListReviewMediaByReviewIDs(ctx context.Context, arg ListReviewMediaByReviewIDsParams) ([]ListReviewMediaByReviewIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReviewMediaByReviewIDs, arg.IncludePrivate, pq.Array(arg.ReviewIds))
 	if err != nil {
 		return nil, err
 	}
@@ -1422,6 +1428,7 @@ func (q *Queries) ListReviewMediaByReviewIDs(ctx context.Context, reviewIds []uu
 			&i.Width,
 			&i.Height,
 			&i.SizeBytes,
+			&i.Visibility,
 		); err != nil {
 			return nil, err
 		}
@@ -1437,28 +1444,35 @@ func (q *Queries) ListReviewMediaByReviewIDs(ctx context.Context, reviewIds []uu
 }
 
 const listReviewMediaForReview = `-- name: ListReviewMediaForReview :many
-SELECT rm.id, rm.review_id, rm.asset_id, rm.sort_order, rm.created_at, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes
+SELECT rm.id, rm.review_id, rm.asset_id, rm.sort_order, rm.created_at, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes, ma.visibility
 FROM review_media rm
-JOIN media_assets ma ON ma.id = rm.asset_id AND ma.visibility = 'public'
-WHERE rm.review_id = $1
+JOIN media_assets ma ON ma.id = rm.asset_id AND (ma.visibility = 'public' OR $1::boolean)
+WHERE rm.review_id = $2
 ORDER BY rm.sort_order, rm.created_at
 `
 
-type ListReviewMediaForReviewRow struct {
-	ID        uuid.UUID     `json:"id"`
-	ReviewID  uuid.UUID     `json:"review_id"`
-	AssetID   uuid.UUID     `json:"asset_id"`
-	SortOrder int32         `json:"sort_order"`
-	CreatedAt time.Time     `json:"created_at"`
-	ObjectKey string        `json:"object_key"`
-	MimeType  string        `json:"mime_type"`
-	Width     sql.NullInt32 `json:"width"`
-	Height    sql.NullInt32 `json:"height"`
-	SizeBytes int64         `json:"size_bytes"`
+type ListReviewMediaForReviewParams struct {
+	IncludePrivate bool      `json:"include_private"`
+	ReviewID       uuid.UUID `json:"review_id"`
 }
 
-func (q *Queries) ListReviewMediaForReview(ctx context.Context, reviewID uuid.UUID) ([]ListReviewMediaForReviewRow, error) {
-	rows, err := q.db.QueryContext(ctx, listReviewMediaForReview, reviewID)
+type ListReviewMediaForReviewRow struct {
+	ID         uuid.UUID     `json:"id"`
+	ReviewID   uuid.UUID     `json:"review_id"`
+	AssetID    uuid.UUID     `json:"asset_id"`
+	SortOrder  int32         `json:"sort_order"`
+	CreatedAt  time.Time     `json:"created_at"`
+	ObjectKey  string        `json:"object_key"`
+	MimeType   string        `json:"mime_type"`
+	Width      sql.NullInt32 `json:"width"`
+	Height     sql.NullInt32 `json:"height"`
+	SizeBytes  int64         `json:"size_bytes"`
+	Visibility string        `json:"visibility"`
+}
+
+// A file taken out of public reach - its review was rejected - is listed only for a reader that asked for those too
+func (q *Queries) ListReviewMediaForReview(ctx context.Context, arg ListReviewMediaForReviewParams) ([]ListReviewMediaForReviewRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReviewMediaForReview, arg.IncludePrivate, arg.ReviewID)
 	if err != nil {
 		return nil, err
 	}
@@ -1477,7 +1491,115 @@ func (q *Queries) ListReviewMediaForReview(ctx context.Context, reviewID uuid.UU
 			&i.Width,
 			&i.Height,
 			&i.SizeBytes,
+			&i.Visibility,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReviewMediaOutOfPlace = `-- name: ListReviewMediaOutOfPlace :many
+SELECT p.asset_id, p.wants_private FROM (
+    SELECT DISTINCT rm.asset_id, true AS wants_private
+    FROM reviews r
+    JOIN review_media rm ON rm.review_id = r.id
+    JOIN media_assets ma ON ma.id = rm.asset_id AND ma.visibility = 'public'
+    WHERE r.status = 'rejected'
+      AND NOT EXISTS (
+          SELECT 1 FROM review_media o
+          JOIN reviews h ON h.id = o.review_id
+          WHERE o.asset_id = rm.asset_id AND h.status <> 'rejected'
+      )
+    UNION ALL
+    SELECT DISTINCT rm.asset_id, false AS wants_private
+    FROM media_assets ma
+    JOIN review_media rm ON rm.asset_id = ma.id
+    JOIN reviews r ON r.id = rm.review_id AND r.status <> 'rejected'
+    WHERE ma.visibility = 'private'
+) p
+WHERE p.asset_id > $1::uuid
+ORDER BY p.asset_id
+LIMIT $2
+`
+
+type ListReviewMediaOutOfPlaceParams struct {
+	After   uuid.UUID `json:"after"`
+	MaxRows int32     `json:"max_rows"`
+}
+
+type ListReviewMediaOutOfPlaceRow struct {
+	AssetID      uuid.UUID `json:"asset_id"`
+	WantsPrivate bool      `json:"wants_private"`
+}
+
+// The files that are not where the rule above puts them: still public under nothing but rejected reviews, or private under
+// a review that is not rejected. What a move that failed left behind, and - on the first run after an upgrade - the media
+// of every review rejected before rejecting took media down. Paged by asset id, so one file that will not move does not
+// hold up the rest
+func (q *Queries) ListReviewMediaOutOfPlace(ctx context.Context, arg ListReviewMediaOutOfPlaceParams) ([]ListReviewMediaOutOfPlaceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReviewMediaOutOfPlace, arg.After, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReviewMediaOutOfPlaceRow{}
+	for rows.Next() {
+		var i ListReviewMediaOutOfPlaceRow
+		if err := rows.Scan(&i.AssetID, &i.WantsPrivate); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReviewMediaPlacement = `-- name: ListReviewMediaPlacement :many
+SELECT rm.asset_id,
+       ma.visibility,
+       NOT EXISTS (
+           SELECT 1 FROM review_media o
+           JOIN reviews h ON h.id = o.review_id
+           WHERE o.asset_id = rm.asset_id AND h.status <> 'rejected'
+       ) AS wants_private
+FROM review_media rm
+JOIN media_assets ma ON ma.id = rm.asset_id
+WHERE rm.review_id = $1
+ORDER BY rm.sort_order, rm.created_at
+`
+
+type ListReviewMediaPlacementRow struct {
+	AssetID      uuid.UUID `json:"asset_id"`
+	Visibility   string    `json:"visibility"`
+	WantsPrivate bool      `json:"wants_private"`
+}
+
+// Where each of a review's files belongs. A file is private only while every review that holds it is rejected: one review
+// holds a file now, but reviews written before that was enforced can share one, and a file an approved review shows must
+// not be taken from it because another review of it was rejected
+func (q *Queries) ListReviewMediaPlacement(ctx context.Context, reviewID uuid.UUID) ([]ListReviewMediaPlacementRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReviewMediaPlacement, reviewID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReviewMediaPlacementRow{}
+	for rows.Next() {
+		var i ListReviewMediaPlacementRow
+		if err := rows.Scan(&i.AssetID, &i.Visibility, &i.WantsPrivate); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1752,6 +1874,82 @@ type MarkProductReviewSummariesStaleParams struct {
 func (q *Queries) MarkProductReviewSummariesStale(ctx context.Context, arg MarkProductReviewSummariesStaleParams) error {
 	_, err := q.db.ExecContext(ctx, markProductReviewSummariesStale, arg.ProductID, arg.ChannelID, pq.Array(arg.Locales))
 	return err
+}
+
+const reviewChannelsForMediaAsset = `-- name: ReviewChannelsForMediaAsset :many
+SELECT DISTINCT r.channel_id
+FROM review_media rm
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = $1
+`
+
+// The channels of the reviews that hold a file - whoever may view a review on one of them may open the file. None when no
+// review holds it
+func (q *Queries) ReviewChannelsForMediaAsset(ctx context.Context, assetID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, reviewChannelsForMediaAsset, assetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var channel_id uuid.UUID
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reviewMediaHolders = `-- name: ReviewMediaHolders :many
+SELECT rm.asset_id, r.id AS review_id, r.product_id, r.customer_id
+FROM review_media rm
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = ANY($1::uuid[])
+`
+
+type ReviewMediaHoldersRow struct {
+	AssetID    uuid.UUID     `json:"asset_id"`
+	ReviewID   uuid.UUID     `json:"review_id"`
+	ProductID  uuid.UUID     `json:"product_id"`
+	CustomerID uuid.NullUUID `json:"customer_id"`
+}
+
+// Who already holds each of these files: a submission may name a file only if nobody does, or if the review holding it is
+// the one being rewritten. A file no review holds has no row here
+func (q *Queries) ReviewMediaHolders(ctx context.Context, assetIds []uuid.UUID) ([]ReviewMediaHoldersRow, error) {
+	rows, err := q.db.QueryContext(ctx, reviewMediaHolders, pq.Array(assetIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReviewMediaHoldersRow{}
+	for rows.Next() {
+		var i ReviewMediaHoldersRow
+		if err := rows.Scan(
+			&i.AssetID,
+			&i.ReviewID,
+			&i.ProductID,
+			&i.CustomerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setReviewCategories = `-- name: SetReviewCategories :one

@@ -100,6 +100,25 @@ func (r *postgresRepository) ListOrphanProductOptionAssets(ctx context.Context, 
 	return toAssets(rows), nil
 }
 
+func (r *postgresRepository) ListUnattachedReviewUploads(ctx context.Context, cutoff time.Time, maxRows int32) ([]Asset, error) {
+	rows, err := r.queries.ListUnattachedReviewUploads(ctx, db.ListUnattachedReviewUploadsParams{Cutoff: cutoff, MaxRows: maxRows})
+	if err != nil {
+		return nil, fmt.Errorf("list unattached review uploads: %w", err)
+	}
+	return toAssets(rows), nil
+}
+
+func (r *postgresRepository) ListPrivateAssetKeys(ctx context.Context, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	held, err := r.queries.ListPrivateAssetKeys(ctx, keys)
+	if err != nil {
+		return nil, fmt.Errorf("list private asset keys: %w", err)
+	}
+	return held, nil
+}
+
 func (r *postgresRepository) SearchAssets(ctx context.Context, input SearchInput) (SearchResult, error) {
 	var path string
 	if input.Path != nil {

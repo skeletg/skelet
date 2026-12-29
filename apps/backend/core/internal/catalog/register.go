@@ -140,6 +140,9 @@ func init() {
 	// --- unavailable class (transient infra failure) ---
 	apperr.RegisterSentinel(ErrUploadNotReceived, "UPLOAD_NOT_RECEIVED", apperr.ClassUnavailable)
 
+	// The media library's code, for the same finding: a caller handles one, whichever confirm it came from
+	apperr.RegisterSentinel(ErrTypeMismatch, "MEDIA_TYPE_MISMATCH", apperr.ClassValidation)
+
 	// flagged by the apperr sentinel-coverage sweep - declared but never registered, so they surfaced as INTERNAL
 	apperr.RegisterSentinel(ErrSubscriptionTermsNotFound, "SUBSCRIPTION_TERMS_NOT_FOUND", apperr.ClassNotFound)
 	apperr.RegisterSentinel(ErrSubscriptionTermsInvalid, "SUBSCRIPTION_TERMS_INVALID", apperr.ClassValidation)

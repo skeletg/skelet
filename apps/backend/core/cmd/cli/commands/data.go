@@ -295,7 +295,8 @@ func newDataServices() (*dataServices, error) {
 	reg.Register(catalogio.Resource(queries, catalogSvc))
 	reg.Register(catalogio.CategoryResource(catalogSvc))
 	reg.Register(orderio.OrderLineResource(queries))
-	reg.Register(inventory.LevelResource(queries, inventorySvc, cliSKULookup{catalogSvc}))
+	skus := cliSKULookup{catalogSvc}
+	reg.Register(inventory.LevelResource(queries, inventorySvc, skus, skus))
 	reg.Register(tax.RateResource(taxSvc))
 
 	return &dataServices{registry: reg, channel: channelSvc, cleanup: func() { conn.Close() }}, nil
@@ -310,3 +311,7 @@ func (l cliSKULookup) ProductIDBySKU(ctx context.Context, sku string) (uuid.UUID
 	}
 	return p.ID, nil
 }
+
+// Nobody is signed in here: the command runs for whoever holds the shell and the database URL, and they can already change
+// any row in it. The channel rule is for an admin's upload, which runs as that admin
+func (cliSKULookup) MayChange(context.Context, uuid.UUID) error { return nil }

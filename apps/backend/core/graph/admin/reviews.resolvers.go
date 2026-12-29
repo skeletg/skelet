@@ -189,7 +189,7 @@ func (r *mutationResolver) RecheckReviewModeration(ctx context.Context, id strin
 	if _, err := r.ReviewSvc.ClassifyReview(ctx, uid); err != nil {
 		return nil, err
 	}
-	full, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	full, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +212,7 @@ func (r *mutationResolver) ReplyToReview(ctx context.Context, id string, body st
 	if _, err := r.ReviewSvc.SetMerchantReply(ctx, uid, body, by); err != nil {
 		return nil, err
 	}
-	full, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	full, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +231,7 @@ func (r *mutationResolver) DraftReviewReply(ctx context.Context, id string) (str
 	if err != nil {
 		return "", errInvalidID("review id", nil)
 	}
-	rev, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	rev, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return "", err
 	}
@@ -321,7 +321,7 @@ func (r *mutationResolver) SetReviewCategories(ctx context.Context, id string, c
 	if _, err := r.ReviewSvc.SetReviewCategories(ctx, uid, categorySlugs); err != nil {
 		return nil, err
 	}
-	full, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	full, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +400,7 @@ func (r *mutationResolver) SetReviewModerationTags(ctx context.Context, id strin
 	if _, err := r.ReviewSvc.SetReviewModerationTags(ctx, uid, tagSlugs); err != nil {
 		return nil, err
 	}
-	full, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	full, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -574,7 +574,7 @@ func (r *queryResolver) Review(ctx context.Context, id string) (*model.Review, e
 	if err != nil {
 		return nil, err
 	}
-	rev, err := r.ReviewSvc.GetReviewWithDetails(ctx, uid)
+	rev, err := r.ReviewSvc.GetReviewForModeration(ctx, uid)
 	if err != nil {
 		return nil, err
 	}

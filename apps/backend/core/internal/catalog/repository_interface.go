@@ -244,6 +244,7 @@ type CategoryRepository interface {
 	AddProductToCategory(ctx context.Context, productID, categoryID uuid.UUID, position int32, isPrimary bool) error
 	ClearCategoryCover(ctx context.Context, categoryID uuid.UUID) (Category, error)
 	ConfirmCategoryCover(ctx context.Context, categoryID, coverID uuid.UUID, width, height int32) (Category, error)
+	DropPendingCategoryCover(ctx context.Context, categoryID, coverID uuid.UUID) (Category, error)
 	RewriteCategorySubtreeURLPaths(ctx context.Context, id uuid.UUID, urlPath string) ([]CategoryPathMove, error)
 	CategorySubtreeHeight(ctx context.Context, id uuid.UUID) (int32, error)
 	LockCategoryTree(ctx context.Context) error
@@ -293,6 +294,7 @@ type CollectionRepository interface {
 	AddProductToCollection(ctx context.Context, collectionID, productID uuid.UUID, sortOrder int32) error
 	ClearCollectionCover(ctx context.Context, collectionID uuid.UUID) (Collection, error)
 	ConfirmCollectionCover(ctx context.Context, collectionID, coverID uuid.UUID, width, height int32) (Collection, error)
+	DropPendingCollectionCover(ctx context.Context, collectionID, coverID uuid.UUID) (Collection, error)
 	CreateCollection(ctx context.Context, input CreateCollectionInput) (Collection, error)
 	DeleteCollection(ctx context.Context, id uuid.UUID) error
 	DeleteCollectionContent(ctx context.Context, collectionID uuid.UUID, locale string) error

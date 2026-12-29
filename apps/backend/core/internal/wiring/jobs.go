@@ -42,6 +42,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/sitecrawl"
 	"github.com/skeletg/skelet/apps/backend/core/internal/subscription"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
+	"github.com/skeletg/skelet/apps/backend/core/internal/webform"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
@@ -87,6 +88,7 @@ type jobDeps struct {
 	Order         *order.Service
 	Payment       *paymentpkg.Service
 	Form          *signupform.Service
+	WebForm       *webform.Service
 	Embeddings    *embedding.Indexer
 
 	SignalsEnabled SignalsEnabled
@@ -160,9 +162,32 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 		})
 	jobScheduler.Register("media-cleanup", "@every 2h", "Delete unconfirmed (orphaned) media uploads older than 24h.",
 		func(ctx context.Context) error { d.Catalog.CleanupPendingMedia(ctx, 24*time.Hour); return nil })
+	jobScheduler.Register("review-media-placement", "@every 15m", "Move a rejected review's photos and videos out of the public media store, and an approved review's back, wherever the move made at the decision did not finish. Does nothing without a private store.",
+		func(ctx context.Context) error {
+			if !d.MediaLibrary.HasPrivate() {
+				return nil
+			}
+			_, err := d.Review.PlaceMediaOutOfPlace(ctx)
+			return err
+		})
 	jobScheduler.Register("option-uploads-prune", "@every 24h", "Delete customer product-option file uploads older than 7 days that no cart or order line references.",
 		func(ctx context.Context) error {
 			_, err := d.MediaLibrary.CleanupProductOptionUploads(ctx, 7*24*time.Hour, 500)
+			return err
+		})
+	jobScheduler.Register("review-uploads-prune", "@every 2h", "Delete customer review photo and video uploads older than 24h that no review holds.",
+		func(ctx context.Context) error {
+			_, err := d.MediaLibrary.CleanupReviewUploads(ctx, 24*time.Hour)
+			return err
+		})
+	jobScheduler.Register("webform-uploads-prune", "@every 2h", "Delete web form file uploads older than 24h that were never submitted with their form.",
+		func(ctx context.Context) error {
+			_, err := d.WebForm.CleanupPendingUploads(ctx, 24*time.Hour)
+			return err
+		})
+	jobScheduler.Register("staged-uploads-prune", "@every 6h", "Delete files older than 24h in the private store's review and product-option upload folders that no upload record names. Does nothing without a private store.",
+		func(ctx context.Context) error {
+			_, err := d.MediaLibrary.CleanupStagedObjects(ctx, 24*time.Hour)
 			return err
 		})
 	// The reconciliation half of redirect/BNPL flows - a shopper who closes the tab mid-3DS leaves an unpaid order no webhook will ever settle, so this asks the gateway directly and applies the answer through the same amount-aware settle path the webhooks use

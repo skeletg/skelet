@@ -338,19 +338,79 @@ RETURNING *;
 -- name: DeleteReviewMediaForReview :exec
 DELETE FROM review_media WHERE review_id = $1;
 
--- name: ListReviewMediaForReview :many
-SELECT rm.*, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes
+-- Who already holds each of these files: a submission may name a file only if nobody does, or if the review holding it is
+-- the one being rewritten. A file no review holds has no row here
+-- name: ReviewMediaHolders :many
+SELECT rm.asset_id, r.id AS review_id, r.product_id, r.customer_id
 FROM review_media rm
-JOIN media_assets ma ON ma.id = rm.asset_id AND ma.visibility = 'public'
-WHERE rm.review_id = $1
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = ANY(sqlc.arg(asset_ids)::uuid[]);
+
+-- A file taken out of public reach - its review was rejected - is listed only for a reader that asked for those too
+-- name: ListReviewMediaForReview :many
+SELECT rm.*, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes, ma.visibility
+FROM review_media rm
+JOIN media_assets ma ON ma.id = rm.asset_id AND (ma.visibility = 'public' OR sqlc.arg(include_private)::boolean)
+WHERE rm.review_id = sqlc.arg(review_id)
 ORDER BY rm.sort_order, rm.created_at;
 
 -- name: ListReviewMediaByReviewIDs :many
-SELECT rm.*, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes
+SELECT rm.*, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes, ma.visibility
 FROM review_media rm
-JOIN media_assets ma ON ma.id = rm.asset_id AND ma.visibility = 'public'
+JOIN media_assets ma ON ma.id = rm.asset_id AND (ma.visibility = 'public' OR sqlc.arg(include_private)::boolean)
 WHERE rm.review_id = ANY(sqlc.arg(review_ids)::uuid[])
 ORDER BY rm.review_id, rm.sort_order;
+
+-- The channels of the reviews that hold a file - whoever may view a review on one of them may open the file. None when no
+-- review holds it
+-- name: ReviewChannelsForMediaAsset :many
+SELECT DISTINCT r.channel_id
+FROM review_media rm
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = $1;
+
+-- Where each of a review's files belongs. A file is private only while every review that holds it is rejected: one review
+-- holds a file now, but reviews written before that was enforced can share one, and a file an approved review shows must
+-- not be taken from it because another review of it was rejected
+-- name: ListReviewMediaPlacement :many
+SELECT rm.asset_id,
+       ma.visibility,
+       NOT EXISTS (
+           SELECT 1 FROM review_media o
+           JOIN reviews h ON h.id = o.review_id
+           WHERE o.asset_id = rm.asset_id AND h.status <> 'rejected'
+       ) AS wants_private
+FROM review_media rm
+JOIN media_assets ma ON ma.id = rm.asset_id
+WHERE rm.review_id = sqlc.arg(review_id)
+ORDER BY rm.sort_order, rm.created_at;
+
+-- The files that are not where the rule above puts them: still public under nothing but rejected reviews, or private under
+-- a review that is not rejected. What a move that failed left behind, and - on the first run after an upgrade - the media
+-- of every review rejected before rejecting took media down. Paged by asset id, so one file that will not move does not
+-- hold up the rest
+-- name: ListReviewMediaOutOfPlace :many
+SELECT p.asset_id, p.wants_private FROM (
+    SELECT DISTINCT rm.asset_id, true AS wants_private
+    FROM reviews r
+    JOIN review_media rm ON rm.review_id = r.id
+    JOIN media_assets ma ON ma.id = rm.asset_id AND ma.visibility = 'public'
+    WHERE r.status = 'rejected'
+      AND NOT EXISTS (
+          SELECT 1 FROM review_media o
+          JOIN reviews h ON h.id = o.review_id
+          WHERE o.asset_id = rm.asset_id AND h.status <> 'rejected'
+      )
+    UNION ALL
+    SELECT DISTINCT rm.asset_id, false AS wants_private
+    FROM media_assets ma
+    JOIN review_media rm ON rm.asset_id = ma.id
+    JOIN reviews r ON r.id = rm.review_id AND r.status <> 'rejected'
+    WHERE ma.visibility = 'private'
+) p
+WHERE p.asset_id > sqlc.arg(after)::uuid
+ORDER BY p.asset_id
+LIMIT sqlc.arg(max_rows);
 
 -- ==================== Aggregates ====================
 -- A review's own rating is the mean of its rating answers. The count is every approved review, with or without one, so it matches the list under it; the average and the five buckets only ever cover the rated ones

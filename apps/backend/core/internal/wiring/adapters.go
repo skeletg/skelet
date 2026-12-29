@@ -153,27 +153,29 @@ type CartCatalogAdapter struct {
 	channels  *channel.Service  // the channel's currency decides which FIXED option surcharges can be charged
 }
 
-// CartFileAdapter resolves an uploaded media asset for a FILE-type product option pick - it reads the asset row (filename, mime, public URL) and HEADs object storage for the authoritative byte size + existence, so the cart validates against the real upload rather than client-claimed values
+// CartFileAdapter resolves an uploaded file for a FILE-type product option pick. The file was staged privately when its
+// upload was signed; this is where it is accepted - staged for THIS product's options, arrived, and the type it was declared
+// as - and published, so the cart line snapshots an address that works. A file already published is answered as it is: the
+// same upload going into a cart a second time is the same file
+// Its refusals are the media library's own, codes and all, and the cart hands them to the shopper as they are
 type CartFileAdapter struct {
 	media   *medialibrary.Service
 	storage objstore.Storage
 }
 
 func (a CartFileAdapter) ResolveFileAsset(ctx context.Context, productID, id uuid.UUID) (cart.FileAsset, error) {
-	asset, err := a.media.GetAsset(ctx, id)
+	got, err := a.media.AcceptStaged(ctx, medialibrary.AcceptInput{AssetID: id, Dir: "product-options/" + productID.String()})
 	if err != nil {
 		return cart.FileAsset{}, err
 	}
-	// Scope fence: a pick may only reference an upload the product-option presign flow minted for THIS product - not arbitrary media-library assets (admin catalog images, other uploads), and not another product's option upload
-	if asset.DirectoryPrefix != "product-options/"+productID.String() {
-		return cart.FileAsset{}, fmt.Errorf("asset is not an option upload for this product")
-	}
+	asset := got.Asset
+	// The size the option's limit is held to is the stored object's, not the one the client declared
 	size, _, exists, err := a.storage.Head(ctx, asset.ObjectKey)
 	if err != nil {
 		return cart.FileAsset{}, fmt.Errorf("verify uploaded file: %w", err)
 	}
 	if !exists {
-		return cart.FileAsset{}, fmt.Errorf("uploaded file not received")
+		return cart.FileAsset{}, medialibrary.ErrUploadNotReceived
 	}
 	return cart.FileAsset{
 		Filename:  asset.Filename,
@@ -181,6 +183,30 @@ func (a CartFileAdapter) ResolveFileAsset(ctx context.Context, productID, id uui
 		SizeBytes: size,
 		URL:       asset.URL,
 	}, nil
+}
+
+// ReviewMediaAdapter is the media library as a review sees it. A review's files are the ones uploaded for that product's
+// reviews, so the folder is the fence: an option file, a library asset, a review photo of another product are all refused
+// the same way
+type ReviewMediaAdapter struct {
+	media *medialibrary.Service
+}
+
+func NewReviewMediaAdapter(lib *medialibrary.Service) ReviewMediaAdapter {
+	return ReviewMediaAdapter{media: lib}
+}
+
+func (a ReviewMediaAdapter) Accept(ctx context.Context, productID, assetID uuid.UUID) error {
+	_, err := a.media.AcceptStaged(ctx, medialibrary.AcceptInput{AssetID: assetID, Dir: "reviews/" + productID.String()})
+	return err
+}
+
+func (a ReviewMediaAdapter) Place(ctx context.Context, assetID uuid.UUID, private bool) error {
+	to := medialibrary.Public
+	if private {
+		to = medialibrary.Private
+	}
+	return a.media.Place(ctx, assetID, to)
 }
 
 // WebformFileStore adapts objstore.Storage to webform.FileStore: presign uploads for form file fields and Head-validate them, translating the (size, mime, exists, err) shape into the (size, mime, err) the webform service expects
@@ -198,6 +224,15 @@ func (a WebformFileStore) Open(ctx context.Context, key string) (io.ReadCloser, 
 
 func (a WebformFileStore) MaxUploadBytes() int64 {
 	return a.storage.MaxUploadBytes()
+}
+
+// Form uploads share the media store when no private one is configured, and a store with a public base serves what it holds
+func (a WebformFileStore) Public() bool {
+	return a.storage.HasPublicBase()
+}
+
+func (a WebformFileStore) Delete(ctx context.Context, key string) error {
+	return a.storage.Delete(ctx, key)
 }
 
 func (a WebformFileStore) Head(ctx context.Context, key string) (int64, string, error) {

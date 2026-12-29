@@ -277,3 +277,108 @@ func signalsdbRecordAI(ch uuid.UUID, source, agent, key, term string, results in
 	return signalsdb.RecordAIActivityParams{DedupeKey: key + ch.String(), ChannelID: ch, Day: time.Now().UTC(), Source: source, Agent: agent,
 		Tools: []string{"search_products"}, Terms: []string{term}, Results: []int32{results}}
 }
+
+// A store that lets a test stand between a chunk being stored and its row being written
+type heldBlobs struct {
+	memBlobs
+	stored chan struct{}    // one send per object stored
+	hold   chan struct{}    // when set, a put returns only once this closes
+	after  func(key string) // when set, runs after an object is stored
+}
+
+func (h *heldBlobs) PutBytes(ctx context.Context, key string, data []byte, ctype string) error {
+	if err := h.memBlobs.PutBytes(ctx, key, data, ctype); err != nil {
+		return err
+	}
+	if h.stored != nil {
+		h.stored <- struct{}{}
+	}
+	if h.hold != nil {
+		<-h.hold
+	}
+	if h.after != nil {
+		h.after(key)
+	}
+	return nil
+}
+
+func (h *heldBlobs) Delete(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err // a real store refuses a request whose context has ended
+	}
+	return h.memBlobs.Delete(ctx, key)
+}
+
+func (h *heldBlobs) keys() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]string, 0, len(h.objects))
+	for k := range h.objects {
+		out = append(out, k)
+	}
+	return out
+}
+
+// Two flushes of one sequence both pass the "is it taken" check before either has written its row, and each stores its
+// chunk under a random key of its own. One row wins. The other's object had nothing pointing at it, so nothing ever
+// deleted it - not the retention prune, which works from the rows
+func TestTwoFlushesOfOneSequenceLeaveOneObject(t *testing.T) {
+	conn := lensDB(t)
+	svc, _ := lensService(t, conn, nil)
+	blobs := &heldBlobs{stored: make(chan struct{}, 2), hold: make(chan struct{})}
+	svc.SetBlobStore(blobs)
+	ch, sid := uuid.New(), uuid.New()
+	cleanupSession(t, conn, sid)
+	b := ReplayBatch{SessionID: sid.String(), AnonID: "anon-1", Seq: 0, Page: "/", Viewport: "desktop", Events: rrweb(t, time.Now(), 3)}
+
+	var done sync.WaitGroup
+	for range 2 {
+		done.Go(func() { svc.IngestReplay(context.Background(), ch, "ua", b, uuid.Nil) })
+	}
+	for range 2 {
+		select {
+		case <-blobs.stored:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the two flushes never both reached the store - one saw the other's row, so this isn't the race")
+		}
+	}
+	close(blobs.hold)
+	done.Wait()
+
+	var rowKey string
+	if err := conn.QueryRow(`SELECT blob_key FROM lens_session_chunks WHERE session_id = $1 AND seq = 0`, sid).Scan(&rowKey); err != nil {
+		t.Fatalf("the chunk's row: %v", err)
+	}
+	keys := blobs.keys()
+	if len(keys) != 1 {
+		t.Fatalf("%d objects stored for one chunk: %v", len(keys), keys)
+	}
+	if keys[0] != rowKey {
+		t.Errorf("the object kept is %q and the row names %q - the wrong one was deleted", keys[0], rowKey)
+	}
+}
+
+// The request that brought the chunk can end between the object being stored and the row being written, which is also the
+// commonest way the insert fails - and the object must still go, on a context of its own
+func TestAChunkWhoseRowIsNotWrittenLeavesNoObject(t *testing.T) {
+	conn := lensDB(t)
+	svc, _ := lensService(t, conn, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	blobs := &heldBlobs{after: func(string) { cancel() }}
+	svc.SetBlobStore(blobs)
+	ch, sid := uuid.New(), uuid.New()
+	cleanupSession(t, conn, sid)
+
+	svc.IngestReplay(ctx, ch, "ua", ReplayBatch{SessionID: sid.String(), AnonID: "anon-1", Seq: 0, Page: "/", Viewport: "desktop", Events: rrweb(t, time.Now(), 3)}, uuid.Nil)
+
+	if blobs.puts != 1 {
+		t.Fatalf("%d objects were stored, want the one the test cancels after", blobs.puts)
+	}
+	if _, chunks := sessionRow(t, conn, sid); chunks != 0 {
+		t.Fatalf("the row was written after all (%d chunks), so this run proves nothing", chunks)
+	}
+	if keys := blobs.keys(); len(keys) != 0 {
+		t.Errorf("an object with no row was left in the store: %v", keys)
+	}
+}

@@ -10909,9 +10909,11 @@ export type ReviewListPage = {
 
 export type ReviewMedia = {
   __typename?: 'ReviewMedia';
+  assetId: Scalars['ID']['output'];
   height?: Maybe<Scalars['Int']['output']>;
   id: Scalars['ID']['output'];
   mimeType: Scalars['String']['output'];
+  private: Scalars['Boolean']['output'];
   sizeBytes: Scalars['Int']['output'];
   url: Scalars['String']['output'];
   width?: Maybe<Scalars['Int']['output']>;

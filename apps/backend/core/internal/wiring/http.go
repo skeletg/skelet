@@ -191,6 +191,7 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 	transformLimiter := ratelimit.NewRedis(infra.Limits.Client, RateLimitPerMin("MEDIA_TRANSFORM_RATE_LIMIT_PER_MIN", 120), time.Minute) // the /media/t/* transform handler is shared with cmd/media, which serves the same route standalone - route a proxy path there and this goes cold
 	mediaTransformer := media.NewTransformer(s.MediaStorage)
 	mediaTransformer.SetMaxSourcePixels(EnvInt("MEDIA_MAX_SOURCE_PIXELS", 0))
+	mediaTransformer.SetMaxSourceBytes(EnvInt64("MEDIA_MAX_SOURCE_BYTES", 0))
 	mediaTransformer.SetRenderConcurrency(EnvInt("MEDIA_RENDER_SLOTS", 0), 0)
 	transformOpts := mediahttp.Options{
 		AllowRateLimit: func(r *http.Request) bool {
@@ -255,8 +256,16 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 		return authpkg.AdminMiddleware(infra.Config.AdminKeys)(integration.Middleware(s.Integration)(authpkg.AdminSessionGuard(s.AdminRefresh.RefreshStore)(h)))
 	}
 	// The routes that hand out a file also take a download ticket, so the browser can save it straight to disk
+	// The ticket names its admin and no more, so who they are now is read here each time one is used
+	ticketAdmin := func(ctx context.Context, id uuid.UUID) (string, bool, bool, error) {
+		u, err := s.Admin.GetByID(ctx, id)
+		if err != nil {
+			return "", false, false, err
+		}
+		return u.Email, u.IsSuperuser, u.IsActive, nil
+	}
 	fileAuth := func(h http.Handler) http.Handler {
-		return authpkg.AdminMiddleware(infra.Config.AdminKeys)(authpkg.DownloadTicket(infra.Config.AdminKeys)(integration.Middleware(s.Integration)(authpkg.AdminSessionGuard(s.AdminRefresh.RefreshStore)(h))))
+		return authpkg.AdminMiddleware(infra.Config.AdminKeys)(authpkg.DownloadTicket(infra.Config.AdminKeys, ticketAdmin)(integration.Middleware(s.Integration)(authpkg.AdminSessionGuard(s.AdminRefresh.RefreshStore)(h))))
 	}
 	mux.Handle(downloadTicketPath, otelx.WrapHTTP(adminAuth(downloadTicketHandler(infra.Config.AdminKeys)), "download.ticket"))
 	mux.Handle(dataImportPath, otelx.WrapHTTP(adminAuth(dataImportHandler(s.DataJob, s.Admin)), "data.import"))
@@ -269,6 +278,7 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 		privateTransformer = mediaTransformer.ForStore(s.PrivateStorage.Storage)
 	}
 	mux.Handle(mediaFilePath, otelx.WrapHTTP(fileAuth(mediaFileHandler(s.MediaLibrary, s.Admin, mediaTransformer, privateTransformer)), "media.file"))
+	mux.Handle(reviewMediaPath, otelx.WrapHTTP(fileAuth(reviewMediaHandler(s.MediaLibrary, s.Review, s.Admin, mediaTransformer, privateTransformer)), "reviews.media"))
 	mux.Handle(webformFilePath, otelx.WrapHTTP(fileAuth(webformFileHandler(s.WebForm, s.Admin)), "webforms.file"))
 
 	adminMCPOn, frontMCPOn := mcpSwitches()

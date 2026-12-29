@@ -17,8 +17,8 @@ reason. So skelet leaves it to tools built for the job.
 | Commerce Postgres | Orders, customers, catalog, everything that matters | PITR, below |
 | Signals Postgres | Campaigns, flows, segments, the send log | PITR, below |
 | ClickHouse spine | Raw analytics events, Lens sessions | `BACKUP DATABASE`, below |
-| Object storage | Media, and Lens replay blobs | Bucket replication or versioning, or a snapshot of `STORAGE_DIR` on the filesystem driver |
-| Private store | Exports and import uploads, the files shoppers send through forms, and the media library's private half | Back it up the way you do the media bucket - a form upload or a private library file exists nowhere else. Exports and import uploads expire on their own after a week |
+| Object storage | Media, and Lens replay blobs where Signals has no private store | Bucket replication or versioning, or a snapshot of `STORAGE_DIR` on the filesystem driver |
+| Private store | Exports and import uploads, the files shoppers send through forms, the media of rejected reviews, the media library's private half, and Lens replay blobs once Signals is given the store | Back it up the way you do the media bucket - a form upload or a private library file exists nowhere else. Exports and import uploads expire on their own after a week |
 
 What you don't need to back up: OpenSearch, which is rebuilt from Postgres with
 `skelet cli search reindex`, and Valkey, which is caches and sessions.

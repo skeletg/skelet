@@ -55,9 +55,24 @@ than sitting at `running` forever.
 its key, and the rest still import. A returned *error* means the file was unusable - a
 missing key column, unreadable CSV - not that some rows failed.
 
+**A file has a shape it must keep to**, besides the 200MB the route takes and the 250,000
+rows a run takes: 500 columns, 1 MiB in any one field, and five million filled cells in
+all. Every row is held until the last is read, so it is the cells that bound an import's
+memory, not the bytes it arrived as. A file past any of these is unusable, and the job
+fails saying which limit it met, before a row is applied.
+
+**An import runs as whoever queued it.** When the job starts, the runner signs that admin
+or integration token back in and asks again for the resource's import permission at the
+job's scope - on the grants they hold at that moment, not the ones they held at upload.
+A grant taken away in between, a disabled or deleted admin, or a revoked token fails the
+job with a message saying so, and no row is applied. The importer then runs with that
+actor in its context, so every check it makes on the way is theirs too.
+
 Retention is two-stage: the generated file is swept after
 `system/data_transfer/artifact_retention_days` (7 by default), and the job row outlives
-it so the history stays readable after the file is gone.
+it so the history stays readable after the file is gone. Never the other way round: a
+job row is pruned only once its file is deleted, and an export that fails leaves no file
+behind.
 
 ## Permissions
 
@@ -74,6 +89,23 @@ per resource by its own permission, so the hub can't become a side door:
 
 An all-channel run needs the permission unscoped; a run targeting one channel only needs
 it for that channel.
+
+**Stock levels are global, and a product is listed per channel**, so a stock import is
+decided row by row, by the rule the inventory mutations use: the row applies only when
+whoever queued the import holds `inventory.manage` on every channel that lists the row's
+product, or holds it unscoped. Any other row changes nothing and lands in the error
+report with its SKU (`INVENTORY_STOCK_OUT_OF_SCOPE`), on a dry run too. `skelet data
+import` at a terminal has no admin signed in and takes every row.
+
+**An import's source file is downloaded under the import's own rule.** Where a resource's
+import needs the permission unscoped - products, for one - so does downloading the file
+someone uploaded for it: the resource's view permissions, unscoped. It arrives under the
+uploader's filename, cleaned and cut to 120 characters, and always ending in the job's
+format (`.csv` or `.jsonl`). Downloading an export is as it was.
+
+A download is a link good for a minute, made by `/api/admin/download-ticket`. The link
+says who asked and for what, and nothing about what they may do: permission is checked
+again when it is used, on the admin as they are then.
 
 `data.view` is new, so only the Administrator role has it after a deploy. Grant it to
 whichever roles should reach the hub.

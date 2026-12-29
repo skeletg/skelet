@@ -303,5 +303,19 @@ func isDeferred(err error) bool {
 // Rows past this are refused before anything runs - a 5M-row paste is a mistake, not a workload
 const DefaultMaxImportRows = 250_000
 
+// What a file may carry besides rows. Every row is held until the last is read, so what bounds an import's memory is the
+// cells it holds, not the bytes it arrived as: without these a few megabytes of commas under a wide header came to hundreds
+// of millions of entries. The row limit at twenty filled columns is the cell limit
+const (
+	MaxImportColumns = 500
+	MaxFieldBytes    = 1 << 20
+	MaxImportCells   = 5_000_000
+	// Unknown columns are named this many times, then counted
+	maxColumnWarnings = 50
+)
+
+// A variable so a test can reach the limit without building five million cells
+var importCellLimit = MaxImportCells
+
 // Past this the file is wrong, not the rows, and holding 200k messages helps nobody
 const MaxRowErrors = 1000

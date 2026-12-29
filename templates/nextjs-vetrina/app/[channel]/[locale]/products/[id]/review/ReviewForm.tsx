@@ -66,7 +66,12 @@ export function ReviewForm({
     defaultValue: initial ? { title: initial.review.title, body: initial.review.body } : undefined,
   });
   const [media, setMedia] = useState<MediaItem[]>(() => startingMedia(initial));
+  // The files of the last pick that went over the limit, by name
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // A file that failed to upload holds no place: only what is attached or on its way counts
+  const held = media.filter((m) => m.kind !== "error").length;
+  const full = held >= REVIEW_LIMITS.mediaFiles;
 
   const [ratings, setRatings] = useState<Record<string, number>>(() => startingAnswers(initial).ratings);
   const [bools, setBools] = useState<Record<string, boolean>>(() => startingAnswers(initial).bools);
@@ -77,9 +82,17 @@ export function ReviewForm({
     if (files.length === 0) return;
     if (fileInputRef.current) fileInputRef.current.value = "";
 
-    for (const file of files) {
-      const key = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setMedia((prev) => [...prev, { kind: "uploading", key, filename: file.name }]);
+    // Every file that fits takes its place before the first upload starts, so a second pick made while these are
+    // still going up counts them
+    const room = Math.max(0, REVIEW_LIMITS.mediaFiles - held);
+    const taken = files.slice(0, room).map((file) => ({
+      file,
+      key: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    }));
+    setLeftOut(files.slice(room).map((file) => file.name));
+    setMedia((prev) => [...prev, ...taken.map(({ file, key }): MediaItem => ({ kind: "uploading", key, filename: file.name }))]);
+
+    for (const { file, key } of taken) {
       try {
         const req = await requestReviewMediaUploadAction({
           productId,
@@ -124,6 +137,7 @@ export function ReviewForm({
 
   function removeMedia(key: string) {
     setMedia((prev) => prev.filter((m) => (m.kind === "ready" ? m.assetId !== key : m.key !== key)));
+    setLeftOut([]);
   }
 
   const readyAssetIds = media
@@ -271,17 +285,29 @@ export function ReviewForm({
       ) : null}
 
       <fieldset className="grid gap-2">
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <label htmlFor="rv-media" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {t("media")}
         </label>
         <input
           ref={fileInputRef}
+          id="rv-media"
           type="file"
           accept="image/*,video/mp4,video/webm,video/quicktime"
           multiple
+          disabled={full}
+          aria-describedby="rv-media-limit"
           onChange={onFilesChange}
-          className="text-sm"
+          className="text-sm disabled:cursor-not-allowed disabled:opacity-60"
         />
+        <p id="rv-media-limit" className="text-xs text-muted-foreground">
+          {full ? t("mediaFull", { max: REVIEW_LIMITS.mediaFiles }) : t("mediaLimit", { max: REVIEW_LIMITS.mediaFiles })}
+        </p>
+        {leftOut.length > 0 ? (
+          <p role="alert" className="text-xs text-red-700">
+            {t("mediaLeftOut", { max: REVIEW_LIMITS.mediaFiles, names: leftOut.join(", ") })}
+          </p>
+        ) : null}
+        {fields.mediaAssetIds.errors ? <FieldErrors errors={fields.mediaAssetIds.errors} /> : null}
         {media.length > 0 ? (
           <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
             {media.map((m) => (

@@ -1,6 +1,7 @@
 package medialibrary
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/internal/media/mediatest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
 
@@ -24,6 +26,12 @@ type memStore struct {
 	deleted    []string
 	signed     []string
 	written    map[string]string
+	bodies     map[string][]byte // what a key holds, for a test that cares; any other key holds a line of text
+	failRead   error
+	failWrite  error
+	reads      int
+	onRead     func(key string) // runs after a read has been opened, as a second writer to the same key would
+	modified   map[string]time.Time
 }
 
 func newMemStore(keys ...string) *memStore {
@@ -54,20 +62,43 @@ func (m *memStore) Head(_ context.Context, key string) (int64, string, bool, err
 	return 1, "", m.objects[key], nil
 }
 func (m *memStore) GetStream(_ context.Context, key string) (io.ReadCloser, error) {
+	if m.failRead != nil {
+		return nil, m.failRead
+	}
 	if !m.objects[key] {
 		return nil, objstore.ErrObjectNotFound
 	}
-	return io.NopCloser(strings.NewReader("bytes of " + key)), nil
+	m.reads++
+	var body io.Reader = strings.NewReader("bytes of " + key)
+	if held, ok := m.bodies[key]; ok {
+		body = bytes.NewReader(held)
+	}
+	if m.onRead != nil {
+		m.onRead(key)
+	}
+	return io.NopCloser(body), nil
+}
+
+// Stores real bytes under a key, as a browser's PUT to a signed URL does
+func (m *memStore) put(key string, body []byte) {
+	if m.bodies == nil {
+		m.bodies = map[string][]byte{}
+	}
+	m.objects[key], m.bodies[key] = true, body
 }
 func (m *memStore) UploadStream(_ context.Context, key, _ string, body io.Reader) error {
 	raw, err := io.ReadAll(body)
 	if err != nil {
 		return err
 	}
+	if m.failWrite != nil {
+		return m.failWrite
+	}
 	if m.written == nil {
 		m.written = map[string]string{}
 	}
-	m.objects[key], m.written[key] = true, string(raw)
+	m.written[key] = string(raw)
+	m.put(key, raw)
 	return nil
 }
 func (m *memStore) Copy(_ context.Context, from, to string) error {
@@ -119,7 +150,7 @@ func (m *memStore) ListDirectoryContents(ctx context.Context, prefix string) ([]
 	var objs []objstore.StorageObject
 	for k := range m.objects {
 		if rest, ok := strings.CutPrefix(k, prefix); ok && !strings.Contains(rest, "/") {
-			objs = append(objs, objstore.StorageObject{Key: k})
+			objs = append(objs, objstore.StorageObject{Key: k, LastModified: m.modified[k]})
 		}
 	}
 	return dirs, objs, nil
@@ -130,10 +161,14 @@ type memRepo struct {
 	assets    map[uuid.UUID]Asset
 	failMove  bool
 	deletedBy []string
+	onGet     func() // runs after a row has been read, as another request would in between
 }
 
 func (r *memRepo) GetAssetByID(_ context.Context, id uuid.UUID) (Asset, error) {
 	a, ok := r.assets[id]
+	if r.onGet != nil {
+		defer r.onGet()
+	}
 	if !ok {
 		return Asset{}, ErrAssetNotFound
 	}
@@ -162,9 +197,9 @@ func (r *memRepo) UpdateAssetMetadata(_ context.Context, in UpdateAssetInput, _ 
 	r.assets[in.ID] = a
 	return a, nil
 }
-func (r *memRepo) ConfirmAssetUpload(_ context.Context, id uuid.UUID, _, _ *int32, _ *uuid.UUID) (Asset, error) {
+func (r *memRepo) ConfirmAssetUpload(_ context.Context, id uuid.UUID, w, h *int32, _ *uuid.UUID) (Asset, error) {
 	a := r.assets[id]
-	a.Status = AssetStatusReady
+	a.Status, a.Width, a.Height = AssetStatusReady, w, h
 	r.assets[id] = a
 	return a, nil
 }
@@ -368,8 +403,10 @@ func TestARenameRepointsEveryRowBeforeDroppingOriginals(t *testing.T) {
 
 func TestInputErrorsAreTyped(t *testing.T) {
 	svc, st, repo := fixture()
-	a := seedAsset(repo, st, "banners", "a.jpg")
-	repo.assets[a.ID] = Asset{ID: a.ID, ObjectKey: a.ObjectKey, MimeType: "image/jpeg", Status: AssetStatusPending}
+	a := seedAsset(repo, st, "banners", "a.heic")
+	// A picture whose size can't be read from the file - for one that can, the size sent no longer matters
+	repo.assets[a.ID] = Asset{ID: a.ID, ObjectKey: a.ObjectKey, MimeType: "image/heic", Status: AssetStatusPending}
+	st.put(a.ObjectKey, mediatest.HEIC())
 	ctx := context.Background()
 	if _, err := svc.ConfirmUpload(ctx, ConfirmUploadInput{AssetID: a.ID}); !errors.Is(err, ErrInvalidDimensions) {
 		t.Errorf("confirm without dimensions = %v", err)

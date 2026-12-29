@@ -94,6 +94,16 @@ type AllChannelsListedChecker interface {
 	PermissionChecker
 }
 
+// The rule for a write to what every channel listing an entity shares and none of them owns - a product's stock, above all
+// The permission at all, then on every channel that lists it. It is one function so that the dashboard's mutations and a
+// file import decide the same product the same way, and can't drift apart
+func RequireOnListedChannels(ctx context.Context, checker AllChannelsListedChecker, slug string, listedChannelIDs []uuid.UUID) error {
+	if err := RequirePermission(ctx, checker, slug); err != nil {
+		return err
+	}
+	return RequireAllListedChannelsPermission(ctx, checker, slug, listedChannelIDs, "")
+}
+
 // Gates writes to rows SHARED across every channel that lists the entity, which have no channel column of their own An (EU, de) grant would otherwise reach a US-listed product through the shared de row, so this demands scope on EVERY listed channel, failing on the first miss - An unlisted entity falls back to a bare slug check, having no leak surface Pass the concrete locale for locale content; an empty locale gates a non-localized global row, where per channel a grant of any locale scope counts
 func RequireAllListedChannelsPermission(
 	ctx context.Context,

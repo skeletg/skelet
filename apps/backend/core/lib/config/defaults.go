@@ -7,7 +7,17 @@ const (
 	// The storefront surface's query-complexity cap - wiring reads it on the request path
 	FrontQueryComplexityPath = "general/security/storefront_query_complexity"
 	DefaultBaseCurrency      = "USD"
+
+	// The storefront's upload requests, each with its own budget per client address per hour - the storefront resolvers
+	// read them on the request path. They hold whether or not RATE_LIMIT_ENABLED is set
+	UploadBudgetReviewMediaPath = "general/security/upload_budget_review_media"
+	UploadBudgetOptionFilePath  = "general/security/upload_budget_option_file"
+	UploadBudgetWebFormPath     = "general/security/upload_budget_web_form"
+	// What each allows until an admin says otherwise, and what a budget falls back to when its setting cannot be read
+	DefaultUploadBudget = 30
 )
+
+const uploadBudgetHelp = " Counted per visitor address, per channel. This limit applies whether or not RATE_LIMIT_ENABLED is set; a visitor past it is told to try again later. A change takes up to 15 seconds to apply. 0 removes the limit."
 
 func init() {
 	RegisterSection(Section{Slug: "general", Label: "General", SortOrder: 1})
@@ -50,6 +60,9 @@ func init() {
 
 	Register(Definition{Path: "general/security/admin_single_session", Type: TypeBool, Default: "false", Label: "Log out other admin devices on new login", Description: "Signing in revokes every other admin session for that account. Stops a shared login being used from two places, at the cost of forcing a re-login when someone moves between machines.", Public: false})
 	Register(Definition{Path: "general/security/catalog_query_throttle", Scoping: ScopingChannel, Type: TypeInt, Default: "0", Label: "Catalog query throttle: per-IP soft budget (req/min, 0 = off; slows past budget, refuses past 3x)", Description: "Soft per-IP budget for storefront catalog queries. Past the budget requests are slowed rather than refused; past three times it they are refused outright. 0 disables both.", Public: false})
+	Register(Definition{Path: UploadBudgetReviewMediaPath, Scoping: ScopingChannel, Type: TypeInt, Default: "30", Check: intWithin(0, 100000), Label: "Review photo and video uploads per address per hour (0 = no limit)", Description: "How many review photos and videos one visitor may start uploading in an hour. Each one reserves space in the store before the review is submitted." + uploadBudgetHelp, Public: false})
+	Register(Definition{Path: UploadBudgetOptionFilePath, Scoping: ScopingChannel, Type: TypeInt, Default: "30", Check: intWithin(0, 100000), Label: "Product option file uploads per address per hour (0 = no limit)", Description: "How many files one visitor may start uploading to product options that take a file, such as artwork for a custom print, in an hour." + uploadBudgetHelp, Public: false})
+	Register(Definition{Path: UploadBudgetWebFormPath, Scoping: ScopingChannel, Type: TypeInt, Default: "30", Check: intWithin(0, 100000), Label: "Form file uploads per address per hour (0 = no limit)", Description: "How many files one visitor may start uploading to the file fields of web forms in an hour." + uploadBudgetHelp, Public: false})
 	Register(Definition{Path: FrontQueryComplexityPath, Scoping: ScopingGlobal, Type: TypeInt, Default: "300", Label: "Storefront query size limit (fields per query, 300 at least)", Description: "The most fields one storefront API query may ask for; a larger one is refused before it runs. Raise it when a storefront's own queries are refused with COMPLEXITY_LIMIT_EXCEEDED. Values under 300 are ignored, since the bundled storefronts need that much. Takes effect within 15 seconds.", Public: false})
 
 	Register(Definition{Path: "general/urls/auto_redirect_on_change", Scoping: ScopingGlobal, Type: TypeBool, Default: "true", Label: "Create a redirect when a URL changes", Description: "Keeps old links working after a slug edit. Off means the previous URL 404s.", Public: false})

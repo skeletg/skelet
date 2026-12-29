@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -489,9 +490,6 @@ func (s *collectionService) RequestCollectionCoverUpload(ctx context.Context, in
 
 // Pinned to the cover checked here, like the category twin
 func (s *collectionService) ConfirmCollectionCover(ctx context.Context, collectionID uuid.UUID, width, height int32) (Collection, error) {
-	if width <= 0 || height <= 0 {
-		return Collection{}, ErrInvalidDimensions
-	}
 	current, err := s.repo.GetCollectionByID(ctx, collectionID)
 	if err != nil {
 		return Collection{}, err
@@ -510,6 +508,21 @@ func (s *collectionService) ConfirmCollectionCover(ctx context.Context, collecti
 		if !exists {
 			return Collection{}, ErrUploadNotReceived
 		}
+		width, height, err = s.uploadSize(ctx, current.CoverImage.S3Key, current.CoverImage.MimeType, width, height)
+		if errors.Is(err, ErrTypeMismatch) {
+			// The collection is left with no cover rather than one that points at nothing
+			if s.removeRefused(ctx, current.CoverImage.S3Key) {
+				if dropped, derr := s.repo.DropPendingCollectionCover(ctx, collectionID, current.CoverImage.ID); derr == nil {
+					s.collectionChanged(ctx, dropped, "cover")
+				}
+			}
+			return Collection{}, ErrTypeMismatch
+		}
+		if err != nil {
+			return Collection{}, err
+		}
+	} else if width <= 0 || height <= 0 {
+		return Collection{}, ErrInvalidDimensions
 	}
 	c, err := s.repo.ConfirmCollectionCover(ctx, collectionID, current.CoverImage.ID, width, height)
 	if err != nil {

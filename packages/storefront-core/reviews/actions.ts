@@ -13,7 +13,8 @@ import { getProduct } from "../catalog/read";
 import { parseForm, type FormResult } from "../forms/schema";
 import { errorMessage } from "../forms/reply";
 import { reviewCodeKey } from "./codes";
-import { reviewSchema } from "./schemas";
+import { uploadRequestCodeKey } from "../uploads/codes";
+import { reviewMediaIds, reviewSchema } from "./schemas";
 import { signVoterToken } from "./voter-token";
 import { productHref } from "../entity-href";
 import type { ReviewAnswerInput } from "../graphql/schema.types";
@@ -79,7 +80,8 @@ export async function requestReviewMediaUploadAction(input: {
       expiresAt: res.data.requestReviewMediaUpload.expiresAt as string,
     };
   } catch (err) {
-    return { ok: false, error: reviewError(err, "uploadFailed") };
+    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
+    return { ok: false, error: uploadRequestCodeKey(code) ?? reviewError(err, "uploadFailed") };
   }
 }
 
@@ -124,10 +126,7 @@ export async function submitReviewAction(
   const submission = parseForm(formData, reviewSchema({ guest }));
   if (submission.status !== "success") return submission.reply();
   const { productId, title, body, guestName, guestEmail } = submission.value;
-  const mediaAssetIds = (submission.value.mediaAssetIds ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const mediaAssetIds = reviewMediaIds(submission.value.mediaAssetIds);
 
   const answers: ReviewAnswerInput[] = [];
   for (const [questionId, raw] of Object.entries(submission.value.answer ?? {})) {

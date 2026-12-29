@@ -23,7 +23,7 @@ vi.mock("../auth/session", () => ({ getAccessToken: async () => mocks.token }));
 vi.mock("../config/read", () => ({ surfaceCacheOpts: vi.fn(), NAV_SURFACE: "nav", NAV_TAG: "nav" }));
 vi.mock("../catalog/read", () => ({ getCartRecommendations: vi.fn() }));
 
-const { addSimpleToCart, addBundleToCart, applyCoupon, setCartLineQuantity, removeCartLine } = await import("./actions");
+const { addSimpleToCart, addBundleToCart, addConfiguredToCart, applyCoupon, requestProductOptionFileUploadAction, setCartLineQuantity, removeCartLine } = await import("./actions");
 const { GraphQLRequestError } = await import("../graphql");
 const { CartByIdDocument, MyCartDocument } = await import("./queries.gql");
 const { AddToCartDocument, CartProbeDocument, CreateGuestCartDocument, UpdateCartLineDocument } = await import("./mutations.gql");
@@ -146,6 +146,50 @@ describe("a bundle add the backend refuses", () => {
   it("keeps an uncoded message", async () => {
     refuse(undefined, "add to cart rejected: sold out in your region");
     await expect(addBundle()).resolves.toMatchObject({ ok: false, error: "sold out in your region" });
+  });
+});
+
+// An option's file is read when the item is added, and asked for before that: either can be refused, and the backend's
+// text for it names content types and asset ids
+describe("a product option's file the backend refuses", () => {
+  const refuse = (code: string | undefined, message: string) =>
+    mocks.gqlFetch.mockImplementation(async (doc: unknown) => {
+      if (doc === CreateGuestCartDocument) return { data: { createGuestCart: { id: "new-guest" } } };
+      throw new GraphQLRequestError(message, [{ message, extensions: code ? { code } : {} }]);
+    });
+  const ask = () =>
+    requestProductOptionFileUploadAction({ productSku: "MUG-1", optionId: "o1", filename: "logo.jpg", mimeType: "image/jpeg", sizeBytes: 10 });
+
+  it.each([
+    ["FILE_TYPE_NOT_ALLOWED", "fileTypeNotAllowed"],
+    ["MEDIA_INVALID_MIME_TYPE", "fileTypeNotAllowed"],
+    ["RATE_LIMITED", "tooManyUploads"],
+  ])("says %s in the shopper's words when the upload is asked for", async (code, key) => {
+    refuse(code, 'a file named ".jpg" can\'t be uploaded as image/png');
+    await expect(ask()).resolves.toEqual({ ok: false, error: key });
+  });
+
+  it("keeps the backend's text for a refusal it has no words for", async () => {
+    refuse("PRODUCT_OPTION_NOT_FOUND", "this option takes no file");
+    await expect(ask()).resolves.toEqual({ ok: false, error: "this option takes no file" });
+  });
+
+  it.each([
+    ["MEDIA_TYPE_MISMATCH", "fileTypeMismatch"],
+    ["MEDIA_UPLOAD_INVALID", "fileInvalid"],
+    ["MEDIA_UPLOAD_NOT_RECEIVED", "uploadNotReceived"],
+  ])("says %s in the shopper's words when the item is added", async (code, key) => {
+    refuse(code, "add to cart: media asset 01a18981-5a5b-7d4a-9ed7-08fe87d64256: the file is not the type it was uploaded as");
+    const form = new FormData();
+    form.set("productSku", "MUG-1");
+    form.set("options", JSON.stringify([{ optionId: "o1", fileAssetId: "01a18981-5a5b-7d4a-9ed7-08fe87d64256" }]));
+    await expect(addConfiguredToCart(null, form)).resolves.toMatchObject({ ok: false, error: key });
+  });
+
+  // An add is not an upload: over the general limit it keeps the backend's sentence
+  it("does not call a rate-limited add too many uploads", async () => {
+    refuse("RATE_LIMITED", "too many requests");
+    await expect(add()).resolves.toMatchObject({ ok: false, error: "too many requests" });
   });
 });
 

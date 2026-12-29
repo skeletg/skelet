@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -732,9 +733,6 @@ func (s *categoryService) RequestCategoryCoverUpload(ctx context.Context, input 
 
 // The confirm is pinned to the cover checked here, so a re-upload that replaced it in between reads as not pending rather than confirming the wrong object
 func (s *categoryService) ConfirmCategoryCover(ctx context.Context, categoryID uuid.UUID, width, height int32) (Category, error) {
-	if width <= 0 || height <= 0 {
-		return Category{}, ErrInvalidDimensions
-	}
 	current, err := s.repo.GetCategoryByID(ctx, categoryID)
 	if err != nil {
 		return Category{}, err
@@ -753,6 +751,21 @@ func (s *categoryService) ConfirmCategoryCover(ctx context.Context, categoryID u
 		if !exists {
 			return Category{}, ErrUploadNotReceived
 		}
+		width, height, err = s.uploadSize(ctx, current.CoverImage.S3Key, current.CoverImage.MimeType, width, height)
+		if errors.Is(err, ErrTypeMismatch) {
+			// The category is left with no cover rather than one that points at nothing
+			if s.removeRefused(ctx, current.CoverImage.S3Key) {
+				if dropped, derr := s.repo.DropPendingCategoryCover(ctx, categoryID, current.CoverImage.ID); derr == nil {
+					s.categoryChanged(ctx, dropped, "cover")
+				}
+			}
+			return Category{}, ErrTypeMismatch
+		}
+		if err != nil {
+			return Category{}, err
+		}
+	} else if width <= 0 || height <= 0 {
+		return Category{}, ErrInvalidDimensions
 	}
 	c, err := s.repo.ConfirmCategoryCover(ctx, categoryID, current.CoverImage.ID, width, height)
 	if err != nil {

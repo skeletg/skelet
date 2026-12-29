@@ -1,11 +1,11 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"io"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +16,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/download"
+	"github.com/skeletg/skelet/apps/backend/core/internal/media/mediatest"
 	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
@@ -42,8 +43,10 @@ func (s *heldStore) PutEmptyObject(_ context.Context, key string) error {
 func (s *heldStore) Head(_ context.Context, key string) (int64, string, bool, error) {
 	return 1, "", true, nil
 }
+
+// Every file here is declared a JPEG, and a confirm reads the file to see that it is one
 func (s *heldStore) GetStream(context.Context, string) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader("bytes")), nil
+	return io.NopCloser(bytes.NewReader(mediatest.JPEG(8, 6))), nil
 }
 func (s *heldStore) UploadStream(_ context.Context, key, _ string, _ io.Reader) error {
 	s.keys[key] = true

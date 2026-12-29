@@ -138,6 +138,9 @@ func (s *Service) storeSnapshot(ctx context.Context, channelID uuid.UUID, state 
 	if e.HTML == "" || e.LayoutHash == "" || s.blobs == nil {
 		return
 	}
+	if !s.snapshotPageAllowed(ctx, channelID, e.PageKey, state) {
+		return
+	}
 	key := snapshotBlobKey(channelID, e.PageKey, e.Viewport, state, e.LayoutHash)
 	n, err := s.q.LensInsertSnapshot(ctx, signalsdb.LensInsertSnapshotParams{
 		ChannelID: channelID, PageKey: e.PageKey, ViewportBucket: e.Viewport, StateKey: state,
@@ -154,6 +157,54 @@ func (s *Service) storeSnapshot(ctx context.Context, channelID uuid.UUID, state 
 	if err := s.blobs.PutBytes(ctx, key, gzipBytes([]byte(e.HTML)), "application/octet-stream"); err != nil {
 		_ = s.q.LensDeleteSnapshot(ctx, signalsdb.LensDeleteSnapshotParams(pk))
 	}
+}
+
+const pagesFullFor = 30 * time.Second
+
+type pagesFullMemo struct {
+	limit int64
+	until time.Time
+}
+
+// Page keys and states are the sender's own strings, so the layouts-per-page cap alone bounds nothing. A channel keeps
+// backdrops for a number of pages - a page in each state counting as one - and past it only the pages it already has are
+// stored. The count runs for a page the channel does not have, and once it finds the channel full that is remembered for
+// a while, so a flood of invented pages costs a lookup each
+func (s *Service) snapshotPageAllowed(ctx context.Context, channelID uuid.UUID, pageKey, state string) bool {
+	limit := s.snapshotMaxPages(ctx, channelID)
+	if limit <= 0 {
+		return true
+	}
+	known, err := s.q.LensSnapshotPageKnown(ctx, signalsdb.LensSnapshotPageKnownParams{ChannelID: channelID, PageKey: pageKey, StateKey: state})
+	if err != nil {
+		return false
+	}
+	if known {
+		return true
+	}
+	if v, ok := s.pagesFull.Load(channelID); ok {
+		if m, ok := v.(pagesFullMemo); ok && m.limit == limit && time.Now().Before(m.until) {
+			return false
+		}
+	}
+	pages, err := s.q.LensSnapshotPageCount(ctx, channelID)
+	if err != nil {
+		return false
+	}
+	if pages >= limit {
+		s.pagesFull.Store(channelID, pagesFullMemo{limit: limit, until: time.Now().Add(pagesFullFor)})
+		return false
+	}
+	return true
+}
+
+func (s *Service) snapshotMaxPages(ctx context.Context, channelID uuid.UUID) int64 {
+	if s.cfg != nil {
+		if v, err := s.cfg.Int(ctx, cfgSnapshotMaxPages, &channelID); err == nil && v >= 0 {
+			return v
+		}
+	}
+	return DefaultSnapshotMaxPages
 }
 
 func stateOr(s string) string {

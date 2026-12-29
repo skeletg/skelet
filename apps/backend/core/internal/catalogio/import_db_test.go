@@ -16,6 +16,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -27,6 +28,9 @@ type ioRig struct {
 	reg  *dataio.Registry
 	sfx  string
 	pt   catalog.ProductType
+	// The admin the rig's imports run as - a real row and no superuser, with no role: the job runner runs an import as
+	// whoever queued it, so anything under these importers that asks who is acting gets an answer here too
+	importer context.Context
 }
 
 type fixedLocale string
@@ -60,6 +64,13 @@ func newIORig(t *testing.T) *ioRig {
 		t.Fatal(err)
 	}
 	r.pt = pt
+	var admin uuid.UUID
+	email := "importer-" + r.sfx + "@example.invalid"
+	if err := conn.QueryRow(`INSERT INTO admin_users (email, password_hash, first_name, last_name) VALUES ($1, 'x', 'I', 'O') RETURNING id`, email).Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM admin_users WHERE id = $1`, admin) })
+	r.importer = auth.WithRequestCache(auth.WithAdmin(context.Background(), &auth.Claims{AdminID: admin, Email: email}))
 	return r
 }
 
@@ -91,7 +102,7 @@ func (r *ioRig) importFile(resource, body string, dryRun bool, ch uuid.UUID, opt
 	r.t.Helper()
 	o := dataio.NewOpts(opts)
 	o.DryRun, o.ChannelID = dryRun, ch
-	res, err := r.reg.Import(context.Background(), dataio.Run{Resource: resource, Format: dataio.FormatCSV, Opts: o}, strings.NewReader(body))
+	res, err := r.reg.Import(r.importer, dataio.Run{Resource: resource, Format: dataio.FormatCSV, Opts: o}, strings.NewReader(body))
 	if err != nil {
 		r.t.Fatalf("import: %v", err)
 	}

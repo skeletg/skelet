@@ -201,6 +201,51 @@ func (q *Queries) DeleteCollectionFacetOverrides(ctx context.Context, collection
 	return err
 }
 
+const dropPendingCollectionCover = `-- name: DropPendingCollectionCover :one
+UPDATE catalog_collections
+SET cover_id         = NULL,
+    cover_s3_key     = NULL,
+    cover_mime_type  = NULL,
+    cover_size_bytes = NULL,
+    cover_width      = NULL,
+    cover_height     = NULL,
+    cover_status     = NULL,
+    cover_alt        = '',
+    updated_at       = NOW()
+WHERE id = $1 AND cover_id = $2 AND cover_status = 'pending'
+RETURNING id, slug, is_published, seo_noindex, cover_id, cover_s3_key, cover_mime_type, cover_size_bytes, cover_width, cover_height, cover_status, cover_alt, metadata, private_metadata, created_at, updated_at
+`
+
+type DropPendingCollectionCoverParams struct {
+	ID      uuid.UUID     `json:"id"`
+	CoverID uuid.NullUUID `json:"cover_id"`
+}
+
+// A cover whose upload was refused. Pinned to that cover while it is still pending, so one asked for since is left alone
+func (q *Queries) DropPendingCollectionCover(ctx context.Context, arg DropPendingCollectionCoverParams) (Collection, error) {
+	row := q.db.QueryRowContext(ctx, dropPendingCollectionCover, arg.ID, arg.CoverID)
+	var i Collection
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.IsPublished,
+		&i.SeoNoindex,
+		&i.CoverID,
+		&i.CoverS3Key,
+		&i.CoverMimeType,
+		&i.CoverSizeBytes,
+		&i.CoverWidth,
+		&i.CoverHeight,
+		&i.CoverStatus,
+		&i.CoverAlt,
+		&i.Metadata,
+		&i.PrivateMetadata,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getCollectionByID = `-- name: GetCollectionByID :one
 SELECT id, slug, is_published, seo_noindex, cover_id, cover_s3_key, cover_mime_type, cover_size_bytes, cover_width, cover_height, cover_status, cover_alt, metadata, private_metadata, created_at, updated_at FROM catalog_collections WHERE id = $1
 `

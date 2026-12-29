@@ -22,11 +22,12 @@ import (
 )
 
 type Service struct {
-	q     *db.Queries
-	reg   *dataio.Registry
-	blobs Blobs
-	cfg   *config.Service
-	now   func() time.Time
+	q      *db.Queries
+	reg    *dataio.Registry
+	blobs  Blobs
+	cfg    *config.Service
+	actors Actors
+	now    func() time.Time
 
 	renewEvery   time.Duration
 	leaseSeconds int32

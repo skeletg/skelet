@@ -146,3 +146,27 @@ func TestProductIDFromObj(t *testing.T) {
 		}
 	}
 }
+
+// A rejected review's files are on their way out of the media store. Until this, the storefront handed their addresses to
+// the review's author for as long as they asked
+func TestARejectedReviewShowsItsAuthorNoMedia(t *testing.T) {
+	address := func(key string) string { return "https://cdn.test/" + key }
+	photo := review.Media{ID: uuid.New(), AssetID: uuid.New(), ObjectKey: "reviews/p/front.jpg", MimeType: "image/jpeg"}
+	hidden := review.Media{ID: uuid.New(), AssetID: uuid.New(), ObjectKey: "reviews/p/back.jpg", MimeType: "image/jpeg", Private: true}
+
+	for status, want := range map[review.Status]int{review.StatusPending: 1, review.StatusApproved: 1, review.StatusRejected: 0} {
+		rev := review.Review{ID: uuid.New(), Status: status, Media: []review.Media{photo, hidden}}
+		got := reviewToModel(rev, address, nil)
+		if len(got.Media) != want {
+			t.Errorf("a %s review maps to %d files, want %d", status, len(got.Media), want)
+		}
+		for _, m := range got.Media {
+			if m.URL != address(photo.ObjectKey) {
+				t.Errorf("a %s review hands out %q - a file that is out of public reach has no address to give", status, m.URL)
+			}
+		}
+		if ids := storefrontMedia(rev); len(ids) != want {
+			t.Errorf("a %s review offers its author %d files to keep on a rewrite, want %d", status, len(ids), want)
+		}
+	}
+}

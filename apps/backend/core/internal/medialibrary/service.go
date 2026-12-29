@@ -408,15 +408,55 @@ func (s *Service) ConfirmUpload(ctx context.Context, input ConfirmUploadInput) (
 	if !exists {
 		return Asset{}, ErrUploadNotReceived
 	}
-	if asset.MimeGroup() == MimeGroupImage && (input.Width == nil || input.Height == nil || *input.Width <= 0 || *input.Height <= 0) {
-		return Asset{}, ErrInvalidDimensions
+	width, height, err := s.checked(ctx, st, asset, input.Width, input.Height)
+	if err != nil {
+		return Asset{}, err
 	}
-	asset, err = s.repo.ConfirmAssetUpload(ctx, input.AssetID, input.Width, input.Height, adminIDFromContext(ctx))
+	asset, err = s.repo.ConfirmAssetUpload(ctx, input.AssetID, width, height, adminIDFromContext(ctx))
 	if err != nil {
 		return Asset{}, err
 	}
 	asset.URL = s.addressOf(asset)
 	return asset, nil
+}
+
+// Reads an upload that has arrived, before it is marked ready, and answers with the size to record. What a file was
+// declared as is the client's word; a page or a script declared a picture is refused here and removed
+// A picture's size is read from the file. The caller's is used only for a type that can't be measured - HEIC and HEIF -
+// and is required there, as it always was for every picture
+func (s *Service) checked(ctx context.Context, st Storage, asset Asset, width, height *int32) (*int32, *int32, error) {
+	seen, err := media.Inspect(ctx, st, asset.ObjectKey, asset.MimeType)
+	if errors.Is(err, ErrTypeMismatch) {
+		s.discardUpload(ctx, st, asset)
+		return nil, nil, ErrTypeMismatch
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if seen.Sized {
+		return &seen.Width, &seen.Height, nil
+	}
+	if asset.MimeGroup() == MimeGroupImage && (width == nil || height == nil || *width <= 0 || *height <= 0) {
+		return nil, nil, ErrInvalidDimensions
+	}
+	return width, height, nil
+}
+
+// How long removing a refused upload may take, on a context of its own - the request that found it may be gone by then
+const discardTimeout = 15 * time.Second
+
+// Removes an upload that is not what it was declared as. The object goes first and the row only once it has: the row is the
+// only record of where the file is, and a delete the store refuses leaves a pending row for the next try to find
+func (s *Service) discardUpload(ctx context.Context, st Storage, asset Asset) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardTimeout)
+	defer cancel()
+	if err := st.Delete(ctx, asset.ObjectKey); err != nil {
+		slog.Warn("media: an upload that is not its declared type could not be deleted", "asset", asset.ID, "key", asset.ObjectKey, "error", err)
+		return
+	}
+	if err := s.repo.DeleteAsset(ctx, asset.ID); err != nil {
+		slog.Warn("media: the row of a refused upload could not be deleted", "asset", asset.ID, "error", err)
+	}
 }
 
 // A public file. A private one isn't found here, so a caller that never thought about the private half can't hand one out
@@ -649,30 +689,6 @@ func (s *Service) dropResizedCopies(ctx context.Context, st Storage, keyOrPrefix
 		}
 	}
 	return errors.Join(failed...)
-}
-
-// CleanupProductOptionUploads deletes customer option uploads that never attached to a cart line (or whose line was removed) - presigned uploads land here with no confirm step, so without this sweep abandoned artwork accumulates forever. Assets referenced by any cart or order line are kept
-func (s *Service) CleanupProductOptionUploads(ctx context.Context, olderThan time.Duration, maxRows int32) (int, error) {
-	orphans, err := s.repo.ListOrphanProductOptionAssets(ctx, time.Now().Add(-olderThan), maxRows)
-	if err != nil {
-		return 0, err
-	}
-	deleted := 0
-	for _, a := range orphans {
-		st, err := s.store(a.Visibility)
-		if err != nil {
-			return deleted, err
-		}
-		// object first - if the row delete then fails the next sweep still sees the row and retries, whereas a deleted row would leak the object forever
-		if err := st.Delete(ctx, a.ObjectKey); err != nil {
-			return deleted, fmt.Errorf("delete orphan option object %q: %w", a.ObjectKey, err)
-		}
-		if err := s.repo.DeleteAsset(ctx, a.ID); err != nil {
-			return deleted, fmt.Errorf("delete orphan option upload %s: %w", a.ID, err)
-		}
-		deleted++
-	}
-	return deleted, nil
 }
 
 func (s *Service) DeleteDirectory(ctx context.Context, dirPath string, recursive bool, in Visibility) error {

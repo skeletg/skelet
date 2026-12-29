@@ -310,7 +310,7 @@ func wireBusOnlyPublishers(q *qna.Service, w *wishlist.Service, c *consent.Servi
 	f.SetEventBus(bus) // a signup form sent - a lead
 }
 
-func wireReviews(r *review.Service, bus *events.Bus, cfg *config.Service, ch *channel.Service, aiSvc *ai.Service, loc *locale.Service, cat *catalog.Service) {
+func wireReviews(r *review.Service, bus *events.Bus, cfg *config.Service, ch *channel.Service, aiSvc *ai.Service, loc *locale.Service, cat *catalog.Service, ml *medialibrary.Service) {
 	r.SetEventBus(bus)
 	r.SetConfigService(cfg) // require_authentication + require_verified_purchase resolve against current admin settings, not the compiled defaults
 	r.SetDefaultLocaleProvider(NewCatalogDefaultLocaleProvider(ch))
@@ -318,6 +318,7 @@ func wireReviews(r *review.Service, bus *events.Bus, cfg *config.Service, ch *ch
 	r.SetLocaleValidator(loc)                            // a question's translation is stored under a locale the install has
 	r.SetChannelLocaleProvider(ReviewChannelLocales{ch}) // one summary per language the channel sells in
 	r.SetProductNamer(ReviewProductNamer{cat})
+	r.SetMediaFiles(NewReviewMediaAdapter(ml)) // a review's files are read and published by the library before they are attached
 }
 
 func wireCompanyReviews(r *companyreview.Service, bus *events.Bus, cfg *config.Service, loc *locale.Service) {

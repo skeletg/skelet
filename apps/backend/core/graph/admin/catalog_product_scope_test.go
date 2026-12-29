@@ -23,6 +23,7 @@ var productRowResolverFiles = []string{
 // RequireChannelPermission is for the per-listing mutations that name their channel, and Global outranks both
 var channelAwareGates = map[string]bool{
 	"RequireAllListedChannelsPermission": true,
+	"RequireOnListedChannels":            true, // RequirePermission, then the one above - the rule the stock import shares
 	"RequireChannelPermission":           true,
 	"RequireGlobalPermission":            true,
 }

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	// decodeConfig sniffs headers through image.DecodeConfig, so the formats must be registered in every build
@@ -60,10 +61,13 @@ func SnapWidth(w int) int {
 const (
 	defaultMaxSourcePixels = 40_000_000 // ~40 MP, i.e. 8000x5000
 	defaultRenderWait      = 3 * time.Second
+	// Past this an original is refused on its size alone, before a byte of it is read - the store holds videos and PDFs under
+	// the same keys the route takes, and a picture anyone would resize is a small fraction of it
+	defaultMaxSourceBytes = 32 << 20
 )
 
-// The original is over the pixel cap, so there's no derivative - callers 422 rather than retry
-var ErrSourceTooLarge = errors.New("media: source image exceeds the pixel cap")
+// The original is over the pixel cap or the byte cap, so there's no derivative - callers 422 rather than retry
+var ErrSourceTooLarge = errors.New("media: source image exceeds the size cap")
 
 // The original is in a format this build can't decode (HEIC from an iPhone, say) - not a storage fault, so callers 415 rather than 502 on every request
 var ErrUnsupportedSource = errors.New("media: source image format can't be rendered")
@@ -87,6 +91,9 @@ var ErrBusy = errors.New("media: image render capacity saturated")
 type Transformer struct {
 	storage         Store
 	maxSourcePixels int
+	maxSourceBytes  int64
+	// Originals this store's copy of which can't be resized, each for a minute - see refusals
+	refused *refusals
 	// Bounds concurrent decode and resample, the only CPU-heavy work here - callers WAIT for a slot and only fail once renderWait elapses, so a burst queues instead of stampeding
 	sem        chan struct{}
 	renderWait time.Duration
@@ -100,8 +107,16 @@ func NewTransformer(s Store) *Transformer {
 	return &Transformer{
 		storage:         s,
 		maxSourcePixels: defaultMaxSourcePixels,
+		maxSourceBytes:  defaultMaxSourceBytes,
+		refused:         newRefusals(),
 		sem:             make(chan struct{}, slots),
 		renderWait:      defaultRenderWait,
+	}
+}
+
+func (t *Transformer) SetMaxSourceBytes(n int64) {
+	if n > 0 {
+		t.maxSourceBytes = n
 	}
 }
 
@@ -112,8 +127,9 @@ func (t *Transformer) SetMaxSourcePixels(n int) {
 }
 
 // The same limits and the same render slots over another store, so a second store doesn't double what the box decodes at once
+// What was refused is its own: a key names one file in one store
 func (t *Transformer) ForStore(s Store) *Transformer {
-	return &Transformer{storage: s, maxSourcePixels: t.maxSourcePixels, sem: t.sem, renderWait: t.renderWait}
+	return &Transformer{storage: s, maxSourcePixels: t.maxSourcePixels, maxSourceBytes: t.maxSourceBytes, refused: newRefusals(), sem: t.sem, renderWait: t.renderWait}
 }
 
 // How many decodes run at once and how long a caller queues before ErrBusy - zeros keep the defaults
@@ -178,6 +194,10 @@ func (t *Transformer) release() { <-t.sem }
 // Derivative bytes and content type for an original key - w snaps to the ladder, h is optional, and when set the output is a w x h cover-crop around the focal point, where 0.5,0.5 is centre - Never upscales
 // webp asks for webp output - honored only in vips builds, so a pure build quietly serves the jpeg/png variant instead
 func (t *Transformer) Transform(ctx context.Context, key string, w, h int, focalX, focalY float64, webp bool) ([]byte, string, error) {
+	// Before the store is asked anything: an original that was just refused is refused again at no cost
+	if err := t.refused.of(key); err != nil {
+		return nil, "", err
+	}
 	webp = webp && CanEncodeWebP
 	w, h = SnapSpec(w, h)
 	dkey := DerivedKey(key, w, h, webp)
@@ -228,22 +248,91 @@ func (t *Transformer) cached(ctx context.Context, dkey string) ([]byte, string, 
 }
 
 // The fetch, decode/resample/encode and cache-back, holding a slot throughout - the pixel work is renderBytes, selected by build tag
+// What the original's own bytes rule out is remembered: too large, too many pixels, or nothing this build can draw. A store
+// that failed or an original that isn't there is not, since the next request may find otherwise
 func (t *Transformer) render(ctx context.Context, key, dkey string, w, h int, focalX, focalY float64, webp bool) ([]byte, string, error) {
+	// The size comes from the store's index, so an original that is too large is never read. One the store can't describe goes
+	// on to the read, whose error is the one callers already tell apart
+	if size, _, exists, err := t.storage.Head(ctx, key); err == nil && exists && size > t.maxSourceBytes {
+		return nil, "", t.refused.remember(key, fmt.Errorf("%s: %w: %d bytes, cap %d", key, ErrSourceTooLarge, size, t.maxSourceBytes))
+	}
 	raw, err := t.storage.GetBytes(ctx, key)
 	if err != nil {
 		return nil, "", fmt.Errorf("load original: %w", err)
 	}
 	// Header-only size check - the allocation guard, so it runs before any decode
 	if err := checkSourceSize(raw, t.maxSourcePixels); err != nil {
-		return nil, "", fmt.Errorf("%s: %w", key, err)
+		return nil, "", t.refused.remember(key, fmt.Errorf("%s: %w", key, err))
 	}
 	data, ctype, err := renderBytes(raw, w, h, focalX, focalY, webp)
 	if err != nil {
-		return nil, "", fmt.Errorf("render %s: %w", key, err)
+		return nil, "", t.refused.remember(key, fmt.Errorf("render %s: %w", key, err))
 	}
 	// Cache-back is best-effort - a write hiccup shouldn't fail the response, and the next request just regenerates
 	_ = t.storage.PutBytes(ctx, dkey, data, ctype)
 	return data, ctype, nil
+}
+
+// How long a refusal stands, and how many are held - a minute is long enough to stop a refused original being fetched again
+// on every request for it, and short enough that a replaced file is noticed
+const (
+	refusalTTL  = time.Minute
+	maxRefusals = 4096
+)
+
+// Originals that could not be resized for a reason their own bytes decide, so asking again would only read them again
+// Held per process: a second pod learns the same thing on its own first ask
+type refusals struct {
+	mu  sync.Mutex
+	at  map[string]refusal
+	now func() time.Time
+}
+
+type refusal struct {
+	err   error
+	until time.Time
+}
+
+func newRefusals() *refusals {
+	return &refusals{at: map[string]refusal{}, now: time.Now}
+}
+
+func (r *refusals) of(key string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	held, ok := r.at[key]
+	if !ok {
+		return nil
+	}
+	if !r.now().Before(held.until) {
+		delete(r.at, key)
+		return nil
+	}
+	return held.err
+}
+
+// Returns the error it was given, so a refusal is recorded where it is returned
+func (r *refusals) remember(key string, err error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	if _, known := r.at[key]; !known && len(r.at) >= maxRefusals {
+		oldest, oldestUntil := "", time.Time{}
+		for k, held := range r.at {
+			if !now.Before(held.until) {
+				delete(r.at, k)
+				continue
+			}
+			if oldest == "" || held.until.Before(oldestUntil) {
+				oldest, oldestUntil = k, held.until
+			}
+		}
+		if len(r.at) >= maxRefusals {
+			delete(r.at, oldest)
+		}
+	}
+	r.at[key] = refusal{err: err, until: now.Add(refusalTTL)}
+	return err
 }
 
 // Rejects an original whose pixel count would blow the budget, reading dimensions from the header - wraps ErrSourceTooLarge so callers can 422

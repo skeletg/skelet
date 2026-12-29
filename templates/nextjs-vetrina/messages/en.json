@@ -108,7 +108,13 @@
       "reviewSignInRequired": "Sign in to do this.",
       "reviewNotPurchased": "You can write a review once your order is confirmed.",
       "reviewNotFound": "This review is no longer available.",
-      "reviewProductUnavailable": "This product is no longer available."
+      "reviewProductUnavailable": "This product is no longer available.",
+      "reviewTooManyFiles": "You can attach up to 10 files.",
+      "fileTypeMismatch": "That file isn't the type its name says it is - a picture saved under the wrong extension, for example. Save it again in the right format and upload the new copy.",
+      "fileInvalid": "That file can't be used here. Upload it again.",
+      "uploadNotReceived": "The upload didn't finish. Upload the file again.",
+      "fileTypeNotAllowed": "That type of file isn't accepted here.",
+      "tooManyUploads": "Too many uploads from your connection. Try again later."
     },
     "fields": {
       "email": "Email",
@@ -784,6 +790,9 @@
       "bodyPlaceholder": "What did you like or dislike?",
       "rate": "Rate this product",
       "media": "Photos & videos (optional)",
+      "mediaLimit": "Up to {max} photos or videos.",
+      "mediaFull": "A review takes {max} files, and this one has them. Remove one to add another.",
+      "mediaLeftOut": "A review takes up to {max} files. Not added: {names}",
       "uploading": "Uploading…",
       "removeFile": "Remove {name}",
       "required": "Required: {labels}",

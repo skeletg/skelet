@@ -319,3 +319,70 @@ func TestCaptureMovesDefaultsOnAndFailsOpen(t *testing.T) { // the move firehose
 		t.Error("captureMoves = true with the switch off")
 	}
 }
+
+// The tracker asks this on every beacon. It is the store-wide setting, the default when the setting cannot be read, and
+// the same default the registry has
+func TestIngestRate(t *testing.T) {
+	ctx := context.Background()
+	if got := lensWithConfig(map[string]string{"signals/lens/ingest_rate_per_min": "120"}).IngestRate(ctx); got != 120 {
+		t.Errorf("IngestRate = %d, want the setting's 120", got)
+	}
+	if got := lensWithConfig(map[string]string{"signals/lens/ingest_rate_per_min": "0"}).IngestRate(ctx); got != 0 {
+		t.Errorf("IngestRate = %d, want 0: no limit", got)
+	}
+	if got := lensWithConfig(nil).IngestRate(ctx); got != DefaultIngestRate {
+		t.Errorf("IngestRate with the setting unreadable = %d, want the default %d, not no limit", got, DefaultIngestRate)
+	}
+	if got := (&Service{}).IngestRate(ctx); got != DefaultIngestRate {
+		t.Errorf("IngestRate with no settings at all = %d, want %d", got, DefaultIngestRate)
+	}
+	def, ok := config.Find("signals/lens/ingest_rate_per_min")
+	if !ok || def.Default != intStr(DefaultIngestRate) || def.Store != config.StoreSignals {
+		t.Errorf("the registered setting is %+v, want a Signals setting defaulting to %d", def, DefaultIngestRate)
+	}
+	if def.Check == nil || def.Check("-1") == nil || def.Check("0") != nil {
+		t.Error("the setting takes a negative rate, or refuses 0")
+	}
+
+	// Read once, then remembered for a while: it is on the path of every beacon
+	settings := &countingSettings{value: 50}
+	svc := &Service{cfg: settings}
+	for range 20 {
+		if got := svc.IngestRate(ctx); got != 50 {
+			t.Fatalf("IngestRate = %d, want 50", got)
+		}
+	}
+	if settings.reads != 1 {
+		t.Errorf("the setting was read %d times for 20 beacons, want once", settings.reads)
+	}
+}
+
+type countingSettings struct {
+	value int64
+	reads int
+}
+
+func (c *countingSettings) Int(context.Context, string, *uuid.UUID) (int64, error) {
+	c.reads++
+	return c.value, nil
+}
+func (c *countingSettings) Bool(context.Context, string, *uuid.UUID) (bool, error) { return false, nil }
+func (c *countingSettings) String(context.Context, string, *uuid.UUID) (string, error) {
+	return "", nil
+}
+
+// The two ceilings an admin changes per channel, and the defaults the service falls back to
+func TestTheStorageCeilingSettings(t *testing.T) {
+	for path, want := range map[string]int{"signals/lens/replay_daily_mb": DefaultReplayDailyMB, "signals/lens/snapshot_max_pages": DefaultSnapshotMaxPages} {
+		def, ok := config.Find(path)
+		if !ok {
+			t.Fatalf("%s is not registered", path)
+		}
+		if def.Default != intStr(want) || def.Store != config.StoreSignals || config.ScopingFor(path) != config.ScopingChannel || def.Public {
+			t.Errorf("%s: default %q, store %q, scoping %q, public %v - want %d, a Signals setting, per channel, not public", path, def.Default, def.Store, config.ScopingFor(path), def.Public, want)
+		}
+		if def.Check == nil || def.Check("-1") == nil || def.Check("0") != nil {
+			t.Errorf("%s takes a negative number, or refuses 0", path)
+		}
+	}
+}

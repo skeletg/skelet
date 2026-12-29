@@ -82,6 +82,9 @@ func (r *mutationResolver) PresignWebFormUpload(ctx context.Context, formID stri
 	if err := r.checkRate(ctx, "webform_upload"); err != nil {
 		return nil, err
 	}
+	if err := r.checkUploadBudget(ctx, uploadWebForm); err != nil {
+		return nil, err
+	}
 	fid, err := uuid.Parse(formID)
 	if err != nil {
 		return nil, invalidID("form")

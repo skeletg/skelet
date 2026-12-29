@@ -64,6 +64,21 @@ SET cover_id         = NULL,
 WHERE id = $1
 RETURNING *;
 
+-- name: DropPendingCollectionCover :one
+-- A cover whose upload was refused. Pinned to that cover while it is still pending, so one asked for since is left alone
+UPDATE catalog_collections
+SET cover_id         = NULL,
+    cover_s3_key     = NULL,
+    cover_mime_type  = NULL,
+    cover_size_bytes = NULL,
+    cover_width      = NULL,
+    cover_height     = NULL,
+    cover_status     = NULL,
+    cover_alt        = '',
+    updated_at       = NOW()
+WHERE id = sqlc.arg(id) AND cover_id = sqlc.arg(cover_id) AND cover_status = 'pending'
+RETURNING *;
+
 -- ==================== Collection Content ====================
 
 -- name: UpsertCollectionContent :one

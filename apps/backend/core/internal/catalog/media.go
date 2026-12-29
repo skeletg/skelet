@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 )
 
 // An image attached to a product - the binary lives in S3 at S3Key, URL is computed at read time via objstore.Storage.PublicURL rather than stored
@@ -97,3 +99,7 @@ var (
 	ErrFileTooLarge      = errors.New("file exceeds max upload size")
 	ErrUploadNotReceived = errors.New("upload not received at s3")
 )
+
+// The bytes of an upload are not the type it was declared as - the one error every confirm answers with, the media
+// library's included
+var ErrTypeMismatch = media.ErrTypeMismatch

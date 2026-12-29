@@ -4584,9 +4584,11 @@ type ComplexityRoot struct {
 	}
 
 	ReviewMedia struct {
+		AssetID   func(childComplexity int) int
 		Height    func(childComplexity int) int
 		ID        func(childComplexity int) int
 		MimeType  func(childComplexity int) int
+		Private   func(childComplexity int) int
 		SizeBytes func(childComplexity int) int
 		URL       func(childComplexity int) int
 		Width     func(childComplexity int) int
@@ -31021,6 +31023,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ReviewListPage.TotalCount(childComplexity), true
 
+	case "ReviewMedia.assetId":
+		if e.ComplexityRoot.ReviewMedia.AssetID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReviewMedia.AssetID(childComplexity), true
 	case "ReviewMedia.height":
 		if e.ComplexityRoot.ReviewMedia.Height == nil {
 			break
@@ -31039,6 +31047,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ReviewMedia.MimeType(childComplexity), true
+	case "ReviewMedia.private":
+		if e.ComplexityRoot.ReviewMedia.Private == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReviewMedia.Private(childComplexity), true
 	case "ReviewMedia.sizeBytes":
 		if e.ComplexityRoot.ReviewMedia.SizeBytes == nil {
 			break
@@ -43403,11 +43417,16 @@ type ReviewAnswer {
 
 type ReviewMedia {
   id:        ID!
+  # The file's public address. Empty while the file is private: read it from GET /api/admin/reviews/media/<assetId> instead, which takes ?w=<pixels> for a smaller copy of a picture.
   url:       String!
   mimeType:  String!
   width:     Int
   height:    Int
   sizeBytes: Int!
+  # The file's id in the media library, and in the review media route.
+  assetId:   ID!
+  # True while the file is out of the public store, which is where rejecting the review puts it on an install with a private store. Approving the review brings it back.
+  private:   Boolean!
 }
 
 type Review {
@@ -53404,6 +53423,10 @@ func (ec *executionContext) childFields_ReviewMedia(ctx context.Context, field g
 		return ec.fieldContext_ReviewMedia_height(ctx, field)
 	case "sizeBytes":
 		return ec.fieldContext_ReviewMedia_sizeBytes(ctx, field)
+	case "assetId":
+		return ec.fieldContext_ReviewMedia_assetId(ctx, field)
+	case "private":
+		return ec.fieldContext_ReviewMedia_private(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ReviewMedia", field.Name)
 }
@@ -168768,6 +168791,52 @@ func (ec *executionContext) fieldContext_ReviewMedia_sizeBytes(_ context.Context
 	return graphql.NewScalarFieldContext("ReviewMedia", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
+func (ec *executionContext) _ReviewMedia_assetId(ctx context.Context, field graphql.CollectedField, obj *model.ReviewMedia) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReviewMedia_assetId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AssetID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReviewMedia_assetId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReviewMedia", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ReviewMedia_private(ctx context.Context, field graphql.CollectedField, obj *model.ReviewMedia) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReviewMedia_private(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Private, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReviewMedia_private(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReviewMedia", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _ReviewModerationTag_id(ctx context.Context, field graphql.CollectedField, obj *model.ReviewModerationTag) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -237576,6 +237645,16 @@ func (ec *executionContext) _ReviewMedia(ctx context.Context, sel ast.SelectionS
 			}
 		case "sizeBytes":
 			out.Values[i] = ec._ReviewMedia_sizeBytes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "assetId":
+			out.Values[i] = ec._ReviewMedia_assetId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "private":
+			out.Values[i] = ec._ReviewMedia_private(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

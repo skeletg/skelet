@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/permission"
 )
 
@@ -179,6 +180,30 @@ type ConfirmUploadInput struct {
 	Height     *int32
 }
 
+// An upload from outside the shop's staff: a shopper's review photo, a file for a product option
+type StagedUploadInput struct {
+	// The folder it is staged for and will only ever be accepted from - "reviews/<product id>", "product-options/<product id>"
+	Dir       string
+	Filename  string
+	MimeType  string
+	SizeBytes int64
+	// Narrows the library's own list to what this surface takes. Empty is the whole list
+	Types []string
+}
+
+type AcceptInput struct {
+	AssetID uuid.UUID
+	// Where the caller says the file was staged. One staged anywhere else, or never staged at all, is refused
+	Dir string
+}
+
+type Accepted struct {
+	Asset Asset
+	// The file had been accepted before this call. Whether it may be named again is the caller's to decide: it knows who
+	// holds it, this doesn't
+	WasPublished bool
+}
+
 type UpdateAssetInput struct {
 	ID         uuid.UUID
 	Visibility Visibility
@@ -216,6 +241,9 @@ type Repository interface {
 	ListAssetsByDirectory(ctx context.Context, path string, in Visibility) ([]Asset, error)
 	ListAssetsByPathRecursive(ctx context.Context, path string, in Visibility) ([]Asset, error)
 	ListOrphanProductOptionAssets(ctx context.Context, cutoff time.Time, maxRows int32) ([]Asset, error)
+	ListUnattachedReviewUploads(ctx context.Context, cutoff time.Time, maxRows int32) ([]Asset, error)
+	// Which of the keys a private row names
+	ListPrivateAssetKeys(ctx context.Context, keys []string) ([]string, error)
 	SearchAssets(ctx context.Context, input SearchInput) (SearchResult, error)
 	ConfirmAssetUpload(ctx context.Context, id uuid.UUID, width, height *int32, updatedBy *uuid.UUID) (Asset, error)
 	UpdateAssetMetadata(ctx context.Context, input UpdateAssetInput, updatedBy *uuid.UUID) (Asset, error)
@@ -247,3 +275,11 @@ var (
 	ErrSharePublic          = errors.New("only a private file is shared - a public one already has an address anyone can open")
 	ErrStillPublic          = errors.New("the file couldn't be made private: its public copy couldn't be removed, so it can still be opened at its address - try again")
 )
+
+// The bytes of an upload are not the type it was declared as. The same error whichever confirm found it - the library's
+// here, a product picture's or a cover's in the catalog - so a caller checks for one
+var ErrTypeMismatch = media.ErrTypeMismatch
+
+// The id names no upload staged for this use: another product's, another surface's, a library file, a file that was taken
+// back out of public reach, or nothing at all. One answer for all of them, so it can't be used to find out which
+var ErrNotStagedHere = errors.New("that file was not uploaded for this")

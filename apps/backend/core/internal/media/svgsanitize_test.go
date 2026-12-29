@@ -253,3 +253,81 @@ func TestSanitizeSVG_KeepsAllowedStyleProperties(t *testing.T) {
 		t.Errorf("a property off the allowlist survived:\n%s", got)
 	}
 }
+
+// A property on the allowlist used to keep any value with no url( in it, and image-set, image and cross-fade all fetch
+// The sanitizer now reads the other way round: a value calls only the functions a drawing needs
+func TestSanitizeSVG_KeepsOnlyTheFunctionsADrawingCalls(t *testing.T) {
+	wrap := func(attrs string) string {
+		return `<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" gradientTransform="rotate(45)"><stop offset="0" stop-color="rgb(255,0,0)"/></linearGradient></defs><rect width="1" height="1" ` + attrs + `/></svg>`
+	}
+
+	for name, tc := range map[string]struct {
+		attrs  string
+		banned []string
+	}{
+		"image-set on mask":                {`mask="image-set('https://evil.test/m.svg' 1x)"`, []string{"image-set", "evil"}},
+		"image-set on fill":                {`fill="image-set(&quot;https://evil.test/f&quot; 1x)"`, []string{"image-set", "evil"}},
+		"the prefixed image-set":           {`mask="-webkit-image-set('https://evil.test/m' 1x)"`, []string{"image-set", "evil"}},
+		"image() on clip-path":             {`clip-path="image('https://evil.test/c')"`, []string{"image(", "evil"}},
+		"cross-fade on mask":               {`mask="cross-fade('https://evil.test/a', '//evil.test/b', 50%)"`, []string{"cross-fade", "evil"}},
+		"image-set in a style":             {`style="mask:image-set('https://evil.test/m' 1x)"`, []string{"image-set", "evil"}},
+		"an upper-case name":               {`mask="IMAGE-SET('https://evil.test/m' 1x)"`, []string{"IMAGE-SET", "evil"}},
+		"a function inside an allowed one": {`fill="rgb(image-set('https://evil.test/m' 1x))"`, []string{"image-set", "evil"}},
+		"a variable":                       {`fill="var(--x, image-set('https://evil.test/m' 1x))"`, []string{"var(", "evil"}},
+		"a name the list has never met":    {`mask="fetch-me('https://evil.test/m')"`, []string{"fetch-me", "evil"}},
+	} {
+		out, err := media.SanitizeSVG([]byte(wrap(tc.attrs)))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for _, b := range tc.banned {
+			if strings.Contains(strings.ToLower(string(out)), strings.ToLower(b)) {
+				t.Errorf("%s: %q survived:\n%s", name, b, out)
+			}
+		}
+		// The gradient beside it is a drawing, and stays one
+		for _, want := range []string{`gradientTransform="rotate(45)"`, `stop-color="rgb(255,0,0)"`, `width="1"`} {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%s: lost %q:\n%s", name, want, out)
+			}
+		}
+	}
+
+	// One bad declaration costs itself, not the style it sits in
+	out, err := media.SanitizeSVG([]byte(wrap(`style="fill:hsl(120, 50%, 50%);mask:image-set('https://evil.test/m' 1x);stroke:rgba(0,0,0,.5)"`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(out); !strings.Contains(got, `style="fill:hsl(120, 50%, 50%);stroke:rgba(0,0,0,.5)"`) {
+		t.Errorf("the declarations beside a dropped one:\n%s", got)
+	}
+
+	for _, kept := range []string{
+		`fill="url(#g)"`,
+		`mask="url(#g)"`,
+		`clip-path="url('#g')"`,
+		`fill="rgb(10, 20, 30)"`,
+		`stroke="rgba(10,20,30,0.5)"`,
+		`fill="hsl(200 50% 50%)"`,
+		`stroke="hsla(200, 50%, 50%, 0.3)"`,
+		`fill="RGB(1,2,3)"`,
+		`transform="translate(10 20) rotate(45 5 5) scale(2)"`,
+		`transform="matrix(1 0 0 1 10 10) skewX(10) skewY(5)"`,
+		`transform="rotate (45)"`,
+		`style="transform:translateX(4px) translateY(2px) scaleX(2) scaleY(.5)"`,
+		`style="fill:url(#g);stroke:rgb(0,0,0)"`,
+		`font-family="Inter, 'Helvetica Neue', sans-serif"`,
+		`fill="currentColor"`,
+	} {
+		out, err := media.SanitizeSVG([]byte(wrap(kept)))
+		if err != nil {
+			t.Errorf("%s: %v", kept, err)
+			continue
+		}
+		want := strings.ReplaceAll(kept, `'`, `&#39;`)
+		if !strings.Contains(string(out), want) {
+			t.Errorf("a drawing lost %s:\n%s", kept, out)
+		}
+	}
+}

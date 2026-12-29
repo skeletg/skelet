@@ -118,6 +118,10 @@ func LensPruneJob(cfgSvc Settings, lensSvc *lens.Service) func(context.Context) 
 				errs = append(errs, fmt.Errorf("%s: %w", st.setting, err))
 			}
 		}
+		// The daily counts the replay ceiling is held against - no setting, only today's is read and a week is kept to look at
+		if _, err := lensSvc.PruneReplayUsage(ctx, 7); err != nil {
+			errs = append(errs, fmt.Errorf("replay usage: %w", err))
+		}
 		return errors.Join(errs...)
 	}
 }

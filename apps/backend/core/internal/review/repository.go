@@ -829,6 +829,22 @@ func (r *postgresRepository) InsertMedia(ctx context.Context, reviewID, assetID 
 	}, nil
 }
 
+func (r *postgresRepository) MediaHolders(ctx context.Context, assetIDs []uuid.UUID) ([]MediaHolder, error) {
+	rows, err := r.queries.ReviewMediaHolders(ctx, assetIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list review media holders: %w", err)
+	}
+	out := make([]MediaHolder, len(rows))
+	for i, row := range rows {
+		out[i] = MediaHolder{AssetID: row.AssetID, ReviewID: row.ReviewID, ProductID: row.ProductID}
+		if row.CustomerID.Valid {
+			id := row.CustomerID.UUID
+			out[i].CustomerID = &id
+		}
+	}
+	return out, nil
+}
+
 func (r *postgresRepository) DeleteMedia(ctx context.Context, reviewID uuid.UUID) error {
 	if err := r.queries.DeleteReviewMediaForReview(ctx, reviewID); err != nil {
 		return fmt.Errorf("delete review media: %w", err)
@@ -836,8 +852,8 @@ func (r *postgresRepository) DeleteMedia(ctx context.Context, reviewID uuid.UUID
 	return nil
 }
 
-func (r *postgresRepository) ListMedia(ctx context.Context, reviewID uuid.UUID) ([]Media, error) {
-	rows, err := r.queries.ListReviewMediaForReview(ctx, reviewID)
+func (r *postgresRepository) ListMedia(ctx context.Context, reviewID uuid.UUID, includePrivate bool) ([]Media, error) {
+	rows, err := r.queries.ListReviewMediaForReview(ctx, db.ListReviewMediaForReviewParams{ReviewID: reviewID, IncludePrivate: includePrivate})
 	if err != nil {
 		return nil, fmt.Errorf("list review media: %w", err)
 	}
@@ -854,16 +870,17 @@ func (r *postgresRepository) ListMedia(ctx context.Context, reviewID uuid.UUID) 
 			Width:     sqlnull.Int32Ptr(row.Width),
 			Height:    sqlnull.Int32Ptr(row.Height),
 			SizeBytes: row.SizeBytes,
+			Private:   row.Visibility == "private",
 		}
 	}
 	return out, nil
 }
 
-func (r *postgresRepository) ListMediaByReviewIDs(ctx context.Context, reviewIDs []uuid.UUID) (map[uuid.UUID][]Media, error) {
+func (r *postgresRepository) ListMediaByReviewIDs(ctx context.Context, reviewIDs []uuid.UUID, includePrivate bool) (map[uuid.UUID][]Media, error) {
 	if len(reviewIDs) == 0 {
 		return map[uuid.UUID][]Media{}, nil
 	}
-	rows, err := r.queries.ListReviewMediaByReviewIDs(ctx, reviewIDs)
+	rows, err := r.queries.ListReviewMediaByReviewIDs(ctx, db.ListReviewMediaByReviewIDsParams{ReviewIds: reviewIDs, IncludePrivate: includePrivate})
 	if err != nil {
 		return nil, fmt.Errorf("list review media by ids: %w", err)
 	}
@@ -880,7 +897,41 @@ func (r *postgresRepository) ListMediaByReviewIDs(ctx context.Context, reviewIDs
 			Width:     sqlnull.Int32Ptr(row.Width),
 			Height:    sqlnull.Int32Ptr(row.Height),
 			SizeBytes: row.SizeBytes,
+			Private:   row.Visibility == "private",
 		})
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) MediaChannels(ctx context.Context, assetID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.queries.ReviewChannelsForMediaAsset(ctx, assetID)
+	if err != nil {
+		return nil, fmt.Errorf("list review media channels: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *postgresRepository) MediaPlacement(ctx context.Context, reviewID uuid.UUID) ([]MediaPlacement, error) {
+	rows, err := r.queries.ListReviewMediaPlacement(ctx, reviewID)
+	if err != nil {
+		return nil, fmt.Errorf("list review media placement: %w", err)
+	}
+	out := make([]MediaPlacement, len(rows))
+	for i, row := range rows {
+		out[i] = MediaPlacement{AssetID: row.AssetID, Private: row.Visibility == "private", WantsPrivate: row.WantsPrivate}
+	}
+	return out, nil
+}
+
+// The next page of files that are not where their reviews put them, after the given asset id
+func (r *postgresRepository) MediaOutOfPlace(ctx context.Context, after uuid.UUID, limit int32) ([]MediaPlacement, error) {
+	rows, err := r.queries.ListReviewMediaOutOfPlace(ctx, db.ListReviewMediaOutOfPlaceParams{After: after, MaxRows: limit})
+	if err != nil {
+		return nil, fmt.Errorf("list review media out of place: %w", err)
+	}
+	out := make([]MediaPlacement, len(rows))
+	for i, row := range rows {
+		out[i] = MediaPlacement{AssetID: row.AssetID, Private: !row.WantsPrivate, WantsPrivate: row.WantsPrivate}
 	}
 	return out, nil
 }

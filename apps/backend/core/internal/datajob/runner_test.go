@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
@@ -19,6 +20,7 @@ type fakeBlobs struct {
 	deleted []string
 	// When set, UploadStream drains its reader and then fails - the shape of a store rejecting a finished body
 	failUpload error
+	gets       atomic.Int32 // files opened for reading
 }
 
 func newFakeBlobs() *fakeBlobs { return &fakeBlobs{objects: map[string][]byte{}} }
@@ -38,6 +40,7 @@ func (f *fakeBlobs) UploadStream(_ context.Context, key, _ string, body io.Reade
 }
 
 func (f *fakeBlobs) GetStream(_ context.Context, key string) (io.ReadCloser, error) {
+	f.gets.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	data, ok := f.objects[key]

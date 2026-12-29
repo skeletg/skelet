@@ -14,8 +14,19 @@ describe("reviewCodeKey", () => {
     "REVIEW_GUEST_NAME_REQUIRED",
     "REVIEW_GUEST_NOT_ALLOWED",
     "REVIEW_NOT_PURCHASED",
+    // A review's photos and videos are read when it is submitted
+    "REVIEW_TOO_MANY_FILES",
+    "MEDIA_TYPE_MISMATCH",
+    "MEDIA_UPLOAD_INVALID",
+    "MEDIA_UPLOAD_NOT_RECEIVED",
+    "MEDIA_INVALID_MIME_TYPE",
   ])("has a message key for %s", (code) => {
     expect(reviewCodeKey(code)).toMatch(/^[a-zA-Z]+$/);
+  });
+
+  // Submitting a review has no upload budget: the general limit's refusal is not about uploads, and keeps its own text
+  it("does not call a rate-limited submission too many uploads", () => {
+    expect(reviewCodeKey("RATE_LIMITED")).toBeUndefined();
   });
 
   it("leaves a code it doesn't know, and no code at all, to the backend's own text", () => {

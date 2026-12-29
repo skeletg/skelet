@@ -53,6 +53,7 @@ func TestCatalogSentinelsRegistered(t *testing.T) {
 		{catalog.ErrLocaleMustBeDefault, "LOCALE_MUST_BE_DEFAULT", apperr.ClassValidation},
 		{catalog.ErrInvalidCurrency, "INVALID_CURRENCY_CODE", apperr.ClassValidation},
 		{catalog.ErrFileTooLarge, "FILE_TOO_LARGE", apperr.ClassValidation},
+		{catalog.ErrTypeMismatch, "MEDIA_TYPE_MISMATCH", apperr.ClassValidation},
 
 		{catalog.ErrCategoryContentNotFound, "CATEGORY_CONTENT_NOT_FOUND", apperr.ClassNotFound},
 		{catalog.ErrCategoryCycle, "CATEGORY_CYCLE", apperr.ClassValidation},

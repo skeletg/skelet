@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/internal/media/mediatest"
 )
 
 func twoHalves(publicKeys ...string) (*Service, *memStore, *memStore, *memRepo) {
@@ -439,7 +441,7 @@ func TestNoWriterGivesAPrivateFileAnAddress(t *testing.T) {
 	pending := seedIn(repo, open, Private, "contracts", "new.pdf")
 	pending.Status, pending.MimeType = AssetStatusPending, "application/pdf"
 	repo.assets[pending.ID] = pending
-	vault.objects[pending.ObjectKey] = true
+	vault.put(pending.ObjectKey, mediatest.PDF())
 	x, title, name := 0.5, "Deed", "deed-2.jpg"
 
 	results := map[string]func() (Asset, error){

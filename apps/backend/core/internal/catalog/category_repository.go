@@ -383,6 +383,21 @@ func (r *postgresRepository) ConfirmCategoryCover(ctx context.Context, categoryI
 	return toCategory(row), nil
 }
 
+// ErrCategoryCoverNotPending when that cover is no longer the pending one - confirmed, cleared or replaced since
+func (r *postgresRepository) DropPendingCategoryCover(ctx context.Context, categoryID, coverID uuid.UUID) (Category, error) {
+	row, err := r.queries.DropPendingCategoryCover(ctx, db.DropPendingCategoryCoverParams{
+		ID:      categoryID,
+		CoverID: uuid.NullUUID{UUID: coverID, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Category{}, ErrCategoryCoverNotPending
+		}
+		return Category{}, fmt.Errorf("drop pending category cover: %w", err)
+	}
+	return toCategory(row), nil
+}
+
 func (r *postgresRepository) ClearCategoryCover(ctx context.Context, categoryID uuid.UUID) (Category, error) {
 	row, err := r.queries.ClearCategoryCover(ctx, categoryID)
 	if err != nil {

@@ -39,6 +39,7 @@ func mediaSVGHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker)
 			http.Error(w, "expected a multipart upload", http.StatusBadRequest)
 			return
 		}
+		defer removeUploadTempFiles(r)
 		file, header, err := r.FormFile("file")
 		if err != nil {
 			http.Error(w, "no file in the upload", http.StatusBadRequest)

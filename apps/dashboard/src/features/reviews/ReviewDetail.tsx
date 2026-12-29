@@ -43,6 +43,7 @@ import {
   SetReviewModerationTagsDocument,
 } from './Reviews.gql'
 
+import { ReviewMediaTile } from './ReviewMediaTile'
 import { ReviewModerationBadge, ReviewStatusBadge } from './ReviewsList'
 import { PluginAside, PluginSections } from '@/plugins/detail-sections'
 import { useUnsavedChangesGuard } from '@/lib/unsaved-changes'
@@ -310,20 +311,7 @@ export function ReviewDetail() {
           <DetailPageSection title="Photos & videos">
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
               {review.media.map((m) => (
-                <li key={m.id} className="overflow-hidden rounded-md border">
-                  {m.mimeType.startsWith('video/') ? (
-                    <video controls src={m.url} className="aspect-square w-full bg-black object-contain" />
-                  ) : (
-                    <img
-                      src={m.url}
-                      alt=""
-                      className="aspect-square w-full object-cover"
-                    />
-                  )}
-                  <p className="px-2 py-1 text-[10px] text-muted-foreground">
-                    {m.mimeType}
-                  </p>
-                </li>
+                <ReviewMediaTile key={m.id} media={m} />
               ))}
             </ul>
           </DetailPageSection>

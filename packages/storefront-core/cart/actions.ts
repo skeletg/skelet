@@ -30,6 +30,7 @@ import { productHref } from "../entity-href";
 import { CartByIdDocument, CartEstimateDocument } from "./queries.gql";
 import type { Cart } from "./types";
 import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { FILE_CODE_KEYS, uploadRequestCodeKey } from "../uploads/codes";
 
 // Own-cart edits: null when there is no cart to edit, or the session's cart can't be read - the store then
 // re-reads the cart instead of the edit landing anywhere else
@@ -100,6 +101,8 @@ const ADD_CODE_KEYS: Record<string, string> = {
   BUNDLE_SELECTION_INVALID: "bundleOutdated",
   BUNDLE_OPTION_UNKNOWN: "bundleOutdated",
   PRODUCT_NOT_PUBLISHED: "productNotSold",
+  // A file option's upload is read when the item is added, so its refusal arrives with the add
+  ...FILE_CODE_KEYS,
 };
 function formatAddError(err: unknown): string {
   const key = ADD_CODE_KEYS[addErrorCode(err) ?? ""];
@@ -228,6 +231,9 @@ export async function requestProductOptionFileUploadAction(input: {
       uploadUrl: res.data.requestProductOptionFileUpload.uploadUrl,
     };
   } catch (err) {
+    // A forms.errors key where the storefront has its own words for the refusal, else the backend's text
+    const key = uploadRequestCodeKey(addErrorCode(err));
+    if (key) return { ok: false, error: key };
     if (err instanceof GraphQLRequestError) {
       return { ok: false, error: err.errors[0]?.message ?? err.message };
     }

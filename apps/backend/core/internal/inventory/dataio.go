@@ -38,9 +38,18 @@ type SKULookup interface {
 	ProductIDBySKU(ctx context.Context, sku string) (uuid.UUID, error)
 }
 
+// Whether whoever is running the import may change a product's stock. Stock belongs to the product, not to a channel, so the
+// channel an upload names says nothing about which products it may touch: the rule is the one the inventory mutations
+// apply, the permission on every channel that lists the product. ErrStockOutOfScope when it doesn't hold
+type StockScope interface {
+	MayChange(ctx context.Context, productID uuid.UUID) error
+}
+
+var ErrStockOutOfScope = errors.New("you can't change stock for a product listed on a channel you don't manage")
+
 // LevelResource is stock on hand, addressed by SKU and location slug. Quantities are absolute: the import writes
 // the difference to the ledger as a manual adjustment rather than stacking deltas
-func LevelResource(queries *db.Queries, svc *Service, skus SKULookup) dataio.Resource {
+func LevelResource(queries *db.Queries, svc *Service, skus SKULookup, scope StockScope) dataio.Resource {
 	return dataio.Resource{
 		Slug:             "inventory_levels",
 		Label:            "Stock levels",
@@ -56,7 +65,10 @@ func LevelResource(queries *db.Queries, svc *Service, skus SKULookup) dataio.Res
 			return &levelExporter{queries: queries, svc: svc, opts: o}, nil
 		},
 		NewImporter: func(ctx context.Context, o dataio.Opts) (dataio.Importer, error) {
-			im := &levelImporter{svc: svc, skus: skus, opts: o, locations: map[string]uuid.UUID{}, items: map[uuid.UUID]Item{}}
+			if scope == nil {
+				return nil, errors.New("the stock import has no rule for whose stock it may change")
+			}
+			im := &levelImporter{svc: svc, skus: skus, scope: scope, opts: o, locations: map[string]uuid.UUID{}, items: map[uuid.UUID]Item{}, refused: map[uuid.UUID]bool{}}
 			locs, err := svc.ListLocations(ctx)
 			if err != nil {
 				return nil, err
@@ -120,13 +132,15 @@ func (e *levelExporter) Stream(_ context.Context, emit func(*dataio.Row) error) 
 }
 
 type levelImporter struct {
-	svc  *Service
-	skus SKULookup
-	opts dataio.Opts
+	svc   *Service
+	skus  SKULookup
+	scope StockScope
+	opts  dataio.Opts
 
 	flat      bool
 	locations map[string]uuid.UUID
 	items     map[uuid.UUID]Item // memoised per run - a thousand rows on one product cost one EnsureItem
+	refused   map[uuid.UUID]bool // every product the scope has decided, and how - a failed lookup is not a decision
 }
 
 func (im *levelImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome, error) {
@@ -137,6 +151,11 @@ func (im *levelImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome
 	}
 	productID, err := im.skus.ProductIDBySKU(ctx, sku)
 	if err != nil {
+		return dataio.OutcomeSkipped, fmt.Errorf("sku %q: %w", sku, err)
+	}
+	// Before anything is read off the row or written, and before a dry run answers - so a dry run reports what the real
+	// one would refuse
+	if err := im.mayChange(ctx, productID); err != nil {
 		return dataio.OutcomeSkipped, fmt.Errorf("sku %q: %w", sku, err)
 	}
 	qty := r.OptFloat(colInvQuantity)
@@ -207,6 +226,22 @@ func (im *levelImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome
 		return dataio.OutcomeSkipped, err
 	}
 	return dataio.OutcomeUpdated, nil
+}
+
+func (im *levelImporter) mayChange(ctx context.Context, productID uuid.UUID) error {
+	refused, decided := im.refused[productID]
+	if !decided {
+		err := im.scope.MayChange(ctx, productID)
+		if err != nil && !errors.Is(err, ErrStockOutOfScope) {
+			return err
+		}
+		refused = err != nil
+		im.refused[productID] = refused
+	}
+	if refused {
+		return ErrStockOutOfScope
+	}
+	return nil
 }
 
 func (im *levelImporter) item(ctx context.Context, productID uuid.UUID, tracked *bool) (Item, error) {

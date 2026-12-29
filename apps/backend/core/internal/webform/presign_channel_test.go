@@ -19,7 +19,8 @@ type oneForm struct {
 	form Form
 }
 
-func (o oneForm) Get(context.Context, uuid.UUID) (Form, error) { return o.form, nil }
+func (o oneForm) Get(context.Context, uuid.UUID) (Form, error)   { return o.form, nil }
+func (o oneForm) AddPendingUpload(context.Context, string) error { return nil }
 
 type presigner struct {
 	issued int
@@ -44,7 +45,9 @@ func (p *presigner) Open(_ context.Context, key string) (io.ReadCloser, error) {
 	}
 	return io.NopCloser(strings.NewReader(body)), nil
 }
-func (p *presigner) MaxUploadBytes() int64 { return 1 << 20 }
+func (p *presigner) MaxUploadBytes() int64                { return 1 << 20 }
+func (p *presigner) Public() bool                         { return false }
+func (p *presigner) Delete(context.Context, string) error { return nil }
 
 func TestAnUploadTicketIsOnlyIssuedForTheStoresOwnForm(t *testing.T) {
 	home, other := uuid.New(), uuid.New()

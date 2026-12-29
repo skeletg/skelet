@@ -508,6 +508,12 @@ type LensPageSnapshot struct {
 	BlobKey        string    `json:"blob_key"`
 }
 
+type LensReplayUsage struct {
+	ChannelID uuid.UUID `json:"channel_id"`
+	Day       time.Time `json:"day"`
+	Bytes     int64     `json:"bytes"`
+}
+
 type LensSession struct {
 	ID          uuid.UUID     `json:"id"`
 	ChannelID   uuid.UUID     `json:"channel_id"`

@@ -66,6 +66,10 @@ func PrivateConfigFromEnv(getenv func(string) string) (Config, bool, error) {
 	return cfg, true, nil
 }
 
+// Overlaps reports whether place - a bucket, or a directory on the filesystem driver - is this store or shares files with
+// it. What a caller means to keep off the media store must not be given a place the media store serves
+func (c Config) Overlaps(place string) bool { return !apart(c, place) }
+
 // Neither directory may hold the other: one inside the media directory is served with it, one around it lets a private key name a public file
 func apart(media Config, place string) bool {
 	if media.Driver != DriverFilesystem {

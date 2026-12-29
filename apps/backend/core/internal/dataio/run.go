@@ -100,7 +100,12 @@ func (reg *Registry) Import(ctx context.Context, run Run, src io.Reader) (Import
 		limit = DefaultMaxImportRows
 	}
 	rows := make([]*Row, 0, 256)
+	cells := 0
 	for {
+		// Reading a large file takes long enough to be cancelled in, and the rows it would have read are never applied
+		if err := ctx.Err(); err != nil {
+			return ImportResult{}, err
+		}
 		row, err := rr.Next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -111,6 +116,9 @@ func (reg *Registry) Import(ctx context.Context, run Run, src io.Reader) (Import
 		rows = append(rows, row)
 		if len(rows) > limit {
 			return ImportResult{}, fmt.Errorf("more than %d rows - split the file", limit)
+		}
+		if cells += row.filled(); cells > importCellLimit {
+			return ImportResult{}, fmt.Errorf("more than %d filled cells - split the file", importCellLimit)
 		}
 	}
 	if len(rows) == 0 {
@@ -131,10 +139,17 @@ func (reg *Registry) Import(ctx context.Context, run Run, src io.Reader) (Import
 			return ImportResult{}, fmt.Errorf("missing required column %q", id)
 		}
 	}
+	unknown := 0
 	for _, h := range header {
-		if !res.knownColumn(h) {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("column %q is not recognised and was ignored", h))
+		if res.knownColumn(h) {
+			continue
 		}
+		if unknown++; unknown <= maxColumnWarnings {
+			out.Warnings = append(out.Warnings, TrimMessage(fmt.Sprintf("column %q is not recognised and was ignored", h)))
+		}
+	}
+	if rest := unknown - maxColumnWarnings; rest > 0 {
+		out.Warnings = append(out.Warnings, fmt.Sprintf("and %d more columns were not recognised and were ignored", rest))
 	}
 
 	imp, err := res.NewImporter(ctx, opts)

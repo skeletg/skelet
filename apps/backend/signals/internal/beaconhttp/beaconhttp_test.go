@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +43,22 @@ func (l *limiter) Allow(_ context.Context, key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.asked = append(l.asked, key)
+	return !l.deny
+}
+
+// The always-on budget of the two storing routes: it records what it was asked and at what rate
+type ingestLimiter struct {
+	mu    sync.Mutex
+	deny  bool
+	asked []string
+	rates []int
+}
+
+func (l *ingestLimiter) AllowN(_ context.Context, key string, rate int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.asked = append(l.asked, key)
+	l.rates = append(l.rates, rate)
 	return !l.deny
 }
 
@@ -102,15 +119,17 @@ type trackerKit struct {
 	h       http.Handler
 	lens    *fakeLens
 	limiter *limiter
+	ingest  *ingestLimiter
 	bots    *bots
 	signer  auth.CustomerSigner
 }
 
 func newTracker(t *testing.T, exps []experiment.Experiment, segs segments) trackerKit {
-	k := trackerKit{lens: &fakeLens{}, limiter: &limiter{}, bots: &bots{}, signer: newSigner(t)}
+	k := trackerKit{lens: &fakeLens{}, limiter: &limiter{}, ingest: &ingestLimiter{}, bots: &bots{}, signer: newSigner(t)}
 	k.h = Tracker(TrackerOptions{
 		Channels: channels{}, Lens: k.lens, Experiments: experiments{exps}, Segments: segs,
 		Geo: noGeo{}, Rollup: k.bots, Limiter: k.limiter, Customers: k.signer.Verifier(),
+		IngestLimiter: k.ingest, IngestRate: func(context.Context) int { return 300 },
 	})
 	return k
 }
@@ -135,8 +154,8 @@ func TestAChannelNamingNoActiveStoreIsDropped(t *testing.T) {
 			t.Errorf("%s: status %d, want 204", ch, w.Code)
 		}
 	}
-	if k.lens.calls != 0 || len(k.limiter.asked) != 0 {
-		t.Fatalf("an unresolved channel reached the limiter (%d) or the spine (%d)", len(k.limiter.asked), k.lens.calls)
+	if k.lens.calls != 0 || len(k.limiter.asked) != 0 || len(k.ingest.asked) != 0 {
+		t.Fatalf("an unresolved channel reached a limiter (%d, %d) or the spine (%d)", len(k.limiter.asked), len(k.ingest.asked), k.lens.calls)
 	}
 	do(k.h, http.MethodPost, "/t/collect", "", `{"events":[{"type":"page_view"}]}`)
 	if k.lens.channel != defaultCh {
@@ -146,18 +165,24 @@ func TestAChannelNamingNoActiveStoreIsDropped(t *testing.T) {
 
 func TestOverTheLimitGetsRefuseHonestlyAndPostsDropQuietly(t *testing.T) {
 	k := newTracker(t, nil, nil)
-	k.limiter.deny = true
+	k.limiter.deny, k.ingest.deny = true, true
 	if w := do(k.h, http.MethodGet, "/t/config", activeCh.String(), ""); w.Code != http.StatusTooManyRequests {
 		t.Errorf("over-limit GET = %d, want 429", w.Code)
 	}
-	if w := do(k.h, http.MethodPost, "/t/collect", activeCh.String(), `{"events":[{"type":"page_view"}]}`); w.Code != http.StatusNoContent {
+	if w := do(k.h, http.MethodPost, "/t/crawl", activeCh.String(), `{"path":"/","ua":"Googlebot/2.1 (+http://www.google.com/bot.html)"}`); w.Code != http.StatusNoContent {
 		t.Errorf("over-limit POST = %d, want 204", w.Code)
 	}
-	if k.lens.calls != 0 {
+	if w := do(k.h, http.MethodPost, "/t/collect", activeCh.String(), `{"events":[{"type":"page_view"}]}`); w.Code != http.StatusNoContent {
+		t.Errorf("over-budget collect = %d, want 204", w.Code)
+	}
+	if k.lens.calls != 0 || len(k.bots.pages) != 0 {
 		t.Error("an over-limit beacon reached the spine")
 	}
-	if got := k.limiter.asked; len(got) != 2 || !strings.HasPrefix(got[0], "ingest:config:") || !strings.HasPrefix(got[1], "ingest:collect:") {
+	if got := k.limiter.asked; len(got) != 2 || !strings.HasPrefix(got[0], "ingest:config:") || !strings.HasPrefix(got[1], "ingest:crawl:") {
 		t.Errorf("limiter keys = %v, want one bucket per route", got)
+	}
+	if got := k.ingest.asked; len(got) != 1 || !strings.HasPrefix(got[0], "ingest:collect:") {
+		t.Errorf("ingest budget keys = %v, want the collect route's", got)
 	}
 }
 
@@ -281,5 +306,87 @@ func TestAClickAlwaysRedirectsAndAForgedOneNever(t *testing.T) {
 	}
 	if c.recorded != 1 {
 		t.Error("an over-limit open was recorded")
+	}
+}
+
+// A body reader that says how much of it was asked for
+type countingBody struct {
+	r    *strings.Reader
+	read int
+}
+
+func (c *countingBody) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += n
+	return n, err
+}
+
+func collect(h http.Handler, body *countingBody) {
+	r := httptest.NewRequest(http.MethodPost, "/t/collect", body)
+	r.Header.Set("X-Channel-Id", activeCh.String())
+	h.ServeHTTP(httptest.NewRecorder(), r)
+}
+
+// The cap used to be applied to a batch that had already been decoded whole: a body of empty events is a few bytes each on the
+// wire and a couple of hundred in memory, so one anonymous 8 MB request cost the process most of a gigabyte
+func TestACollectBatchIsReadOnlyAsFarAsItsCap(t *testing.T) {
+	k := newTracker(t, nil, nil)
+	const events = 2_300_000 // about 7 MiB, inside the route's body limit
+	body := &countingBody{r: strings.NewReader(`{"anonId":"a","events":[` + strings.TrimSuffix(strings.Repeat(`{},`, events), ",") + `]}`)}
+	size := body.r.Len()
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	collect(k.h, body)
+	runtime.ReadMemStats(&after)
+
+	if k.lens.events != maxCollectEvents {
+		t.Fatalf("spine got %d events, want the %d cap", k.lens.events, maxCollectEvents)
+	}
+	if body.read > size/8 {
+		t.Errorf("read %d of the body's %d bytes - it should stop once the cap is reached", body.read, size)
+	}
+	if spent := after.TotalAlloc - before.TotalAlloc; spent > 16<<20 {
+		t.Errorf("decoding allocated %d MiB for a batch capped at %d events", spent>>20, maxCollectEvents)
+	}
+}
+
+func TestAMalformedCollectBatchIngestsNothing(t *testing.T) {
+	for name, body := range map[string]string{
+		"cut off mid-list":       `{"anonId":"a","events":[{"type":"page_view"},{"type":"page_`,
+		"cut off before a list":  `{"anonId":"a","events":`,
+		"events not a list":      `{"anonId":"a","events":{"type":"page_view"}}`,
+		"an event not an object": `{"anonId":"a","events":[1,2]}`,
+		"not an object":          `[{"type":"page_view"}]`,
+		"anon id not a string":   `{"anonId":{"a":1},"events":[{"type":"page_view"}]}`,
+		"never closed":           `{"anonId":"a","events":[{"type":"page_view"}]`,
+	} {
+		k := newTracker(t, nil, nil)
+		do(k.h, http.MethodPost, "/t/collect", activeCh.String(), body)
+		if k.lens.calls != 0 {
+			t.Errorf("%s: ingested %d events from a body that doesn't parse", name, k.lens.events)
+		}
+	}
+}
+
+// What the streaming read must not change: the batch a tracker really sends, whatever order and case its keys come in
+func TestAWellFormedCollectBatchIsIngestedWhole(t *testing.T) {
+	for name, body := range map[string]string{
+		"as the tracker sends it": `{"anonId":"a","events":[{"type":"page_view"},{"type":"click","x":3}]}`,
+		"events first":            `{"events":[{"type":"page_view"},{"type":"click"}],"anonId":"a"}`,
+		"keys in another case":    `{"AnonID":"a","EVENTS":[{"type":"page_view"},{"type":"click"}]}`,
+		"with keys it ignores":    `{"customerId":"x","meta":{"deep":[1,{"er":2}]},"events":[{"type":"page_view"},{"type":"click"}],"anonId":"a"}`,
+		"followed by more":        `{"anonId":"a","events":[{"type":"page_view"},{"type":"click"}]} trailing`,
+	} {
+		k := newTracker(t, nil, nil)
+		do(k.h, http.MethodPost, "/t/collect", activeCh.String(), body)
+		if k.lens.calls != 1 || k.lens.events != 2 {
+			t.Errorf("%s: %d ingest calls with %d events, want one call with 2", name, k.lens.calls, k.lens.events)
+		}
+	}
+	k := newTracker(t, nil, nil)
+	do(k.h, http.MethodPost, "/t/collect", activeCh.String(), `{"anonId":"a","events":null}`)
+	if k.lens.calls != 1 || k.lens.events != 0 {
+		t.Errorf("a batch with no events: %d calls with %d events, want one empty call as before", k.lens.calls, k.lens.events)
 	}
 }

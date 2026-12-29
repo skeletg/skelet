@@ -11203,6 +11203,8 @@ extend type Mutation {
   # Add a simple product carrying product custom-option picks. The server resolves the product's options by SKU, validates the picks, prices them server-side (folding deltas into the line unit price), and snapshots them onto the line. Re-adding the same SKU REPLACES the prior config.
   addConfiguredToCart(input: AddConfiguredToCartInput!):                                               Cart!
   # Presign an upload for a FILE-type product option. The client PUTs the bytes to uploadUrl (with the exact Content-Type), then passes the returned assetId as fileAssetId in a ProductOptionSelectionInput. The server validates extension/size against the option's constraints at addConfiguredToCart time. sku + optionId scope the upload directory (product-options/<productId>/...).
+  # mimeType must be the type filename's extension says (a.pdf is application/pdf) and, where the option lists extensions, one of those: FILE_TYPE_NOT_ALLOWED otherwise.
+  # The file is held where it has no address until addConfiguredToCart names it. There it is refused with MEDIA_TYPE_MISMATCH and deleted if its bytes are not mimeType, with MEDIA_UPLOAD_NOT_RECEIVED if it was never sent, and with MEDIA_UPLOAD_INVALID if the id is not an upload made for this product's options.
   requestProductOptionFileUpload(
     sku:        String!
     optionId:   ID!
@@ -13057,6 +13059,7 @@ type ReviewEligibility {
 }
 
 # Presigned upload envelope. Same shape as the admin media upload - client PUTs bytes to uploadUrl with Content-Type, then includes the returned assetId in the submitProductReview mutation's mediaAssetIds.
+# The file has no address until a review that names it is submitted.
 type ReviewMediaUpload {
   assetId:   ID!
   uploadUrl: String!
@@ -13075,7 +13078,9 @@ input SubmitReviewInput {
   title:         String
   body:          String
   answers:       [ReviewAnswerInput!]!
-  # IDs of media_assets the client has already uploaded via requestReviewMediaUpload + the resulting presigned PUT. Skip the confirm step; this mutation links them into the new review and marks them ready in the same transaction.
+  # IDs of the files the client has already uploaded via requestReviewMediaUpload + the resulting presigned PUT. There is no confirm step: this mutation reads each file, publishes it, and attaches it to the review.
+  # At most 10 distinct ids (REVIEW_TOO_MANY_FILES); the same id twice counts once.
+  # Each must be a file uploaded for this product's reviews that no other review holds (MEDIA_UPLOAD_INVALID), must have been sent (MEDIA_UPLOAD_NOT_RECEIVED), and must be the type it was declared as (MEDIA_TYPE_MISMATCH - the file is deleted). On any of these the review is not saved.
   mediaAssetIds: [ID!]
   # Guest authors fill these in. Ignored when the request carries a customer JWT (the authenticated customer is always the author). The submission fails if guestName is empty AND no customer is signed in, or if the policy doesn't allow guest submissions.
   guestName:     String
@@ -13115,6 +13120,7 @@ extend type Mutation {
   submitProductReview(input: SubmitReviewInput!): Review!
   # productId scopes the upload directory in the media library (reviews/<productId>/<filename>) so admins can inspect / bulk- clean media per product. Orphaned assets from abandoned or rejected submissions are also easier to find this way.
   # The product must be one this channel sells.
+  # mimeType is a picture or a video: image/jpeg, image/png, image/webp, image/gif, image/heic, image/heif, video/mp4, video/quicktime or video/webm (MEDIA_INVALID_MIME_TYPE otherwise).
   requestReviewMediaUpload(
     productId:  ID!
     filename:   String!
@@ -13390,6 +13396,9 @@ type WebFormUploadTicket {
 
 extend type Mutation {
   submitWebForm(input: SubmitWebFormInput!): SubmitWebFormResult!
+  # Signs a PUT for one file of a form's file field. The client sends the bytes to url with contentType as the Content-Type, then names objectKey in submitWebForm.
+  # contentType must be one the field accepts where the field lists types. On an install that keeps form uploads in the media store, a type a browser runs (HTML, SVG, XML, JavaScript, or none) is refused whatever the field says. Both are refused with the code VALIDATION, as an unknown field or an oversized file is.
+  # An upload that no submission names within 24 hours is deleted.
   presignWebFormUpload(formId: ID!, fieldKey: String!, filename: String!, contentType: String!, sizeBytes: Int!): WebFormUploadTicket!
 }
 `, BuiltIn: false},
