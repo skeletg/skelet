@@ -1,8 +1,8 @@
 package apperr
 
 import (
-	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 )
 
@@ -14,7 +14,7 @@ type registration struct {
 var (
 	registryMu sync.RWMutex
 	registry   = make(map[error]registration)
-	// The sentinels in registration order - scanRegistry walks this, so an error matching two of them always resolves to the same one
+	// The sentinels in registration order, for a node that says through its Is method which sentinel it is
 	registryOrder []error
 )
 
@@ -41,41 +41,80 @@ func RegisterSentinel(sentinel error, code string, class Class) {
 	registryOrder = append(registryOrder, sentinel)
 }
 
-// Walks errors.As(*Error) first, since a wrapper may carry an explicit code, then errors.Is against every registered sentinel - "" when nothing matches, which the presenter treats as ClassInternal
+// The code of the outermost part of err that has one: an *Error carrying a code, or a registered sentinel. The tree is walked the way errors.Is walks it - a wrapper before what it wraps, a multi-wrap's branches in the order they were written - so fmt.Errorf("%w: %w", ErrInvalidDocument, detail) answers as ErrInvalidDocument even when the detail has a class of its own.
+// It used to be any *Error first and the registry second, which let a classified detail take a sentinel's code away from the client branching on it. "" when nothing matches, which the presenter treats as ClassInternal
 func CodeOf(err error) string {
-	if err == nil {
-		return ""
-	}
-	if ae, ok := AsAppError(err); ok && ae.Code != "" {
-		return ae.Code
-	}
-	return scanRegistry(err, func(reg registration) string { return reg.code })
+	code := ""
+	resolve(err,
+		func(e *Error) bool { code = e.Code; return code != "" },
+		func(reg registration) { code = reg.code })
+	return code
 }
 
-func ClassOf(err error) Class { // resolves in the same order as CodeOf - *Error.Class when set, else the registered sentinel's class, else ClassUnknown
-	if err == nil {
-		return ClassUnknown
-	}
-	if ae, ok := AsAppError(err); ok && ae.Class != ClassUnknown {
-		return ae.Class
-	}
-	var class Class
-	scanRegistry(err, func(reg registration) string {
-		class = reg.class
-		return ""
-	})
+func ClassOf(err error) Class { // resolves in the same order as CodeOf, and separately - WrapClass sets a class and no code, so the class is the wrapper's and the code the sentinel's below it
+	class := ClassUnknown
+	resolve(err,
+		func(e *Error) bool { class = e.Class; return class != ClassUnknown },
+		func(reg registration) { class = reg.class })
 	return class
 }
 
-func scanRegistry(err error, on func(registration) string) string { // fires the callback on the first errors.Is match and forwards its return - O(N sentinels) per call, but only on error paths, so at 150+ sentinels that's microseconds
+// own reports whether an *Error answered; registered is called with the first sentinel a node is
+func resolve(err error, own func(*Error) bool, registered func(registration)) {
+	if err == nil {
+		return
+	}
 	registryMu.RLock()
 	defer registryMu.RUnlock()
-	for _, sentinel := range registryOrder {
-		if errors.Is(err, sentinel) {
-			return on(registry[sentinel])
+	walk(err, func(node error) bool {
+		if ae, ok := node.(*Error); ok && own(ae) { //nolint:errorlint // one node of the walk, which does the unwrapping
+			return true
+		}
+		if reg, ok := registeredAs(node); ok {
+			registered(reg)
+			return true
+		}
+		return false
+	})
+}
+
+// A node is a sentinel when it is that value, or when its own Is method says so (auth.ScopedDenial is ErrForbidden, a Detail is the sentinel it was made from). Its Unwrap is not followed here - what it wraps is the walk's next node
+func registeredAs(node error) (registration, bool) {
+	if reflect.TypeOf(node).Comparable() { // a struct holding a slice is an error too, and looking one up would panic
+		if reg, ok := registry[node]; ok {
+			return reg, true
 		}
 	}
-	return ""
+	if is, ok := node.(interface{ Is(error) bool }); ok {
+		for _, sentinel := range registryOrder { // in registration order, so a node that is two sentinels always answers as the same one
+			if is.Is(sentinel) {
+				return registry[sentinel], true
+			}
+		}
+	}
+	return registration{}, false
+}
+
+func walk(err error, visit func(error) bool) bool {
+	for err != nil {
+		if visit(err) {
+			return true
+		}
+		switch x := err.(type) { //nolint:errorlint // this is the unwrapping itself
+		case interface{ Unwrap() error }:
+			err = x.Unwrap()
+		case interface{ Unwrap() []error }:
+			for _, branch := range x.Unwrap() {
+				if walk(branch, visit) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func IsNotFound(err error) bool { return ClassOf(err) == ClassNotFound } // for call sites where a miss is a quiet fallback rather than a propagated failure, as in the catalog services' locale-fallback pattern
