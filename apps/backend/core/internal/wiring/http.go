@@ -191,6 +191,7 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 	transformLimiter := ratelimit.NewRedis(infra.Limits.Client, RateLimitPerMin("MEDIA_TRANSFORM_RATE_LIMIT_PER_MIN", 120), time.Minute) // the /media/t/* transform handler is shared with cmd/media, which serves the same route standalone - route a proxy path there and this goes cold
 	mediaTransformer := media.NewTransformer(s.MediaStorage)
 	mediaTransformer.SetMaxSourcePixels(EnvInt("MEDIA_MAX_SOURCE_PIXELS", 0))
+	mediaTransformer.SetMaxSourceBytes(EnvInt64("MEDIA_MAX_SOURCE_BYTES", 0))
 	mediaTransformer.SetRenderConcurrency(EnvInt("MEDIA_RENDER_SLOTS", 0), 0)
 	transformOpts := mediahttp.Options{
 		AllowRateLimit: func(r *http.Request) bool {

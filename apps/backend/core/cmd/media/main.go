@@ -76,6 +76,7 @@ func run() error {
 
 	transformer := media.NewTransformer(storage)
 	transformer.SetMaxSourcePixels(envInt("MEDIA_MAX_SOURCE_PIXELS", 0))
+	transformer.SetMaxSourceBytes(int64(envInt("MEDIA_MAX_SOURCE_BYTES", 0)))
 	transformer.SetRenderConcurrency(envInt("MEDIA_RENDER_SLOTS", maxProcs()), 0)
 
 	opts := mediahttp.Options{}
