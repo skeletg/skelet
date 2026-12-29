@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -226,7 +227,9 @@ func dataDownloadHandler(svc *datajob.Service, adminSvc *admin.Service) http.Han
 			forbidden(w)
 			return
 		}
-		if err := auth.RequireAllScopedOrGlobal(r.Context(), adminSvc, res.ViewPermissions(), job.ChannelID, res.RequireGlobalPermission); err != nil {
+		// An export holds what its viewer could list where it ran. An import's file is every row of an upload, and where that
+		// upload took a global grant its channel is only the one the uploader happened to name - so reading it back does too
+		if err := auth.RequireAllScopedOrGlobal(r.Context(), adminSvc, res.ViewPermissions(), job.ChannelID, res.GlobalFor(job.Direction)); err != nil {
 			forbidden(w)
 			return
 		}
@@ -237,12 +240,15 @@ func dataDownloadHandler(svc *datajob.Service, adminSvc *admin.Service) http.Han
 		}
 		defer body.Close()
 
-		contentType := "application/octet-stream"
+		contentType, name := "application/octet-stream", sanitizeFilename(job.Filename)
 		if codec, cerr := dataio.CodecFor(job.Format); cerr == nil {
 			contentType = codec.ContentType()
+			if job.Direction == dataio.DirectionImport {
+				name = importDownloadName(job.Filename, codec.Extension())
+			}
 		}
 		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Content-Disposition", attachment(sanitizeFilename(job.Filename)))
+		w.Header().Set("Content-Disposition", attachment(name))
 		w.Header().Set("Cache-Control", "no-store")
 		// A mid-stream error can no longer change the status line - the truncated file is the signal
 		_, _ = io.Copy(w, body)
@@ -302,6 +308,30 @@ func jobIDFromPath(path string) string {
 		}
 	}
 	return ""
+}
+
+// The longest name a download is offered under
+const maxDownloadName = 120
+
+// What an import's source file is served as. Its stored name is whatever the uploader called it, and the dashboard offering
+// it back lends that name the store's word - so it always ends in the extension of the format it was read as, and
+// stock.csv.exe arrives as stock.csv.exe.csv
+func importDownloadName(stored, ext string) string {
+	suffix := "." + ext
+	stem := ""
+	if stored != "" {
+		stem = sanitizeFilename(stored)
+	}
+	if len(stem) >= len(suffix) && strings.EqualFold(stem[len(stem)-len(suffix):], suffix) {
+		stem = stem[:len(stem)-len(suffix)]
+	}
+	if room := maxDownloadName - utf8.RuneCountInString(suffix); utf8.RuneCountInString(stem) > room {
+		stem = string([]rune(stem)[:room])
+	}
+	if stem == "" {
+		stem = "import"
+	}
+	return stem + suffix
 }
 
 // Quotes and control characters in a Content-Disposition let a crafted filename forge extra headers
