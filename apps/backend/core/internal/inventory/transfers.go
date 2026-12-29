@@ -415,6 +415,52 @@ func (s *Service) ReceiveTransfer(ctx context.Context, input ReceiveTransferInpu
 	return s.GetTransfer(ctx, input.ID)
 }
 
+// Calls a transfer off. A draft just closes: it never moved anything. One in transit gives every line's quantity back
+// to the source it left, so a truck that turned round strands nothing. A received transfer is history and a cancelled
+// one is already cancelled - ErrTransferWrongStatus for both
+func (s *Service) CancelTransfer(ctx context.Context, id uuid.UUID, actor Actor) (Transfer, error) {
+	var changes []cellChange
+	err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+		r := s.repo.WithTx(t)
+		transfer, err := r.GetTransferForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch transfer.Status {
+		case TransferDraft:
+		case TransferInTransit:
+			lines, err := r.ListTransferLines(ctx, id)
+			if err != nil {
+				return err
+			}
+			moves, _, err := lockTransferCells(ctx, r, lines, transfer.SourceLocationID, true)
+			if err != nil {
+				return err
+			}
+			for _, m := range moves {
+				change, err := applyTransferMove(ctx, r, id, m, transfer.SourceLocationID, m.line.Quantity, ReasonTransferCancelled, actor)
+				if err != nil {
+					return err
+				}
+				changes = append(changes, change)
+			}
+		default:
+			return fmt.Errorf("%w: a %s transfer can't be cancelled", ErrTransferWrongStatus, transfer.Status)
+		}
+		if _, err := r.SetTransferStatus(ctx, id, TransferCancelled); err != nil {
+			return err
+		}
+		return r.InsertTransferEvent(ctx, id, TransferActionCancelled, actor)
+	})
+	if err != nil {
+		return Transfer{}, err
+	}
+	for _, change := range changes {
+		s.publishCellChange(ctx, change)
+	}
+	return s.GetTransfer(ctx, id)
+}
+
 // One line that moves stock in a step: its product's inventory item, and that item's cell at the step's location, locked
 type transferMove struct {
 	line  TransferLine

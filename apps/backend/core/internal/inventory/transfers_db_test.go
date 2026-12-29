@@ -781,3 +781,130 @@ func TestALineWhoseProductWasDeletedStaysAndMovesNothing(t *testing.T) {
 		t.Errorf("stock events = %+v, want one, for the product that still exists", seen)
 	}
 }
+
+func TestCancellingADraftMovesNothing(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	admin := rig.admin()
+	draft := rig.draft(TransferLineInput{ProductID: rig.product, Quantity: 4})
+
+	cancelled, err := rig.svc.CancelTransfer(ctx, draft.ID, Actor{AdminID: &admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cancelled.Status != TransferCancelled || cancelled.CancelledAt == nil || cancelled.ShippedAt != nil || len(cancelled.Lines) != 1 {
+		t.Errorf("cancelled = %+v, want it cancelled, never shipped, its line kept", cancelled)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 10 || rig.ledgerRows(rig.item) != 0 {
+		t.Errorf("source = %g with %d ledger rows, want 10 and none", got, rig.ledgerRows(rig.item))
+	}
+	if seen := rig.sink.drain(t); len(seen) != 0 {
+		t.Errorf("cancelling a draft fired %d stock events", len(seen))
+	}
+	events, err := rig.svc.ListTransferEvents(ctx, draft.ID)
+	if err != nil || len(events) != 2 || events[1].Action != TransferActionCancelled || events[1].ActorName == nil || *events[1].ActorName != "Ada Stock" {
+		t.Errorf("timeline = %+v, %v - want created, then cancelled by Ada Stock", events, err)
+	}
+
+	// Cancelled is final: it can't be cancelled again, shipped, received or edited
+	if _, err := rig.svc.CancelTransfer(ctx, draft.ID, Actor{}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("second cancel: err = %v, want ErrTransferWrongStatus", err)
+	}
+	if _, err := rig.svc.ShipTransfer(ctx, draft.ID, Actor{}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("shipping a cancelled transfer: err = %v, want ErrTransferWrongStatus", err)
+	}
+	if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: draft.ID}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("receiving a cancelled transfer: err = %v, want ErrTransferWrongStatus", err)
+	}
+	if _, err := rig.svc.CancelTransfer(ctx, uuid.New(), Actor{}); !errors.Is(err, ErrTransferNotFound) {
+		t.Errorf("cancelling nothing: err = %v, want ErrTransferNotFound", err)
+	}
+}
+
+func TestCancellingATransferInTransitReturnsItsStockToTheSource(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	channel := rig.channel()
+	admin := rig.admin()
+	otherItem, other := rig.secondProduct(5)
+	// Two at the source are held for an order throughout
+	addReservation(t, rig.conn, rig.item, rig.source, -2, ReasonOrderPlaced)
+	recompute(t, rig.conn)
+	transfer := rig.shipped(TransferLineInput{ProductID: rig.product, Quantity: 4}, TransferLineInput{ProductID: other, Quantity: 5})
+	before := len(rig.sink.drain(t))
+	if got := rig.salable(channel); got != 6 {
+		t.Fatalf("salable in transit = %g, want 6", got)
+	}
+
+	cancelled, err := rig.svc.CancelTransfer(ctx, transfer.ID, Actor{AdminID: &admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cancelled.Status != TransferCancelled || cancelled.CancelledAt == nil || cancelled.ShippedAt == nil || cancelled.ReceivedAt != nil {
+		t.Errorf("cancelled = %+v, want it cancelled, with the date it had shipped", cancelled)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 10 {
+		t.Errorf("source = %g, want the 10 it started with", got)
+	}
+	if got := levelQuantity(t, rig.conn, otherItem, rig.source); got != 5 {
+		t.Errorf("the other product at the source = %g, want 5", got)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.destination); got != 2 {
+		t.Errorf("destination = %g, want it untouched at 2", got)
+	}
+	if got := rig.salable(channel); got != 10 {
+		t.Errorf("salable after the cancel = %g, want 10", got)
+	}
+
+	for item, want := range map[uuid.UUID]float64{rig.item: 4, otherItem: 5} {
+		rows := rig.ledger(item)
+		last := rows[len(rows)-1]
+		if last.reason != string(ReasonTransferCancelled) || last.location != rig.source || last.delta != want || last.transfer.UUID != transfer.ID || last.admin.UUID != admin {
+			t.Errorf("last ledger row = %+v, want +%g back at the source under transfer_cancelled, by the admin", last, want)
+		}
+	}
+	// Shipped then returned nets to nothing, and neither row is a hold
+	if got := readReserved(t, rig.conn, rig.item, rig.source); got != 2 {
+		t.Errorf("reserved at the source = %g, want 2", got)
+	}
+	recompute(t, rig.conn)
+	if got := readReserved(t, rig.conn, rig.item, rig.source); got != 2 {
+		t.Errorf("reserved at the source after a reconcile = %g, want 2", got)
+	}
+
+	if got := rig.timeline(transfer.ID); len(got) != 3 || got[2] != TransferActionCancelled {
+		t.Errorf("timeline = %v, want created, shipped, cancelled", got)
+	}
+	seen := rig.sink.drain(t)[before:]
+	mine := changesFor(seen, rig.item)
+	if len(seen) != 2 || len(mine) != 1 || mine[0].Reason != ReasonTransferCancelled || mine[0].TransferID == nil || *mine[0].TransferID != transfer.ID ||
+		mine[0].LocationID != rig.source || mine[0].Before != 6 || mine[0].After != 10 {
+		t.Errorf("events = %d, this product's = %+v - want one per line, 6 -> 10 at the source under transfer_cancelled", len(seen), mine)
+	}
+
+	// Returned once
+	if _, err := rig.svc.CancelTransfer(ctx, transfer.ID, Actor{}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("second cancel: err = %v, want ErrTransferWrongStatus", err)
+	}
+	if got := levelQuantity(t, rig.conn, rig.item, rig.source); got != 10 {
+		t.Errorf("source after a refused second cancel = %g, want 10", got)
+	}
+}
+
+func TestAReceivedTransferCannotBeCancelled(t *testing.T) {
+	rig := newTransferRig(t, 10, 2)
+	ctx := context.Background()
+	transfer := rig.shipped(TransferLineInput{ProductID: rig.product, Quantity: 4})
+	if _, err := rig.svc.ReceiveTransfer(ctx, ReceiveTransferInput{ID: transfer.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.svc.CancelTransfer(ctx, transfer.ID, Actor{}); !errors.Is(err, ErrTransferWrongStatus) {
+		t.Errorf("err = %v, want ErrTransferWrongStatus", err)
+	}
+	if source, destination := levelQuantity(t, rig.conn, rig.item, rig.source), levelQuantity(t, rig.conn, rig.item, rig.destination); source != 6 || destination != 6 {
+		t.Errorf("source %g, destination %g - want 6 and 6, as the receipt left them", source, destination)
+	}
+	if after, err := rig.svc.GetTransfer(ctx, transfer.ID); err != nil || after.Status != TransferReceived || after.CancelledAt != nil {
+		t.Errorf("after = %+v, %v - want it still received", after, err)
+	}
+}
