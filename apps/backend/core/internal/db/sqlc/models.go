@@ -1694,6 +1694,16 @@ type IntegrationPermission struct {
 	PermissionID  uuid.UUID `json:"permission_id"`
 }
 
+type InventoryAdjustmentReason struct {
+	ID        uuid.UUID `json:"id"`
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	IsActive  bool      `json:"is_active"`
+	SortOrder int32     `json:"sort_order"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type InventoryChannelLocation struct {
 	ChannelID  uuid.UUID `json:"channel_id"`
 	LocationID uuid.UUID `json:"location_id"`
