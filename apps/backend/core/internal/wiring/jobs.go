@@ -42,6 +42,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/sitecrawl"
 	"github.com/skeletg/skelet/apps/backend/core/internal/subscription"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
+	"github.com/skeletg/skelet/apps/backend/core/internal/webform"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
@@ -87,6 +88,7 @@ type jobDeps struct {
 	Order         *order.Service
 	Payment       *paymentpkg.Service
 	Form          *signupform.Service
+	WebForm       *webform.Service
 	Embeddings    *embedding.Indexer
 
 	SignalsEnabled SignalsEnabled
@@ -176,6 +178,11 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 	jobScheduler.Register("review-uploads-prune", "@every 2h", "Delete customer review photo and video uploads older than 24h that no review holds.",
 		func(ctx context.Context) error {
 			_, err := d.MediaLibrary.CleanupReviewUploads(ctx, 24*time.Hour)
+			return err
+		})
+	jobScheduler.Register("webform-uploads-prune", "@every 2h", "Delete web form file uploads older than 24h that were never submitted with their form.",
+		func(ctx context.Context) error {
+			_, err := d.WebForm.CleanupPendingUploads(ctx, 24*time.Hour)
 			return err
 		})
 	jobScheduler.Register("staged-uploads-prune", "@every 6h", "Delete files older than 24h in the private store's review and product-option upload folders that no upload record names. Does nothing without a private store.",

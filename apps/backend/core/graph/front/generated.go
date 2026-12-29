@@ -13396,6 +13396,9 @@ type WebFormUploadTicket {
 
 extend type Mutation {
   submitWebForm(input: SubmitWebFormInput!): SubmitWebFormResult!
+  # Signs a PUT for one file of a form's file field. The client sends the bytes to url with contentType as the Content-Type, then names objectKey in submitWebForm.
+  # contentType must be one the field accepts where the field lists types. On an install that keeps form uploads in the media store, a type a browser runs (HTML, SVG, XML, JavaScript, or none) is refused whatever the field says. Both are refused with the code VALIDATION, as an unknown field or an oversized file is.
+  # An upload that no submission names within 24 hours is deleted.
   presignWebFormUpload(formId: ID!, fieldKey: String!, filename: String!, contentType: String!, sizeBytes: Int!): WebFormUploadTicket!
 }
 `, BuiltIn: false},

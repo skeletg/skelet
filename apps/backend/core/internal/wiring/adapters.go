@@ -226,6 +226,15 @@ func (a WebformFileStore) MaxUploadBytes() int64 {
 	return a.storage.MaxUploadBytes()
 }
 
+// Form uploads share the media store when no private one is configured, and a store with a public base serves what it holds
+func (a WebformFileStore) Public() bool {
+	return a.storage.HasPublicBase()
+}
+
+func (a WebformFileStore) Delete(ctx context.Context, key string) error {
+	return a.storage.Delete(ctx, key)
+}
+
 func (a WebformFileStore) Head(ctx context.Context, key string) (int64, string, error) {
 	size, mime, exists, err := a.storage.Head(ctx, key)
 	if err != nil {

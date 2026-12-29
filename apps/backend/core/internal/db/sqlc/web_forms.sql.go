@@ -8,8 +8,10 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const countWebFormSubmissions = `-- name: CountWebFormSubmissions :one
@@ -63,6 +65,27 @@ func (q *Queries) CreateWebForm(ctx context.Context, arg CreateWebFormParams) (W
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const deleteWebFormPendingUpload = `-- name: DeleteWebFormPendingUpload :execrows
+DELETE FROM web_form_pending_uploads WHERE object_key = $1
+`
+
+func (q *Queries) DeleteWebFormPendingUpload(ctx context.Context, objectKey string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteWebFormPendingUpload, objectKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteWebFormPendingUploads = `-- name: DeleteWebFormPendingUploads :exec
+DELETE FROM web_form_pending_uploads WHERE object_key = ANY($1::text[])
+`
+
+func (q *Queries) DeleteWebFormPendingUploads(ctx context.Context, objectKeys []string) error {
+	_, err := q.db.ExecContext(ctx, deleteWebFormPendingUploads, pq.Array(objectKeys))
+	return err
 }
 
 const getWebForm = `-- name: GetWebForm :one
@@ -135,6 +158,54 @@ func (q *Queries) GetWebFormSubmission(ctx context.Context, id uuid.UUID) (WebFo
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const insertWebFormPendingUpload = `-- name: InsertWebFormPendingUpload :exec
+INSERT INTO web_form_pending_uploads (object_key) VALUES ($1)
+ON CONFLICT (object_key) DO NOTHING
+`
+
+// A form upload that has been signed and that no submission has named yet
+func (q *Queries) InsertWebFormPendingUpload(ctx context.Context, objectKey string) error {
+	_, err := q.db.ExecContext(ctx, insertWebFormPendingUpload, objectKey)
+	return err
+}
+
+const listStaleWebFormPendingUploads = `-- name: ListStaleWebFormPendingUploads :many
+SELECT object_key FROM web_form_pending_uploads
+WHERE created_at < $1
+  AND object_key > $2
+ORDER BY object_key
+LIMIT $3
+`
+
+type ListStaleWebFormPendingUploadsParams struct {
+	Cutoff  time.Time `json:"cutoff"`
+	After   string    `json:"after"`
+	MaxRows int32     `json:"max_rows"`
+}
+
+func (q *Queries) ListStaleWebFormPendingUploads(ctx context.Context, arg ListStaleWebFormPendingUploadsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listStaleWebFormPendingUploads, arg.Cutoff, arg.After, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var object_key string
+		if err := rows.Scan(&object_key); err != nil {
+			return nil, err
+		}
+		items = append(items, object_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listWebFormSubmissions = `-- name: ListWebFormSubmissions :many
@@ -219,6 +290,38 @@ func (q *Queries) ListWebForms(ctx context.Context, arg ListWebFormsParams) ([]W
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockWebFormPendingUploads = `-- name: LockWebFormPendingUploads :many
+SELECT object_key FROM web_form_pending_uploads
+WHERE object_key = ANY($1::text[])
+ORDER BY object_key
+FOR UPDATE
+`
+
+// Holds these uploads' rows until the transaction ends. A submission takes this before it looks at its files, and the
+// sweep deletes a row before it deletes the file, so the two never decide about the same file at once
+func (q *Queries) LockWebFormPendingUploads(ctx context.Context, objectKeys []string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lockWebFormPendingUploads, pq.Array(objectKeys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var object_key string
+		if err := rows.Scan(&object_key); err != nil {
+			return nil, err
+		}
+		items = append(items, object_key)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

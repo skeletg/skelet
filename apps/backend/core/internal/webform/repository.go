@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -28,6 +29,19 @@ type Repository interface {
 	GetSubmission(ctx context.Context, id uuid.UUID) (Submission, error)
 	CountSubmissions(ctx context.Context, formID uuid.UUID) (int64, error)
 	ListSubmissions(ctx context.Context, formID uuid.UUID, limit, offset int32) ([]Submission, error)
+
+	// A form upload that was signed and that no submission has named yet
+	AddPendingUpload(ctx context.Context, objectKey string) error
+	// HoldingUploads runs fn in one transaction with these uploads' pending rows held, so the sweep cannot take a file
+	// while a submission is deciding whether to keep it. The repository fn is given writes in that transaction
+	HoldingUploads(ctx context.Context, objectKeys []string, fn func(Repository) error) error
+	// The uploads a submission kept are no longer pending
+	ClearPendingUploads(ctx context.Context, objectKeys []string) error
+	// The next page of uploads signed before cutoff and still unnamed, after the given key
+	ListStalePendingUploads(ctx context.Context, cutoff time.Time, after string, limit int32) ([]string, error)
+	// SweepPendingUpload takes an upload's pending row and, in the same transaction, runs drop to delete the file. False
+	// when a submission got to the row first; when drop fails the row stays, for the next sweep
+	SweepPendingUpload(ctx context.Context, objectKey string, drop func(context.Context) error) (bool, error)
 
 	WithTx(t *sql.Tx) Repository
 }
@@ -181,6 +195,63 @@ func (r *postgresRepository) RecordSubmission(ctx context.Context, s Submission)
 		return Submission{}, fmt.Errorf("record submission: %w", err)
 	}
 	return toSubmission(row)
+}
+
+func (r *postgresRepository) AddPendingUpload(ctx context.Context, objectKey string) error {
+	if err := r.queries.InsertWebFormPendingUpload(ctx, objectKey); err != nil {
+		return fmt.Errorf("record pending form upload: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepository) HoldingUploads(ctx context.Context, objectKeys []string, fn func(Repository) error) error {
+	return r.tx.InTransaction(ctx, func(t *sql.Tx) error {
+		held := r.WithTx(t)
+		if _, err := r.queries.WithTx(t).LockWebFormPendingUploads(ctx, objectKeys); err != nil {
+			return fmt.Errorf("hold pending form uploads: %w", err)
+		}
+		return fn(held)
+	})
+}
+
+func (r *postgresRepository) ClearPendingUploads(ctx context.Context, objectKeys []string) error {
+	if len(objectKeys) == 0 {
+		return nil
+	}
+	if err := r.queries.DeleteWebFormPendingUploads(ctx, objectKeys); err != nil {
+		return fmt.Errorf("clear pending form uploads: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepository) ListStalePendingUploads(ctx context.Context, cutoff time.Time, after string, limit int32) ([]string, error) {
+	keys, err := r.queries.ListStaleWebFormPendingUploads(ctx, db.ListStaleWebFormPendingUploadsParams{Cutoff: cutoff, After: after, MaxRows: limit})
+	if err != nil {
+		return nil, fmt.Errorf("list stale form uploads: %w", err)
+	}
+	return keys, nil
+}
+
+func (r *postgresRepository) SweepPendingUpload(ctx context.Context, objectKey string, drop func(context.Context) error) (bool, error) {
+	swept := false
+	err := r.tx.InTransaction(ctx, func(t *sql.Tx) error {
+		n, err := r.queries.WithTx(t).DeleteWebFormPendingUpload(ctx, objectKey)
+		if err != nil {
+			return fmt.Errorf("take pending form upload: %w", err)
+		}
+		if n == 0 {
+			return nil // a submission named it between the listing and now: the file is that submission's
+		}
+		if err := drop(ctx); err != nil {
+			return err
+		}
+		swept = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return swept, nil
 }
 
 func (r *postgresRepository) GetSubmission(ctx context.Context, id uuid.UUID) (Submission, error) {
