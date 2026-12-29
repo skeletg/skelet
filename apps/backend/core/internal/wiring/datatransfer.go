@@ -105,6 +105,17 @@ func newDataRegistry(d dataResourceDeps) *dataio.Registry { // registered here r
 		}
 		return ruleChoices(ctx, d.Admin, rules)
 	})
+	reg.RegisterSource(inventory.SourceAdjustmentReasons, func(ctx context.Context) ([]dataio.Choice, error) {
+		reasons, err := d.Inventory.ListAdjustmentReasons(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]dataio.Choice, len(reasons))
+		for i, reason := range reasons {
+			out[i] = dataio.Choice{Value: reason.Code, Label: reason.Name}
+		}
+		return out, nil
+	})
 	reg.RegisterSource(audienceio.SourceSegments, func(ctx context.Context) ([]dataio.Choice, error) {
 		authed, err := d.Signals.Authed(ctx) // the picker renders for the admin on the data page
 		if err != nil {
