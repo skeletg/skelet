@@ -829,6 +829,22 @@ func (r *postgresRepository) InsertMedia(ctx context.Context, reviewID, assetID 
 	}, nil
 }
 
+func (r *postgresRepository) MediaHolders(ctx context.Context, assetIDs []uuid.UUID) ([]MediaHolder, error) {
+	rows, err := r.queries.ReviewMediaHolders(ctx, assetIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list review media holders: %w", err)
+	}
+	out := make([]MediaHolder, len(rows))
+	for i, row := range rows {
+		out[i] = MediaHolder{AssetID: row.AssetID, ReviewID: row.ReviewID, ProductID: row.ProductID}
+		if row.CustomerID.Valid {
+			id := row.CustomerID.UUID
+			out[i].CustomerID = &id
+		}
+	}
+	return out, nil
+}
+
 func (r *postgresRepository) DeleteMedia(ctx context.Context, reviewID uuid.UUID) error {
 	if err := r.queries.DeleteReviewMediaForReview(ctx, reviewID); err != nil {
 		return fmt.Errorf("delete review media: %w", err)

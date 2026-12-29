@@ -185,6 +185,22 @@ func (a CartFileAdapter) ResolveFileAsset(ctx context.Context, productID, id uui
 	}, nil
 }
 
+// ReviewMediaAdapter is the media library as a review sees it. A review's files are the ones uploaded for that product's
+// reviews, so the folder is the fence: an option file, a library asset, a review photo of another product are all refused
+// the same way
+type ReviewMediaAdapter struct {
+	media *medialibrary.Service
+}
+
+func NewReviewMediaAdapter(lib *medialibrary.Service) ReviewMediaAdapter {
+	return ReviewMediaAdapter{media: lib}
+}
+
+func (a ReviewMediaAdapter) Accept(ctx context.Context, productID, assetID uuid.UUID) error {
+	_, err := a.media.AcceptStaged(ctx, medialibrary.AcceptInput{AssetID: assetID, Dir: "reviews/" + productID.String()})
+	return err
+}
+
 // WebformFileStore adapts objstore.Storage to webform.FileStore: presign uploads for form file fields and Head-validate them, translating the (size, mime, exists, err) shape into the (size, mime, err) the webform service expects
 type WebformFileStore struct {
 	storage objstore.Storage

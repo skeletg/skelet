@@ -8,6 +8,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/graph/front/dataloaders"
 	"github.com/skeletg/skelet/apps/backend/core/graph/front/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
 	"github.com/skeletg/skelet/apps/backend/core/internal/review"
 )
@@ -35,7 +36,8 @@ func (r *mutationResolver) SubmitProductReview(ctx context.Context, input model.
 	})
 }
 
-// Presigns an S3 PUT the browser writes to directly with the declared Content-Type, and the returned assetId then rides the submit mutation's mediaAssetIds
+// Signs a PUT the browser writes to directly with the declared Content-Type, and the returned assetId then rides the submit mutation's mediaAssetIds
+// The file is signed into the private store, where it has no address: submitProductReview reads it, and publishes it only if it is the picture or video it was declared as
 // The auth gate mirrors the submission gate - customers always pass, guests only when the policy allows guest submissions, and everything else gets the standard "unauthenticated" error the storefront already handles
 func (r *mutationResolver) RequestReviewMediaUpload(ctx context.Context, productID string, filename string, mimeType string, sizeBytes int32) (*model.ReviewMediaUpload, error) {
 	if err := r.checkRate(ctx, "review_media_upload"); err != nil {
@@ -62,11 +64,12 @@ func (r *mutationResolver) RequestReviewMediaUpload(ctx context.Context, product
 		return nil, err
 	}
 	// reviews/<productId>/<filename> keeps the tree one level deep, scales into thousands of products and lets admins bulk-clean a retired product's review media - scoping by reviewId is impossible because submitProductReview only creates the row after the upload
-	res, err := r.MediaLibrarySvc.RequestUpload(ctx, medialibrary.RequestUploadInput{
-		Path:      "reviews/" + pid.String(),
+	res, err := r.MediaLibrarySvc.RequestStagedUpload(ctx, medialibrary.StagedUploadInput{
+		Dir:       "reviews/" + pid.String(),
 		Filename:  filename,
 		MimeType:  mimeType,
 		SizeBytes: int64(sizeBytes),
+		Types:     media.ReviewMediaTypes, // a review carries pictures and video - the library also takes PDFs, which a review has no use for
 	})
 	if err != nil {
 		return nil, err

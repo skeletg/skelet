@@ -13059,6 +13059,7 @@ type ReviewEligibility {
 }
 
 # Presigned upload envelope. Same shape as the admin media upload - client PUTs bytes to uploadUrl with Content-Type, then includes the returned assetId in the submitProductReview mutation's mediaAssetIds.
+# The file has no address until a review that names it is submitted.
 type ReviewMediaUpload {
   assetId:   ID!
   uploadUrl: String!
@@ -13077,7 +13078,9 @@ input SubmitReviewInput {
   title:         String
   body:          String
   answers:       [ReviewAnswerInput!]!
-  # IDs of media_assets the client has already uploaded via requestReviewMediaUpload + the resulting presigned PUT. Skip the confirm step; this mutation links them into the new review and marks them ready in the same transaction.
+  # IDs of the files the client has already uploaded via requestReviewMediaUpload + the resulting presigned PUT. There is no confirm step: this mutation reads each file, publishes it, and attaches it to the review.
+  # At most 10 distinct ids (REVIEW_TOO_MANY_FILES); the same id twice counts once.
+  # Each must be a file uploaded for this product's reviews that no other review holds (MEDIA_UPLOAD_INVALID), must have been sent (MEDIA_UPLOAD_NOT_RECEIVED), and must be the type it was declared as (MEDIA_TYPE_MISMATCH - the file is deleted). On any of these the review is not saved.
   mediaAssetIds: [ID!]
   # Guest authors fill these in. Ignored when the request carries a customer JWT (the authenticated customer is always the author). The submission fails if guestName is empty AND no customer is signed in, or if the policy doesn't allow guest submissions.
   guestName:     String
@@ -13117,6 +13120,7 @@ extend type Mutation {
   submitProductReview(input: SubmitReviewInput!): Review!
   # productId scopes the upload directory in the media library (reviews/<productId>/<filename>) so admins can inspect / bulk- clean media per product. Orphaned assets from abandoned or rejected submissions are also easier to find this way.
   # The product must be one this channel sells.
+  # mimeType is a picture or a video: image/jpeg, image/png, image/webp, image/gif, image/heic, image/heif, video/mp4, video/quicktime or video/webm (MEDIA_INVALID_MIME_TYPE otherwise).
   requestReviewMediaUpload(
     productId:  ID!
     filename:   String!

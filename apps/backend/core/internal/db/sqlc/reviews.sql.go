@@ -1754,6 +1754,50 @@ func (q *Queries) MarkProductReviewSummariesStale(ctx context.Context, arg MarkP
 	return err
 }
 
+const reviewMediaHolders = `-- name: ReviewMediaHolders :many
+SELECT rm.asset_id, r.id AS review_id, r.product_id, r.customer_id
+FROM review_media rm
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = ANY($1::uuid[])
+`
+
+type ReviewMediaHoldersRow struct {
+	AssetID    uuid.UUID     `json:"asset_id"`
+	ReviewID   uuid.UUID     `json:"review_id"`
+	ProductID  uuid.UUID     `json:"product_id"`
+	CustomerID uuid.NullUUID `json:"customer_id"`
+}
+
+// Who already holds each of these files: a submission may name a file only if nobody does, or if the review holding it is
+// the one being rewritten. A file no review holds has no row here
+func (q *Queries) ReviewMediaHolders(ctx context.Context, assetIds []uuid.UUID) ([]ReviewMediaHoldersRow, error) {
+	rows, err := q.db.QueryContext(ctx, reviewMediaHolders, pq.Array(assetIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReviewMediaHoldersRow{}
+	for rows.Next() {
+		var i ReviewMediaHoldersRow
+		if err := rows.Scan(
+			&i.AssetID,
+			&i.ReviewID,
+			&i.ProductID,
+			&i.CustomerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setReviewCategories = `-- name: SetReviewCategories :one
 UPDATE reviews
 SET category_slugs = $2

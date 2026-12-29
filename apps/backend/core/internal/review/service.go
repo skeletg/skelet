@@ -59,6 +59,8 @@ type Service struct {
 	channelLocales ChannelLocaleProvider
 	// products optional - nil leaves a summary prompt without the product's name
 	products ProductNamer
+	// media optional - nil (the CLI, most tests) refuses a submission that names files, since nothing could accept them
+	media MediaFiles
 }
 
 func NewService(repo *postgresRepository, txMgr *txrunner.Manager) *Service {
@@ -90,6 +92,8 @@ func (s *Service) SetLocaleValidator(v LocaleValidator) { s.locales = v }
 func (s *Service) SetChannelLocaleProvider(p ChannelLocaleProvider) { s.channelLocales = p }
 
 func (s *Service) SetProductNamer(p ProductNamer) { s.products = p }
+
+func (s *Service) SetMediaFiles(m MediaFiles) { s.media = m }
 
 // minReviewsForSummary - below this a product gets no AI summary (too few opinions, not worth the cost)
 const minReviewsForSummary = 3
@@ -488,6 +492,11 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 	if err := validateFieldLengths(in); err != nil {
 		return Review{}, err
 	}
+	// The same file named twice is named once, and the count is taken before any file is looked up
+	in.MediaAssetIDs = distinctIDs(in.MediaAssetIDs)
+	if len(in.MediaAssetIDs) > MaxMediaFiles {
+		return Review{}, ErrTooManyFiles
+	}
 
 	// Verified-purchase only applies to the authenticated path - guests are always !purchased
 	var purchased bool
@@ -562,6 +571,11 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 		if err := s.bus.PublishSync(ctx, submitting); err != nil {
 			return Review{}, fmt.Errorf("review rejected: %w", err)
 		}
+	}
+
+	// Last before the write, so a submission refused for anything above publishes nothing
+	if err := s.acceptMedia(ctx, in); err != nil {
+		return Review{}, err
 	}
 
 	var out Review
@@ -664,6 +678,54 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 		})
 	}
 	return out, nil
+}
+
+// A list of ids with each one once, in the order first named
+func distinctIDs(ids []uuid.UUID) []uuid.UUID {
+	if len(ids) < 2 {
+		return ids
+	}
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+var errNoMediaFiles = errors.New("review: this service was built without a media library, so a review cannot carry files")
+
+// What a submission's files have to pass before any of them is attached. Nobody else's review may hold one: a file on
+// another customer's review, on a guest's, or on a review of another product is not this submission's to name, however
+// its id was come by. A file on the review being rewritten stays where it is. Then each is accepted out of staging - and
+// one accepted on an earlier try, by a submission that was then refused for something else, is accepted again
+func (s *Service) acceptMedia(ctx context.Context, in SubmitReviewInput) error {
+	if len(in.MediaAssetIDs) == 0 {
+		return nil
+	}
+	if s.media == nil {
+		return errNoMediaFiles
+	}
+	holders, err := s.repo.MediaHolders(ctx, in.MediaAssetIDs)
+	if err != nil {
+		return err
+	}
+	for _, h := range holders {
+		own := in.CustomerID != nil && h.CustomerID != nil && *h.CustomerID == *in.CustomerID && h.ProductID == in.ProductID
+		if !own {
+			return ErrMediaHeldElsewhere
+		}
+	}
+	for _, id := range in.MediaAssetIDs {
+		if err := s.media.Accept(ctx, in.ProductID, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) GetReview(ctx context.Context, id uuid.UUID) (Review, error) {

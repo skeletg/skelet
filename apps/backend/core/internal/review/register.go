@@ -22,6 +22,8 @@ func init() {
 	apperr.RegisterSentinel(ErrInvalidVoter, "REVIEW_INVALID_VOTER", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrInvalidVoterToken, "REVIEW_INVALID_VOTER_TOKEN", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrFieldTooLong, "REVIEW_FIELD_TOO_LONG", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrTooManyFiles, "REVIEW_TOO_MANY_FILES", apperr.ClassValidation)
+	apperr.RegisterSentinel(ErrMediaHeldElsewhere, "MEDIA_UPLOAD_INVALID", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrAnswerMissing, "REVIEW_ANSWER_MISSING", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrLocaleRequired, "REVIEW_LOCALE_REQUIRED", apperr.ClassValidation)
 	apperr.RegisterSentinel(ErrLastTranslation, "REVIEW_QUESTION_LAST_TRANSLATION", apperr.ClassValidation)

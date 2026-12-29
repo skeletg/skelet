@@ -338,6 +338,14 @@ RETURNING *;
 -- name: DeleteReviewMediaForReview :exec
 DELETE FROM review_media WHERE review_id = $1;
 
+-- Who already holds each of these files: a submission may name a file only if nobody does, or if the review holding it is
+-- the one being rewritten. A file no review holds has no row here
+-- name: ReviewMediaHolders :many
+SELECT rm.asset_id, r.id AS review_id, r.product_id, r.customer_id
+FROM review_media rm
+JOIN reviews r ON r.id = rm.review_id
+WHERE rm.asset_id = ANY(sqlc.arg(asset_ids)::uuid[]);
+
 -- name: ListReviewMediaForReview :many
 SELECT rm.*, ma.object_key, ma.mime_type, ma.width, ma.height, ma.size_bytes
 FROM review_media rm

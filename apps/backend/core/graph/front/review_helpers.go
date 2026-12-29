@@ -15,10 +15,8 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/graph/front/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
-	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
 	"github.com/skeletg/skelet/apps/backend/core/internal/review"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -277,14 +275,7 @@ func (r *Resolver) submitReview(ctx context.Context, channelID, productID, produ
 		}
 		mediaIDs = append(mediaIDs, id)
 	}
-	for _, id := range mediaIDs { // confirm what the customer just uploaded - skipping a missing asset is fine, the media insert below raises a clearer FK error on a bogus id
-		if _, err := r.MediaLibrarySvc.ConfirmUpload(ctx, medialibrary.ConfirmUploadInput{AssetID: id}); err != nil {
-			// Already-confirmed and never-pending are expected on resubmit and get swallowed so resubmits don't 500 - a DB/S3 failure is logged instead, since the review still submits best-effort but the failure has to stay visible
-			if !errors.Is(err, medialibrary.ErrAssetNotPending) && !errors.Is(err, medialibrary.ErrAssetNotFound) {
-				applog.From(ctx).Warn("review: confirm media upload failed", "asset_id", id, "err", err)
-			}
-		}
-	}
+	// The files are the service's to accept: it bounds the list, and each one is read and published before it is attached
 	deref := func(s *string) string {
 		if s == nil {
 			return ""
