@@ -94,6 +94,11 @@ func TestStorableFrontResponse(t *testing.T) {
 	if storableFrontResponse(http.StatusOK, withErrors) {
 		t.Fatal("a GraphQL error payload must never be cached")
 	}
+	// An operation its deadline cut answers 200 with the fields it finished: kept, every shopper would read the gap for the whole TTL
+	timedOut := []byte(`{"errors":[{"message":"internal error","path":["products"],"extensions":{"code":"TIMEOUT","class":"UNAVAILABLE"}}],"data":{"currentChannel":{"slug":"us"},"products":null}}`)
+	if storableFrontResponse(http.StatusOK, timedOut) {
+		t.Fatal("a response with a field its deadline cut must never be cached")
+	}
 	if storableFrontResponse(http.StatusInternalServerError, clean) {
 		t.Fatal("non-200 must never be cached")
 	}
