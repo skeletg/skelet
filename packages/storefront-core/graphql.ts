@@ -26,7 +26,8 @@ function extractOpName<TData, TVariables>(
 }
 
 // How long this server waits for the backend before it stops waiting and treats the store as out of reach. Without a
-// limit a backend that accepts the connection and then says nothing holds the page, and the server's worker, for good.
+// limit of its own a backend that accepts the connection and then says nothing holds the page, and the server's worker,
+// for as long as the runtime allows - minutes.
 // A page is waiting on a read, so it gets ten seconds - less than the backend allows itself, since a shopper is gone by
 // then. A write gets longer than the backend allows itself, so that the backend is the one to give up: its answer - a
 // refusal, or TIMEOUT - is what the shopper should be told, and this limit is only for a backend that never answers
