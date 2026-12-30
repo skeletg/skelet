@@ -25,7 +25,7 @@ func (s *campaignServer) ListCampaigns(ctx context.Context, req *signalsv1.ListC
 	}
 	list, err := s.svc.List(ctx, cid, req.GetIncludeDeleted())
 	if err != nil {
-		return nil, err
+		return nil, campaignErr(ctx, err)
 	}
 	out := make([]*signalsv1.Campaign, 0, len(list))
 	for _, c := range list {
@@ -80,7 +80,7 @@ func (s *campaignServer) DeleteCampaign(ctx context.Context, req *signalsv1.Dele
 		return nil, err
 	}
 	if err := s.svc.SoftDelete(ctx, c.ID); err != nil {
-		return nil, err
+		return nil, campaignErr(ctx, err)
 	}
 	return &signalsv1.DeleteCampaignResponse{}, nil
 }
@@ -91,7 +91,7 @@ func (s *campaignServer) RestoreCampaign(ctx context.Context, req *signalsv1.Res
 		return nil, err
 	}
 	if err := s.svc.Restore(ctx, c.ID); err != nil {
-		return nil, err
+		return nil, campaignErr(ctx, err)
 	}
 	return &signalsv1.RestoreCampaignResponse{}, nil
 }
@@ -183,7 +183,7 @@ func (s *campaignServer) load(ctx context.Context, perm, rawID string) (campaign
 	}
 	c, ok, err := s.svc.Get(ctx, id)
 	if err != nil {
-		return campaign.Campaign{}, err
+		return campaign.Campaign{}, campaignErr(ctx, err)
 	}
 	if !ok {
 		return campaign.Campaign{}, notFound("campaign")
@@ -198,7 +198,7 @@ func (s *campaignServer) load(ctx context.Context, perm, rawID string) (campaign
 func (s *campaignServer) reload(ctx context.Context, c campaign.Campaign) (campaign.Campaign, error) {
 	got, ok, err := s.svc.Get(ctx, c.ID)
 	if err != nil {
-		return campaign.Campaign{}, err
+		return campaign.Campaign{}, campaignErr(ctx, err)
 	}
 	if !ok {
 		return campaign.Campaign{}, notFound("campaign")

@@ -24,7 +24,7 @@ func (s *prismServer) ListExperiments(ctx context.Context, req *signalsv1.ListEx
 	}
 	exps, err := s.svc.List(ctx, cid)
 	if err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	out := make([]*signalsv1.Experiment, 0, len(exps))
 	for _, e := range exps {
@@ -76,7 +76,7 @@ func (s *prismServer) GetExperimentsOverview(ctx context.Context, req *signalsv1
 	days := windowDays(req.GetSinceDays(), 30)
 	ov, err := s.svc.Overview(ctx, cid, time.Now().AddDate(0, 0, -int(days)))
 	if err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	sums := make([]*signalsv1.ExperimentSummary, 0, len(ov.Experiments))
 	for _, sm := range ov.Experiments {
@@ -103,7 +103,7 @@ func (s *prismServer) ListGoalEvents(ctx context.Context, req *signalsv1.ListGoa
 	// The suggestion window is the server's to pick - it feeds a picker, not a report
 	events, err := s.svc.GoalEvents(ctx, cid, time.Now().AddDate(0, 0, -90))
 	if err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	return &signalsv1.ListGoalEventsResponse{Events: events}, nil
 }
@@ -149,7 +149,7 @@ func (s *prismServer) DeleteExperiment(ctx context.Context, req *signalsv1.Delet
 		return nil, err
 	}
 	if err := s.svc.Delete(ctx, exp.ChannelID, exp.ID); err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	return &signalsv1.DeleteExperimentResponse{Deleted: true}, nil
 }
@@ -164,7 +164,7 @@ func (s *prismServer) load(ctx context.Context, perm, rawID string) (experiment.
 	}
 	exp, found, err := s.svc.Get(ctx, id)
 	if err != nil {
-		return experiment.Experiment{}, err
+		return experiment.Experiment{}, experimentErr(ctx, err)
 	}
 	if !found {
 		return experiment.Experiment{}, status.Error(codes.NotFound, "experiment not found")

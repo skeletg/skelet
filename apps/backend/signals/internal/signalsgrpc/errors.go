@@ -23,6 +23,8 @@ const internalMessage = "internal error"
 // Nothing here answers UNAVAILABLE. On this wire that code says the suite itself could not be reached: core offers the write again, counts it against the suite's circuit, and the dashboard tells every
 // admin Signals is down. A feature this deployment has not wired, or a provider of the suite's that failed, is the suite answering - so the class UNAVAILABLE travels as INTERNAL, cause in the log.
 // A handler whose domain has a finer answer for one sentinel (ALREADY_EXISTS for a taken slug, FAILED_PRECONDITION for a state that forbids the change) maps that one first and hands everything else here
+//
+//grpc:status hands back what it was given only when that already is a status
 func grpcErr(ctx context.Context, err error) error {
 	if err == nil {
 		return nil

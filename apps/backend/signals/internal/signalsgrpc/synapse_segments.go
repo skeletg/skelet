@@ -26,7 +26,7 @@ func (s *synapseServer) ListBehavioralSegments(ctx context.Context, req *signals
 	}
 	segs, err := s.behavioral.List(ctx, cid.String())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	limit, offset, err := page(req.GetPageSize(), req.GetPageToken(), 50)
 	if err != nil {
@@ -54,7 +54,7 @@ func (s *synapseServer) GetBehavioralSegment(ctx context.Context, req *signalsv1
 	const memberCap = 200
 	d, err := s.behavioral.Detail(ctx, seg.ID, memberCap, 90, 12)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	members := make([]*signalsv1.BehavioralSegmentMember, 0, len(d.Members))
 	for _, m := range d.Members {

@@ -35,7 +35,7 @@ func (s *flowServer) ListFlows(ctx context.Context, req *signalsv1.ListFlowsRequ
 	}
 	list, err := s.svc.List(ctx, cid, req.GetIncludeDeleted())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.Flow, 0, len(list))
 	for _, f := range list {
@@ -90,7 +90,7 @@ func (s *flowServer) DeleteFlow(ctx context.Context, req *signalsv1.DeleteFlowRe
 		return nil, err
 	}
 	if err := s.svc.SoftDelete(ctx, f.ID); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteFlowResponse{}, nil
 }
@@ -101,7 +101,7 @@ func (s *flowServer) RestoreFlow(ctx context.Context, req *signalsv1.RestoreFlow
 		return nil, err
 	}
 	if err := s.svc.Restore(ctx, f.ID); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RestoreFlowResponse{}, nil
 }
@@ -136,7 +136,7 @@ func (s *flowServer) ListFlowRuns(ctx context.Context, req *signalsv1.ListFlowRu
 	}
 	runs, err := s.svc.ListRuns(ctx, f.ID, limit)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.FlowRun, 0, len(runs))
 	for _, r := range runs {
@@ -166,7 +166,7 @@ func (s *flowServer) ListCustomerFlowRuns(ctx context.Context, req *signalsv1.Li
 	}
 	runs, err := s.svc.RunsForCustomer(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.CustomerFlowRun, 0, len(runs))
 	for _, r := range runs {
@@ -241,7 +241,7 @@ func (s *flowServer) load(ctx context.Context, perm, rawID string) (flow.Flow, e
 	}
 	f, ok, err := s.svc.Get(ctx, id)
 	if err != nil {
-		return flow.Flow{}, err
+		return flow.Flow{}, grpcErr(ctx, err)
 	}
 	if !ok {
 		return flow.Flow{}, notFound("flow")

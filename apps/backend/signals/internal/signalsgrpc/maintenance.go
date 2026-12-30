@@ -73,7 +73,7 @@ func (s *maintenanceServer) PruneSpine(ctx context.Context, _ *signalsv1.PruneSp
 		return nil, err
 	}
 	if err := signalsboot.SpinePruneJob(s.settings, s.rec)(ctx); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.PruneSpineResponse{}, nil
 }
@@ -83,7 +83,7 @@ func (s *maintenanceServer) PruneLens(ctx context.Context, _ *signalsv1.PruneLen
 		return nil, err
 	}
 	if err := signalsboot.LensPruneJob(s.settings, s.lens)(ctx); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.PruneLensResponse{}, nil
 }
@@ -96,27 +96,27 @@ func (s *maintenanceServer) PruneSendLog(ctx context.Context, _ *signalsv1.Prune
 		return &signalsv1.PruneSendLogResponse{}, nil
 	}
 	if err := signalsboot.SendLogRetentionJob(s.settings, s.sends)(ctx); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	// Unsaved board edits nobody came back to go in the same nightly sweep, whatever the send-history window
 	if s.boards != nil {
 		if _, err := s.boards.SweepDrafts(ctx, time.Now()); err != nil {
-			return nil, fmt.Errorf("sweep board drafts: %w", err)
+			return nil, grpcErr(ctx, fmt.Errorf("sweep board drafts: %w", err))
 		}
 	}
 	// The marketing history behind those sends ages out on the same window
 	cutoff, ok, err := signalsboot.SendHistoryCutoff(ctx, s.settings)
 	if err != nil || !ok {
-		return &signalsv1.PruneSendLogResponse{}, err
+		return &signalsv1.PruneSendLogResponse{}, grpcErr(ctx, err)
 	}
 	if s.flows != nil {
 		if _, err := s.flows.PruneFinishedRuns(ctx, cutoff); err != nil {
-			return nil, fmt.Errorf("prune finished flow runs: %w", err)
+			return nil, grpcErr(ctx, fmt.Errorf("prune finished flow runs: %w", err))
 		}
 	}
 	if s.campaigns != nil {
 		if _, err := s.campaigns.PruneRecipients(ctx, cutoff); err != nil {
-			return nil, fmt.Errorf("prune campaign recipients: %w", err)
+			return nil, grpcErr(ctx, fmt.Errorf("prune campaign recipients: %w", err))
 		}
 	}
 	return &signalsv1.PruneSendLogResponse{}, nil
@@ -142,7 +142,7 @@ func (s *maintenanceServer) AdvanceFlowRuns(ctx context.Context, req *signalsv1.
 	}
 	n, err := s.flows.Drain(ctx, tickBudget(ctx, req.GetBudget()))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.AdvanceFlowRunsResponse{RunsAdvanced: int32(n)}, nil
 }
@@ -156,7 +156,7 @@ func (s *maintenanceServer) ProcessDueCampaigns(ctx context.Context, req *signal
 	}
 	n, err := s.campaigns.Drain(ctx, tickBudget(ctx, req.GetBudget()))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.ProcessDueCampaignsResponse{RecipientsProcessed: int32(n)}, nil
 }
@@ -166,7 +166,7 @@ func (s *maintenanceServer) ComputeTraits(ctx context.Context, _ *signalsv1.Comp
 		return nil, err
 	}
 	if err := signalsboot.TraitComputeJob(s.roster, s.traits, s.settings)(ctx); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.ComputeTraitsResponse{}, nil
 }
@@ -177,7 +177,7 @@ func (s *maintenanceServer) GetRetentionAction(ctx context.Context, _ *signalsv1
 	}
 	archive, err := signalsboot.ArchiveAction(ctx, s.settings)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.GetRetentionActionResponse{Archive: archive}, nil
 }
@@ -232,7 +232,7 @@ func (s *maintenanceServer) ListBrowseAbandoners(ctx context.Context, req *signa
 	}
 	cands, err := s.lens.ListBrowseAbandoners(ctx, channelID, req.GetIdleSince().AsTime(), req.GetMaxAge().AsTime(), req.GetLimit())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.BrowseAbandoner, 0, len(cands))
 	for _, c := range cands {
@@ -258,7 +258,7 @@ func (s *maintenanceServer) MarkBrowseNotified(ctx context.Context, req *signals
 		return nil, err
 	}
 	if err := s.lens.MarkBrowseNotified(ctx, channelID, customerID, req.GetLastBrowseAt().AsTime()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.MarkBrowseNotifiedResponse{}, nil
 }
@@ -296,7 +296,7 @@ func (s *maintenanceServer) RefreshBehavioralSegments(ctx context.Context, req *
 		}
 		channels, err := s.roster.RosterChannels(ctx) // core's channels, already copied across for the trait recompute
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		_, _, syncErr = s.behavioral.SyncAffinity(ctx, behavioralsegment.AffinitySyncOptions{
 			Channels: channels, Attributes: auto,
@@ -319,7 +319,7 @@ func (s *maintenanceServer) RefreshBehavioralSegments(ctx context.Context, req *
 	}
 	// Every segment that could refresh did, and its entries were enrolled - the failures still fail the job, so it shows and retries
 	if err := errors.Join(syncErr, refreshErr); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RefreshBehavioralSegmentsResponse{Refreshed: int32(n)}, nil
 }
@@ -344,7 +344,7 @@ func (s *maintenanceServer) GetCustomerTraits(ctx context.Context, req *signalsv
 	out := &signalsv1.GetCustomerTraitsResponse{}
 	t, ok, err := s.rec.CustomerTraits(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	if ok {
 		out.Computed = true
@@ -356,7 +356,7 @@ func (s *maintenanceServer) GetCustomerTraits(ctx context.Context, req *signalsv
 	if days > 0 {
 		affs, aerr := s.rec.CustomerTopAffinities(ctx, id, time.Now().AddDate(0, 0, -int(days)))
 		if aerr != nil {
-			return nil, aerr
+			return nil, grpcErr(ctx, aerr)
 		}
 		out.Affinities = affs
 	}

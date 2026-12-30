@@ -34,7 +34,7 @@ func (s *synapseServer) GetSynapseOverview(ctx context.Context, req *signalsv1.G
 	}
 	ov, err := s.rec.SynapseOverview(ctx, cid, since(req.GetSinceDays(), 30))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	customers := make([]*signalsv1.SynapseActiveCustomer, 0, len(ov.ActiveCustomers))
 	for _, c := range ov.ActiveCustomers {
@@ -75,7 +75,7 @@ func (s *synapseServer) GetFunnel(ctx context.Context, req *signalsv1.GetFunnelR
 	}
 	res, err := s.rec.Funnel(ctx, cid, q, since(req.GetSinceDays(), 30))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.FunnelStep, 0, len(res.Steps))
 	for _, st := range res.Steps {
@@ -106,7 +106,7 @@ func (s *synapseServer) GetFlow(ctx context.Context, req *signalsv1.GetFlowReque
 	depth := int(topN(req.GetDepth(), 4, 8))
 	fl, err := s.rec.Flow(ctx, cid, req.GetEvent(), since(req.GetSinceDays(), 30), depth, 6)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	nodes := make([]*signalsv1.FlowNode, 0, len(fl.Nodes))
 	for _, n := range fl.Nodes {
@@ -137,7 +137,7 @@ func (s *synapseServer) GetRetention(ctx context.Context, req *signalsv1.GetRete
 	periods := int(topN(req.GetPeriods(), 8, 12))
 	res, err := s.rec.Retention(ctx, cid, req.GetStartEvent(), req.GetReturnEvent(), since(req.GetSinceDays(), 30), time.Now(), periods, unit)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	cohorts := make([]*signalsv1.RetentionCohort, 0, len(res.Cohorts))
 	for _, c := range res.Cohorts {
@@ -153,7 +153,7 @@ func (s *synapseServer) GetStickiness(ctx context.Context, req *signalsv1.GetSti
 	}
 	st, err := s.rec.Stickiness(ctx, cid, req.GetEvent(), since(req.GetSinceDays(), 30), time.Now(), int(windowDays(req.GetWindowDays(), 30)))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	days := make([]*signalsv1.ActivePoint, 0, len(st.Days))
 	for _, d := range st.Days {
@@ -173,7 +173,7 @@ func (s *synapseServer) GetInsights(ctx context.Context, req *signalsv1.GetInsig
 	}
 	ins, err := s.rec.Insights(ctx, cid, req.GetEvent(), req.GetBreakdown(), req.GetMeasure(), req.GetUnit(), since(req.GetSinceDays(), 30), time.Now())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	points := make([]*signalsv1.InsightPoint, 0, len(ins.Points))
 	for _, p := range ins.Points {
@@ -197,7 +197,7 @@ func (s *synapseServer) GetCustomerProfile(ctx context.Context, req *signalsv1.G
 	window := since(req.GetSinceDays(), 90)
 	p, err := s.rec.CustomerProfile(ctx, cid, window)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := profileProto(p)
 	if t, ok, terr := s.rec.CustomerTraits(ctx, cid); terr == nil && ok {
@@ -223,7 +223,7 @@ func (s *synapseServer) GetVisitorProfile(ctx context.Context, req *signalsv1.Ge
 	window := since(req.GetSinceDays(), 90)
 	p, err := s.rec.VisitorProfile(ctx, cid, req.GetAnonId(), window)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := profileProto(p)
 	out.Affinities = affinitiesProto(s.rec.VisitorAffinities(ctx, cid, req.GetAnonId(), window, trackedAttrs(req.GetAttributes())))
@@ -237,7 +237,7 @@ func (s *synapseServer) ListCustomerAudiences(ctx context.Context, req *signalsv
 	}
 	segs, err := s.segments.SegmentsForCustomer(ctx, cid)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.SignalSegment, 0, len(segs))
 	for _, sg := range segs {
@@ -274,7 +274,7 @@ func (s *synapseServer) ListAffinityValues(ctx context.Context, req *signalsv1.L
 	}
 	vals, err := s.rec.AffinityValueCounts(ctx, cid, req.GetAttribute(), since(req.GetSinceDays(), 90), int(topN(req.GetLimit(), 15, 50)))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.AffinityValue, 0, len(vals))
 	for _, v := range vals {

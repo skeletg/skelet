@@ -51,7 +51,7 @@ func (s *suppressionServer) Suppress(ctx context.Context, req *signalsv1.Suppres
 		return nil, invalidArgument("email is required")
 	}
 	if err := s.svc.Suppress(ctx, req.GetEmail(), req.GetReason(), req.GetDetail()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SuppressResponse{}, nil
 }
@@ -65,7 +65,7 @@ func (s *suppressionServer) RecordSoftBounce(ctx context.Context, req *signalsv1
 	}
 	suppressed, n, err := s.svc.RecordSoftBounce(ctx, req.GetEmail(), req.GetDetail(), int(req.GetThreshold()))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordSoftBounceResponse{Suppressed: suppressed, SoftBounces: int32(n)}, nil
 }
@@ -75,7 +75,7 @@ func (s *suppressionServer) Unsuppress(ctx context.Context, req *signalsv1.Unsup
 		return nil, err
 	}
 	if err := s.svc.Unsuppress(ctx, req.GetEmail()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.UnsuppressResponse{}, nil
 }
@@ -86,7 +86,7 @@ func (s *suppressionServer) ListSuppressions(ctx context.Context, req *signalsv1
 	}
 	rows, total, err := s.svc.List(ctx, req.GetReason(), req.GetLimit(), req.GetOffset())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.Suppression, 0, len(rows))
 	for _, row := range rows {

@@ -50,7 +50,7 @@ func (s *settingsServer) GetCandidates(ctx context.Context, req *signalsv1.GetCa
 	}
 	rows, err := s.repo.GetCandidates(ctx, scope, req.GetPath())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.GetCandidatesResponse{Values: settingValues(rows)}, nil
 }
@@ -65,7 +65,7 @@ func (s *settingsServer) ListInScopes(ctx context.Context, req *signalsv1.ListIn
 	}
 	rows, err := s.repo.ListInScopes(ctx, scope)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.ListInScopesResponse{Values: settingValues(rows)}, nil
 }
@@ -76,7 +76,7 @@ func (s *settingsServer) ListAll(ctx context.Context, _ *signalsv1.ListAllReques
 	}
 	rows, err := s.repo.ListAll(ctx)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.ListAllResponse{Values: settingValues(rows)}, nil
 }
@@ -94,7 +94,7 @@ func (s *settingsServer) UpsertValue(ctx context.Context, req *signalsv1.UpsertV
 	}
 	row, err := s.repo.Upsert(ctx, scope, req.GetPath(), req.GetValue())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.UpsertValueResponse{Value: settingValue(row)}, nil
 }
@@ -108,7 +108,7 @@ func (s *settingsServer) DeleteValue(ctx context.Context, req *signalsv1.DeleteV
 		return nil, err
 	}
 	if err := s.repo.Delete(ctx, scope, req.GetPath()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteValueResponse{}, nil
 }

@@ -40,7 +40,7 @@ func (s *builderServer) ListLibraryEmails(ctx context.Context, req *signalsv1.Li
 	}
 	list, err := s.svc.ListLibraryEmails(ctx, cid, req.GetGroupSlug())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.LibraryEmail, 0, len(list))
 	for _, e := range list {
@@ -97,7 +97,7 @@ func (s *builderServer) DeleteLibraryEmail(ctx context.Context, req *signalsv1.D
 		return nil, err
 	}
 	if err := s.svc.DeleteLibraryEmail(ctx, e.ID); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteLibraryEmailResponse{}, nil
 }
@@ -110,7 +110,7 @@ func (s *builderServer) ListEmailTranslations(ctx context.Context, req *signalsv
 	}
 	all, err := s.svc.ListTranslations(ctx, e.ID)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailTranslation, len(all))
 	for i, t := range all {
@@ -148,7 +148,7 @@ func (s *builderServer) DeleteEmailTranslation(ctx context.Context, req *signals
 		return nil, err
 	}
 	if err := s.svc.DeleteTranslation(ctx, e.ID, req.GetLocale()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteEmailTranslationResponse{}, nil
 }
@@ -160,7 +160,7 @@ func (s *builderServer) ListEmailGroups(ctx context.Context, _ *signalsv1.ListEm
 	}
 	groups, err := s.svc.ListEmailGroups(ctx)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailGroup, 0, len(groups))
 	for _, g := range groups {
@@ -260,7 +260,7 @@ func (s *builderServer) ListEmailRevisions(ctx context.Context, req *signalsv1.L
 	}
 	revs, err := s.svc.ListRevisions(ctx, e.ID, req.GetLimit())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailRevision, 0, len(revs))
 	for _, r := range revs {
@@ -372,7 +372,7 @@ func (s *builderServer) previewVars(ctx context.Context, channelID uuid.UUID, st
 		}
 		c, ok, err := s.contacts.Get(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		if !ok {
 			return nil, notFound("customer")
@@ -394,7 +394,7 @@ func (s *builderServer) ListEmailBlocks(ctx context.Context, req *signalsv1.List
 	}
 	snips, err := s.svc.ListBlocks(ctx, cid)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailBlock, 0, len(snips))
 	for _, sn := range snips {
@@ -435,7 +435,7 @@ func (s *builderServer) DeleteEmailBlock(ctx context.Context, req *signalsv1.Del
 		return nil, err
 	}
 	if err := s.svc.DeleteBlock(ctx, cid, req.GetSlug()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteEmailBlockResponse{}, nil
 }
@@ -450,7 +450,7 @@ func (s *builderServer) load(ctx context.Context, perm, rawID string) (emailtemp
 	}
 	e, ok, err := s.svc.GetLibraryEmail(ctx, id)
 	if err != nil {
-		return emailtemplate.LibraryEmail{}, err
+		return emailtemplate.LibraryEmail{}, grpcErr(ctx, err)
 	}
 	if !ok {
 		return emailtemplate.LibraryEmail{}, notFound("email")

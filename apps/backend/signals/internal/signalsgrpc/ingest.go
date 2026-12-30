@@ -49,7 +49,7 @@ func (s *ingestServer) RecordActivity(ctx context.Context, req *signalsv1.Record
 	if customer != nil {
 		erased, err := s.roster.Erased(ctx, *customer)
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		if erased {
 			return &signalsv1.RecordActivityResponse{}, nil // an erased customer's id stays off the spine, however late the write naming them arrives
@@ -62,7 +62,7 @@ func (s *ingestServer) RecordActivity(ctx context.Context, req *signalsv1.Record
 	}
 	ok, err := s.rec.RecordActivity(ctx, spec)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordActivityResponse{Recorded: ok}, nil
 }
@@ -81,7 +81,7 @@ func (s *ingestServer) RecordConversion(ctx context.Context, req *signalsv1.Reco
 	}
 	erased, err := s.roster.Erased(ctx, cust)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	if erased {
 		return &signalsv1.RecordConversionResponse{}, nil // an erased customer's id stays off the spine, however late the write naming them arrives
@@ -91,7 +91,7 @@ func (s *ingestServer) RecordConversion(ctx context.Context, req *signalsv1.Reco
 		RevenueCents: req.GetRevenueCents(), Currency: req.GetCurrency(), At: req.GetAt().AsTime(),
 	})
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordConversionResponse{Recorded: ok}, nil
 }
@@ -107,7 +107,7 @@ func (s *ingestServer) RecordEmailSent(ctx context.Context, req *signalsv1.Recor
 		return nil, err
 	}
 	if err := s.track.Sent(ctx, spec); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordEmailSentResponse{Recorded: true}, nil
 }
@@ -124,7 +124,7 @@ func (s *ingestServer) RecordEmailOpen(ctx context.Context, req *signalsv1.Recor
 	}
 	hit, err := s.track.OpenOf(ctx, send, hitFromProto(req.GetHit()))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordEmailOpenResponse{Recorded: true, Send: sendProto(send), Machine: hit.Machine}, nil
 }
@@ -139,7 +139,7 @@ func (s *ingestServer) RecordEmailClick(ctx context.Context, req *signalsv1.Reco
 	}
 	hit, err := s.track.ClickOf(ctx, send, req.GetUrl(), int(req.GetLinkIndex()), hitFromProto(req.GetHit()))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordEmailClickResponse{Recorded: true, Send: sendProto(send), Machine: hit.Machine}, nil
 }
@@ -152,7 +152,8 @@ func (s *ingestServer) resolveSend(ctx context.Context, ref *signalsv1.EmailSend
 		return sendlog.Send{}, false, err
 	}
 	if s.sends != nil {
-		return s.sends.Get(ctx, id)
+		send, ok, err := s.sends.Get(ctx, id)
+		return send, ok, grpcErr(ctx, err)
 	}
 	spec, err := sendSpecFromProto(ref)
 	if err != nil {
@@ -240,7 +241,7 @@ func (s *ingestServer) SyncCustomerRoster(stream signalsv1.IngestService_SyncCus
 			break
 		}
 		if err != nil {
-			return err // the client gave up, so nothing is pruned
+			return grpcErr(stream.Context(), err) // the client gave up, so nothing is pruned
 		}
 		entries := make([]analytics.RosterEntry, 0, len(page.GetCustomers()))
 		for _, e := range page.GetCustomers() {
@@ -251,14 +252,14 @@ func (s *ingestServer) SyncCustomerRoster(stream signalsv1.IngestService_SyncCus
 			entries = append(entries, entry)
 		}
 		if err := sync.Page(stream.Context(), entries); err != nil {
-			return err
+			return grpcErr(stream.Context(), err)
 		}
 	}
 	synced, pruned, err := sync.Commit(stream.Context())
 	if err != nil {
-		return err
+		return grpcErr(stream.Context(), err)
 	}
-	return stream.SendAndClose(&signalsv1.SyncCustomerRosterResponse{Synced: int32(synced), Pruned: int32(pruned), RosterVersion: analytics.RosterVersion})
+	return grpcErr(stream.Context(), stream.SendAndClose(&signalsv1.SyncCustomerRosterResponse{Synced: int32(synced), Pruned: int32(pruned), RosterVersion: analytics.RosterVersion}))
 }
 
 // Translates one wire entry, refusing the whole page on a bad id rather than landing a half-identified customer
@@ -312,11 +313,11 @@ func (s *ingestServer) UpsertRosterEntry(ctx context.Context, req *signalsv1.Ups
 		return nil, err
 	}
 	if err := s.roster.UpsertRosterEntry(ctx, entry); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	st, err := s.roster.RosterStatus(ctx)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.UpsertRosterEntryResponse{RosterVersion: st.Version, NeedsFullSync: st.NeedsFullSync}, nil
 }
@@ -327,7 +328,7 @@ func (s *ingestServer) RosterStatus(ctx context.Context, _ *signalsv1.RosterStat
 	}
 	st, err := s.roster.RosterStatus(ctx)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := &signalsv1.RosterStatusResponse{RosterVersion: st.Version, FilledVersion: st.FilledVersion, NeedsFullSync: st.NeedsFullSync}
 	if st.FilledAt != nil {
@@ -345,7 +346,7 @@ func (s *ingestServer) DeleteRosterEntry(ctx context.Context, req *signalsv1.Del
 		return nil, invalidArgument("customer id is not a uuid")
 	}
 	if err := s.roster.DeleteRosterEntry(ctx, id); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteRosterEntryResponse{}, nil
 }
@@ -376,13 +377,13 @@ func (s *ingestServer) SyncChannels(ctx context.Context, req *signalsv1.SyncChan
 		slog.Warn("channel push without is_active - applied without pruning, since the deactivated channels it leaves out are not deleted ones", "channels", len(channels))
 		synced, err := s.channels.UpsertChannels(ctx, channels)
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		return &signalsv1.SyncChannelsResponse{Synced: int32(synced)}, nil
 	}
 	synced, pruned, err := s.channels.SyncChannels(ctx, channels)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SyncChannelsResponse{Synced: int32(synced), Pruned: int32(pruned)}, nil
 }
@@ -397,12 +398,12 @@ func (s *ingestServer) EraseCustomerIdentities(ctx context.Context, req *signals
 		return nil, invalidArgument("customer_id is not a uuid")
 	}
 	if err := s.rec.DeleteCustomerIdentities(ctx, id); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	// The send log carries the address too, and a scrub that only cleared the spine would leave it there
 	if s.sends != nil {
 		if err := s.sends.ScrubIdentity(ctx, id, req.GetEmail()); err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 	}
 	var erasedAt time.Time
@@ -410,14 +411,14 @@ func (s *ingestServer) EraseCustomerIdentities(ctx context.Context, req *signals
 		erasedAt = req.GetErasedAt().AsTime()
 	}
 	if err := s.roster.EraseCustomer(ctx, id, req.GetEmail(), erasedAt); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	// After the customer is marked erased, so a turn arriving now is refused rather than slipping in behind the delete. The
 	// identities are only queued, so they still tie a guest's chats to the customer here - and the queued sweep erases
 	// again once identifies buffered elsewhere have landed
 	if s.assistant != nil {
 		if err := EraseConversations(ctx, s.rec, s.assistant, []uuid.UUID{id}); err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 	}
 	return &signalsv1.EraseCustomerIdentitiesResponse{}, nil
@@ -445,7 +446,7 @@ func (s *ingestServer) RecordAIActivity(ctx context.Context, req *signalsv1.Reco
 		return nil, invalidArgument("an AI activity needs a store, a source of assistant or agent, and a dedupe key")
 	}
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordAIActivityResponse{Recorded: ok}, nil
 }
