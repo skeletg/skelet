@@ -108,3 +108,25 @@ func writeErrorBody(w http.ResponseWriter, r *http.Request, status int, e errorF
 func Refuse(w http.ResponseWriter, r *http.Request, status int, code string, class apperr.Class, msg string) {
 	WriteError(w, r, status, apperr.New(code, class, msg).At(1)) //apperr:codes * whatever each call to Refuse names, which the scan reads at that call
 }
+
+// MethodNotAllowed refuses a method the endpoint does not take
+func MethodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	WriteError(w, r, http.StatusMethodNotAllowed, apperr.New("METHOD_NOT_ALLOWED", apperr.ClassValidation, "method not allowed").At(1))
+}
+
+// NotFound is http.NotFound in the error body: nothing is served at this path, or nothing the caller may know of
+func NotFound(w http.ResponseWriter, r *http.Request) {
+	WriteError(w, r, http.StatusNotFound, apperr.New("NOT_FOUND", apperr.ClassNotFound, "not found").At(1))
+}
+
+// Answer is WriteError without the log line. It is for a limiter doing its job - a rate limit, a renderer at capacity - where a line for every
+// request turned away is the flood the limiter exists to stop, and for a handler that has already written a richer line of its own
+func Answer(w http.ResponseWriter, r *http.Request, status int, err error) {
+	e, _ := errorFieldsOf(err)
+	writeErrorBody(w, r, status, e)
+}
+
+// TooManyRequests answers a request a rate limiter turned away: RATE_LIMITED, and no log line
+func TooManyRequests(w http.ResponseWriter, r *http.Request) {
+	Answer(w, r, http.StatusTooManyRequests, apperr.New("RATE_LIMITED", apperr.ClassRateLimited, "too many requests"))
+}

@@ -19,7 +19,9 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/graphqlx"
 	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	cachepkg "github.com/skeletg/skelet/apps/backend/core/lib/cache"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // Allowlist for ANONYMOUS requests - strictly catalog/content reads, nothing customer-, cart- or session-scoped, and mutations never reach this path
@@ -136,7 +138,7 @@ func frontResponseCache(c *cachepkg.Cache, epochs frontRespEpochs, ttl time.Dura
 			}
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
-				http.Error(w, "read body", http.StatusBadRequest)
+				httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("the request body could not be read").Because(err))
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))

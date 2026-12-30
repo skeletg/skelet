@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/campaign"
@@ -68,7 +69,7 @@ func (m mail) click(w http.ResponseWriter, r *http.Request) {
 		dest = m.Campaigns.ClickTarget(token)
 	}
 	if dest == "" {
-		http.NotFound(w, r)
+		httpx.NotFound(w, r)
 		return
 	}
 	http.Redirect(w, r, dest, http.StatusFound)

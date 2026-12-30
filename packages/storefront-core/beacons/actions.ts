@@ -1,3 +1,4 @@
+import { refusalMessage } from "../errors/http";
 import { parseForm, replyReset, type FormResult } from "../forms/schema";
 import { BEACON } from "./paths";
 import { backInStockSchema, signupSchema } from "./schemas";
@@ -18,17 +19,18 @@ export async function notifyBackInStockAction(_prev: FormResult | undefined, for
 
 export type SignupResult = FormResult & { message?: string };
 
-// A signup form lead. A 400 carries one of the backend's shopper-facing sentinels (invalid email, unknown form);
-// anything else is ours to word
+// A signup form lead. A 400 carries one of the backend's shopper-facing sentinels (invalid email, unknown form) in the
+// error body every plain endpoint answers; anything else is ours to word
 export async function submitSignupAction(_prev: SignupResult | undefined, formData: FormData): Promise<SignupResult> {
   const submission = parseForm(formData, signupSchema);
   if (submission.status !== "success") return submission.reply();
   const { form, email, name } = submission.value;
   try {
     const res = await postBeacon(BEACON.signupSubmit, { form, email, name: name ?? "" });
-    const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+    const body = (await res.json().catch(() => ({}))) as { message?: string; error?: unknown };
     if (res.ok) return { ...replyReset(submission), message: body.message };
-    if (res.status === 400 && body.error) return submission.reply({ formErrors: [body.error] });
+    const refused = res.status === 400 ? refusalMessage(body) : undefined;
+    if (refused) return submission.reply({ formErrors: [refused] });
   } catch (err) {
     console.error("signup form submit failed", err);
   }

@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { responseRefusalMessage } from "@skelet/storefront-core/errors/http";
 import {
   presignWebFormUploadAction,
   submitWebFormAction,
@@ -127,7 +128,8 @@ export function WebFormClient({ form }: { form: InlineForm }) {
         body: file,
       });
       if (!put.ok) {
-        setUploadErrors((e) => ({ ...e, [field.key]: t("uploadFailed") }));
+        const reason = (await responseRefusalMessage(put)) ?? t("uploadFailed");
+        setUploadErrors((e) => ({ ...e, [field.key]: reason }));
         return;
       }
       setFiles((f) => ({

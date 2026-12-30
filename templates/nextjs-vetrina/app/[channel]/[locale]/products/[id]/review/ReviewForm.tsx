@@ -10,6 +10,7 @@ import {
   requestReviewMediaUploadAction,
   submitReviewAction,
 } from "@skelet/storefront-next/reviews/actions";
+import { responseRefusalMessage } from "@skelet/storefront-core/errors/http";
 import { REVIEW_LIMITS, reviewSchema } from "@skelet/storefront-core/reviews/schemas";
 
 type MediaItem =
@@ -107,7 +108,8 @@ export function ReviewForm({
           body: file,
           headers: { "Content-Type": file.type || "application/octet-stream" },
         });
-        if (!put.ok) throw new Error(t("uploadFailedStatus", { status: put.status }));
+        // The store's own reason when it gave one - object storage answers in XML, which is no sentence
+        if (!put.ok) throw new Error((await responseRefusalMessage(put)) ?? t("uploadFailedStatus", { status: put.status }));
         const previewUrl = URL.createObjectURL(file);
         setMedia((prev) =>
           prev.map((m) =>

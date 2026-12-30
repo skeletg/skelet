@@ -1,6 +1,7 @@
 package boot
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -45,6 +46,30 @@ type beaconDeps struct {
 	Campaign   *campaign.Service
 }
 
+// A check the probe runs in order, and the one line it answers when the check fails. A nil run is a datastore this process has none of
+type healthCheck struct {
+	body string
+	run  func(context.Context) error
+}
+
+// healthz answers ok, or 503 with the first failing check's line. That body is the one an orchestrator reads, so it stays plain text; the cause,
+// which names a datastore and often its host, goes to the log with the request's id
+func healthz(checks ...healthCheck) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		for _, c := range checks {
+			if c.run == nil {
+				continue
+			}
+			if err := c.run(r.Context()); err != nil {
+				slog.WarnContext(r.Context(), "health check failed", "check", c.body, "err", err)
+				http.Error(w, c.body, http.StatusServiceUnavailable)
+				return
+			}
+		}
+		_, _ = w.Write([]byte("ok"))
+	}
+}
+
 func newBeaconMux(d beaconDeps) *http.ServeMux {
 	mux := http.NewServeMux()
 	RegisterPprof(mux)
@@ -62,25 +87,13 @@ func newBeaconMux(d beaconDeps) *http.ServeMux {
 		Campaigns: d.Campaign, Flows: d.Flow,
 		Limiter: ratelimit.NewRedis(d.Limits.Client, RateLimitPerMin("TOKEN_RATE_LIMIT_PER_MIN", 60), time.Minute),
 	}))
-	chPing := d.Stack.CHPing
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		if err := d.Pool.PingContext(r.Context()); err != nil { // every datastore this process prunes and forwards against - a reachable engine alone read healthy while the work errored forever
-			http.Error(w, "signals db unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if chPing != nil {
-			if err := chPing(r.Context()); err != nil {
-				http.Error(w, "clickhouse unavailable", http.StatusServiceUnavailable)
-				return
-			}
-		}
+	mux.HandleFunc("/healthz", healthz(
+		// Every datastore this process prunes and forwards against - a reachable engine alone read healthy while the work errored forever
+		healthCheck{"signals db unavailable", d.Pool.PingContext},
+		healthCheck{"clickhouse unavailable", d.Stack.CHPing},
 		// Nil where this process doesn't drain the queue, or there is none
-		if err := d.Stack.Queue.Healthy(); err != nil {
-			http.Error(w, "ingest queue not draining", http.StatusServiceUnavailable)
-			return
-		}
-		_, _ = w.Write([]byte("ok"))
-	})
+		healthCheck{"ingest queue not draining", func(context.Context) error { return d.Stack.Queue.Healthy() }},
+	))
 	return mux
 }
 

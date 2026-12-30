@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
@@ -45,7 +45,7 @@ func mediaFileHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := auth.RequirePermission(r.Context(), adminSvc, "media.view"); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		serve(w, r)
@@ -70,38 +70,37 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, files.prefix))
 		if err != nil {
-			http.Error(w, "invalid asset id", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("invalid asset id"))
 			return
 		}
 		width := 0
 		if raw := r.URL.Query().Get("w"); raw != "" {
 			if width, err = strconv.Atoi(raw); err != nil || width <= 0 || width > mediaFileMaxWidth {
-				http.Error(w, "w must be a width in pixels", http.StatusBadRequest)
+				httpx.WriteError(w, r, http.StatusBadRequest, apperr.InvalidField("w", "w must be a width in pixels"))
 				return
 			}
 		}
 		asset, err := files.asset(r.Context(), id)
 		switch {
 		case errors.Is(err, medialibrary.ErrAssetNotFound):
-			http.Error(w, "not found", http.StatusNotFound)
+			httpx.WriteError(w, r, http.StatusNotFound, err)
 			return
 		case err != nil:
-			slog.ErrorContext(r.Context(), "media file", "asset", id, "err", err)
-			http.Error(w, "could not read the file", http.StatusBadGateway)
+			httpx.WriteError(w, r, http.StatusBadGateway, err) // a fault: logged with its cause, the path names the asset
 			return
 		}
 		if err := files.allowed(r.Context(), asset); err != nil {
 			// A gate may find the file is not one this route serves at all, which reads the same as a file that is not there
 			if errors.Is(err, medialibrary.ErrAssetNotFound) {
-				http.Error(w, "not found", http.StatusNotFound)
+				httpx.WriteError(w, r, http.StatusNotFound, err)
 				return
 			}
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		// Uploaded bytes on the API's own origin: never sniffed into or run as anything else, and no copy kept by the browser
@@ -120,11 +119,10 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 			if err == nil {
 				_ = body.Close() // it changed halves since the check, so the check no longer stands for it
 			}
-			http.Error(w, "not found", http.StatusNotFound)
+			httpx.WriteError(w, r, http.StatusNotFound, medialibrary.ErrAssetNotFound)
 			return
 		case err != nil:
-			slog.ErrorContext(r.Context(), "media file", "asset", id, "err", err)
-			http.Error(w, "could not read the file", http.StatusBadGateway)
+			httpx.WriteError(w, r, http.StatusBadGateway, err)
 			return
 		}
 		defer func() { _ = body.Close() }()
@@ -136,13 +134,12 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 
 func serveResized(w http.ResponseWriter, r *http.Request, files mediaFiles, asset medialibrary.Asset, width int) {
 	if asset.Status != medialibrary.AssetStatusReady || !media.CanResize(asset.MimeType) {
-		http.Error(w, "that file has no smaller copy", http.StatusUnsupportedMediaType)
+		httpx.Refuse(w, r, http.StatusUnsupportedMediaType, "MEDIA_NOT_RESIZABLE", apperr.ClassValidation, "that file has no smaller copy")
 		return
 	}
 	data, contentType, err := files.resize(r.Context(), asset, width)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "media file resize", "asset", asset.ID, "err", err)
-		http.Error(w, "could not make a smaller copy", http.StatusBadGateway)
+		httpx.WriteError(w, r, http.StatusBadGateway, err)
 		return
 	}
 	w.Header().Set("Content-Type", contentType)

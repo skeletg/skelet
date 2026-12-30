@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -12,6 +11,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/admin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webform"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
@@ -32,58 +32,56 @@ func webformFileHandler(svc *webform.Service, adminSvc *admin.Service) http.Hand
 	// Checked before the submission is looked up, so a caller with no session learns nothing of which ids exist
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := auth.RequirePermission(r.Context(), adminSvc, "webforms.submissions_view"); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		serve(w, r)
 	})
 }
 
-func unknownOrFailed(w http.ResponseWriter, err, missing error) {
+func unknownOrFailed(w http.ResponseWriter, r *http.Request, err, missing error) {
 	if errors.Is(err, missing) {
-		forbidden(w)
+		forbidden(w, r)
 		return
 	}
-	slog.Error("form upload lookup", "err", err)
-	http.Error(w, "could not look that up", http.StatusBadGateway)
+	httpx.WriteError(w, r, http.StatusBadGateway, err)
 }
 
 func serveWebformFile(svc webformFiles, allowed func(r *http.Request, channelID uuid.UUID) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		rawID, fieldKey, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, webformFilePath), "/files/")
 		id, err := uuid.Parse(rawID)
 		if !ok || err != nil || fieldKey == "" || strings.Contains(fieldKey, "/") {
-			http.Error(w, "not found", http.StatusNotFound)
+			httpx.NotFound(w, r)
 			return
 		}
 		// One answer for "no such submission" and "not yours to see", so ids can't be told apart by probing
 		sub, err := svc.GetSubmission(r.Context(), id)
 		if err != nil {
-			unknownOrFailed(w, err, webform.ErrSubmissionNotFound)
+			unknownOrFailed(w, r, err, webform.ErrSubmissionNotFound)
 			return
 		}
 		form, err := svc.Get(r.Context(), sub.FormID)
 		if err != nil {
-			unknownOrFailed(w, err, webform.ErrFormNotFound)
+			unknownOrFailed(w, r, err, webform.ErrFormNotFound)
 			return
 		}
 		if err := allowed(r, form.ChannelID); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		body, file, err := svc.OpenSubmissionFile(r.Context(), sub, fieldKey)
 		switch {
 		case errors.Is(err, webform.ErrFileNotFound):
-			http.Error(w, "that file isn't there", http.StatusNotFound)
+			httpx.Refuse(w, r, http.StatusNotFound, "NOT_FOUND", apperr.ClassNotFound, "that file isn't there")
 			return
 		case err != nil:
-			slog.ErrorContext(r.Context(), "form upload", "submission", id, "field", fieldKey, "err", err)
-			http.Error(w, "could not read the file", http.StatusBadGateway)
+			httpx.WriteError(w, r, http.StatusBadGateway, err) // a fault: logged with its cause, and the path names the submission and the field
 			return
 		}
 		defer body.Close()

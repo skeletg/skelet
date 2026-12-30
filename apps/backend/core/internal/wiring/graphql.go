@@ -34,6 +34,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	authpkg "github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/core/lib/observability"
 	"github.com/skeletg/skelet/apps/backend/core/lib/ratelimit"
 )
@@ -426,8 +427,9 @@ type originCheckedWebsocket struct { // coder/websocket checks origins off a sta
 
 func (u originCheckedWebsocket) Accept(w http.ResponseWriter, r *http.Request, options transport.WebsocketAcceptOptions) (transport.WebsocketConn, error) {
 	if !u.allow(r) {
-		http.Error(w, "websocket origin not allowed", http.StatusForbidden)
-		return nil, apperr.New("FORBIDDEN", apperr.ClassForbidden, "websocket origin not allowed")
+		err := apperr.New("FORBIDDEN", apperr.ClassForbidden, "websocket origin not allowed")
+		httpx.WriteError(w, r, http.StatusForbidden, err)
+		return nil, err
 	}
 	inner := transport.CoderWebsocketImplementation{AcceptOptions: coderws.AcceptOptions{InsecureSkipVerify: true}} // allow() already ran - coder's own check would re-reject what we let through
 	return inner.Accept(w, r, options)

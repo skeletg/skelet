@@ -42,6 +42,8 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient/activity"
 	"github.com/skeletg/skelet/apps/backend/core/internal/tracking"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	authpkg "github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
@@ -72,29 +74,30 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 	// Gateways POST here and HandleWebhook verifies the signature with its own webhook_secret - the /api/v1/ prefix is historical (it predates the partner REST tier's removal) and stays because provider dashboards have the URL configured
 	paymentWebhookHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		slug := strings.TrimPrefix(r.URL.Path, "/api/v1/payments/webhook/")
 		slug = strings.Trim(slug, "/")
 		if slug == "" {
-			http.Error(w, "provider slug required", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("provider slug required"))
 			return
 		}
 		if err := s.Payment.DispatchWebhook(r.Context(), slug, r); err != nil {
 			if errors.Is(err, payment.ErrProviderNotFound) {
-				http.Error(w, "unknown provider", http.StatusNotFound)
+				httpx.WriteError(w, r, http.StatusNotFound, payment.ErrProviderNotFound)
 				return
 			}
 			if pluginhost.IsTransientHookError(err) { // transient (kill switch, rate limit, DB blip) answers 5xx so the gateway retries - 400 reads as permanent, and a provider's own reject stays 400
 
 				slog.WarnContext(r.Context(), "payment webhook deferred (transient)", "provider", slug, "err", err)
 				w.Header().Set("Retry-After", "60")
-				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				// The line above is the record, at Warn: a deferral is the gateway being asked to come back, not a fault to report
+				httpx.Answer(w, r, http.StatusServiceUnavailable, apperr.New("PAYMENT_WEBHOOK_DEFERRED", apperr.ClassUnavailable, "temporarily unavailable"))
 				return
 			}
 			slog.WarnContext(r.Context(), "payment webhook rejected", "provider", slug, "err", err) // response is deliberately opaque - unauthenticated, and the error carries the plugin slug, kill-switch state and whatever the provider said, so echoing it lets anyone enumerate installed gateways
-			http.Error(w, "webhook rejected", http.StatusBadRequest)
+			httpx.Answer(w, r, http.StatusBadRequest, apperr.New("PAYMENT_WEBHOOK_REJECTED", apperr.ClassValidation, "webhook rejected"))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -409,9 +412,14 @@ func frontRateLimit(limiter ratelimit.Limiter, serviceKeys authpkg.ServiceKeys) 
 			}
 			if !limiter.Allow(r.Context(), "front:ip:"+authpkg.ClientIP(r)) {
 				w.Header().Set("Retry-After", "60")
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusTooManyRequests)
-				_, _ = w.Write([]byte(`{"errors":[{"message":"rate limit exceeded, retry after 60s"}]}`))
+				// Refused before gqlgen sees it, in the shape its clients parse, with the extensions the presenter would have given it.
+				// Not logged: it is the limiter working, and a line per request turned away is the flood it is there to stop
+				httpx.WriteJSON(w, r, http.StatusTooManyRequests, map[string]any{"errors": []any{map[string]any{
+					"message": "rate limit exceeded, retry after 60s",
+					"extensions": map[string]any{
+						"code": "RATE_LIMITED", "class": apperr.ClassRateLimited.String(), "request_id": httpx.RequestIDFromContext(r.Context()),
+					},
+				}}})
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -427,7 +435,7 @@ func merchantFeedHandler(feed *catalogio.MerchantFeed) http.HandlerFunc { // pri
 		ctx := r.Context()
 		sv, ok := channel.FromContext(ctx)
 		if !ok || sv == nil {
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 			return
 		}
 		baseURL := sv.PublicURL
@@ -443,8 +451,7 @@ func merchantFeedHandler(feed *catalogio.MerchantFeed) http.HandlerFunc { // pri
 			Title:        sv.Name,
 		})
 		if err != nil {
-			slog.ErrorContext(ctx, "render merchant feed", "channel", sv.ID, "err", err)
-			http.Error(w, "feed unavailable", http.StatusInternalServerError)
+			httpx.WriteError(w, r, http.StatusInternalServerError, err) // the channel is in the log scope
 			return
 		}
 		w.Header().Set("Content-Type", contentType)
@@ -474,7 +481,7 @@ func pulseProxy(enabled bool) http.Handler {
 	// pixel with nothing and the click with a plain error rather than a broken page
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		slog.WarnContext(r.Context(), "tracking proxy", "path", r.URL.Path, "err", err)
-		http.Error(w, "temporarily unavailable", http.StatusBadGateway)
+		httpx.Answer(w, r, http.StatusBadGateway, apperr.New("SIGNALS_UNAVAILABLE", apperr.ClassUnavailable, "temporarily unavailable"))
 	}
 	return proxy
 }
@@ -500,7 +507,7 @@ func beaconProxy(enabled bool) http.Handler {
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		slog.WarnContext(r.Context(), "beacon proxy", "path", r.URL.Path, "err", err)
 		if r.Method == http.MethodGet {
-			http.NotFound(w, r)
+			httpx.Answer(w, r, http.StatusNotFound, apperr.New("NOT_FOUND", apperr.ClassNotFound, "not found")) // the line above is the record
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -529,15 +536,15 @@ type deliverabilityConfig interface {
 func emailEventsHandler(token string, signalsOn bool, cfg deliverabilityConfig, suppress suppressionWriter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if token == "" || !signalsOn {
-			http.NotFound(w, r) // feature off until a token is configured, and with no suite there is no suppression list to write - a 503 would have the provider redeliver forever
+			httpx.NotFound(w, r) // feature off until a token is configured, and with no suite there is no suppression list to write - a 503 would have the provider redeliver forever
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")), []byte(token)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			httpx.Refuse(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", apperr.ClassAuth, "unauthorized")
 			return
 		}
 		if on := config.Bool(r.Context(), cfg, "signals/deliverability/auto_suppress", config.DefaultScope); !on {
@@ -551,7 +558,7 @@ func emailEventsHandler(token string, signalsOn bool, cfg deliverabilityConfig, 
 			Detail  string `json:"detail"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&ev); err != nil || ev.Email == "" {
-			http.Error(w, "bad request", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("bad request"))
 			return
 		}
 		// A dropped suppression keeps mailing an address that complained, so a write failure answers 5xx and the ESP redelivers rather than reading the 204 as handled
@@ -568,12 +575,12 @@ func emailEventsHandler(token string, signalsOn bool, cfg deliverabilityConfig, 
 		case ev.Type == "bounce":
 			suppressErr = suppress.Suppress(r.Context(), ev.Email, signalsclient.SuppressionHardBounce, ev.Detail)
 		default:
-			http.Error(w, "unknown event type", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.InvalidField("type", "unknown event type"))
 			return
 		}
 		if suppressErr != nil {
-			slog.ErrorContext(r.Context(), "suppression write failed", "type", ev.Type, "subtype", ev.Subtype, "err", suppressErr)
-			http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+			// A fault either way - the suite down, or its write failing: logged at Error with what the provider reported
+			httpx.WriteError(w, r.WithContext(applog.With(r.Context(), "type", ev.Type, "subtype", ev.Subtype)), http.StatusServiceUnavailable, suppressErr)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

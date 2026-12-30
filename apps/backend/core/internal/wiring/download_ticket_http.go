@@ -2,13 +2,13 @@ package wiring
 
 import (
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
@@ -25,31 +25,30 @@ func downloadTicketHandler(keys auth.AdminKeys) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		// A person's browser is what opens the link - a token's caller has its own way to the file
 		claims, err := auth.RequireAdmin(r.Context())
 		if err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		var in struct {
 			Path string `json:"path"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
-			http.Error(w, "expected {\"path\": ...}", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid(`expected {"path": ...}`))
 			return
 		}
 		target, err := url.Parse(in.Path)
 		if err != nil || target.Scheme != "" || target.Host != "" || path.Clean(target.Path) != strings.TrimSuffix(target.Path, "/") || !ticketable(target.Path) {
-			http.Error(w, "that isn't a file the dashboard downloads", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.InvalidField("path", "that isn't a file the dashboard downloads"))
 			return
 		}
 		ticket, err := auth.GenerateDownloadTicket(claims, target.Path, keys, downloadTicketTTL)
 		if err != nil {
-			slog.ErrorContext(r.Context(), "download ticket", "err", err)
-			http.Error(w, "couldn't make a download link", http.StatusInternalServerError)
+			httpx.WriteError(w, r, http.StatusInternalServerError, err)
 			return
 		}
 		q := target.Query()

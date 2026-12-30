@@ -74,7 +74,11 @@ export function ImportPanel({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => downloadTemplate(resource.slug, csv.format, csv.extension)}
+            onClick={() =>
+              void downloadTemplate(resource.slug, csv.format, csv.extension).catch((e: unknown) =>
+                toast.error(e instanceof Error ? e.message : "The template couldn't be downloaded"),
+              )
+            }
           >
             <TableIcon className="mr-2 size-4" />
             Download template

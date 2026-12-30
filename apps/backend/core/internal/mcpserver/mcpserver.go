@@ -134,30 +134,37 @@ func annotations(t ai.Tool) *mcp.ToolAnnotations {
 	return a
 }
 
+// refuse answers before the protocol has started, in the plain-text body MCP clients show as they get it. The shape is the transport's to keep; the
+// refusal is still logged, with the request's id
+func refuse(w http.ResponseWriter, req *http.Request, status int, msg string) {
+	slog.WarnContext(req.Context(), "mcp: request refused", "status", status, "reason", msg, "method", req.Method)
+	http.Error(w, msg, status)
+}
+
 func (h *handler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "this endpoint takes POST only", http.StatusMethodNotAllowed)
+		refuse(w, req, http.StatusMethodNotAllowed, "this endpoint takes POST only")
 		return
 	}
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
 		if mbe := (*http.MaxBytesError)(nil); errors.As(err, &mbe) {
-			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			refuse(w, req, http.StatusRequestEntityTooLarge, "request body too large")
 			return
 		}
-		http.Error(w, "could not read the request body", http.StatusBadRequest)
+		refuse(w, req, http.StatusBadRequest, "could not read the request body")
 		return
 	}
 	if trimmed := bytes.TrimLeft(body, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
-		http.Error(w, "batched requests aren't supported - send one JSON-RPC message per request", http.StatusBadRequest)
+		refuse(w, req, http.StatusBadRequest, "batched requests aren't supported - send one JSON-RPC message per request")
 		return
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 
 	sc, refused := h.cfg.Resolve(req)
 	if refused != nil {
-		http.Error(w, refused.Message, refused.Status)
+		refuse(w, req, refused.Status, refused.Message)
 		return
 	}
 	ctx := channel.WithChannel(req.Context(), &sc.Channel)

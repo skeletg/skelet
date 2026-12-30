@@ -97,7 +97,7 @@ func TestAPrivateDirectoryIsWriteOnlyOverHTTP(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodDelete} {
 		rec := httptest.NewRecorder()
 		private.ServeHTTP(rec, httptest.NewRequest(method, signed, nil))
-		if rec.Code != http.StatusMethodNotAllowed || rec.Body.Len() > 64 {
+		if rec.Code != http.StatusMethodNotAllowed || strings.Contains(rec.Body.String(), "%PDF") || !strings.Contains(rec.Body.String(), `"code":"METHOD_NOT_ALLOWED"`) {
 			t.Errorf("%s on the private route got %d %q, want it refused with nothing of the file", method, rec.Code, rec.Body)
 		}
 	}

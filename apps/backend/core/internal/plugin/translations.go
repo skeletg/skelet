@@ -70,12 +70,12 @@ func AdminTranslationsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		_, rest, ok := strings.Cut(r.URL.Path, "/i18n/")
 		if !ok {
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 			return
 		}
 		switch {
@@ -84,7 +84,7 @@ func AdminTranslationsHandler() http.Handler {
 		case strings.HasPrefix(rest, "catalog/"):
 			serveAdminCatalog(w, r, strings.TrimPrefix(rest, "catalog/"))
 		default:
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 		}
 	})
 }
@@ -114,7 +114,7 @@ func serveAdminCatalog(w http.ResponseWriter, req *http.Request, locale string) 
 	t, ok := r.byLocale[locale]
 	r.mu.Unlock()
 	if !ok {
-		http.NotFound(w, req)
+		httpx.NotFound(w, req)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

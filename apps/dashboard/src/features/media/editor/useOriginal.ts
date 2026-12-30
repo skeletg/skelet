@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { mediaFileUrl } from '@/lib/api-endpoint'
 import { fetchWithSession } from '@/lib/authed-download'
+import { httpError } from '@/shared/errors/httpError'
 
 type Original = { url: string | null; error: string | null }
 
@@ -11,7 +12,11 @@ export function useOriginal(assetId: string): Original {
     const stop = new AbortController()
     let url: string | null = null
     fetchWithSession(mediaFileUrl(assetId), { signal: stop.signal })
-      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(res.status === 415 ? "This kind of file can't be edited." : `The picture couldn't be opened (HTTP ${res.status}).`))))
+      .then(async (res) => {
+        if (res.status === 415) throw new Error("This kind of file can't be edited.")
+        if (!res.ok) throw await httpError(res, `The picture couldn't be opened (HTTP ${res.status}).`)
+        return res.blob()
+      })
       .then((blob) => {
         url = URL.createObjectURL(blob)
         setState({ id: assetId, url, error: null })

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
 )
@@ -226,8 +228,14 @@ func TestRefusesBeforeTheProtocol(t *testing.T) {
 		{"channel lookup failing", token(&f.pin), http.MethodPost, initBody, header(f.chans.broken.String()), http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			logs := applogtest.Capture(t)
 			if got := send(t, serve(t, f.handler, tc.with), tc.method, tc.body, tc.mutate); got != tc.want {
 				t.Fatalf("want %d, got %d", tc.want, got)
+			}
+			// The body stays the plain text an MCP client shows; the refusal is still on record, with its status
+			lines := logs.Named("mcp: request refused")
+			if len(lines) != 1 || lines[0].Text("status") != strconv.Itoa(tc.want) || lines[0].Text("reason") == "" {
+				t.Errorf("want one line saying why it was refused with %d, logged:\n%s", tc.want, logs)
 			}
 		})
 	}

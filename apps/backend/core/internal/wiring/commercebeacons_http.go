@@ -3,7 +3,6 @@ package wiring
 import (
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -55,7 +54,7 @@ func registerCommerceBeacons(mux *http.ServeMux, d commerceBeaconDeps) {
 			}
 			if d.Limiter != nil && !d.Limiter.Allow(r.Context(), "ingest:"+limitKey+":"+auth.ClientIP(r)) { // an unconfigured limiter admits rather than refusing every shopper
 				if r.Method == http.MethodGet {
-					http.Error(w, "too many requests", http.StatusTooManyRequests)
+					httpx.TooManyRequests(w, r)
 				} else {
 					w.WriteHeader(http.StatusNoContent)
 				}
@@ -138,7 +137,7 @@ func (d commerceBeaconDeps) submitForm(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	if on := config.Bool(r.Context(), d.Config, "outreach/forms/enabled", config.DefaultScope); !on {
-		w.WriteHeader(http.StatusNotFound) // the master switch hides the widget, so a direct post finds no form either
+		httpx.NotFound(w, r) // the master switch hides the widget, so a direct post finds no form either
 		return
 	}
 	var b struct {
@@ -147,19 +146,19 @@ func (d commerceBeaconDeps) submitForm(w http.ResponseWriter, r *http.Request, c
 		Name  string `json:"name"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&b); err != nil {
-		httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("bad request").Because(err))
 		return
 	}
+	r = r.WithContext(applog.With(r.Context(), "form", b.Form))                                      // on the line a failure below is logged with
 	msg, err := d.Forms.Submit(auth.WithRequest(r.Context(), r), channelID, b.Form, b.Email, b.Name) // the shopper's consent rides along to the lead
 	if err != nil {
 		// Only the shopper-facing sentinels get echoed - any other text would leak internals
 		switch {
 		case errors.Is(err, signupform.ErrEmailRequired), errors.Is(err, signupform.ErrEmailInvalid), errors.Is(err, signupform.ErrNameTooLong),
 			errors.Is(err, signupform.ErrFormNotFound):
-			httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			httpx.WriteError(w, r, http.StatusBadRequest, err)
 		default:
-			slog.ErrorContext(r.Context(), "signup form submit", "channel", channelID, "form", b.Form, "err", err)
-			httpx.WriteJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "could not submit right now"})
+			httpx.WriteError(w, r, http.StatusInternalServerError, err)
 		}
 		return
 	}

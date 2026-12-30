@@ -9,6 +9,9 @@ import (
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
 
@@ -43,18 +46,18 @@ func NewTransformHandler(t *media.Transformer, opts Options) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		// The body is always an image this process encoded or cached, so a browser has nothing to second-guess
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if opts.AllowRateLimit != nil && !opts.AllowRateLimit(r) {
-			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+			httpx.TooManyRequests(w, r)
 			return
 		}
 		spec, key, ok := parseTransformPath(prefix, r.URL.Path)
 		if !ok {
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 			return
 		}
 
@@ -84,32 +87,31 @@ func NewTransformHandler(t *media.Transformer, opts Options) http.Handler {
 		switch {
 		case err == nil:
 		case errors.Is(err, media.ErrSourceTooLarge):
-			// Not retryable - the original itself is out of bounds
-			slog.WarnContext(r.Context(), "media transform rejected", "key", key, "err", err)
-			http.Error(w, "source image too large", http.StatusUnprocessableEntity)
+			// Not retryable - the original itself is out of bounds. The writer's line is the record: the path names the key
+			httpx.WriteError(w, r, http.StatusUnprocessableEntity, err)
 			return
 		case errors.Is(err, media.ErrUnsupportedSource):
 			// HEIC and the like - the original exists, this build just can't draw it, which no retry changes
-			slog.WarnContext(r.Context(), "media transform: unsupported source", "key", key, "err", err)
-			http.Error(w, "image format can't be resized", http.StatusUnsupportedMediaType)
+			httpx.WriteError(w, r, http.StatusUnsupportedMediaType, err)
 			return
 		case errors.Is(err, media.ErrBusy):
 			w.Header().Set("Retry-After", "2")
-			http.Error(w, "image render capacity saturated", http.StatusServiceUnavailable)
+			// Answered and not logged: this is the render limit working, on any page of images nobody has asked for yet
+			httpx.Answer(w, r, http.StatusServiceUnavailable, err)
 			return
 		case r.Context().Err() != nil:
 			// Client went away mid-render, nothing to say
 			return
 		case errors.Is(err, objstore.ErrObjectNotFound):
+			// A stale URL more often than a lost file, so a Warn of its own and not the Error OBJECT_MISSING would be
 			slog.WarnContext(r.Context(), "media transform: original missing", "key", key)
-			http.NotFound(w, r)
+			httpx.Answer(w, r, http.StatusNotFound, apperr.New("NOT_FOUND", apperr.ClassNotFound, "not found"))
 			return
 		default:
 			// A storage outage answered 404, so the CDN cached "this image doesn't exist" and the picture stayed
 			// gone long after the store came back - 502 with no-store keeps the failure uncacheable
-			slog.ErrorContext(r.Context(), "media transform failed", "key", key, "w", spec.w, "h", spec.h, "err", err)
 			w.Header().Set("Cache-Control", "no-store")
-			http.Error(w, "image unavailable", http.StatusBadGateway)
+			httpx.WriteError(w, r.WithContext(applog.With(r.Context(), "key", key, "w", spec.w, "h", spec.h)), http.StatusBadGateway, err)
 			return
 		}
 

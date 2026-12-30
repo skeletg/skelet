@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 
 import { requestProductOptionFileUploadAction } from "@skelet/storefront-next/cart/actions";
+import { responseRefusalMessage } from "@skelet/storefront-core/errors/http";
 import { roundHalfAwayFromZero } from "@skelet/storefront-core/format";
 import type { ProductCustomOption } from "@skelet/storefront-next/catalog/read";
 import { evaluateOptionRules, type ProductOptionRule } from "@skelet/storefront-core/optionRules";
@@ -126,7 +127,7 @@ export function useConfiguredOptions(
         body: file,
         headers: { "Content-Type": file.type || "application/octet-stream" },
       });
-      if (!put.ok) throw new Error(tr("uploadFailedStatus", { status: put.status }));
+      if (!put.ok) throw new Error((await responseRefusalMessage(put)) ?? tr("uploadFailedStatus", { status: put.status }));
       setFiles((p) => ({
         ...p,
         [option.id]: { status: "ready", assetId: req.assetId, filename: file.name },

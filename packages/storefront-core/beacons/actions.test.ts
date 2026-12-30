@@ -43,8 +43,16 @@ describe("submitSignupAction", () => {
     expect(result).toMatchObject({ status: "success", message: "Welcome aboard" });
   });
   it("shows the backend's shopper-facing 400 sentinel, and words anything else itself", async () => {
-    postBeacon.mockResolvedValueOnce(json({ error: "signup form not found" }, 400)).mockResolvedValueOnce(json({ error: "internal detail" }, 500));
-    expect((await submitSignupAction(undefined, form({ form: "gone", email: "a@example.com" }))).error?.[""]).toEqual(["signup form not found"]);
+    const refusal = { error: { code: "SIGNUP_FORM_NOT_FOUND", class: "NOT_FOUND", message: "form not found", request_id: "req-1" } };
+    const fault = { error: { code: "INTERNAL", class: "INTERNAL", message: "internal error", request_id: "req-2" } };
+    postBeacon.mockResolvedValueOnce(json(refusal, 400)).mockResolvedValueOnce(json(fault, 500)).mockResolvedValueOnce(json(fault, 400));
+    expect((await submitSignupAction(undefined, form({ form: "gone", email: "a@example.com" }))).error?.[""]).toEqual(["form not found"]);
     expect((await submitSignupAction(undefined, form({ form: "x", email: "a@example.com" }))).error?.[""]).toEqual(["signupFailed"]);
+    // "internal error" is never a sentence for a shopper, whatever status it came under
+    expect((await submitSignupAction(undefined, form({ form: "x", email: "a@example.com" }))).error?.[""]).toEqual(["signupFailed"]);
+  });
+  it("still reads a backend from before the one error body", async () => {
+    postBeacon.mockResolvedValueOnce(json({ error: "enter a valid email address" }, 400));
+    expect((await submitSignupAction(undefined, form({ form: "news", email: "a@example.com" }))).error?.[""]).toEqual(["enter a valid email address"]);
   });
 });

@@ -45,7 +45,25 @@ const request = {
   variables: { resources: ['products'], limit: 25 },
 }
 
+const downloadJobArtifact = vi.hoisted(() => vi.fn())
+vi.mock('./api', () => ({ downloadJobArtifact }))
+const toastError = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }))
+
 describe('JobHistory', () => {
+  // A click that went nowhere: the refusal was a rejected promise nobody read
+  it('says why a download was refused', async () => {
+    downloadJobArtifact.mockRejectedValueOnce(new Error('data job not found'))
+    render(
+      <MockedProvider mocks={[{ request, result: result([job()]) }]}>
+        <JobHistory resourceSlug="products" />
+      </MockedProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /download/i }))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('data job not found'))
+    expect(downloadJobArtifact).toHaveBeenCalledWith('job-1', 'products.csv')
+  })
+
   it('shows the runs it fetched', async () => {
     render(
       <MockedProvider mocks={[{ request, result: result([job()]) }]}>

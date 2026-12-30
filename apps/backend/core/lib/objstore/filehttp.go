@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 type uploadGrant struct {
@@ -48,7 +49,7 @@ func (s *FileStore) sign(payload string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-var errBadGrant = apperr.New("FORBIDDEN", apperr.ClassForbidden, "objstore: upload URL is invalid or expired")
+var errBadGrant = apperr.New("FORBIDDEN", apperr.ClassForbidden, "that upload link is invalid or has expired")
 
 func (s *FileStore) verify(token string, now time.Time) (uploadGrant, error) {
 	payload, sig, ok := strings.Cut(token, ".")
@@ -72,14 +73,14 @@ func (s *FileStore) Handler() http.Handler {
 		key, ok := strings.CutPrefix(r.URL.Path, FilesPath)
 		switch {
 		case !ok:
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 		case r.Method == http.MethodGet || r.Method == http.MethodHead:
 			s.serveObject(w, r, key)
 		case r.Method == http.MethodPut:
 			s.serveUpload(w, r, key)
 		default:
 			w.Header().Set("Allow", "GET, HEAD, PUT")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 		}
 	})
 }
@@ -89,12 +90,12 @@ func (s *FileStore) UploadHandler(prefix string) http.Handler {
 		key, ok := strings.CutPrefix(r.URL.Path, prefix)
 		switch {
 		case !ok:
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 		case r.Method == http.MethodPut:
 			s.serveUpload(w, r, key)
 		default:
 			w.Header().Set("Allow", http.MethodPut)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 		}
 	})
 }
@@ -102,11 +103,11 @@ func (s *FileStore) UploadHandler(prefix string) http.Handler {
 func (s *FileStore) serveUpload(w http.ResponseWriter, r *http.Request, key string) {
 	g, err := s.verify(r.URL.Query().Get("t"), time.Now())
 	if err != nil || g.Key != key {
-		http.Error(w, errBadGrant.Error(), http.StatusForbidden)
+		httpx.WriteError(w, r, http.StatusForbidden, errBadGrant.At(0)) // At: the origin logged is this line, not the package variable's
 		return
 	}
 	if r.Header.Get("Content-Type") != g.ContentType {
-		http.Error(w, "Content-Type does not match the signed upload", http.StatusForbidden)
+		httpx.Refuse(w, r, http.StatusForbidden, "FORBIDDEN", apperr.ClassForbidden, "Content-Type does not match the signed upload")
 		return
 	}
 	want := g.Size
@@ -116,10 +117,10 @@ func (s *FileStore) serveUpload(w http.ResponseWriter, r *http.Request, key stri
 	}
 	if err := s.write(g.Key, g.ContentType, r.Body, want); err != nil {
 		if _, tooBig := errors.AsType[*http.MaxBytesError](err); tooBig || errors.Is(err, errSizeMismatch) {
-			http.Error(w, "body size does not match the signed upload", http.StatusRequestEntityTooLarge)
+			httpx.Refuse(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", apperr.ClassValidation, "body size does not match the signed upload")
 			return
 		}
-		http.Error(w, "upload failed", http.StatusInternalServerError)
+		httpx.WriteError(w, r, http.StatusInternalServerError, err) // the disk, or the client hanging up: said nowhere until now
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -129,13 +130,13 @@ func (s *FileStore) serveUpload(w http.ResponseWriter, r *http.Request, key stri
 func (s *FileStore) serveObject(w http.ResponseWriter, r *http.Request, key string) {
 	f, err := s.open(key)
 	if err != nil {
-		http.NotFound(w, r)
+		httpx.NotFound(w, r)
 		return
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		http.NotFound(w, r)
+		httpx.NotFound(w, r)
 		return
 	}
 	ct := s.contentType(key)

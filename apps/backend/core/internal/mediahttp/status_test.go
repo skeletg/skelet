@@ -3,16 +3,20 @@ package mediahttp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/png"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
 
@@ -131,17 +135,30 @@ func TestFailuresAnswerWithTheRightStatus(t *testing.T) {
 		method string
 		path   string
 		want   int
+		code   string
+		logged slog.Level // of the one "http error" line; -1 for a refusal that is answered and not logged
 	}{
-		{"post", NewTransformHandler(media.NewTransformer(newStore()), Options{}), http.MethodPost, "/media/t/w320/p/a.png", http.StatusMethodNotAllowed},
-		{"rate limited", NewTransformHandler(media.NewTransformer(newStore()), Options{AllowRateLimit: func(*http.Request) bool { return false }}), http.MethodGet, "/media/t/w320/p/a.png", http.StatusTooManyRequests},
-		{"malformed spec", NewTransformHandler(media.NewTransformer(newStore()), Options{}), http.MethodGet, "/media/t/x320/p/a.png", http.StatusNotFound},
-		{"missing original", NewTransformHandler(media.NewTransformer(newStore()), Options{}), http.MethodGet, "/media/t/w320/p/none.png", http.StatusNotFound},
-		{"over the pixel cap", NewTransformHandler(tooBig, Options{}), http.MethodGet, "/media/t/w320/p/huge.png", http.StatusUnprocessableEntity},
-		{"storage down", NewTransformHandler(media.NewTransformer(down), Options{}), http.MethodGet, "/media/t/w320/p/a.png", http.StatusBadGateway},
+		{"post", NewTransformHandler(media.NewTransformer(newStore()), Options{}), http.MethodPost, "/media/t/w320/p/a.png", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", slog.LevelWarn},
+		{"rate limited", NewTransformHandler(media.NewTransformer(newStore()), Options{AllowRateLimit: func(*http.Request) bool { return false }}), http.MethodGet, "/media/t/w320/p/a.png", http.StatusTooManyRequests, "RATE_LIMITED", -1},
+		{"malformed spec", NewTransformHandler(media.NewTransformer(newStore()), Options{}), http.MethodGet, "/media/t/x320/p/a.png", http.StatusNotFound, "NOT_FOUND", slog.LevelWarn},
+		{"missing original", NewTransformHandler(media.NewTransformer(newStore()), Options{}), http.MethodGet, "/media/t/w320/p/none.png", http.StatusNotFound, "NOT_FOUND", -1},
+		{"over the pixel cap", NewTransformHandler(tooBig, Options{}), http.MethodGet, "/media/t/w320/p/huge.png", http.StatusUnprocessableEntity, "MEDIA_SOURCE_TOO_LARGE", slog.LevelWarn},
+		{"storage down", NewTransformHandler(media.NewTransformer(down), Options{}), http.MethodGet, "/media/t/w320/p/a.png", http.StatusBadGateway, "INTERNAL", slog.LevelError},
 	} {
+		logs := applogtest.Capture(t)
 		rec := serve(tc.h, tc.method, tc.path)
 		if rec.Code != tc.want {
 			t.Errorf("%s: status %d, want %d", tc.name, rec.Code, tc.want)
+		}
+		var body struct {
+			Error struct{ Code, Message string }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error.Code != tc.code || strings.Contains(rec.Body.String(), "storage unreachable") {
+			t.Errorf("%s: answered %s, want the error body with %s and nothing of the cause", tc.name, rec.Body, tc.code)
+		}
+		lines := logs.Named("http error")
+		if tc.logged < 0 && len(lines) != 0 || tc.logged >= 0 && (len(lines) != 1 || lines[0].Level != tc.logged || lines[0].Text("code") != tc.code) {
+			t.Errorf("%s: logged\n%swant level %v", tc.name, logs, tc.logged)
 		}
 		if tc.want == http.StatusBadGateway && rec.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: a storage outage is cacheable (%q), so the CDN pins the missing image", tc.name, rec.Header().Get("Cache-Control"))
@@ -168,8 +185,8 @@ func TestASaturatedRendererAsksToRetry(t *testing.T) {
 	rec := serve(h, http.MethodGet, "/media/t/w320/p/b.png")
 	close(st.gate)
 	<-held
-	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
-		t.Fatalf("status %d Retry-After %q, want 503 with a retry hint", rec.Code, rec.Header().Get("Retry-After"))
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Body.String(), `"code":"MEDIA_BUSY"`) {
+		t.Fatalf("status %d Retry-After %q %s, want 503 MEDIA_BUSY with a retry hint", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 )
 
 func resetRoutes(t *testing.T) *Host {
@@ -48,6 +49,9 @@ func TestPanickingRouteIs500(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("panicking route answered %d, want 500 (a recovered panic must not read as success)", rec.Code)
 	}
+	if !strings.Contains(rec.Body.String(), `"code":"PLUGIN_PANICKED"`) || strings.Contains(rec.Body.String(), "kaboom") {
+		t.Errorf("answered %s, want the error body with PLUGIN_PANICKED and nothing of the panic", rec.Body)
+	}
 }
 
 // A handler that already answered before dying keeps its response - stacking a second
@@ -79,8 +83,8 @@ func TestDisabledPluginRouteIs503(t *testing.T) {
 
 	rec := callRoute(t, httptest.NewRequest("GET", "/api/v1/plugins/off/ping", nil))
 
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("disabled plugin route answered %d, want 503", rec.Code)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"PLUGIN_DISABLED"`) {
+		t.Errorf("disabled plugin route answered %d %s, want 503 PLUGIN_DISABLED", rec.Code, rec.Body)
 	}
 	if ran {
 		t.Error("disabled plugin's handler still ran")
@@ -97,11 +101,16 @@ func TestRateLimitedRouteIs429(t *testing.T) {
 	orig := checkRateLimitFn
 	t.Cleanup(func() { checkRateLimitFn = orig })
 	checkRateLimitFn = func(context.Context, string) error { return ErrPluginRateLimited }
+	logs := applogtest.Capture(t)
 
 	rec := callRoute(t, httptest.NewRequest("GET", "/api/v1/plugins/busy/ping", nil))
 
-	if rec.Code != http.StatusTooManyRequests {
-		t.Errorf("rate-limited route answered %d, want 429", rec.Code)
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), `"code":"PLUGIN_RATE_LIMITED"`) {
+		t.Errorf("rate-limited route answered %d %s, want 429 PLUGIN_RATE_LIMITED", rec.Code, rec.Body)
+	}
+	// The limiter working is not an event - a line per refused call is the flood the limit is there to stop
+	if n := len(logs.Named("http error")); n != 0 {
+		t.Errorf("a rate-limited call wrote %d error lines:\n%s", n, logs)
 	}
 	if ran {
 		t.Error("rate-limited plugin's handler still ran")

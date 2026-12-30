@@ -129,16 +129,24 @@ func TestTheStreamRefusesWhatABrowserCouldSendFromAnotherSite(t *testing.T) {
 	for name, tc := range map[string]struct {
 		method, contentType, body string
 		want                      int
+		code                      string
 	}{
-		"a GET":             {http.MethodGet, "application/json", "", http.StatusMethodNotAllowed},
-		"a plain-text form": {http.MethodPost, "text/plain", `{"messages":[]}`, http.StatusUnsupportedMediaType},
-		"no content type":   {http.MethodPost, "", `{"messages":[]}`, http.StatusUnsupportedMediaType},
-		"not JSON":          {http.MethodPost, "application/json", `{nope`, http.StatusBadRequest},
+		"a GET":             {http.MethodGet, "application/json", "", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED"},
+		"a plain-text form": {http.MethodPost, "text/plain", `{"messages":[]}`, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE"},
+		"no content type":   {http.MethodPost, "", `{"messages":[]}`, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE"},
+		"not JSON":          {http.MethodPost, "application/json", `{nope`, http.StatusBadRequest, "INVALID_INPUT"},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, streamRequest(tc.method, tc.contentType, tc.body))
 		if w.Code != tc.want {
 			t.Errorf("%s answered %d, want %d", name, w.Code, tc.want)
+		}
+		// Before the stream starts a refusal is the body every plain endpoint gives, not a line of NDJSON
+		var body struct {
+			Error struct{ Code, Class, Message string }
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error.Code != tc.code || body.Error.Class != "VALIDATION" || body.Error.Message == "" {
+			t.Errorf("%s answered %s, want the error body with %s", name, w.Body, tc.code)
 		}
 	}
 	if asked {

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/experiment"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/lens"
@@ -115,7 +116,7 @@ func (t tracker) route(mux *http.ServeMux, pattern string, admit func(*http.Requ
 		}
 		if !admit(r) {
 			if r.Method == http.MethodGet {
-				http.Error(w, "too many requests", http.StatusTooManyRequests)
+				httpx.TooManyRequests(w, r)
 			} else {
 				w.WriteHeader(http.StatusNoContent)
 			}

@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/graph/front/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shoptools"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 type streamStep struct {
@@ -72,17 +73,17 @@ func assistantStream(ask askFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
-			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		// A JSON body makes a browser ask first, so another site can't post here from its visitors' browsers and spend the store's allowance
 		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			http.Error(w, "send the body as application/json", http.StatusUnsupportedMediaType)
+			httpx.Refuse(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", apperr.ClassValidation, "send the body as application/json")
 			return
 		}
 		var in streamInput
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			http.Error(w, "a JSON body with messages is required", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("a JSON body with messages is required").Because(err))
 			return
 		}
 		w.Header().Set("Content-Type", "application/x-ndjson")
