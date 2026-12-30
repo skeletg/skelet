@@ -13,6 +13,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
 
@@ -235,5 +236,45 @@ func TestUnreadableOptionsFailTheJob(t *testing.T) {
 	}
 	if got := rig.status(t, job.ID); got.Status != StatusFailed {
 		t.Fatalf("status = %s, want failed", got.Status)
+	}
+}
+
+// The claim loop's tick is inside a job for as long as the job takes, so a long import would read as a loop that has stopped coming round, and the worker's
+// probe would have it restarted mid-run. The job's heartbeat is the loop's sign of life meanwhile
+func TestALongJobKeepsItsLoopFromReadingAsStalled(t *testing.T) {
+	rig := newRunnerRig(t, func() (dataio.Importer, error) {
+		return rowFunc(func(context.Context, *dataio.Row) (dataio.Outcome, error) {
+			time.Sleep(2 * time.Second) // more than three stall limits inside one tick
+			return dataio.OutcomeCreated, nil
+		}), nil
+	})
+	job := rig.queue(t)
+
+	ctx, stop := context.WithCancel(context.Background())
+	ticked, ended := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(ended)
+		safego.Supervise(ctx, safego.Loop{Name: "data transfer", Stall: 600 * time.Millisecond, Run: func(ctx context.Context) {
+			ticked <- rig.svc.tick(ctx)
+			<-ctx.Done()
+		}})
+	}()
+	defer func() { stop(); <-ended }()
+
+	for {
+		select {
+		case err := <-ticked:
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := rig.status(t, job.ID); got.Status != StatusSucceeded {
+				t.Fatalf("status %s, want the job finished", got.Status)
+			}
+			return
+		case <-time.After(50 * time.Millisecond):
+			if stalled := safego.Stalled(time.Now()); len(stalled) != 0 {
+				t.Fatalf("the loop read as stalled %s into a running job: %+v", stalled[0].Silent, stalled)
+			}
+		}
 	}
 }

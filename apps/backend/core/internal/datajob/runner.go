@@ -49,6 +49,7 @@ func (s *Service) Run(ctx context.Context) {
 			if err := s.tick(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				slog.ErrorContext(ctx, "data job tick failed", "error", err)
 			}
+			safego.Beat(ctx)
 		}
 	}
 }
@@ -159,6 +160,7 @@ func (s *Service) heartbeat(ctx context.Context, id uuid.UUID, processed, total 
 			return
 		case <-t.C:
 		}
+		safego.Beat(ctx) // the tick that runs this job is inside it for as long as the job takes: this is the loop's sign of life meanwhile
 		n, err := s.q.RenewDataJobLease(ctx, db.RenewDataJobLeaseParams{
 			ID:            id,
 			LeaseSeconds:  s.leaseSeconds,

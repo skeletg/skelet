@@ -3,7 +3,10 @@ package wiring
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -191,6 +194,83 @@ func TestAParkedLoopThatPanicsIsStartedAgain(t *testing.T) {
 		panics := logs.Named("goroutine panicked")
 		if len(panics) != 1 || panics[0].Text("loop") != "outbox" || panics[0].Text("loops") != "test" {
 			t.Errorf("want one panic record naming the loop and its group; logged:\n%s", logs)
+		}
+	})
+}
+
+func probeWorker() (int, string) {
+	rec := httptest.NewRecorder()
+	workerHealth(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	return rec.Code, strings.TrimSpace(rec.Body.String())
+}
+
+// A worker serves nothing, so its probe answers for its loops. One that has stopped coming round turns it 503 and is named with how long it has been
+// silent; the others, the loops with no limit and a loop that comes round again do not
+func TestTheWorkersProbeNamesALoopThatHasStalled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := applogtest.Capture(t)
+		var bg sync.WaitGroup
+		ctx, stop := context.WithCancel(t.Context())
+		defer func() { stop(); bg.Wait() }()
+		wedged := make(chan struct{})
+		release := make(chan struct{})
+		lc := &recordingLifecycle{}
+		parkLoops(lc, RootContext{Context: ctx}, BackgroundWaitGroup{WaitGroup: &bg}, "test",
+			safego.Loop{Name: "scheduler", Stall: 5 * time.Minute, Run: func(ctx context.Context) {
+				for ctx.Err() == nil {
+					safego.Beat(ctx)
+					select {
+					case <-ctx.Done():
+					case <-time.After(15 * time.Second):
+					}
+				}
+			}},
+			safego.Loop{Name: "outbox", Stall: 15 * time.Minute, Run: func(ctx context.Context) {
+				for ctx.Err() == nil {
+					safego.Beat(ctx)
+					select {
+					case <-ctx.Done():
+					case <-wedged: // a claim that never returns
+						select {
+						case <-ctx.Done():
+						case <-release:
+						}
+					case <-time.After(time.Second):
+					}
+				}
+			}},
+			safego.Loop{Name: "notification hub", Run: func(ctx context.Context) { <-ctx.Done() }}, // no limit: it blocks on a subscription
+		)
+		if err := lc.hooks[0].OnStart(t.Context()); err != nil {
+			t.Fatalf("OnStart: %v", err)
+		}
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if code, body := probeWorker(); code != http.StatusOK || body != "ok" {
+			t.Fatalf("an hour of loops coming round answered %d %q", code, body)
+		}
+
+		wedged <- struct{}{}
+		time.Sleep(14 * time.Minute)
+		synctest.Wait()
+		if code, body := probeWorker(); code != http.StatusOK {
+			t.Fatalf("inside the outbox's limit the probe answered %d %q", code, body)
+		}
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		code, body := probeWorker()
+		if code != http.StatusServiceUnavailable || body != "stalled: outbox (16m0s)" {
+			t.Fatalf("with the outbox wedged for 16 minutes the probe answered %d %q", code, body)
+		}
+		if warned := logs.Named("worker health check failed"); len(warned) != 1 || warned[0].Level != slog.LevelWarn || warned[0].Text("stalled") != body {
+			t.Errorf("want the failed probe logged once, with what it answered; logged:\n%s", logs)
+		}
+
+		release <- struct{}{}
+		synctest.Wait()
+		if code, body := probeWorker(); code != http.StatusOK || body != "ok" {
+			t.Errorf("once the outbox came round again the probe answered %d %q", code, body)
 		}
 	})
 }

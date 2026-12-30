@@ -202,3 +202,89 @@ func TestALoopWaitingToRestartStopsWithItsContext(t *testing.T) {
 func TestDoneOutsideASupervisedLoopDoesNothing(t *testing.T) {
 	Done(context.Background())
 }
+
+func stalledNames() []string {
+	var out []string
+	for _, s := range Stalled(time.Now()) {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// A loop that has not come round within its limit is listed by name with how long it has been silent, one that beats is not, and one with no limit never is
+func TestALoopThatStopsBeatingIsStalled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		applogtest.Capture(t)
+		beat := make(chan struct{})
+		stopBeating := supervised(t, Loop{Name: "scheduler", Stall: 5 * time.Minute, Run: func(ctx context.Context) {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-beat:
+					Beat(ctx)
+				}
+			}
+		}})
+		defer stopBeating()
+		defer supervised(t, Loop{Name: "outbox", Stall: 15 * time.Minute, Run: func(ctx context.Context) { <-ctx.Done() }})()
+		defer supervised(t, Loop{Name: "notification hub", Run: func(ctx context.Context) { <-ctx.Done() }})()
+		synctest.Wait()
+
+		if got := stalledNames(); len(got) != 0 {
+			t.Fatalf("stalled at the start: %v", got)
+		}
+		time.Sleep(4 * time.Minute)
+		beat <- struct{}{}
+		synctest.Wait()
+		time.Sleep(4 * time.Minute) // 8 minutes in: the scheduler beat 4 minutes ago, the outbox never has, and its limit is 15
+		if got := stalledNames(); len(got) != 0 {
+			t.Fatalf("stalled inside every limit: %v", got)
+		}
+		time.Sleep(2 * time.Minute) // the scheduler's last beat is 6 minutes old
+		got := Stalled(time.Now())
+		if len(got) != 1 || got[0].Name != "scheduler" || got[0].Silent != 6*time.Minute || got[0].Limit != 5*time.Minute {
+			t.Fatalf("stalled: %+v, want the scheduler, 6 minutes silent", got)
+		}
+		beat <- struct{}{}
+		synctest.Wait()
+		if got := stalledNames(); len(got) != 0 {
+			t.Fatalf("still stalled after it came round: %v", got)
+		}
+		time.Sleep(6 * time.Minute) // 16 minutes in
+		if got := stalledNames(); !slices.Equal(got, []string{"outbox", "scheduler"}) {
+			t.Fatalf("stalled: %v, want the outbox and the scheduler, by name", got)
+		}
+	})
+}
+
+// A loop that panics on every start never comes round: it is restarted, and it is stalled. One that is done, or whose supervisor has returned, is neither
+func TestWhatCountsAsStalled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		applogtest.Capture(t)
+		stopCrashing := supervised(t, Loop{Name: "data transfer", Stall: 10 * time.Minute, Run: func(context.Context) { panic("claim: a column that is not there") }})
+		stopIdle := supervised(t, Loop{Name: "promotion cache relay", Stall: time.Minute, Run: func(ctx context.Context) { Done(ctx) }})
+		stopStopped := supervised(t, Loop{Name: "tracking queue", Stall: time.Minute, Run: func(ctx context.Context) { <-ctx.Done() }})
+		synctest.Wait()
+		stopStopped() // its process is shutting it down
+
+		time.Sleep(11 * time.Minute)
+		synctest.Wait()
+		if got := stalledNames(); !slices.Equal(got, []string{"data transfer"}) {
+			t.Errorf("stalled: %v, want only the loop that is restarted and gets nowhere", got)
+		}
+		stopCrashing()
+		stopIdle()
+		if got := stalledNames(); len(got) != 0 {
+			t.Errorf("stalled after every supervisor returned: %v", got)
+		}
+	})
+}
+
+// Code a loop shares with a request can beat freely: outside a supervised loop it does nothing
+func TestBeatOutsideASupervisedLoopDoesNothing(t *testing.T) {
+	Beat(context.Background())
+	if n := len(Stalled(time.Now().Add(1000 * time.Hour))); n != 0 {
+		t.Errorf("%d loops stalled with none supervised", n)
+	}
+}

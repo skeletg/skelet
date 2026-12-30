@@ -163,6 +163,7 @@ func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan stru
 	dispatched := 0
 	for ctx.Err() == nil {
 		rows, err := o.claim(ctx)
+		safego.Beat(ctx) // each claim: between two of them the relay may be waiting on dispatch workers a webhook's retries hold
 		if err != nil {
 			slog.ErrorContext(ctx, "outbox: claim failed", "err", err)
 			return dispatched

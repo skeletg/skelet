@@ -56,6 +56,7 @@ func (r Runner[T]) RunOnce(ctx context.Context) int {
 	done := 0
 	for ctx.Err() == nil {
 		items, err := r.claim(ctx)
+		safego.Beat(ctx) // per batch, not per pass: a backlog is drained batch after batch in one pass, and that is progress
 		if err != nil {
 			slog.WarnContext(ctx, "claim due rows", "queue", r.Name, "err", err)
 			return done
@@ -63,6 +64,7 @@ func (r Runner[T]) RunOnce(ctx context.Context) int {
 		done += len(items)
 		if len(items) > 0 {
 			r.send(ctx, items)
+			safego.Beat(ctx)
 		}
 		if len(items) < int(r.Batch) {
 			return done

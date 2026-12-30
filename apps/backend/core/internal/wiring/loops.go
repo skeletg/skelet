@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"go.uber.org/fx"
 
@@ -89,11 +90,14 @@ func startBackgroundLoops(
 			return nil
 		}})
 	}
+	// The stall limits: how long each may go without coming round before the worker's /healthz names it. Each is many times the loop's poll, and past the
+	// longest thing one pass waits on - the outbox's is over its 10 minute lease, since a pass can wait on dispatch workers held by a webhook's retries.
+	// The two server loops have none: they block on a subscription and have no pass to count
 	parkLoops(lc, rc, bg, "scheduler+webhook-queue+tracking-queue+outbox+data-transfer",
-		safego.Loop{Name: "scheduler", Run: jobs.Run}, // only claiming moves - the admin jobs UI still works either way, since List/Get read the DB
-		safego.Loop{Name: "webhook queue", Run: func(ctx context.Context) { webhook.NewQueueWorker(hooks, dispatcher).Run(ctx) }}, // enqueueing stays in-process, only delivery moves
-		safego.Loop{Name: "tracking queue", Run: trackingWorker.Run},                                                              // the same split: Track enqueues in-process, any replica sends
-		safego.Loop{Name: "data transfer", Run: transfers.Run},                                                                    // import/export runs claim with SKIP LOCKED, so every replica running this is the point
-		safego.Loop{Name: "outbox", Run: relay.Run},                                                                               // last, so a replayed event can't fire before its subscribers exist
+		safego.Loop{Name: "scheduler", Stall: 5 * time.Minute, Run: jobs.Run},                                                                              // only claiming moves - the admin jobs UI still works either way, since List/Get read the DB
+		safego.Loop{Name: "webhook queue", Stall: 10 * time.Minute, Run: func(ctx context.Context) { webhook.NewQueueWorker(hooks, dispatcher).Run(ctx) }}, // enqueueing stays in-process, only delivery moves
+		safego.Loop{Name: "tracking queue", Stall: 10 * time.Minute, Run: trackingWorker.Run},                                                              // the same split: Track enqueues in-process, any replica sends
+		safego.Loop{Name: "data transfer", Stall: 10 * time.Minute, Run: transfers.Run},                                                                    // import/export runs claim with SKIP LOCKED, so every replica running this is the point
+		safego.Loop{Name: "outbox", Stall: 15 * time.Minute, Run: relay.Run},                                                                               // last, so a replayed event can't fire before its subscribers exist
 	)
 }

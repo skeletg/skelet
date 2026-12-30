@@ -22,6 +22,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 )
 
@@ -237,12 +238,14 @@ func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(s.pollInterval)
 	defer t.Stop()
 	s.tick(ctx)
+	safego.Beat(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			s.tick(ctx)
+			safego.Beat(ctx) // the poll came round, whatever it found: a tick never waits on the jobs it starts
 		}
 	}
 }
