@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"path/filepath"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -50,6 +52,22 @@ func AssistantStream(shop *shoptools.Service) http.Handler {
 	})
 }
 
+// streamFailure is the code a failed turn answers with and the level it is logged at. The mutation's failure goes through the presenter, which writes its line; a stream's passes none, so the handler writes the same one - Error for a fault, which is what reaches the reporter, Warn for a refusal.
+// A fault is told by its class. It used to be told by having no code, and since every fault got one a failed stream was answered and never logged
+func streamFailure(err error) (code string, level slog.Level) {
+	code = apperr.CodeOf(err)
+	if !apperr.IsRefusal(err) {
+		if code == "" {
+			code = "INTERNAL"
+		}
+		return code, slog.LevelError
+	}
+	if code == "" { // a refusal that names no code still answers what it is, not a server fault
+		code = apperr.ClassOf(err).String()
+	}
+	return code, slog.LevelWarn
+}
+
 func assistantStream(ask askFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -82,11 +100,18 @@ func assistantStream(ask askFunc) http.Handler {
 			Cart: func(id uuid.UUID) { send(streamLine{Cart: &streamCart{ID: id.String()}}) },
 		})
 		if err != nil {
-			code := apperr.CodeOf(err)
-			if code == "" {
-				slog.ErrorContext(r.Context(), "assistant stream failed", "err", err)
-				code = "INTERNAL"
+			code, level := streamFailure(err)
+			class := apperr.ClassOf(err)
+			if class == apperr.ClassUnknown { // as the presenter records it: nothing is logged as unknown
+				class = apperr.ClassInternal
 			}
+			attrs := []any{"surface", "front", "code", code, "class", class.String(), "err", apperr.Describe(err)}
+			if ae, ok := apperr.AsAppError(err); ok {
+				if file, line := ae.Source(); line > 0 {
+					attrs = append(attrs, "origin", filepath.Base(file)+":"+strconv.Itoa(line))
+				}
+			}
+			slog.Default().Log(r.Context(), level, "assistant stream failed", attrs...)
 			send(streamLine{Error: &streamError{Code: code}})
 			return
 		}
