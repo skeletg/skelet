@@ -5,14 +5,18 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"mime"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // dialTimeout bounds the TCP connect and convoTimeout the whole SMTP conversation - net/smtp.SendMail applies neither, so a slow or blackholed relay would otherwise pin the calling goroutine and connection for the OS default of a minute or two on every registration and password-reset request
@@ -31,15 +35,59 @@ type SMTPSender struct {
 
 // Composes a multipart/alternative message, text plus HTML, and hands it to the SMTP server
 // With a username set it uses PLAIN auth, which net/smtp only allows over a TLS-upgraded connection, so the provider must advertise STARTTLS; with an empty username, as with a local mail catcher, auth is skipped and the connection stays plaintext
+// A send that fails says which of two things happened. The relay could not take the mail for now - it could not be reached, it would not let this server in, it answered
+// "try later" - is MAIL_UNAVAILABLE, an outage of the relay. The relay refused this recipient for good is ErrRejected, which is about the address and is nobody's outage
 func (s *SMTPSender) Send(ctx context.Context, msg Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	addr := s.Host + ":" + s.Port
-
-	conn, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, "tcp", addr)
+	c, err := s.open(ctx)
 	if err != nil {
-		return fmt.Errorf("dial smtp: %w", err)
+		return err
+	}
+	defer c.Close()
+
+	if err := c.Mail(extractAddr(msg.From)); err != nil {
+		return relayErr(ctx, "smtp mail", err, aboutTheSender)
+	}
+	if err := c.Rcpt(msg.To); err != nil {
+		return relayErr(ctx, "smtp rcpt", err, aboutTheRecipient)
+	}
+	w, err := c.Data()
+	if err != nil {
+		return relayErr(ctx, "smtp data", err, aboutTheRecipient)
+	}
+	if _, err := w.Write(buildMIMEMessage(msg)); err != nil {
+		return relayErr(ctx, "smtp write", err, aboutTheRecipient)
+	}
+	if err := w.Close(); err != nil {
+		return relayErr(ctx, "smtp close", err, aboutTheRecipient)
+	}
+	return c.Quit()
+}
+
+// Probe opens the conversation a send opens - the dial, the greeting, STARTTLS, the sign-in - and says goodbye without a message. nil is a relay that would take mail from
+// this server now; the error is the one a send would have answered
+func (s *SMTPSender) Probe(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c, err := s.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.Quit(); err != nil {
+		return relayErr(ctx, "smtp quit", err, aboutTheSender)
+	}
+	return nil
+}
+
+// open is everything before the message: connected, greeted, upgraded to TLS where the relay offers it, and signed in where a username is set
+func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, error) {
+	conn, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, "tcp", s.Host+":"+s.Port)
+	if err != nil {
+		return nil, relayErr(ctx, "smtp dial", err, aboutTheSender)
 	}
 	// A hard deadline on the entire conversation, read and write, clamped to the ctx deadline when that's sooner
 	deadline := time.Now().Add(convoTimeout)
@@ -51,38 +99,44 @@ func (s *SMTPSender) Send(ctx context.Context, msg Message) error {
 	c, err := smtp.NewClient(conn, s.Host)
 	if err != nil {
 		_ = conn.Close()
-		return fmt.Errorf("smtp client: %w", err)
+		return nil, relayErr(ctx, "smtp greeting", err, aboutTheSender)
 	}
-	defer c.Close()
-
 	// Upgrade to TLS when the server advertises STARTTLS - real relays do, while local mail catchers don't, keeping the plaintext path
 	if ok, _ := c.Extension("STARTTLS"); ok {
 		if err := c.StartTLS(&tls.Config{ServerName: s.Host}); err != nil {
-			return fmt.Errorf("starttls: %w", err)
+			_ = c.Close()
+			return nil, relayErr(ctx, "smtp starttls", err, aboutTheSender)
 		}
 	}
 	if s.Username != "" {
 		if err := c.Auth(smtp.PlainAuth("", s.Username, s.Password, s.Host)); err != nil {
-			return fmt.Errorf("smtp auth: %w", err)
+			_ = c.Close()
+			return nil, relayErr(ctx, "smtp auth", err, aboutTheSender)
 		}
 	}
-	if err := c.Mail(extractAddr(msg.From)); err != nil {
-		return fmt.Errorf("smtp mail: %w", err)
+	return c, nil
+}
+
+// ErrRejected is a relay refusing the recipient for good: a 5xx to RCPT, to DATA or to the message itself. It is a verdict on the address - the send path suppresses it as a
+// hard bounce - and never an outage. What the relay said is the cause, for the log; the sentence is what a caller reads
+var ErrRejected = apperr.New("MAIL_REJECTED", apperr.ClassValidation, "the mail server refused this address")
+
+const (
+	aboutTheSender    = false // the steps where a refusal is of this server: its connection, its credentials, its From address
+	aboutTheRecipient = true  // the steps where a permanent refusal is of the address the mail was for
+)
+
+// relayErr says what a failed step of the conversation was. A permanent reply at a step about the recipient is ErrRejected. Everything else the relay did or failed to do -
+// no connection, a handshake or a sign-in it would not complete, a "try later", a line that dropped - is the relay being unavailable, by name, and a later send may go through.
+// A conversation cut by a request that has ended is neither, and keeps the words it had
+func relayErr(ctx context.Context, step string, err error, recipient bool) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s: %w", step, err)
 	}
-	if err := c.Rcpt(msg.To); err != nil {
-		return fmt.Errorf("smtp rcpt: %w", err)
+	if reply, ok := errors.AsType[*textproto.Error](err); ok && recipient && reply.Code >= 500 {
+		return ErrRejected.Because(fmt.Errorf("%s: %w", step, err)).At(1)
 	}
-	w, err := c.Data()
-	if err != nil {
-		return fmt.Errorf("smtp data: %w", err)
-	}
-	if _, err := w.Write(buildMIMEMessage(msg)); err != nil {
-		return fmt.Errorf("smtp write: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("smtp close: %w", err)
-	}
-	return c.Quit()
+	return apperr.Outage(apperr.DepMail, step, err)
 }
 
 // Builds a multipart/alternative email with both text and HTML parts

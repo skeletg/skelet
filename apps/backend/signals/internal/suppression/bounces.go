@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"unicode/utf8"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 )
@@ -35,7 +36,7 @@ func (b *Bounces) Capture(ctx context.Context, addr string, sendErr error) {
 	if !matched {
 		return
 	}
-	detail := truncate(sendErr.Error(), bounceDetailMax)
+	detail := truncate(apperr.Describe(sendErr), bounceDetailMax) // with what the relay said: the sender's own message leaves its reply out
 	if permanent {
 		if err := b.list.Suppress(ctx, addr, "hard_bounce", detail); err != nil {
 			slog.ErrorContext(ctx, "suppression: hard bounce not suppressed", "address", addr, "err", err) // dropping it silently keeps mailing a dead address, which costs sender reputation

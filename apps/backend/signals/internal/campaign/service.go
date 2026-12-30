@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/emailtrack"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
@@ -594,7 +595,7 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 			}
 			html = s.injectTracking(html, ch, sendID)
 			if err := s.sender.Send(ctx, s.marketingMessage(ch, r, from, subj, html, text)); err != nil {
-				if rerr := s.repo.ReleaseClaimFailed(ctx, r.ID, err.Error()); rerr != nil { // release the claim so the failure is recorded rather than reading as delivered
+				if rerr := s.repo.ReleaseClaimFailed(ctx, r.ID, apperr.Describe(err)); rerr != nil { // release the claim so the failure is recorded rather than reading as delivered
 					slog.ErrorContext(ctx, "campaign: claim on a recipient not released after a failed send", "recipient_id", r.ID, "err", rerr) // the row stays claimed, so this recipient silently never sends - loud enough for an operator to requeue
 				} else {
 					failed++

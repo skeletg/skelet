@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	emailpkg "github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/emailtrack"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
@@ -95,6 +97,11 @@ func TestOnlyFailuresWorthRetryingAreRetried(t *testing.T) {
 		"temporary marketing":     {temporary, false, true},
 		"unknown transactional":   {unknown, true, true},
 		"unknown marketing":       {unknown, false, false},
+		// What the SMTP sender says, read exactly: the address refused for good, a "try later" from the relay, and a relay that could not be reached
+		"refused for good, as the sender says it": {emailpkg.ErrRejected.Because(&textproto.Error{Code: 550, Msg: "5.1.1 user unknown"}), true, false},
+		"try later, as the sender says it":        {apperr.Outage(apperr.DepMail, "smtp rcpt", &textproto.Error{Code: 451, Msg: "4.7.1 greylisted"}), false, true},
+		"relay down, transactional":               {apperr.Outage(apperr.DepMail, "smtp dial", errors.New("dial tcp 10.0.0.5:587: connect: connection refused")), true, true},
+		"relay down, marketing":                   {apperr.Outage(apperr.DepMail, "smtp dial", errors.New("dial tcp 10.0.0.5:587: connect: connection refused")), false, false},
 	} {
 		if got := retryable(tc.transactional, tc.err); got != tc.want {
 			t.Errorf("%s: retryable = %v, want %v", name, got, tc.want)

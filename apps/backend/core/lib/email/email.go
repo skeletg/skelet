@@ -32,6 +32,12 @@ type Sender interface {
 	Send(ctx context.Context, msg Message) error
 }
 
+// Prober is a Sender that can say whether its relay would take mail now, without sending any. The health panel asks it; a sender with no relay behind it - the log, a
+// provider's API - does not implement it
+type Prober interface {
+	Probe(ctx context.Context) error
+}
+
 // The sender when no channel configured one - a dev default, which a real mail provider will refuse to send from
 const FallbackFromAddress = "no-reply@skelet.local"
 

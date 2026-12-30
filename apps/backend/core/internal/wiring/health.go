@@ -19,6 +19,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
 
@@ -39,6 +40,7 @@ type healthDeps struct {
 	SignalsOn     SignalsEnabled
 	Config        *config.Service
 	Embeddings    *embedding.Indexer
+	Email         email.Sender
 }
 
 // A check that fails says why with apperr.Describe, not err.Error(): an outage named at its seam keeps the refused dial out of its message, which is what a caller is answered,
@@ -236,6 +238,22 @@ func registerDeliveryChecks(r *health.Registry, d healthDeps) {
 			}
 			return trackingHealth(p)
 		}})
+
+	r.Register(health.Check{Group: "delivery", Key: "mail", Label: "Mail relay", Order: 3,
+		Run: func(ctx context.Context) health.Result { return mailHealth(ctx, d.Email) }})
+}
+
+// The relay is asked the way a send asks it, up to the message: connected, greeted, upgraded to TLS, signed in. A sender with no relay behind it has nothing to ask, and
+// that is a deployment's choice in development and a missing setting anywhere else - the hint says which
+func mailHealth(ctx context.Context, sender email.Sender) health.Result {
+	prober, ok := sender.(email.Prober)
+	if !ok {
+		return health.Off("no relay configured", "SMTP_HOST and SMTP_PORT are not set. In development mail is written to the log; anywhere else every send is refused until they are")
+	}
+	if err := prober.Probe(ctx); err != nil {
+		return health.Bad("unreachable", apperr.Describe(err)+" - mail this server sends is failing until the relay takes it again")
+	}
+	return health.OK("the relay answers and accepts this server")
 }
 
 // The worker polls every couple of seconds, so a queue minutes behind isn't being drained - a burst or a slow
