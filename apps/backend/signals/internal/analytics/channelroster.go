@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 
 	signalsdb "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // The channel roster, core's channels kept in the signals database because every beacon resolves one before doing anything else
@@ -253,10 +255,10 @@ func (c *ChannelRoster) current(ctx context.Context) *channelSet {
 		return c.load(ctx)
 	}
 	if c.loading.CompareAndSwap(false, true) {
-		go func() {
-			defer c.loading.Store(false)
-			c.load(context.WithoutCancel(ctx))
-		}()
+		safego.Go(context.WithoutCancel(ctx), "channel roster: refresh", func(ctx context.Context) {
+			defer c.loading.Store(false) // a refresh that panics lets the next read start another, and this set is served meanwhile
+			c.load(ctx)
+		})
 	}
 	return set
 }
