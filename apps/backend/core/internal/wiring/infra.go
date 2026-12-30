@@ -12,6 +12,7 @@ import (
 	"go.uber.org/fx"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/otelx"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
@@ -91,7 +92,7 @@ func newValkey(lc fx.Lifecycle, cfg Config) (*redis.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse valkey url: %w", err)
 	}
-	client := redis.NewClient(opt)
+	client := cache.NameOutages(redis.NewClient(opt))
 	lc.Append(fx.Hook{OnStop: func(context.Context) error { return client.Close() }})
 	if err := otelx.InstrumentRedis(client); err != nil {
 		slog.Warn("instrument redis", "err", err)
@@ -109,7 +110,7 @@ func newValkeyCache(lc fx.Lifecycle, cfg Config, primary *redis.Client) (CacheRe
 	if err != nil {
 		return CacheRedis{}, fmt.Errorf("parse valkey cache url: %w", err)
 	}
-	client := redis.NewClient(opt)
+	client := cache.NameOutages(redis.NewClient(opt))
 	lc.Append(fx.Hook{OnStop: func(context.Context) error { return client.Close() }})
 	if err := otelx.InstrumentRedis(client); err != nil {
 		slog.Warn("instrument redis (cache)", "err", err)
@@ -118,11 +119,11 @@ func newValkeyCache(lc fx.Lifecycle, cfg Config, primary *redis.Client) (CacheRe
 	return CacheRedis{client}, nil
 }
 
-func newValkeyLimits(lc fx.Lifecycle, cfg Config, primary *redis.Client, cache CacheRedis) (LimitsRedis, error) {
+func newValkeyLimits(lc fx.Lifecycle, cfg Config, primary *redis.Client, caches CacheRedis) (LimitsRedis, error) {
 	url := strings.TrimSpace(cfg.ValkeyLimitsURL)
 	switch {
 	case url == "" || url == strings.TrimSpace(cfg.ValkeyCacheURL):
-		return LimitsRedis(cache), nil
+		return LimitsRedis(caches), nil
 	case url == strings.TrimSpace(cfg.ValkeyURL):
 		return LimitsRedis{primary}, nil
 	}
@@ -130,7 +131,7 @@ func newValkeyLimits(lc fx.Lifecycle, cfg Config, primary *redis.Client, cache C
 	if err != nil {
 		return LimitsRedis{}, fmt.Errorf("parse valkey limits url: %w", err)
 	}
-	client := redis.NewClient(opt)
+	client := cache.NameOutages(redis.NewClient(opt))
 	lc.Append(fx.Hook{OnStop: func(context.Context) error { return client.Close() }})
 	if err := otelx.InstrumentRedis(client); err != nil {
 		slog.Warn("instrument redis (limits)", "err", err)

@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 type LogEntry struct {
@@ -248,6 +249,7 @@ func (c *Client) postAll(ctx context.Context, tags, paths, warm []string) (int, 
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer safego.Recover(ctx, "revalidate: post to a storefront")
 			n, err := c.post(ctx, t, tags, paths, warm)
 			if err != nil && len(t.channels) > 0 {
 				err = fmt.Errorf("channels %v: %w", t.channels, err)

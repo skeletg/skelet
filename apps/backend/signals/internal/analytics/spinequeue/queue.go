@@ -13,6 +13,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 )
 
@@ -271,7 +272,11 @@ func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
 			continue
 		}
 		if flusher != nil {
-			if err := flusher.Flush(ctx); err != nil {
+			// Bounded: the consumer's context has no deadline, and a write the engine never answers would stop the drain while the stream fills behind it. A flush that is cut is redelivered like any failed one
+			fctx, cancel := dbconn.Bound(ctx)
+			err := flusher.Flush(fctx)
+			cancel()
+			if err != nil {
 				// the engine re-buffered (or shed and forgot the keys), so redeliver - duplicates collapse
 				slog.ErrorContext(ctx, "signals queue flush", "err", err)
 				nakAll(pending)

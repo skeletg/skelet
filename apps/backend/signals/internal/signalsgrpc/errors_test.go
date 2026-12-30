@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -83,9 +84,9 @@ func TestAFaultIsScrubbedAndItsCauseIsLogged(t *testing.T) {
 	}
 }
 
-// UNAVAILABLE on this wire says the suite could not be reached: core retries the write and the dashboard tells every admin Signals is down.
-// So only what already travelled as that still does - a test send the provider failed - and its words stay in the log
-func TestOnlyAFailedTestSendTravelsAsUnavailable(t *testing.T) {
+// UNAVAILABLE on this wire says the suite cannot serve the call for now: core retries the write and the dashboard tells every admin Signals is down.
+// A test send the provider failed travels as that, as it always did, with its words kept in the log. A feature that is off and a provider that answered an error do not
+func TestAFailedTestSendTravelsAsUnavailableAndAFeatureThatIsOffDoesNot(t *testing.T) {
 	logs := applogtest.Capture(t)
 	failed := fmt.Errorf("%w: %w", campaign.ErrSendFailed, errors.New("smtp: 451 try later"))
 	st, _ := status.FromError(campaignErr(applog.WithRequestID(context.Background(), "req-test-send"), failed))
@@ -103,6 +104,56 @@ func TestOnlyAFailedTestSendTravelsAsUnavailable(t *testing.T) {
 		if got := status.Code(campaignErr(context.Background(), err)); got != codes.Internal {
 			t.Errorf("%s -> %v, want Internal: the suite answered, it is not down", name, got)
 		}
+	}
+}
+
+// The suite's own database or ClickHouse being down is the suite being unable to serve: UNAVAILABLE, which core relays as SIGNALS_UNAVAILABLE.
+// The caller reads which store, never the driver's words, and the log names the dependency
+func TestAnOutageOfWhatTheSuiteStandsOnTravelsAsUnavailable(t *testing.T) {
+	cause := errors.New("dial tcp 10.0.0.7:9000: connect: connection refused")
+	for name, err := range map[string]error{
+		"as its seam built it": apperr.Outage(apperr.DepAnalytics, "Select", cause),
+		"stamped INTERNAL":     apperr.WrapClass(apperr.Outage(apperr.DepAnalytics, "Select", cause), apperr.ClassInternal, "lens.Service.Funnel"),
+	} {
+		logs := applogtest.Capture(t)
+		st, _ := status.FromError(grpcErr(applog.WithRequestID(context.Background(), "req-out"), err))
+		if st.Code() != codes.Unavailable || st.Message() != "the analytics store could not be reached" {
+			t.Errorf("%s: answered %s %q", name, st.Code(), st.Message())
+		}
+		lines := logs.Named("signals grpc error")
+		if len(lines) != 1 || lines[0].Level != slog.LevelError || lines[0].Text("dependency") != "analytics" || lines[0].Text("code") != "ANALYTICS_UNAVAILABLE" ||
+			lines[0].Text("request_id") != "req-out" || !strings.Contains(lines[0].Text("err"), "connection refused") {
+			t.Errorf("%s: want one Error line naming the dependency and the cause, logged:\n%s", name, logs)
+		}
+	}
+}
+
+// A call that ran out of time is not a bug in the handler it was in, and one whose caller left is no fault at all
+func TestACallOutOfTimeAndACallNobodyWaitsFor(t *testing.T) {
+	logs := applogtest.Capture(t)
+	expired, cancel := context.WithDeadline(applog.WithRequestID(context.Background(), "req-slow"), time.Now().Add(-time.Second))
+	defer cancel()
+	st, _ := status.FromError(grpcErr(expired, apperr.WrapClass(errors.New("pq: canceling statement due to user request"), apperr.ClassInternal, "flow.Service.List")))
+	if st.Code() != codes.DeadlineExceeded || st.Message() != "the request took too long" {
+		t.Errorf("out of time: answered %s %q", st.Code(), st.Message())
+	}
+	lines := logs.Named("signals grpc error")
+	if len(lines) != 1 || lines[0].Text("code") != "TIMEOUT" || lines[0].Text("op") != "flow.Service.List" || lines[0].Text("grpc_code") != codes.DeadlineExceeded.String() {
+		t.Errorf("out of time: logged:\n%s", logs)
+	}
+
+	logs = applogtest.Capture(t)
+	gone, leave := context.WithCancel(applog.WithRequestID(context.Background(), "req-gone"))
+	leave()
+	st, _ = status.FromError(grpcErr(gone, fmt.Errorf("list flows: %w", context.Canceled)))
+	if st.Code() != codes.Canceled {
+		t.Errorf("caller left: answered %s %q", st.Code(), st.Message())
+	}
+	if len(logs.Named("signals grpc error")) != 0 || len(logs.At(slog.LevelError)) != 0 {
+		t.Errorf("a caller who left raised an error line:\n%s", logs)
+	}
+	if left := logs.Named("request abandoned"); len(left) != 1 || left[0].Level != slog.LevelInfo || left[0].Text("request_id") != "req-gone" {
+		t.Errorf("caller left: want one Info line under the request's id, logged:\n%s", logs)
 	}
 }
 

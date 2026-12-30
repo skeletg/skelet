@@ -20,6 +20,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 type Client struct {
@@ -65,7 +66,8 @@ func NewClientWithOptions(addresses []string, opts ClientOptions) (*Client, erro
 			Addresses: addresses,
 			Username:  opts.Username,
 			Password:  opts.Password,
-			Transport: &timeoutTransport{base: transport, timeout: timeout},
+			// Outermost, so the context it reads is the caller's: a request the cluster never answered, or one cut by the timeout below, is the cluster being down by name
+			Transport: httpx.OutageTransport(apperr.DepSearch, &timeoutTransport{base: transport, timeout: timeout}),
 		},
 	})
 	if err != nil {

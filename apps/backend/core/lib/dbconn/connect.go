@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -32,30 +34,35 @@ func WithMaxConns(n int) Option {
 	}
 }
 
+// How long a connection waits for the server to answer a cancel request before its socket is closed under it instead
+const cancelBackstop = time.Second
+
 // Opens a postgres connection through the pgx driver, retrying Ping with jittered backoff for up to 30s so transient unavailability - a rolling upgrade, failover, container start ordering - doesn't crash the process at boot
-// Use WithQueryTracer for OTel pgx instrumentation; without options this behaves exactly like sql.Open on the pgx stdlib driver
+// Use WithQueryTracer for OTel pgx instrumentation.
+//
+// A context that ends while a statement runs stops the statement on the server and keeps the connection: the driver sends a cancel request, waits for the server's 57014, and the connection
+// goes back to the pool whole. pgx's default puts a deadline on the socket instead, which gives the connection up - the statement is cancelled in the background as it closes, nothing waits to
+// see that it was, and every request that is cut costs the pool a new connection at the moment the database is slowest.
+// The socket deadline is still there behind the cancel request, cancelBackstop later, for a server or a proxy that does not answer one.
+// A transaction is the exception: database/sql rolls it back on the context that has ended, which the driver cannot send, so that one connection is closed and the server aborts the transaction
 func Connect(databaseURL string, opts ...Option) (*sql.DB, error) {
 	var cfg config
 	for _, o := range opts {
 		o(&cfg)
 	}
 
-	var conn *sql.DB
-	if cfg.tracer == nil {
-		var err error
-		conn, err = sql.Open("pgx", databaseURL)
-		if err != nil {
-			return nil, fmt.Errorf("open db: %w", err)
-		}
-	} else {
-		// Attaching a Tracer means going through ParseConfig and stdlib.OpenDB rather than sql.Open - the DSN parsing is the same one pgx applies internally, so behavior is unchanged modulo the tracer
-		pgxCfg, err := pgx.ParseConfig(databaseURL)
-		if err != nil {
-			return nil, fmt.Errorf("parse db config: %w", err)
-		}
-		pgxCfg.Tracer = cfg.tracer
-		conn = stdlib.OpenDB(*pgxCfg)
+	// The DSN parsing is the one sql.Open("pgx", ...) applies internally
+	pgxCfg, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse db config: %w", err)
 	}
+	if cfg.tracer != nil {
+		pgxCfg.Tracer = cfg.tracer
+	}
+	pgxCfg.BuildContextWatcherHandler = func(pc *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: pc, CancelRequestDelay: 0, DeadlineDelay: cancelBackstop}
+	}
+	conn := stdlib.OpenDB(*pgxCfg)
 
 	// Bound the pool so a traffic spike can't exhaust Postgres connections, since a default sql.DB allows unlimited open conns
 	maxConns := cfg.maxConns

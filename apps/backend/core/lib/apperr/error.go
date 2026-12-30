@@ -19,6 +19,7 @@ type Error struct {
 	quiet   bool           // Because set the cause: it is for the log, and Error() leaves it out so no boundary can answer a caller with it
 	ext     map[string]any // what With added, answered as GraphQL extensions on both surfaces
 	base    *Error         // the error Because or With copied this one from, so errors.Is still finds a package-level *Error
+	dep     Dependency     // what Outage says could not be reached, "" for any other error
 }
 
 func (e *Error) Error() string { // "op: message: cause" for CLI tools and logs - the presenter reads the structured fields instead of parsing this

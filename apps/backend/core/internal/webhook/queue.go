@@ -77,7 +77,7 @@ func (w *QueueWorker) prepare(ctx context.Context, items []QueueItem) func(conte
 		if !ok {
 			// The webhook row is gone - the FK cascade should have removed the queue row, but be defensive and drop the item
 			slog.WarnContext(ctx, "webhook: queue item's webhook is gone, the item is dropped", "item_id", item.ID, "webhook_id", item.WebhookID)
-			applog.Survived(ctx, w.svc.repo.DeleteQueueItem(ctx, item.ID), "webhook queue item without a webhook not dropped", "item_id", item.ID, "webhook_id", item.WebhookID)
+			applog.Survived(ctx, w.drop(ctx, item.ID), "webhook queue item without a webhook not dropped", "item_id", item.ID, "webhook_id", item.WebhookID)
 			return
 		}
 		w.deliverItem(ctx, item, wh)
@@ -87,7 +87,7 @@ func (w *QueueWorker) prepare(ctx context.Context, items []QueueItem) func(conte
 func (w *QueueWorker) deliverItem(ctx context.Context, item QueueItem, wh Webhook) {
 	if !wh.IsActive {
 		// Don't spin on a paused webhook - park the row, and re-activating then retrying the dead letter delivers it
-		if err := w.svc.repo.MarkQueueItemDead(ctx, item.ID, "webhook inactive"); err != nil {
+		if err := w.park(ctx, item.ID, "webhook inactive"); err != nil {
 			slog.ErrorContext(ctx, "webhook: inactive queue item not parked", "item_id", item.ID, "err", err)
 		}
 		return
@@ -106,7 +106,7 @@ func (w *QueueWorker) deliverItem(ctx context.Context, item QueueItem, wh Webhoo
 	}
 
 	if delivery.Success {
-		if err := w.svc.repo.DeleteQueueItem(ctx, item.ID); err != nil {
+		if err := w.drop(ctx, item.ID); err != nil {
 			slog.ErrorContext(ctx, "webhook: queue item not completed, it replays after its lease", "item_id", item.ID, "err", err)
 		}
 		return
@@ -123,13 +123,25 @@ func (w *QueueWorker) deliverItem(ctx context.Context, item QueueItem, wh Webhoo
 func (w *QueueWorker) failItem(ctx context.Context, item QueueItem, reason string) {
 	delay, retry := leasequeue.Retry(item.Attempts, retryDelays)
 	if !retry {
-		if err := w.svc.repo.MarkQueueItemDead(ctx, item.ID, reason); err != nil {
+		if err := w.park(ctx, item.ID, reason); err != nil {
 			slog.ErrorContext(ctx, "webhook: queue item not marked dead", "item_id", item.ID, "err", err)
 		}
 		slog.ErrorContext(ctx, "webhook: queue item dead after its last attempt", "item_id", item.ID, "event_type", item.EventType, "attempts", item.Attempts, "reason", reason)
 		return
 	}
-	if err := w.svc.repo.RescheduleQueueItem(ctx, item.ID, time.Now().Add(delay), reason); err != nil {
+	err := leasequeue.Record(ctx, func(ctx context.Context) error {
+		return w.svc.repo.RescheduleQueueItem(ctx, item.ID, time.Now().Add(delay), reason)
+	})
+	if err != nil {
 		slog.ErrorContext(ctx, "webhook: queue item not rescheduled", "item_id", item.ID, "err", err)
 	}
+}
+
+// What became of a row is written under the loop's statement limit: a row whose outcome cannot be written replays after its lease, and the queue goes on to the next
+func (w *QueueWorker) drop(ctx context.Context, id uuid.UUID) error {
+	return leasequeue.Record(ctx, func(ctx context.Context) error { return w.svc.repo.DeleteQueueItem(ctx, id) })
+}
+
+func (w *QueueWorker) park(ctx context.Context, id uuid.UUID, reason string) error {
+	return leasequeue.Record(ctx, func(ctx context.Context) error { return w.svc.repo.MarkQueueItemDead(ctx, id, reason) })
 }

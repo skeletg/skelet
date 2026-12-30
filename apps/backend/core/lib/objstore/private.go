@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // The private store is the media store's sibling for files that are never linked to: same driver, endpoint and credentials, its own bucket or directory, no public address
@@ -113,6 +114,7 @@ func ProbePrivate(ctx context.Context, private Storage, cfg, media Config, clien
 	)
 	for _, address := range strangerAddresses(cfg, media, key) {
 		wg.Go(func() {
+			defer safego.Recover(ctx, "media: probe of a private object's address")
 			got, reached := fetchAnonymously(ctx, client, address)
 			mu.Lock()
 			defer mu.Unlock()

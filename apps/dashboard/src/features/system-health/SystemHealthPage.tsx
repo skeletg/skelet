@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { LoadingState } from '@/components/ui/loading-state'
 import { cn } from '@/lib/utils'
 import type { HealthStatus } from '@/graphql/schema.types'
+import { DeadEventsSection } from './DeadEventsSection'
 import { SystemHealthDocument } from './SystemHealth.gql'
 import { type Check, meaningful, useJustChanged } from './refreshCue'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
@@ -171,6 +172,9 @@ export function SystemHealthPage() {
                 </div>
               </DetailPageSection>
             ))}
+
+            {/* What the outbox check above counts as dead, for whoever may run one again - renders nothing for anyone else */}
+            <DeadEventsSection />
           </>
         ) : null}
       </DetailPageBody>

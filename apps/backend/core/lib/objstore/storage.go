@@ -9,18 +9,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
@@ -128,7 +131,7 @@ func (s *S3Store) PresignUpload(ctx context.Context, key, contentType string, si
 	}
 	req, err := s.presignClient.PresignPutObject(ctx, in, s3.WithPresignExpires(ttl))
 	if err != nil {
-		return "", fmt.Errorf("media: presign upload: %w", err)
+		return "", storeErr(ctx, "presign upload", err)
 	}
 	return req.URL, nil
 }
@@ -143,7 +146,7 @@ func (s *S3Store) Head(ctx context.Context, key string) (int64, string, bool, er
 		if isNotFound(err) {
 			return 0, "", false, nil
 		}
-		return 0, "", false, fmt.Errorf("media: head: %w", err)
+		return 0, "", false, storeErr(ctx, "head", err)
 	}
 	var size int64
 	if out.ContentLength != nil {
@@ -163,7 +166,7 @@ func (s *S3Store) Delete(ctx context.Context, key string) error {
 		Key:    aws.String(key),
 	})
 	if err != nil && !isNotFound(err) {
-		return fmt.Errorf("media: delete: %w", err)
+		return storeErr(ctx, "delete", err)
 	}
 	return nil
 }
@@ -180,7 +183,7 @@ func (s *S3Store) PutBytes(ctx context.Context, key string, data []byte, content
 		ContentType: aws.String(contentType),
 	})
 	if err != nil {
-		return fmt.Errorf("media: put bytes: %w", err)
+		return storeErr(ctx, "put bytes", err)
 	}
 	return nil
 }
@@ -204,7 +207,7 @@ func (s *S3Store) UploadStream(ctx context.Context, key, contentType string, bod
 		ContentType: aws.String(contentType),
 	})
 	if err != nil {
-		return fmt.Errorf("media: upload stream: %w", err)
+		return storeErr(ctx, "upload stream", err)
 	}
 	return nil
 }
@@ -219,7 +222,7 @@ func (s *S3Store) GetStream(ctx context.Context, key string) (io.ReadCloser, err
 		if isNotFound(err) {
 			return nil, fmt.Errorf("%w: %s", ErrObjectNotFound, key)
 		}
-		return nil, fmt.Errorf("media: get stream: %w", err)
+		return nil, storeErr(ctx, "get stream", err)
 	}
 	return out.Body, nil
 }
@@ -234,12 +237,12 @@ func (s *S3Store) GetBytes(ctx context.Context, key string) ([]byte, error) {
 		if isNotFound(err) {
 			return nil, fmt.Errorf("%w: %s", ErrObjectNotFound, key)
 		}
-		return nil, fmt.Errorf("media: get bytes: %w", err)
+		return nil, storeErr(ctx, "get bytes", err)
 	}
 	defer out.Body.Close()
 	b, err := io.ReadAll(out.Body)
 	if err != nil {
-		return nil, fmt.Errorf("media: read body: %w", err)
+		return nil, bodyErr(ctx, err)
 	}
 	return b, nil
 }
@@ -254,12 +257,12 @@ func (s *S3Store) GetBytesTyped(ctx context.Context, key string) ([]byte, string
 		if isNotFound(err) {
 			return nil, "", fmt.Errorf("%w: %s", ErrObjectNotFound, key)
 		}
-		return nil, "", fmt.Errorf("media: get bytes: %w", err)
+		return nil, "", storeErr(ctx, "get bytes", err)
 	}
 	defer out.Body.Close()
 	b, err := io.ReadAll(out.Body)
 	if err != nil {
-		return nil, "", fmt.Errorf("media: read body: %w", err)
+		return nil, "", bodyErr(ctx, err)
 	}
 	return b, aws.ToString(out.ContentType), nil
 }
@@ -272,7 +275,7 @@ func (s *S3Store) PutEmptyObject(ctx context.Context, key string) error {
 		ContentType: aws.String("application/octet-stream"),
 	})
 	if err != nil {
-		return fmt.Errorf("media: put empty object: %w", err)
+		return storeErr(ctx, "put empty object", err)
 	}
 	return nil
 }
@@ -285,15 +288,15 @@ func (s *S3Store) Copy(ctx context.Context, fromKey, toKey string) error {
 		CopySource: aws.String(source),
 	})
 	if err != nil {
-		return fmt.Errorf("media: copy object: %w", err)
+		return storeErr(ctx, "copy object", err)
 	}
 	return nil
 }
 
 func (s *S3Store) ListPrefix(ctx context.Context, prefix string) ([]string, error) {
-	objs, err := s.ListObjects(ctx, prefix)
+	objs, err := s.listObjects(ctx, prefix)
 	if err != nil {
-		return nil, fmt.Errorf("media: list prefix: %w", err)
+		return nil, storeErr(ctx, "list prefix", err)
 	}
 	keys := make([]string, len(objs))
 	for i, o := range objs {
@@ -303,6 +306,14 @@ func (s *S3Store) ListPrefix(ctx context.Context, prefix string) ([]string, erro
 }
 
 func (s *S3Store) ListObjects(ctx context.Context, prefix string) ([]StorageObject, error) {
+	objs, err := s.listObjects(ctx, prefix)
+	if err != nil {
+		return nil, storeErr(ctx, "list objects", err)
+	}
+	return objs, nil
+}
+
+func (s *S3Store) listObjects(ctx context.Context, prefix string) ([]StorageObject, error) {
 	objs := []StorageObject{}
 	var token *string
 	for {
@@ -340,7 +351,7 @@ func (s *S3Store) ListImmediatePrefixes(ctx context.Context, prefix string) ([]s
 			ContinuationToken: token,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("media: list immediate prefixes: %w", err)
+			return nil, storeErr(ctx, "list immediate prefixes", err)
 		}
 		for _, cp := range out.CommonPrefixes {
 			if cp.Prefix == nil {
@@ -379,7 +390,7 @@ func (s *S3Store) ListDirectoryContents(ctx context.Context, prefix string) (pre
 			ContinuationToken: token,
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("media: list directory contents: %w", err)
+			return nil, nil, storeErr(ctx, "list directory contents", err)
 		}
 		for _, cp := range out.CommonPrefixes {
 			if cp.Prefix == nil {
@@ -443,6 +454,40 @@ func escapeKey(k string) string {
 
 // ErrObjectNotFound is a key that isn't in the bucket, as opposed to a store that wouldn't answer
 var ErrObjectNotFound = errors.New("objstore: object not found")
+
+// storeErr is what a call to the bucket answers when it failed: the store being down, by name (STORAGE_UNAVAILABLE, which a caller may ask again), or the error with the
+// words it always had. A request that has ended is never the store's
+func storeErr(ctx context.Context, op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if !apperr.Ended(ctx) && storeDown(err) {
+		return apperr.Outage(apperr.DepStorage, "media: "+op, err)
+	}
+	return fmt.Errorf("media: %s: %w", op, err)
+}
+
+// bodyErr is the same for an object whose body broke while it was being read: the store answered and then went away
+func bodyErr(ctx context.Context, err error) error {
+	if _, network := errors.AsType[net.Error](err); !apperr.Ended(ctx) && (network || errors.Is(err, io.ErrUnexpectedEOF) || storeDown(err)) {
+		return apperr.Outage(apperr.DepStorage, "media: read body", err)
+	}
+	return fmt.Errorf("media: read body: %w", err)
+}
+
+// storeDown reads what the SDK hands back once its own retries are spent. Down is: no answer at all (refused, reset, a name that does not resolve, a failed handshake,
+// the client's timeout), an answer of 500 or above, or the store telling its callers to slow down. Anything else the store said is the store working - a key that is
+// missing, a request it denied, one it could not read - and stays the error it was
+func storeDown(err error) bool {
+	if _, unanswered := errors.AsType[*smithyhttp.RequestSendError](err); unanswered {
+		return true
+	}
+	if answer, ok := errors.AsType[*smithyhttp.ResponseError](err); ok && answer.Response != nil && answer.HTTPStatusCode() >= 500 {
+		return true
+	}
+	return retry.IsErrorThrottles(retry.DefaultThrottles).IsErrorThrottle(err) == aws.TrueTernary ||
+		retry.IsErrorTimeouts(retry.DefaultTimeouts).IsErrorTimeout(err) == aws.TrueTernary
+}
 
 // Detects NoSuchKey / 404 across the wrapping variants the SDK returns
 func isNotFound(err error) bool {

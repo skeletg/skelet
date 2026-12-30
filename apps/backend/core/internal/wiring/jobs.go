@@ -44,6 +44,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/webform"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 )
 
@@ -115,7 +116,9 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 	jobScheduler.SetPollInterval(15 * time.Second)
 	if d.SignalsClient != nil && bool(d.SignalsEnabled) {
 		d.Lc.Append(fx.Hook{OnStart: func(context.Context) error {
-			go roster.ResyncIfBehind(bootCtx, d.SignalsClient, jobScheduler)
+			safego.Go(bootCtx, "signals roster resync at boot", func(ctx context.Context) {
+				roster.ResyncIfBehind(ctx, d.SignalsClient, jobScheduler)
+			})
 			return nil
 		}})
 	}

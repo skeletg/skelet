@@ -12,6 +12,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Identifies a send for reporting - MessageKey names the template slot it rendered from
@@ -81,6 +82,7 @@ func (s *Sender) record(ctx context.Context, spec Spec) {
 	s.records.Go(func() {
 		defer func() { <-s.slots }()
 		defer cancel()
+		defer safego.Recover(rctx, "mailsend: report of a send to the suite")
 		if err := s.rec.RecordSent(rctx, uuid.New(), spec); err != nil {
 			slog.ErrorContext(ctx, "mailsend: send not reported to the suite", "message", spec.MessageKey, "recipient_domain", recipientDomain(spec.To), "err", err)
 		}

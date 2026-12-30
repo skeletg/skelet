@@ -100,3 +100,25 @@ func TestAReportedFaultNamesTheQueryBehindIt(t *testing.T) {
 		t.Errorf("an error with no failed query was tagged %v", (*events)[0].Tags)
 	}
 }
+
+// One outage is one incident however many calls met it: the event says which dependency, and is fingerprinted by the outage's code
+func TestAReportedOutageIsTaggedWithItsDependency(t *testing.T) {
+	ctx, events := captureHub(t)
+	out := apperr.Outage(apperr.DepDatabase, "ListProducts", errors.New("dial tcp 10.0.0.5:5432: connect: connection refused"))
+	(&sentryReporter{}).CaptureAppError(ctx, out)
+	(&sentryReporter{}).CaptureAppError(ctx, apperr.Internal("boom"))
+
+	if len(*events) != 2 {
+		t.Fatalf("captured %d events, want 2", len(*events))
+	}
+	outage, other := (*events)[0], (*events)[1]
+	if outage.Tags["dependency"] != "database" || outage.Tags["apperr.code"] != "DATABASE_UNAVAILABLE" || outage.Tags["apperr.class"] != "UNAVAILABLE" {
+		t.Errorf("the outage's tags: %v", outage.Tags)
+	}
+	if len(outage.Fingerprint) != 1 || outage.Fingerprint[0] != "DATABASE_UNAVAILABLE" {
+		t.Errorf("fingerprint %v, want the outage's code alone", outage.Fingerprint)
+	}
+	if _, has := other.Tags["dependency"]; has {
+		t.Errorf("a fault that is no outage is tagged with a dependency: %v", other.Tags)
+	}
+}

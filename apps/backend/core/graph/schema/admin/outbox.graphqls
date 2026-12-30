@@ -1,0 +1,25 @@
+# The event outbox's dead events: events whose subscribers kept failing until the relay gave up on them. They are kept, undelivered, with the last
+# error, until an admin runs them again or 90 days pass. Global: events are not listed per channel. Both operations require scheduler.manage, the
+# permission that gates "run now" on a scheduled job. The payload is deliberately not a field: it holds what the event was about, and this is read
+# to see why it failed.
+type DeadOutboxEvent {
+  id:        ID!
+  eventType: String!
+  createdAt: Time!       # when the event was written
+  diedAt:    Time!       # when the relay gave up on it
+  attempts:  Int!
+  lastError: String!
+  # The request that wrote the event; null for one written by a job or a worker, or before ids were kept
+  requestId: String
+}
+
+extend type Query {
+  # The most recently dead first. limit defaults to 100 and is capped at 500
+  deadOutboxEvents(limit: Int): [DeadOutboxEvent!]!
+}
+
+extend type Mutation {
+  # Puts a dead event back in the queue with its attempts reset; the relay dispatches it on its next pass. Refused with OUTBOX_EVENT_NOT_DEAD
+  # (CONFLICT) for an event that is not dead and OUTBOX_EVENT_NOT_FOUND (NOT_FOUND) for one that does not exist
+  retryDeadOutboxEvent(id: ID!): Boolean!
+}

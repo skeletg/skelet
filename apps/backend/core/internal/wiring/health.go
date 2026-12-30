@@ -12,12 +12,15 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/embedding"
 	"github.com/skeletg/skelet/apps/backend/core/internal/health"
+	"github.com/skeletg/skelet/apps/backend/core/internal/outbox"
 	pluginhost "github.com/skeletg/skelet/apps/backend/core/internal/plugin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/scheduler"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
 	"github.com/skeletg/skelet/apps/backend/core/internal/tracking"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
 
@@ -38,8 +41,12 @@ type healthDeps struct {
 	SignalsOn     SignalsEnabled
 	Config        *config.Service
 	Embeddings    *embedding.Indexer
+	Email         email.Sender
+	Outbox        *outbox.Outbox
 }
 
+// A check that fails says why with apperr.Describe, not err.Error(): an outage named at its seam keeps the refused dial out of its message, which is what a caller is answered,
+// and this panel is the operator's - it shows what the log shows
 func newHealthRegistry(d healthDeps) *health.Registry {
 	r := health.NewRegistry()
 	registerDatastoreChecks(r, d)
@@ -63,7 +70,7 @@ func registerDatastoreChecks(r *health.Registry, d healthDeps) {
 				return health.Off("not configured", "Auth tokens fall back to Postgres and rate limits to per-process state, so they stop being shared across pods")
 			}
 			if err := d.Infra.Valkey.Ping(ctx).Err(); err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			return health.OK("reachable")
 		}})
@@ -73,7 +80,7 @@ func registerDatastoreChecks(r *health.Registry, d healthDeps) {
 		r.Register(health.Check{Group: "datastores", Key: "cache_evictable", Label: "Valkey (cache)", Order: 4,
 			Run: func(ctx context.Context) health.Result {
 				if err := d.Infra.Cache.Client.Ping(ctx).Err(); err != nil {
-					return health.Bad("unreachable", err.Error()) // fail-open at runtime - caches and rate limits degrade rather than erroring so this is informational not a readiness gate
+					return health.Bad("unreachable", apperr.Describe(err)) // fail-open at runtime - caches and rate limits degrade rather than erroring so this is informational not a readiness gate
 				}
 				return health.OK("reachable")
 			}})
@@ -85,7 +92,7 @@ func registerDatastoreChecks(r *health.Registry, d healthDeps) {
 				return health.Bad("not configured", "Media has no filesystem driver - every image read and upload fails without a bucket")
 			}
 			if _, _, _, err := d.MediaStorage.Head(ctx, ".skelet-health-probe"); err != nil { // a reachable bucket answers "absent" without error, so this proves connection + credentials without writing
-				return health.Bad("unreachable", fmt.Sprintf("bucket %q: %v", d.MediaStorage.Bucket(), err))
+				return health.Bad("unreachable", fmt.Sprintf("bucket %q: %s", d.MediaStorage.Bucket(), apperr.Describe(err)))
 			}
 			return health.OK(fmt.Sprintf("bucket %q reachable", d.MediaStorage.Bucket()))
 		}})
@@ -98,7 +105,7 @@ func pingPool(ctx context.Context, pool *sql.DB, label string) health.Result {
 		return health.Bad("not configured", "No connection pool was wired"+label)
 	}
 	if err := pool.PingContext(ctx); err != nil {
-		return health.Bad("unreachable", err.Error())
+		return health.Bad("unreachable", apperr.Describe(err))
 	}
 	s := pool.Stats()
 	detail := fmt.Sprintf("reachable - %d/%d connections in use", s.InUse, s.MaxOpenConnections)
@@ -134,7 +141,7 @@ func registerSearchChecks(r *health.Registry, d healthDeps) {
 					"Browse and search run on the Postgres tier: ts_rank relevance, no stemming, no merchandising boosts, and facets on selectable attributes only")
 			}
 			if err := d.SearchTier.Client.Ping(ctx); err != nil {
-				return health.Bad("unreachable", err.Error()+" - listings are being served from the Postgres tier, so results and facets are degraded but the store is still shoppable")
+				return health.Bad("unreachable", apperr.Describe(err)+" - listings are being served from the Postgres tier, so results and facets are degraded but the store is still shoppable")
 			}
 			return health.OK("reachable")
 		}})
@@ -150,7 +157,7 @@ func registerBackgroundChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			jobs, err := d.Scheduler.List(ctx)
 			if err != nil {
-				return health.Bad("unreadable", err.Error())
+				return health.Bad("unreadable", apperr.Describe(err))
 			}
 			enabled, overdue, failing := 0, 0, 0
 			var worstName string
@@ -186,6 +193,45 @@ func registerBackgroundChecks(r *health.Registry, d healthDeps) {
 			}
 			return health.OK(detail + ", none overdue")
 		}})
+
+	// The outbox is how a committed change reaches everything that reacts to it - mail, search, webhooks, points. Nothing on a page says it has stopped
+	r.Register(health.Check{Group: "background", Key: "outbox", Label: "Event outbox", Order: 2,
+		Run: func(ctx context.Context) health.Result {
+			owed, err := d.Outbox.Backlog(ctx)
+			if err != nil {
+				return health.Bad("unreadable", apperr.Describe(err))
+			}
+			return outboxHealth(owed)
+		}})
+}
+
+// The relay polls every second, so an event minutes past due is not being drained; half an hour is an outage of everything that reacts to an event.
+// A dead event is BAD on its own, however healthy the queue: something that was committed never had its effects, and stays that way until someone acts
+const (
+	outboxLagWarn = 5 * time.Minute
+	outboxLagBad  = 30 * time.Minute
+)
+
+func outboxHealth(owed outbox.Backlog) health.Result {
+	waiting := "nothing overdue"
+	if owed.Due > 0 {
+		waiting = fmt.Sprintf("%d due, the oldest %s late", owed.Due, roundDur(owed.OldestLate))
+	}
+	stuck := owed.OldestLate > outboxLagBad
+	switch {
+	case owed.Dead > 0:
+		hint := "An event ran out of attempts, so what reacts to it never ran. Dead events are listed below with their last error: fix the cause, then run each again"
+		if stuck {
+			hint += ". Events are also waiting past their time - the relay may not be running, so check that a process with the jobs role is alive"
+		}
+		return health.Bad(fmt.Sprintf("%d dead, %s", owed.Dead, waiting), hint)
+	case stuck:
+		return health.Bad(waiting, "Events are waiting long past their time, and nothing that reacts to them - mail, search, webhooks - is running. "+
+			"The relay may not be running: check that a process with the jobs role is alive")
+	case owed.OldestLate > outboxLagWarn:
+		return health.Warn(waiting, "Events are waiting past their time. A burst clears in less: check that a process with the jobs role is alive, and the database's load")
+	}
+	return health.OK(waiting)
 }
 
 func registerDeliveryChecks(r *health.Registry, d healthDeps) {
@@ -195,7 +241,7 @@ func registerDeliveryChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			hooks, err := d.Webhook.List(ctx)
 			if err != nil {
-				return health.Bad("unreadable", err.Error())
+				return health.Bad("unreadable", apperr.Describe(err))
 			}
 			active, failing := 0, 0
 			var worst string
@@ -229,10 +275,26 @@ func registerDeliveryChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			p, err := d.Tracking.Pipeline(ctx)
 			if err != nil {
-				return health.Bad("unreadable", err.Error())
+				return health.Bad("unreadable", apperr.Describe(err))
 			}
 			return trackingHealth(p)
 		}})
+
+	r.Register(health.Check{Group: "delivery", Key: "mail", Label: "Mail relay", Order: 3,
+		Run: func(ctx context.Context) health.Result { return mailHealth(ctx, d.Email) }})
+}
+
+// The relay is asked the way a send asks it, up to the message: connected, greeted, upgraded to TLS, signed in. A sender with no relay behind it has nothing to ask, and
+// that is a deployment's choice in development and a missing setting anywhere else - the hint says which
+func mailHealth(ctx context.Context, sender email.Sender) health.Result {
+	prober, ok := sender.(email.Prober)
+	if !ok {
+		return health.Off("no relay configured", "SMTP_HOST and SMTP_PORT are not set. In development mail is written to the log; anywhere else every send is refused until they are")
+	}
+	if err := prober.Probe(ctx); err != nil {
+		return health.Bad("unreachable", apperr.Describe(err)+" - mail this server sends is failing until the relay takes it again")
+	}
+	return health.OK("the relay answers and accepts this server")
 }
 
 // The worker polls every couple of seconds, so a queue minutes behind isn't being drained - a burst or a slow
@@ -276,7 +338,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 				if errors.Is(err, errSignalsOff) {
 					return health.Off("disabled", "SIGNALS_ENABLED is false, so nothing here runs")
 				}
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			return health.OK("reachable")
 		}})
@@ -285,7 +347,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			if h.SpineError != "" {
 				return health.Bad(h.SpineEngine+" unreachable", h.SpineError)
@@ -297,7 +359,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			if h.SpineError != "" {
 				return health.Bad("unknown", h.SpineError)
@@ -332,7 +394,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			q := h.Queue
 			if !q.Configured {
@@ -362,7 +424,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			if h.ErasuresError != "" {
 				return health.Bad("unreadable", h.ErasuresError)

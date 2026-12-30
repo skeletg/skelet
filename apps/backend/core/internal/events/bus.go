@@ -90,7 +90,7 @@ func (b *Bus) Publish(ctx context.Context, e Event) {
 	select {
 	case b.sem <- struct{}{}:
 		b.inflight.add()
-		go func() {
+		go func() { //safego:recovered runDetached runs each handler under runAsyncWithRecover
 			defer b.inflight.done()
 			defer func() { <-b.sem }()
 			b.runDetached(detached, e, handlers)

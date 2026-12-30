@@ -72,13 +72,16 @@ func Register(bus *events.Bus, orders Orders, payments Payments) {
 		if capErr == nil {
 			ref = res.ProviderReference
 		}
-		if _, err := orders.FinalizePaymentTransaction(ctx, txn.ID, capErr == nil, ref); err != nil {
+		// The gateway has answered: the ledger is told whatever has become of this delivery since - a handler past its deadline, a process shutting down
+		rctx, done := order.RecordContext(ctx)
+		defer done()
+		if _, err := orders.FinalizePaymentTransaction(rctx, txn.ID, capErr == nil, ref); err != nil {
 			slog.ErrorContext(ctx, "capture on fulfill: not finalized", "order_id", o.ID, "err", err)
 			return err // money may have moved at the gateway with the ledger row still pending - replay until the ledger agrees
 		}
 		if capErr != nil {
 			slog.ErrorContext(ctx, "capture on fulfill: capture failed", "order_id", o.ID, "provider", o.PaymentProvider, "err", capErr)
-			orders.RecordCaptureFailure(ctx, o.ID, o.PaymentProvider, capErr)
+			orders.RecordCaptureFailure(rctx, o.ID, o.PaymentProvider, capErr)
 		}
 		return nil // a gateway decline is finalized + surfaced to the operator - replaying would just re-decline
 	})

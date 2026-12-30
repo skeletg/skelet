@@ -1,6 +1,7 @@
 package emailtemplate
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Liquid has no file, network or code access, which is why it can run operator-authored markup - but nothing bounds what a
@@ -62,6 +64,8 @@ func cappedReplace(s, old, repl string, n int) string {
 var (
 	errScriptedOutput = errors.New("scripted block output is over its cap")
 	errNoCapture      = errors.New("capture isn't available in email blocks - assign a value instead")
+	// The Liquid engine panicked on a template. That is a bug in the engine or in a filter, found by this template: the log has the panic and its stack
+	errRenderPanicked = errors.New("this template makes the renderer fail and cannot be used as written")
 )
 
 type cappedWriter struct {
@@ -80,12 +84,19 @@ func (w *cappedWriter) Write(p []byte) (int, error) {
 // A capture can feed itself, doubling a string every loop pass - Liquid can't drop its standard tags, so the source is refused instead
 var reLiquidCapture = regexp.MustCompile(`\{%-?\s*capture\b`)
 
-func renderLiquid(src string, bindings map[string]any) (string, bool, error) {
+// A panic inside the engine is this render's failure and nobody else's: it comes back as an error, so a trial refuses the template and a send falls
+// back to the plain body, where it would otherwise end the process the render ran in
+func renderLiquid(src string, bindings map[string]any) (out string, over bool, err error) {
 	if reLiquidCapture.MatchString(src) {
 		return "", false, errNoCapture
 	}
 	var w cappedWriter
-	err := liquidEngine.ParseAndFRender(&w, []byte(src), bindings)
+	defer func() {
+		if safego.Caught(context.Background(), "emailtemplate: liquid render", recover()) {
+			out, over, err = "", w.over, errRenderPanicked
+		}
+	}()
+	err = liquidEngine.ParseAndFRender(&w, []byte(src), bindings)
 	return w.String(), w.over, err
 }
 
@@ -110,11 +121,17 @@ func checkScripted(sn Snippet) error {
 	bindings := liquidBindings(vars, sampleOrderCtx())
 	done := make(chan error, 1)
 	go func() {
+		// renderLiquid already answers for the engine. This is for the few lines around it, so that a panic in them refuses the template too, and at once
+		defer func() {
+			if safego.Caught(context.Background(), "emailtemplate: trial render of a scripted block", recover()) {
+				done <- fmt.Errorf("scripted block: %w", errRenderPanicked)
+			}
+		}()
 		for _, src := range []string{sn.HTMLTemplate, sn.TextTemplate} {
 			if _, over, err := renderLiquid(src, bindings); over {
 				done <- apperr.Invalidf("scripted block renders more than %d KB", maxScriptedOutput>>10)
 				return
-			} else if errors.Is(err, errNoCapture) {
+			} else if errors.Is(err, errNoCapture) || errors.Is(err, errRenderPanicked) {
 				done <- fmt.Errorf("scripted block: %w", err)
 				return
 			} else if err != nil { // Liquid's verdict on the template the admin wrote, which is what they need to read to fix it

@@ -140,6 +140,7 @@ func (s *Service) Start(ctx context.Context, in StartInput) (db.SeoCrawl, error)
 	s.running[in.ChannelID] = cancel
 	s.mu.Unlock()
 
+	//safego:recovered its own deferred recover, which logs the panic with its stack and marks the run failed
 	go func() {
 		defer cancel()
 		// started from a single admin click - a panic in the crawl must mark the run failed, not

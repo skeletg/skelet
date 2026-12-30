@@ -9,11 +9,13 @@ import (
 	"net/http"
 	netpprof "net/http/pprof"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	pluginhost "github.com/skeletg/skelet/apps/backend/core/internal/plugin"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Shutdown order is load-bearing: drain in-flight HTTP, wait for background workers, then drain async handlers - the caller's connection closes run after this returns
@@ -39,6 +41,7 @@ func Serve(ctx context.Context, stop context.CancelFunc, port string, handler ht
 	}
 
 	serveErr := make(chan error, 1) // goroutine so we can also block on the signal ctx - whichever fires first starts the shutdown
+	//safego:recovered only waits on the listener, and net/http recovers each request it serves
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
@@ -82,11 +85,27 @@ func RegisterPprof(mux *http.ServeMux) bool {
 }
 
 // The worker tail: /healthz so orchestrators can restart a wedged one, then block on the signal ctx
+// The worker's liveness probe. A worker serves nothing, so "the process answers" says little: its work is its background loops, and one that has stopped
+// coming round - wedged on a lock, a pool with no connection to give, a send that never returns - leaves a process that looks alive and does nothing.
+// 503 names each such loop and how long it has been silent, which is what an orchestrator restarts on and what an operator reads
+func workerHealth(w http.ResponseWriter, r *http.Request) {
+	stalled := safego.Stalled(time.Now())
+	if len(stalled) == 0 {
+		_, _ = w.Write([]byte("ok"))
+		return
+	}
+	said := make([]string, len(stalled))
+	for i, loop := range stalled {
+		said[i] = fmt.Sprintf("%s (%s)", loop.Name, loop.Silent.Round(time.Second))
+	}
+	body := "stalled: " + strings.Join(said, ", ")
+	slog.WarnContext(r.Context(), "worker health check failed", "stalled", body)
+	http.Error(w, body, http.StatusServiceUnavailable)
+}
+
 func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *sync.WaitGroup, bus *events.Bus) error {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("ok"))
-	})
+	mux.HandleFunc("/healthz", workerHealth)
 	if RegisterPprof(mux) {
 		slog.InfoContext(ctx, "worker pprof enabled", "url", fmt.Sprintf("http://localhost:%s/debug/pprof/", port))
 	}
@@ -102,6 +121,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 	slog.InfoContext(ctx, "worker health endpoint", "url", fmt.Sprintf("http://localhost:%s/healthz", port))
 
 	serveErr := make(chan error, 1)
+	//safego:recovered only waits on the health listener, and net/http recovers each request it serves
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
@@ -133,6 +153,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 // Shared by both roles so the guarantee holds identically: nothing mid-write when the pool closes run
 func drainBackground(bg *sync.WaitGroup, bus *events.Bus) {
 	bgDone := make(chan struct{}) // they exit on the signal ctx themselves - waiting is what keeps them off a closed pool
+	//safego:recovered only waits on the background loops and closes a channel
 	go func() {
 		bg.Wait()
 		close(bgDone)

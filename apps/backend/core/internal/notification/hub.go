@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // The Valkey pub/sub channel notifications fan out on - every backend replica subscribes, so a notification created on any pod reaches the admins connected to every pod
@@ -59,6 +61,13 @@ func (h *Hub) Subscribe() (<-chan Notification, func()) {
 	}
 }
 
+// Listeners is how many streams are subscribed in this process right now
+func (h *Hub) Listeners() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs)
+}
+
 func (h *Hub) fanOut(n Notification) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -73,6 +82,7 @@ func (h *Hub) fanOut(n Notification) {
 // Subscribes to the Valkey channel and relays to local listeners until ctx is cancelled - go-redis PubSub reconnects internally, and the outer loop covers the channel-closed case from connection churn with a short backoff before resubscribing
 func (h *Hub) Run(ctx context.Context) {
 	if h == nil || h.client == nil {
+		safego.Done(ctx) // no Valkey to relay from: fan-out is in-process, and there is nothing here to restart
 		return
 	}
 	for {

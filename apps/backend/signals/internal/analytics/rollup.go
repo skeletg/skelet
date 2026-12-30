@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	signalsdb "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
 )
 
@@ -264,7 +265,10 @@ func (t *TrafficRollup) Run(ctx context.Context) {
 			cancel()
 			return
 		case <-tk.C:
-			_ = t.Flush(ctx)
+			// Bounded: the loop's context has no deadline, and an upsert waiting on a lock would hold every later window in memory until the lock is let go. A flush that is cut loses its window's counts, as any failed upsert here does
+			fctx, cancel := dbconn.Bound(ctx)
+			_ = t.Flush(fctx)
+			cancel()
 		}
 	}
 }

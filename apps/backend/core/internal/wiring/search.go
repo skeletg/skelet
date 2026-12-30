@@ -23,6 +23,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // SearchTier is the assembled product-discovery stack - Client is nil when OPENSEARCH_URL is unset - /health reports on it, so it stays visible rather than being hidden inside Engine
@@ -215,7 +216,7 @@ func registerSearchSubscribers(root context.Context, bus *events.Bus, products p
 
 	// Coalesced: StockChanged fires per reservation, so a hot product would re-run its ~dozen-query upsert per order line - deduped ids flush together, and is_in_stock lags stock by at most the interval, which "hide out-of-stock" tolerates
 	stockChanges := newStockCoalescer(upsertProduct)
-	go stockChanges.run(root)
+	safego.Go(root, "search: stock change coalescer", stockChanges.run)
 	bus.Subscribe(inventory.EventStockChanged, func(_ context.Context, e events.Event) error {
 		stockChanges.add(e.(*inventory.StockChanged).ProductID)
 		return nil

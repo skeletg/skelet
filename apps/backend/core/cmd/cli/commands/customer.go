@@ -17,6 +17,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
@@ -60,7 +61,7 @@ func newCustomerService(ctx context.Context) (*customer.Service, func(), error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("parse valkey url: %w", err)
 	}
-	valkey := redis.NewClient(opt)
+	valkey := cache.NameOutages(redis.NewClient(opt))
 	// GDPR erasure asks the suite to drop its identity mappings - nil without SIGNALS_GRPC_ADDR, which
 	// the repository treats as no Signals half to erase
 	addr := os.Getenv("SIGNALS_GRPC_ADDR")

@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Tuning for the rebuild worker - conservative by default, so a big backlog drains steadily instead of stampeding the renderer
@@ -76,6 +77,16 @@ func (qu *Queue) EnqueuePaths(ctx context.Context, surface string, paths, tags [
 	return n, nil
 }
 
+// The claim and the record of each task's outcome run on a bounded context, so a statement waiting on a lock costs this pass and not the job's whole run
+func (qu *Queue) claim(ctx context.Context, batch int) ([]db.CacheRebuildTask, error) {
+	ctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	return qu.q.ClaimDueRebuildTasks(ctx, db.ClaimDueRebuildTasksParams{
+		LeaseSeconds: rebuildLeaseSeconds,
+		BatchSize:    int32(batch),
+	})
+}
+
 // Claims a batch of due tasks and warms them with bounded concurrency, returning how many were processed - called by the cache-rebuild job
 func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, error) {
 	if qu == nil {
@@ -84,10 +95,7 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 	if concurrency < 1 {
 		concurrency = 1
 	}
-	tasks, err := qu.q.ClaimDueRebuildTasks(ctx, db.ClaimDueRebuildTasksParams{
-		LeaseSeconds: rebuildLeaseSeconds,
-		BatchSize:    int32(batch),
-	})
+	tasks, err := qu.claim(ctx, batch)
 	if err != nil || len(tasks) == 0 {
 		return 0, err
 	}
@@ -110,12 +118,8 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 		go func(t db.CacheRebuildTask) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer safego.Recover(taskScope(ctx, t), "revalidate: warm task") // the task's scope, so the record says which
 			ctx, warmCtx := taskScope(ctx, t), taskScope(warmCtx, t)
-			defer func() {
-				if rec := recover(); rec != nil {
-					slog.ErrorContext(ctx, "revalidate: warm task panicked", "task_id", t.ID, "panic", rec)
-				}
-			}()
 			record := func(err error, what string) {
 				if err == nil {
 					return
@@ -133,12 +137,14 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 				if int(t.Attempts) >= rebuildMaxAttempts {
 					status = "failed" // … unless attempts are exhausted → dead-letter
 				}
-				record(qu.q.FailRebuildTask(ctx, db.FailRebuildTaskParams{
-					ID: t.ID, Status: status, LastError: warmErr.Error(), BackoffSeconds: rebuildBackoffSecs,
+				record(dbconn.Do(ctx, func(ctx context.Context) error {
+					return qu.q.FailRebuildTask(ctx, db.FailRebuildTaskParams{
+						ID: t.ID, Status: status, LastError: warmErr.Error(), BackoffSeconds: rebuildBackoffSecs,
+					})
 				}), "mark failed")
 				return
 			}
-			record(qu.q.MarkRebuildTaskDone(ctx, t.ID), "mark done")
+			record(dbconn.Do(ctx, func(ctx context.Context) error { return qu.q.MarkRebuildTaskDone(ctx, t.ID) }), "mark done")
 		}(t)
 	}
 	wg.Wait()

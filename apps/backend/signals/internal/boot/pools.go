@@ -105,7 +105,7 @@ func newLimitsValkey(lc fx.Lifecycle, cfg Config, vk *redis.Client) (LimitsValke
 	if err != nil {
 		return LimitsValkey{}, fmt.Errorf("parse valkey limits url: %w", err)
 	}
-	client := redis.NewClient(opt)
+	client := cache.NameOutages(redis.NewClient(opt))
 	lc.Append(fx.Hook{OnStop: func(context.Context) error { return client.Close() }})
 	return LimitsValkey{client}, nil
 }
@@ -124,7 +124,7 @@ func newRevocations(lc fx.Lifecycle, cfg Config, vk *redis.Client) (auth.Revocat
 	if err != nil {
 		return nil, fmt.Errorf("parse primary valkey url: %w", err)
 	}
-	client := redis.NewClient(opt)
+	client := cache.NameOutages(redis.NewClient(opt))
 	lc.Append(fx.Hook{OnStop: func(context.Context) error { return client.Close() }})
 	return cache.NewRevocations(client, ttl), nil
 }
@@ -173,7 +173,7 @@ func newValkey(lc fx.Lifecycle, cfg Config) (*redis.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse valkey url: %w", err)
 	}
-	client := redis.NewClient(opt)
+	client := cache.NameOutages(redis.NewClient(opt))
 	lc.Append(fx.Hook{OnStop: func(context.Context) error { return client.Close() }})
 	if err := otelx.InstrumentRedis(client); err != nil {
 		slog.Warn("instrument redis", "err", err)

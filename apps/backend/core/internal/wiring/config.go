@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/emailtrack"
@@ -52,6 +53,10 @@ type Config struct {
 
 	MaxConns          int
 	AnalyticsMaxConns int
+
+	// How long a query or a mutation may run on each GraphQL surface before it is stopped and answered TIMEOUT - zero is off (graphqlx.Deadline, deadlines.go)
+	FrontRequestTimeout time.Duration
+	AdminRequestTimeout time.Duration
 }
 
 func (c Config) IsDev() bool    { return c.Env == "development" }
@@ -109,6 +114,9 @@ func loadBase() (Config, error) {
 
 		MaxConns:          EnvInt("DB_MAX_CONNS", 25),
 		AnalyticsMaxConns: EnvInt("ANALYTICS_DB_MAX_CONNS", 8),
+
+		FrontRequestTimeout: EnvMillis("FRONT_REQUEST_TIMEOUT_MS", DefaultFrontRequestTimeout),
+		AdminRequestTimeout: EnvMillis("ADMIN_REQUEST_TIMEOUT_MS", DefaultAdminRequestTimeout),
 	}
 
 	if c.Role == "" { // Unset means server, so existing single-process deploys are unaffected

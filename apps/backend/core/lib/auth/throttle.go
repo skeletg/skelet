@@ -10,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 var ErrAccountLocked = errors.New("too many failed login attempts; please try again later") // classed as rate-limited, so the client shows "try again later" without confirming credentials
@@ -44,7 +45,9 @@ return n
 func NewLoginThrottle(client *redis.Client, threshold int, failWindow, lockFor time.Duration) *LoginThrottle { // a nil client enforces per-process through the fallback, so lockout still works but isn't shared across replicas
 	t := &LoginThrottle{client: client, threshold: threshold, failWindow: failWindow, lockFor: lockFor, record: redis.NewScript(recordFailureScript)}
 	t.fallback = newMemThrottle(threshold, failWindow, lockFor)
-	go t.fallback.sweep(nil)
+	safego.Go(context.Background(), "login throttle: sweep of the in-memory fallback", func(ctx context.Context) {
+		safego.Supervise(ctx, safego.Loop{Name: "login throttle sweep", Run: func(context.Context) { t.fallback.sweep(nil) }})
+	})
 	return t
 }
 

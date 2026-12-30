@@ -184,6 +184,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 		AuthLimiter:       rl.Auth,
 		LoginThrottle:     rl.Login,
 		Scheduler:         s.Scheduler,
+		Outbox:            s.Outbox,
 	}
 
 	graphadmin.ExposeRefs(adminResolver) // plugins' types that point back at core's records load them through these
@@ -197,7 +198,8 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 		"setMyPreference": true,
 		"runAdminAction":  true, // the resolver writes its own row, keyed on the action slug and carrying the handler's real outcome
 	}
-	adminSrv.AroundOperations(graphqlx.LogScope()) // first, so the audit below and everything a resolver logs say which operation they belong to
+	adminSrv.AroundOperations(graphqlx.LogScope())                                                      // first, so the audit below and everything a resolver logs say which operation they belong to
+	adminSrv.AroundOperations(graphqlx.Deadline(infra.Config.AdminRequestTimeout, adminFieldDeadlines)) // before the audit, whose row is written on a context of its own and so survives an operation that was stopped
 	adminSrv.AroundOperations(func(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
 		oc := graphql.GetOperationContext(ctx)
 		if oc == nil || oc.Operation == nil {
@@ -284,6 +286,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 	// Map domain errors → GraphQL extensions {code, class, op, origin, request_id}; recover panics into ClassInternal apperr errors that flow through the same presenter - admin surface, so trusted callers see op/origin for triage - Sentry reporter is nil when the SDK isn't initialised, in which case the presenter behaves as before
 	adminSrv.SetErrorPresenter(graphqlx.Presenter(graphqlx.SurfaceAdmin, graphqlx.WithReporter(tel.Reporter), graphqlx.WithDevDetails(infra.Config.IsDev())))
 	adminSrv.SetRecoverFunc(graphqlx.RecoverFunc(graphqlx.SurfaceAdmin, graphqlx.WithReporter(tel.Reporter)))
+	adminSrv.AroundResponses(graphqlx.Summary(graphqlx.SurfaceAdmin, graphqlx.WithReporter(tel.Reporter))) // an operation its deadline cut, or its caller left, says so once
 	// OTel: one span per GraphQL operation + top-level field spans - no-op when OTel is not initialised
 	adminSrv.Use(graphqlx.OTelMiddleware())
 
@@ -372,6 +375,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 	frontSrv.Use(frontComplexityLimit(s.Config))
 	// Query-DEPTH guard - the complexity limit counts 1 per field with no nesting multiplier, so a query that nests the recursive catalog edges (linkedProducts / alsoBought / partOf, which can cycle between products) ~300 levels deep passes the complexity gate yet fans out into thousands of un-batched DB reads at runtime - reject anything deeper than the deepest legitimate storefront fetch (well under 15)
 	frontSrv.AroundOperations(graphqlx.LogScope())
+	frontSrv.AroundOperations(graphqlx.Deadline(infra.Config.FrontRequestTimeout, frontFieldDeadlines))
 	frontSrv.AroundOperations(func(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
 		oc := graphql.GetOperationContext(ctx)
 		if oc != nil && oc.Operation != nil && !isIntrospectionOnly(oc.Operation.SelectionSet) {
@@ -386,6 +390,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 	// Front surface - public callers - presenter scrubs Message for ClassInternal and never includes op/origin in extensions
 	frontSrv.SetErrorPresenter(graphqlx.Presenter(graphqlx.SurfaceFront, graphqlx.WithReporter(tel.Reporter), graphqlx.WithDevDetails(infra.Config.IsDev())))
 	frontSrv.SetRecoverFunc(graphqlx.RecoverFunc(graphqlx.SurfaceFront, graphqlx.WithReporter(tel.Reporter)))
+	frontSrv.AroundResponses(graphqlx.Summary(graphqlx.SurfaceFront, graphqlx.WithReporter(tel.Reporter)))
 	frontSrv.Use(graphqlx.OTelMiddleware())
 	return GQL{Admin: AdminGQL{Server: adminSrv, resolver: adminResolver}, Front: FrontGQL{Server: frontSrv, resolver: frontResolver}}
 }

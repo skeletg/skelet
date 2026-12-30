@@ -21,6 +21,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/envcheck"
 	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/core/lib/observability"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/boot"
 )
 
@@ -89,7 +90,7 @@ func run() error {
 	}()
 
 	var wg sync.WaitGroup
-	wg.Go(func() { boot.SuperviseLoop(ctx, d.Rollup.Run) })
+	wg.Go(func() { safego.Supervise(ctx, safego.Loop{Name: "traffic rollup", Run: d.Rollup.Run}) })
 
 	srv := &http.Server{
 		Addr:              ":" + boot.EnvOr("INGEST_PORT", "8091"),

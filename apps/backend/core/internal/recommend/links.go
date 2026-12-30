@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -188,6 +189,7 @@ func (s *Service) AlsoBoughtFor(ctx context.Context, productIDs []uuid.UUID, per
 	var wg sync.WaitGroup
 	for _, id := range productIDs[max(len(productIDs)-cartRemoteLookups, 0):] {
 		wg.Go(func() {
+			defer safego.Recover(ctx, "recommend: remote lookup for a cart line")
 			if ids, ok := s.remote.Recommend(ctx, id, StrategyAlsoBought, perProduct); ok {
 				mu.Lock()
 				out[id] = ids

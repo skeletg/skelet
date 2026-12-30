@@ -967,6 +967,54 @@ don't all land under the app's name. Unset falls back to the built-in default.
 default because these ports are published in dev, and worth switching on only
 for as long as you are profiling.
 
+## Request deadlines
+
+A GraphQL query or mutation that runs too long is stopped: the statement or
+the outbound call it was waiting on is cancelled, a mutation's transaction is
+rolled back, and the caller is answered `TIMEOUT` (class `UNAVAILABLE`).
+One stuck query then costs one request, not a connection held for as long as
+the database cares to take.
+
+```
+FRONT_REQUEST_TIMEOUT_MS=20000
+ADMIN_REQUEST_TIMEOUT_MS=60000
+```
+
+Both are milliseconds and those are the defaults: 20 seconds on the
+storefront API, 60 on the admin API. `0` turns a surface's deadline off. A
+value that isn't a whole number of milliseconds is ignored with a line in the
+boot log, and the default stands in.
+
+Some fields wait on something slower than their surface allows and have a
+longer deadline of their own; an operation that selects one runs under it:
+
+| Surface | Fields | Deadline |
+|---|---|---|
+| Storefront | `placeOrder`, `finalizeOrderPayment`, `savePaymentMethod`, `deleteMyPaymentMethod`, and the checkout steps: `setCartDestination`, `setCartShippingMethod`, `setCartSplitDelivery`, `setCartDelivery`, `setCartDeliveryPoint`, `setCartDetails`, `setCartPaymentMethod`, `applyGiftCard`, `removeGiftCard`, `setCartStoreCredit` | 60 s |
+| Admin | `generateCMSPageSeo`, `generateMediaAltText`, `translateCMSPage`, `suggestEmailSubjects`, `generateProductReviewSummary`, `aiInsights`, `signalsChat`, `runChatAction` | 150 s |
+
+The storefront ones reach a payment gateway, or quote carriers and ask remote
+validators one after another; the admin ones wait on the AI provider. A
+surface's deadline set above a field's own applies to that field too - the
+longer of the two wins. Setting it to `0` turns these off with the rest.
+
+Everything else on the storefront runs under the surface's deadline, a read
+that asks a remote provider included. A provider answers within 5 seconds
+unless its own timeout was raised, so if you give one more than the surface
+allows, raise `FRONT_REQUEST_TIMEOUT_MS` with it.
+
+A storefront waits for the backend under limits of its own, which these
+variables do not move: 10 seconds for a read, 30 for a write, 65 for the
+checkout fields above. Raise the storefront API's deadline past 30 seconds
+and a storefront still gives up on a plain write at 30 - see
+[resilience.md](resilience.md#who-asks-again).
+
+Subscriptions have no deadline, and the endpoints that stream - imports,
+exports, uploads, downloads, media, feeds, the assistant stream, MCP - keep
+the limits they already had. The bundled Caddy sets no limit of its own; a
+proxy of yours in front has to wait at least as long as the longest deadline
+here.
+
 ## Rate limiting and login lockout
 
 Both ship **off**. A fresh install shouldn't hand out 429s while you click

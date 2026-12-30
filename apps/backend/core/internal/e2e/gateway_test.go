@@ -32,6 +32,29 @@ type fakeGateway struct {
 	// what the last Authorize actually received - the typed token slots once had NO producer and every
 	// gateway silently authorized with nothing, so e2e now watches the seam itself
 	lastAuthorize sdk.AuthorizeRequest
+	// onAnswer runs as the gateway answers an authorization, a capture, a refund or a void - after it has done the thing, before core hears of it
+	onAnswer func()
+}
+
+// whenAnswering runs fn each time the gateway answers, until the test ends
+func (g *fakeGateway) whenAnswering(t *testing.T, fn func()) {
+	g.mu.Lock()
+	g.onAnswer = fn
+	g.mu.Unlock()
+	t.Cleanup(func() {
+		g.mu.Lock()
+		g.onAnswer = nil
+		g.mu.Unlock()
+	})
+}
+
+func (g *fakeGateway) answered() {
+	g.mu.Lock()
+	fn := g.onAnswer
+	g.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func (g *fakeGateway) lastAuth() sdk.AuthorizeRequest {
@@ -60,6 +83,7 @@ func (g *fakeGateway) Authorize(_ context.Context, req sdk.AuthorizeRequest) (sd
 		return sdk.AuthorizeResult{ProviderReference: "auth-" + req.OrderID.String(),
 			Action: sdk.PendingAction{Kind: sdk.ActionRedirect, Value: "https://gateway.example.test/checkout"}}, nil
 	}
+	g.answered()
 	return sdk.AuthorizeResult{ProviderReference: "auth-" + req.OrderID.String()}, nil
 }
 
@@ -110,16 +134,19 @@ func (g *fakeGateway) answerSync(res sdk.SyncPaymentResult) {
 }
 
 func (g *fakeGateway) Capture(_ context.Context, _ sdk.CaptureRequest) (sdk.CaptureResult, error) {
+	g.answered()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return sdk.CaptureResult{ProviderReference: g.captureRef}, nil
 }
 
 func (g *fakeGateway) Refund(_ context.Context, _ sdk.RefundRequest) (sdk.RefundResult, error) {
+	g.answered()
 	return sdk.RefundResult{ProviderReference: "refund-ok"}, nil
 }
 
 func (g *fakeGateway) Void(_ context.Context, _ sdk.VoidRequest) (sdk.VoidResult, error) {
+	g.answered()
 	return sdk.VoidResult{}, nil
 }
 

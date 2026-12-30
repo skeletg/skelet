@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // How long purges gather before one send per surface - a bulk import or restock fires thousands of events, and without this each is its own log row and HTTP round-trip to every storefront, most of them the same catalog:browse tag
@@ -54,7 +56,10 @@ func (b *Batcher) Purge(surface string, tags, paths []string, reason string) {
 		p.reasons = append(p.reasons, reason)
 	}
 	if b.timer == nil {
-		b.timer = time.AfterFunc(b.window, func() { b.Flush(context.Background()) }) // detached: the events that queued these are long done
+		b.timer = time.AfterFunc(b.window, func() { // detached: the events that queued these are long done
+			defer safego.Recover(context.Background(), "cache invalidation: flush of a batched purge")
+			b.Flush(context.Background())
+		})
 	}
 }
 

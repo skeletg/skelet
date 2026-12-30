@@ -1,0 +1,15 @@
+query DeadOutboxEvents {
+  deadOutboxEvents(limit: 100) {
+    id
+    eventType
+    createdAt
+    diedAt
+    attempts
+    lastError
+    requestId
+  }
+}
+
+mutation RetryDeadOutboxEvent($id: ID!) {
+  retryDeadOutboxEvent(id: $id)
+}

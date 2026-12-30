@@ -19,6 +19,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	authpkg "github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 const presignTTL = 15 * time.Minute
@@ -66,7 +67,12 @@ var lateSweep = media.RenderTimeout + 5*time.Second
 
 func NewService(repo Repository, storage Storage, rootPrefix string) *Service {
 	rootPrefix = strings.Trim(strings.TrimSpace(rootPrefix), "/")
-	return &Service{repo: repo, storage: storage, rootPrefix: rootPrefix, later: func(f func()) { time.AfterFunc(lateSweep, f) }}
+	return &Service{repo: repo, storage: storage, rootPrefix: rootPrefix, later: func(f func()) {
+		time.AfterFunc(lateSweep, func() {
+			defer safego.Recover(context.Background(), "media library: late sweep of resized copies")
+			f()
+		})
+	}}
 }
 
 // The file as the caller was checked against it: one that has since gone to the other half isn't the one they may touch

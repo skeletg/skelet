@@ -563,7 +563,7 @@ func (s *Service) completeRun(ctx context.Context, run FlowRun) error {
 func (s *Service) retrySend(ctx context.Context, run FlowRun, sendErr error) error {
 	run.SendAttempts++
 	if run.SendAttempts >= maxSendAttempts {
-		return s.failRun(ctx, run, fmt.Sprintf("email not delivered after %d attempts: %v", run.SendAttempts, sendErr))
+		return s.failRun(ctx, run, fmt.Sprintf("email not delivered after %d attempts: %s", run.SendAttempts, apperr.Describe(sendErr))) // with what the relay said
 	}
 	at := time.Now().Add(sendBackoff[min(run.SendAttempts, len(sendBackoff))-1])
 	run.Status, run.ResumeAt = RunActive, &at

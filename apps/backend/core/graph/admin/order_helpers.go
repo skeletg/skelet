@@ -409,7 +409,9 @@ func (r *mutationResolver) runCreditMemoRefund(ctx context.Context, in order.Iss
 		actionErr = refErr
 	}
 
-	_, memo, finErr := r.OrderSvc.FinalizeCreditMemo(ctx, intent.Txn.ID, actionErr == nil, providerRef)
+	rctx, done := order.RecordContext(ctx) // the money has gone back, or the gateway has refused: the ledger is told whatever has become of the request since
+	defer done()
+	_, memo, finErr := r.OrderSvc.FinalizeCreditMemo(rctx, intent.Txn.ID, actionErr == nil, providerRef)
 	if actionErr != nil {
 		return order.CreditMemo{}, actionErr
 	}

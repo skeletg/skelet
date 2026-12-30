@@ -18,6 +18,8 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 )
 
@@ -91,7 +93,7 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{
-		conn:     conn,
+		conn:     nameOutages(conn), // boot above used the driver's own: a server that is not there at start stops the process, and says so in the driver's words
 		notify:   make(chan struct{}, 1),
 		closed:   make(chan struct{}),
 		ids:      map[string]pendingIdentity{},
@@ -99,8 +101,7 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 		seenRing: make([]string, chRecentKeys),
 	}
 	s.write = s.writeBatch
-	s.wg.Add(1)
-	go s.flushLoop()
+	s.start()
 	return s, nil
 }
 
@@ -242,8 +243,14 @@ func (s *Store) AppendEvents(ctx context.Context, events []analytics.SpineEvent)
 	return nil
 }
 
+func (s *Store) start() {
+	s.wg.Go(func() {
+		defer safego.Recover(context.Background(), "spinech: flush loop")
+		s.flushLoop()
+	})
+}
+
 func (s *Store) flushLoop() { // writes buffered events in batches until Close
-	defer s.wg.Done()
 	t := time.NewTicker(chFlushEvery)
 	defer t.Stop()
 	for {
@@ -260,7 +267,13 @@ func (s *Store) flushLoop() { // writes buffered events in batches until Close
 }
 
 func (s *Store) logFlush() {
-	if err := s.flush(context.Background()); err != nil { // detached - buffered events outlive their request
+	// Detached - buffered events outlive their request - and bounded: flush holds flushMu, so a write ClickHouse never answers would stop this loop and the queue's drain behind it. A batch that is cut goes back in the buffer
+	ctx, cancel := dbconn.Bound(context.Background())
+	defer cancel()
+	// One pass that panics costs the batch it had taken off the buffer, and no more: the loop is still here for the next tick, where it would otherwise be
+	// gone for the life of the process with every later event held in memory until the buffer's cap drops it
+	defer safego.Recover(ctx, "spinech: flush pass")
+	if err := s.flush(ctx); err != nil {
 		slog.Error("spinech: flush failed", "err", err)
 	}
 }
@@ -284,6 +297,16 @@ func (s *Store) flushEvents(ctx context.Context) error {
 	if len(batch) == 0 {
 		return nil
 	}
+	// A panic from here on loses this batch: it is off the buffer and in nobody's hands. Its keys are forgotten on the way out, as for any dropped event,
+	// so the queue's redelivery of these events is taken and not read as a repeat by a process that, recovered, still remembers them
+	defer func() {
+		if rec := recover(); rec != nil {
+			s.mu.Lock()
+			s.forget(batch)
+			s.mu.Unlock()
+			panic(rec)
+		}
+	}()
 	var err error
 	for attempt := range chFlushRetry {
 		if attempt > 0 {

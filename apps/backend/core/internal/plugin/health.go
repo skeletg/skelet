@@ -12,6 +12,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -154,6 +155,7 @@ func runProbes(ctx context.Context, probes []probe) []probeResult {
 	for i, p := range probes {
 		go func() {
 			defer wg.Done()
+			defer safego.Recover(ctx, "plugin health probe: "+p.pluginSlug)
 			probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 			defer cancel()
 			err := safeCheck(probeCtx, p.check)

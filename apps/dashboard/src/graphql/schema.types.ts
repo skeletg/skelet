@@ -3283,6 +3283,17 @@ export type DataResource = {
   viewPermission: Scalars['String']['output'];
 };
 
+export type DeadOutboxEvent = {
+  __typename?: 'DeadOutboxEvent';
+  attempts: Scalars['Int']['output'];
+  createdAt: Scalars['Time']['output'];
+  diedAt: Scalars['Time']['output'];
+  eventType: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  lastError: Scalars['String']['output'];
+  requestId?: Maybe<Scalars['String']['output']>;
+};
+
 export type DefaultValueUpdate = {
   clear?: InputMaybe<Scalars['Boolean']['input']>;
   value?: InputMaybe<Scalars['JSON']['input']>;
@@ -4862,6 +4873,7 @@ export type Mutation = {
   restoreFlow: Scalars['Boolean']['output'];
   restoreWebForm: Scalars['Boolean']['output'];
   resumeSubscription: CustomerSubscription;
+  retryDeadOutboxEvent: Scalars['Boolean']['output'];
   retryWebhookDeadLetter: WebhookQueueItem;
   revokeMediaShare: Scalars['Boolean']['output'];
   rewriteEmailText: Scalars['String']['output'];
@@ -6845,6 +6857,11 @@ export type MutationRestoreWebFormArgs = {
 
 
 export type MutationResumeSubscriptionArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type MutationRetryDeadOutboxEventArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -9203,6 +9220,7 @@ export type Query = {
   dataResource?: Maybe<DataResource>;
   /** Every resource the caller may at least export, with the columns and options its forms are built from */
   dataResources: Array<DataResource>;
+  deadOutboxEvents: Array<DeadOutboxEvent>;
   deliveryOptionTranslations: Array<CheckoutTextTranslation>;
   devAdmins: Array<AdminUser>;
   emailBlocks: Array<EmailBlockSnippet>;
@@ -9850,6 +9868,11 @@ export type QueryDataJobsArgs = {
 
 export type QueryDataResourceArgs = {
   slug: Scalars['String']['input'];
+};
+
+
+export type QueryDeadOutboxEventsArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
 };
 
 

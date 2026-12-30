@@ -8,9 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -18,6 +18,8 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 const (
@@ -27,10 +29,14 @@ const (
 	leaseSeconds = 600
 	// Bounds concurrent dispatches so one slow subscriber can't head-of-line-block the queue, and a burst can't spawn unbounded goroutines
 	dispatchWorkers = 8
-	// Rows that can't be dispatched (unknown type, broken payload) are dropped loudly instead of poisoning the queue - transient handler failures don't count, handlers manage their own retries
+	// A row that can't be dispatched (unknown type, broken payload) or whose subscribers keep failing is given up on after this many claims: it is kept as dead, with its error, out of the relay's reach
 	maxAttempts        = 10
 	deliveredRetention = 24 * time.Hour
-	cleanupEvery       = time.Hour
+	// A dead row is an operator's to read and run again. After this long nobody will, and the table is not an archive
+	deadRetention = 90 * 24 * time.Hour
+	// What a subscriber said can be a page of driver output. The row keeps this much of it
+	maxStoredError = 2000
+	cleanupEvery   = time.Hour
 	// The first retry after a subscriber failure - it doubles per attempt up to the lease, where a fixed lease made a two-second mail outage cost ten minutes
 	firstRetry = 30 * time.Second
 )
@@ -52,14 +58,14 @@ type Outbox struct {
 
 	pollInterval time.Duration
 
-	// invoked when a row exhausts maxAttempts and is dropped - the last chance for an operator to
-	// learn a committed event's side effects never ran; nil degrades to the log line alone
-	dropAlert func(ctx context.Context, eventType string, rowID uuid.UUID, reason string)
+	// invoked when a row exhausts maxAttempts and dies - how an operator learns that a committed event's
+	// side effects never ran; nil degrades to the log line alone
+	deadAlert func(ctx context.Context, eventType string, rowID uuid.UUID, reason string)
 }
 
-// SetDropAlert wires the exhaustion callback - typically the admin notification service
-func (o *Outbox) SetDropAlert(fn func(ctx context.Context, eventType string, rowID uuid.UUID, reason string)) {
-	o.dropAlert = fn
+// SetDeadAlert wires the exhaustion callback - typically the admin notification service
+func (o *Outbox) SetDeadAlert(fn func(ctx context.Context, eventType string, rowID uuid.UUID, reason string)) {
+	o.deadAlert = fn
 }
 
 func New(queries *db.Queries, bus *events.Bus) *Outbox {
@@ -133,13 +139,26 @@ func (o *Outbox) Run(ctx context.Context) {
 		case <-poll.C:
 			o.drainDue(ctx, &wg, sem)
 		case <-cleanup.C:
-			cutoff := time.Now().Add(-deliveredRetention)
-			if n, err := o.queries.DeleteDeliveredOutboxBefore(ctx, cutoff); err != nil {
-				slog.ErrorContext(ctx, "outbox: cleanup failed", "err", err)
-			} else if n > 0 {
-				slog.InfoContext(ctx, "outbox: delivered rows swept", "count", n)
-			}
+			o.sweepDelivered(ctx)
 		}
+	}
+}
+
+// Deletes delivered rows past their retention, and dead ones past theirs. Bounded like the claim: a sweep waiting on a lock must not hold up delivery
+func (o *Outbox) sweepDelivered(ctx context.Context) {
+	sctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	if n, err := o.queries.DeleteDeliveredOutboxBefore(sctx, time.Now().Add(-deliveredRetention)); err != nil {
+		slog.ErrorContext(ctx, "outbox: cleanup failed", "err", err)
+	} else if n > 0 {
+		slog.InfoContext(ctx, "outbox: delivered rows swept", "count", n)
+	}
+	dctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	if n, err := o.queries.DeleteDeadOutboxBefore(dctx, time.Now().Add(-deadRetention)); err != nil {
+		slog.ErrorContext(ctx, "outbox: cleanup of dead events failed", "err", err)
+	} else if n > 0 {
+		slog.InfoContext(ctx, "outbox: dead events deleted, nobody ran them again in time", "count", n, "older_than", deadRetention.String())
 	}
 }
 
@@ -155,10 +174,8 @@ func (o *Outbox) DrainPending(ctx context.Context) int {
 func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan struct{}) int {
 	dispatched := 0
 	for ctx.Err() == nil {
-		rows, err := o.queries.ClaimDueOutboxEvents(ctx, db.ClaimDueOutboxEventsParams{
-			BatchSize:    claimBatchSize,
-			LeaseSeconds: leaseSeconds,
-		})
+		rows, err := o.claim(ctx)
+		safego.Beat(ctx) // each claim: between two of them the relay may be waiting on dispatch workers a webhook's retries hold
 		if err != nil {
 			slog.ErrorContext(ctx, "outbox: claim failed", "err", err)
 			return dispatched
@@ -171,18 +188,14 @@ func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan stru
 			}
 			wg.Add(1)
 			dispatched++
+			scoped := rowScope(ctx, row)
 			go func(row db.EventOutbox) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				ctx := rowScope(ctx, row)
 				// handler panics are recovered by the bus - this covers dispatchRow's own decode and
 				// bookkeeping; the claim lease expires and the row redelivers
-				defer func() {
-					if rec := recover(); rec != nil {
-						slog.ErrorContext(ctx, "outbox: dispatch panicked", "panic", rec, "stack", string(debug.Stack()))
-					}
-				}()
-				o.dispatchRow(ctx, row)
+				defer safego.Recover(scoped, "outbox: dispatch of a row")
+				o.dispatchRow(scoped, row)
 			}(row)
 		}
 		if len(rows) < claimBatchSize {
@@ -192,21 +205,32 @@ func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan stru
 	return dispatched
 }
 
-// Undecodable rows retry via lease expiry until maxAttempts and then drop loudly; a failed delivered-mark just leaves the row to be re-claimed, which is the at-least-once part
+// The claim runs on a bounded context: the loop's own has no deadline, and a claim waiting on a lock would stop every event behind it until the lock is let go
+func (o *Outbox) claim(ctx context.Context) ([]db.EventOutbox, error) {
+	ctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	return o.queries.ClaimDueOutboxEvents(ctx, db.ClaimDueOutboxEventsParams{
+		BatchSize:    claimBatchSize,
+		LeaseSeconds: leaseSeconds,
+	})
+}
+
+// Undecodable rows retry via lease expiry until maxAttempts and then die; a failed delivered-mark just leaves the row to be re-claimed, which is the at-least-once part
 func (o *Outbox) dispatchRow(ctx context.Context, row db.EventOutbox) {
 	e, ok := o.newEvent(row.EventType)
+	undecodable := "no decoder is registered for the event type"
 	if ok {
 		if err := json.Unmarshal(row.Payload, e); err != nil {
 			slog.ErrorContext(ctx, "outbox: event not decoded", "err", err)
-			ok = false
+			ok, undecodable = false, "the payload could not be decoded: "+err.Error()
 		}
 	} else {
 		slog.ErrorContext(ctx, "outbox: no decoder registered for the event")
 	}
 	if !ok {
-		// Let the lease expire for a natural retry - a plugin re-registering its type fixes it - then drop after maxAttempts so it can't poison the queue forever
+		// Let the lease expire for a natural retry - a plugin re-registering its type fixes it - then give up after maxAttempts so it can't poison the queue forever
 		if row.Attempts >= maxAttempts {
-			o.dropRow(ctx, row, "undecodable payload")
+			o.killRow(ctx, row, undecodable)
 		}
 		return
 	}
@@ -215,14 +239,16 @@ func (o *Outbox) dispatchRow(ctx context.Context, row db.EventOutbox) {
 	if err := o.bus.DispatchAsyncNow(events.WithOutboxID(events.WithEmittedAt(ctx, row.CreatedAt), row.ID), e); err != nil {
 		if row.Attempts >= maxAttempts {
 			// side effects for a committed event are being abandoned - say so where an operator looks
-			o.dropRow(ctx, row, "subscribers kept failing: "+err.Error())
+			o.killRow(ctx, row, "subscribers kept failing: "+err.Error())
 			return
 		}
 		delay := retryDelay(row.Attempts)
 		slog.ErrorContext(ctx, "outbox: subscriber failed, the event is replayed", "max_attempts", maxAttempts, "retry_in", delay, "err", err)
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if rerr := o.queries.RescheduleOutboxEvent(rctx, db.RescheduleOutboxEventParams{ID: row.ID, DelaySeconds: int32(delay / time.Second)}); rerr != nil {
+		if rerr := o.queries.RescheduleOutboxEvent(rctx, db.RescheduleOutboxEventParams{
+			ID: row.ID, DelaySeconds: int32(delay / time.Second), LastError: storedError(err.Error()),
+		}); rerr != nil {
 			slog.ErrorContext(ctx, "outbox: row not rescheduled, it replays after its lease", "err", rerr)
 		}
 		return
@@ -253,17 +279,28 @@ func requestIDOf(ctx context.Context) sql.NullString {
 	return sql.NullString{String: id, Valid: id != ""}
 }
 
-// dropRow abandons a row after maxAttempts - marked delivered so it can't poison the queue, alerted
-// so the abandonment is an operator event rather than a grep exercise
-func (o *Outbox) dropRow(ctx context.Context, row db.EventOutbox, reason string) {
-	slog.ErrorContext(ctx, "outbox: event dropped after its last attempt", "reason", reason)
-	// The relay's context may already be cancelled - the abandonment still has to be told and recorded
+// killRow gives a row up after maxAttempts. It is kept as dead with its last error - not marked delivered, which it was not - where the relay no
+// longer claims it and an operator can read it and run it again. One Error record and the alert say so, under the request that wrote the event
+func (o *Outbox) killRow(ctx context.Context, row db.EventOutbox, reason string) {
+	slog.ErrorContext(ctx, "outbox: event is dead after its last attempt", "reason", reason)
+	// The relay's context may already be cancelled - the death still has to be told and recorded
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if o.dropAlert != nil {
-		o.dropAlert(ctx, row.EventType, row.ID, reason)
+	if o.deadAlert != nil {
+		o.deadAlert(ctx, row.EventType, row.ID, reason)
 	}
-	if err := o.queries.MarkOutboxDelivered(ctx, row.ID); err != nil {
-		slog.ErrorContext(ctx, "outbox: dropped row not removed", "err", err)
+	if err := o.queries.MarkOutboxDead(ctx, db.MarkOutboxDeadParams{ID: row.ID, LastError: storedError(reason)}); err != nil {
+		slog.ErrorContext(ctx, "outbox: row not marked dead, it is claimed again after its lease", "err", err)
 	}
+}
+
+// storedError is an error's text as the row keeps it: cut at maxStoredError bytes, on a rune boundary, so a long one neither fills the row nor ends mid-character
+func storedError(text string) sql.NullString {
+	if len(text) > maxStoredError {
+		text = text[:maxStoredError]
+		for !utf8.ValidString(text) {
+			text = text[:len(text)-1]
+		}
+	}
+	return sql.NullString{String: text, Valid: text != ""}
 }

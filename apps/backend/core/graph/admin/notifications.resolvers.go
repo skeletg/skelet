@@ -7,6 +7,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 func (r *mutationResolver) MarkNotificationRead(ctx context.Context, id string) (bool, error) {
@@ -84,6 +85,13 @@ func (r *subscriptionResolver) NotificationAdded(ctx context.Context) (<-chan *m
 	go func() {
 		defer cancel()
 		defer close(out)
+		// A panic here would end the process, and every other admin's stream with it. This stream ends with an error instead, said before the channel closes; the
+		// dashboard's poll backfills what it missed
+		defer func() {
+			if safego.Caught(ctx, "admin notification stream", recover()) {
+				subscriptionFailed(ctx)
+			}
+		}()
 		for {
 			select {
 			case <-ctx.Done():
@@ -96,7 +104,7 @@ func (r *subscriptionResolver) NotificationAdded(ctx context.Context) (<-chan *m
 					continue
 				}
 				select {
-				case out <- notifToModel(n):
+				case out <- notifWire(n):
 				case <-ctx.Done():
 					return
 				}

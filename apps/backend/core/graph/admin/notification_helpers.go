@@ -5,11 +5,15 @@ package admin
 import (
 	"context"
 
+	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/google/uuid"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/notification"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 func (r *Resolver) notifScope(ctx context.Context) (notification.Scope, error) {
@@ -61,6 +65,21 @@ func (r *Resolver) notifScope(ctx context.Context) (notification.Scope, error) {
 		sc.Muted = muted
 	}
 	return sc, nil
+}
+
+// What the stream sends for a notification. A variable so the stream's test can make one admin's stream panic
+var notifWire = notifToModel
+
+// subscriptionFailed makes a stream that is about to close end with an error message in place of a plain "complete": INTERNAL, and nothing of what went wrong,
+// which the log has. The websocket transport is what carries it. Called with any other context - a test that calls the resolver directly - there is nowhere to
+// put it, and gqlgen's helper panics on that, which is why this recovers: the stream is already ending for a panic and must not end the process with a second
+func subscriptionFailed(ctx context.Context) {
+	defer func() { _ = recover() }() //nolint:errcheck // see above: no transport to tell, and nothing more to do about it
+	failure := &gqlerror.Error{Message: "internal error", Extensions: map[string]any{"code": "INTERNAL", "class": apperr.ClassInternal.String()}}
+	if id := httpx.RequestIDFromContext(ctx); id != "" {
+		failure.Extensions["request_id"] = id
+	}
+	transport.AddSubscriptionError(ctx, failure)
 }
 
 func notifToModel(n notification.Notification) *model.AdminNotification {

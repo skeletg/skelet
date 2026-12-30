@@ -1,6 +1,7 @@
 package httpx_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
@@ -195,5 +197,75 @@ func TestARecoveredPanicIsAnsweredThroughTheSameWriter(t *testing.T) {
 	}
 	if n := len(log.At(slog.LevelError)); n != 1 {
 		t.Fatalf("a panic is one Error line, got %d:\n%s", n, log)
+	}
+}
+
+// answerOn is answer with the request's context shaped by the test: out of time, or closed by its caller
+func answerOn(t *testing.T, shape func(context.Context) context.Context, err error) (*httptest.ResponseRecorder, answered) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/export/7", nil)
+	req = req.WithContext(shape(applog.WithRequestID(req.Context(), "req-42")))
+	httpx.WriteError(rec, req, http.StatusInternalServerError, err)
+	var body answered
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("the body is not JSON: %v\n%s", err, rec.Body)
+	}
+	return rec, body
+}
+
+// The plain endpoints read an error the way GraphQL does: a deadline that passed is a TIMEOUT whatever wrapped it, with the status the handler chose
+func TestARequestOutOfTimeIsATimeoutOnAPlainEndpointToo(t *testing.T) {
+	log := applogtest.Capture(t)
+	expired := func(ctx context.Context) context.Context {
+		ctx, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+		t.Cleanup(cancel)
+		return ctx
+	}
+	rec, body := answerOn(t, expired, apperr.WrapClass(errors.New("pq: canceling statement due to user request"), apperr.ClassInternal, "datajob.Service.Export"))
+	if rec.Code != http.StatusInternalServerError || body.Error.Code != "TIMEOUT" || body.Error.Class != "UNAVAILABLE" || body.Error.Message != "internal error" {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+	}
+	recs := log.Named("http error")
+	if len(recs) != 1 || recs[0].Level != slog.LevelError || recs[0].Text("code") != "TIMEOUT" || recs[0].Text("op") != "datajob.Service.Export" {
+		t.Fatalf("logged %s", log)
+	}
+	if !strings.Contains(recs[0].Text("err"), "the request took too long (cause: ") || !strings.Contains(recs[0].Text("err"), "canceling statement") {
+		t.Errorf("err = %q, want the sentence and what it was said of", recs[0].Text("err"))
+	}
+}
+
+// A download its reader closed is not an incident
+func TestACallerWhoLeftIsOneInfoLineOnAPlainEndpoint(t *testing.T) {
+	log := applogtest.Capture(t)
+	gone := func(ctx context.Context) context.Context {
+		ctx, cancel := context.WithCancel(ctx)
+		cancel()
+		return ctx
+	}
+	_, body := answerOn(t, gone, fmt.Errorf("stream export: %w", context.Canceled))
+	if body.Error.Code != "REQUEST_CANCELLED" || body.Error.Class != "UNAVAILABLE" {
+		t.Errorf("body %+v", body.Error)
+	}
+	recs := log.Named("request abandoned")
+	if len(recs) != 1 || recs[0].Level != slog.LevelInfo || recs[0].Text("request_id") != "req-42" || recs[0].Text("path") != "/api/admin/export/7" {
+		t.Errorf("logged %s", log)
+	}
+	if len(log.Named("http error")) != 0 || len(log.At(slog.LevelError)) != 0 {
+		t.Errorf("a caller who left raised an error line: %s", log)
+	}
+}
+
+func TestAnOutageNamesItsDependencyOnAPlainEndpoint(t *testing.T) {
+	log := applogtest.Capture(t)
+	same := func(ctx context.Context) context.Context { return ctx }
+	out := apperr.Outage(apperr.DepStorage, "GetObject", errors.New("dial tcp 10.0.0.9:9000: connect: connection refused"))
+	rec, body := answerOn(t, same, apperr.WrapClass(out, apperr.ClassInternal, "media.Service.Open"))
+	if body.Error.Code != "STORAGE_UNAVAILABLE" || body.Error.Class != "UNAVAILABLE" || body.Error.Message != "internal error" {
+		t.Fatalf("body %s", rec.Body)
+	}
+	recs := log.Named("http error")
+	if len(recs) != 1 || recs[0].Text("dependency") != "storage" || recs[0].Text("op") != "media.Service.Open" || !strings.Contains(recs[0].Text("err"), "connection refused") {
+		t.Errorf("logged %s", log)
 	}
 }

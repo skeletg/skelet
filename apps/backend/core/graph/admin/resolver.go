@@ -46,6 +46,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/notification"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ordermail"
+	"github.com/skeletg/skelet/apps/backend/core/internal/outbox"
 	"github.com/skeletg/skelet/apps/backend/core/internal/payment"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/qna"
@@ -154,6 +155,7 @@ type Resolver struct {
 	AuthLimiter      ratelimit.Limiter   // tighter limiter for the admin login surface
 	LoginThrottle    *auth.LoginThrottle // locks an admin email after sustained failed logins
 	Scheduler        *scheduler.Service  // backs the scheduled-jobs admin surface
+	Outbox           *outbox.Outbox      // the dead events an admin reads and runs again
 	Health           *health.Registry    // every subsystem's probe, behind the one operator panel
 	MCP              MCPEndpoints        // what the dashboard's MCP page reports about the two endpoints
 	Embeddings       *embedding.Indexer  // where embedding stands, for the Agentic Commerce overview

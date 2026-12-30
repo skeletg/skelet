@@ -48,6 +48,10 @@ async function bodyWithin(req: Request, limit: number): Promise<ArrayBuffer | nu
   return whole.buffer;
 }
 
+// How long the backend may take to start answering a proxied request. It bounds the wait for the response's headers and
+// nothing after them: a download that has started streams for as long as it takes
+export const PROXY_HEADER_DEADLINE_MS = 30_000;
+
 // Who the request is for is the storefront's word, read from its own cookies - never what the browser put in these
 const SHOPPER = ["x-consent", "x-anon-id", "x-session-id", "x-click-ids", "x-skelet-client-ip", "x-skelet-proxy-key"];
 
@@ -61,6 +65,9 @@ export async function proxyToBackend(req: Request, backend: string = BACKEND_INT
   headers.set("accept-encoding", "identity");
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   let res: Response;
+  // Aborted only while the headers are awaited: the timer is cleared the moment they arrive, and the signal then never fires
+  const waiting = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     let body: ArrayBuffer | undefined;
     if (hasBody) {
@@ -68,15 +75,21 @@ export async function proxyToBackend(req: Request, backend: string = BACKEND_INT
       if (within === null) return new Response("Payload too large", { status: 413 });
       body = within;
     }
+    timer = setTimeout(() => waiting.abort(), PROXY_HEADER_DEADLINE_MS);
     res = await fetch(backend.replace(/\/+$/, "") + src.pathname + src.search, {
       method: req.method,
       headers,
       body,
       redirect: "manual",
       cache: "no-store",
+      signal: waiting.signal,
     });
   } catch {
+    // The backend took the connection and never answered, as against one that could not be reached at all
+    if (waiting.signal.aborted) return new Response("Gateway timeout", { status: 504 });
     return new Response("Bad gateway", { status: 502 });
+  } finally {
+    clearTimeout(timer);
   }
   const out = new Headers(res.headers);
   for (const h of HOP_BY_HOP) out.delete(h);

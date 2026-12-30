@@ -1980,6 +1980,16 @@ type ComplexityRoot struct {
 		ViewPermission   func(childComplexity int) int
 	}
 
+	DeadOutboxEvent struct {
+		Attempts  func(childComplexity int) int
+		CreatedAt func(childComplexity int) int
+		DiedAt    func(childComplexity int) int
+		EventType func(childComplexity int) int
+		ID        func(childComplexity int) int
+		LastError func(childComplexity int) int
+		RequestID func(childComplexity int) int
+	}
+
 	DeliveryKind struct {
 		Blocks      func(childComplexity int) int
 		Description func(childComplexity int) int
@@ -3230,6 +3240,7 @@ type ComplexityRoot struct {
 		RestoreFlow                       func(childComplexity int, id string) int
 		RestoreWebForm                    func(childComplexity int, id string) int
 		ResumeSubscription                func(childComplexity int, id string) int
+		RetryDeadOutboxEvent              func(childComplexity int, id string) int
 		RetryWebhookDeadLetter            func(childComplexity int, id string) int
 		RevokeMediaShare                  func(childComplexity int, id string) int
 		RewriteEmailText                  func(childComplexity int, text string, instruction *string) int
@@ -4295,6 +4306,7 @@ type ComplexityRoot struct {
 		DataJobs                     func(childComplexity int, resources []string, direction *string, statuses []string, limit *int32, offset *int32) int
 		DataResource                 func(childComplexity int, slug string) int
 		DataResources                func(childComplexity int) int
+		DeadOutboxEvents             func(childComplexity int, limit *int32) int
 		DeliveryOptionTranslations   func(childComplexity int, optionID string) int
 		DevAdmins                    func(childComplexity int) int
 		EmailBlocks                  func(childComplexity int, channelID string) int
@@ -6106,6 +6118,7 @@ type MutationResolver interface {
 	ReceiveReturn(ctx context.Context, id string) (*model.OrderReturn, error)
 	IssueReturnRefund(ctx context.Context, id string, reason *string) (*model.OrderReturn, error)
 	IssueCreditMemo(ctx context.Context, input model.IssueCreditMemoInput) (*model.CreditMemo, error)
+	RetryDeadOutboxEvent(ctx context.Context, id string) (bool, error)
 	UpdatePaymentMethodPresentation(ctx context.Context, channelID string, providerSlug string, displayName string, sortOrder int32) (*model.PaymentMethodAdmin, error)
 	SetPaymentMethodEnabled(ctx context.Context, channelID string, providerSlug string, enabled bool) (*model.PaymentMethodAdmin, error)
 	SetPaymentMethodCountries(ctx context.Context, channelID string, providerSlug string, mode string, countries []string) (*model.PaymentMethodAdmin, error)
@@ -6465,6 +6478,7 @@ type QueryResolver interface {
 	OrderDocumentPDF(ctx context.Context, orderID string, kind model.OrderDocumentKind, creditMemoID *string) (string, error)
 	CreditMemos(ctx context.Context, orderID string) ([]*model.CreditMemo, error)
 	CreditableQuantities(ctx context.Context, orderID string) ([]*model.OrderLineQuantity, error)
+	DeadOutboxEvents(ctx context.Context, limit *int32) ([]*model.DeadOutboxEvent, error)
 	PaymentProviders(ctx context.Context, channelID *string) ([]*model.PaymentProviderAdmin, error)
 	PaymentMethods(ctx context.Context, channelID string) ([]*model.PaymentMethodAdmin, error)
 	PluginListFilters(ctx context.Context, list model.PluginList) ([]*model.PluginListFilter, error)
@@ -14768,6 +14782,49 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.DataResource.ViewPermission(childComplexity), true
 
+	case "DeadOutboxEvent.attempts":
+		if e.ComplexityRoot.DeadOutboxEvent.Attempts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeadOutboxEvent.Attempts(childComplexity), true
+	case "DeadOutboxEvent.createdAt":
+		if e.ComplexityRoot.DeadOutboxEvent.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeadOutboxEvent.CreatedAt(childComplexity), true
+	case "DeadOutboxEvent.diedAt":
+		if e.ComplexityRoot.DeadOutboxEvent.DiedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeadOutboxEvent.DiedAt(childComplexity), true
+	case "DeadOutboxEvent.eventType":
+		if e.ComplexityRoot.DeadOutboxEvent.EventType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeadOutboxEvent.EventType(childComplexity), true
+	case "DeadOutboxEvent.id":
+		if e.ComplexityRoot.DeadOutboxEvent.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeadOutboxEvent.ID(childComplexity), true
+	case "DeadOutboxEvent.lastError":
+		if e.ComplexityRoot.DeadOutboxEvent.LastError == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeadOutboxEvent.LastError(childComplexity), true
+	case "DeadOutboxEvent.requestId":
+		if e.ComplexityRoot.DeadOutboxEvent.RequestID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeadOutboxEvent.RequestID(childComplexity), true
+
 	case "DeliveryKind.blocks":
 		if e.ComplexityRoot.DeliveryKind.Blocks == nil {
 			break
@@ -22250,6 +22307,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ResumeSubscription(childComplexity, args["id"].(string)), true
+	case "Mutation.retryDeadOutboxEvent":
+		if e.ComplexityRoot.Mutation.RetryDeadOutboxEvent == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_retryDeadOutboxEvent_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RetryDeadOutboxEvent(childComplexity, args["id"].(string)), true
 	case "Mutation.retryWebhookDeadLetter":
 		if e.ComplexityRoot.Mutation.RetryWebhookDeadLetter == nil {
 			break
@@ -28929,6 +28997,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.DataResources(childComplexity), true
+	case "Query.deadOutboxEvents":
+		if e.ComplexityRoot.Query.DeadOutboxEvents == nil {
+			break
+		}
+
+		args, err := ec.field_Query_deadOutboxEvents_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.DeadOutboxEvents(childComplexity, args["limit"].(*int32)), true
 	case "Query.deliveryOptionTranslations":
 		if e.ComplexityRoot.Query.DeliveryOptionTranslations == nil {
 			break
@@ -43276,6 +43355,32 @@ enum OrderCheckoutFieldType {
   DATE
 }
 `, BuiltIn: false},
+	{Name: "../schema/admin/outbox.graphqls", Input: `# The event outbox's dead events: events whose subscribers kept failing until the relay gave up on them. They are kept, undelivered, with the last
+# error, until an admin runs them again or 90 days pass. Global: events are not listed per channel. Both operations require scheduler.manage, the
+# permission that gates "run now" on a scheduled job. The payload is deliberately not a field: it holds what the event was about, and this is read
+# to see why it failed.
+type DeadOutboxEvent {
+  id:        ID!
+  eventType: String!
+  createdAt: Time!       # when the event was written
+  diedAt:    Time!       # when the relay gave up on it
+  attempts:  Int!
+  lastError: String!
+  # The request that wrote the event; null for one written by a job or a worker, or before ids were kept
+  requestId: String
+}
+
+extend type Query {
+  # The most recently dead first. limit defaults to 100 and is capped at 500
+  deadOutboxEvents(limit: Int): [DeadOutboxEvent!]!
+}
+
+extend type Mutation {
+  # Puts a dead event back in the queue with its attempts reset; the relay dispatches it on its next pass. Refused with OUTBOX_EVENT_NOT_DEAD
+  # (CONFLICT) for an event that is not dead and OUTBOX_EVENT_NOT_FOUND (NOT_FOUND) for one that does not exist
+  retryDeadOutboxEvent(id: ID!): Boolean!
+}
+`, BuiltIn: false},
 	{Name: "../schema/admin/payment.graphqls", Input: `# A payment provider registered in code, paired with its per-channel payment_methods row. providerSlug is stable; isEnabled/countryMode/ allowedCountries are the admin-managed settings for this channel.
 type PaymentMethodAdmin {
   providerSlug:     String!
@@ -50583,6 +50688,26 @@ func (ec *executionContext) childFields_DataResource(ctx context.Context, field 
 		return ec.fieldContext_DataResource_dynamicPrefixes(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type DataResource", field.Name)
+}
+
+func (ec *executionContext) childFields_DeadOutboxEvent(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_DeadOutboxEvent_id(ctx, field)
+	case "eventType":
+		return ec.fieldContext_DeadOutboxEvent_eventType(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_DeadOutboxEvent_createdAt(ctx, field)
+	case "diedAt":
+		return ec.fieldContext_DeadOutboxEvent_diedAt(ctx, field)
+	case "attempts":
+		return ec.fieldContext_DeadOutboxEvent_attempts(ctx, field)
+	case "lastError":
+		return ec.fieldContext_DeadOutboxEvent_lastError(ctx, field)
+	case "requestId":
+		return ec.fieldContext_DeadOutboxEvent_requestId(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type DeadOutboxEvent", field.Name)
 }
 
 func (ec *executionContext) childFields_DeliveryKind(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -62199,6 +62324,20 @@ func (ec *executionContext) field_Mutation_resumeSubscription_args(ctx context.C
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_retryDeadOutboxEvent_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_retryWebhookDeadLetter_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -68304,6 +68443,20 @@ func (ec *executionContext) field_Query_dataResource_args(ctx context.Context, r
 		return nil, err
 	}
 	args["slug"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_deadOutboxEvents_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
 	return args, nil
 }
 
@@ -104296,6 +104449,167 @@ func (ec *executionContext) fieldContext_DataResource_dynamicPrefixes(_ context.
 	return graphql.NewScalarFieldContext("DataResource", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _DeadOutboxEvent_id(ctx context.Context, field graphql.CollectedField, obj *model.DeadOutboxEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeadOutboxEvent_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeadOutboxEvent_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeadOutboxEvent", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _DeadOutboxEvent_eventType(ctx context.Context, field graphql.CollectedField, obj *model.DeadOutboxEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeadOutboxEvent_eventType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EventType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeadOutboxEvent_eventType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeadOutboxEvent", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _DeadOutboxEvent_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.DeadOutboxEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeadOutboxEvent_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeadOutboxEvent_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeadOutboxEvent", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _DeadOutboxEvent_diedAt(ctx context.Context, field graphql.CollectedField, obj *model.DeadOutboxEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeadOutboxEvent_diedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DiedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeadOutboxEvent_diedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeadOutboxEvent", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _DeadOutboxEvent_attempts(ctx context.Context, field graphql.CollectedField, obj *model.DeadOutboxEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeadOutboxEvent_attempts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Attempts, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeadOutboxEvent_attempts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeadOutboxEvent", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _DeadOutboxEvent_lastError(ctx context.Context, field graphql.CollectedField, obj *model.DeadOutboxEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeadOutboxEvent_lastError(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastError, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeadOutboxEvent_lastError(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeadOutboxEvent", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _DeadOutboxEvent_requestId(ctx context.Context, field graphql.CollectedField, obj *model.DeadOutboxEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeadOutboxEvent_requestId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RequestID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_DeadOutboxEvent_requestId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeadOutboxEvent", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _DeliveryKind_slug(ctx context.Context, field graphql.CollectedField, obj *model.DeliveryKind) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -137292,6 +137606,50 @@ func (ec *executionContext) fieldContext_Mutation_issueCreditMemo(ctx context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_retryDeadOutboxEvent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_retryDeadOutboxEvent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RetryDeadOutboxEvent(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_retryDeadOutboxEvent(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_retryDeadOutboxEvent_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_updatePaymentMethodPresentation(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -163889,6 +164247,50 @@ func (ec *executionContext) fieldContext_Query_creditableQuantities(ctx context.
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_creditableQuantities_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_deadOutboxEvents(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_deadOutboxEvents(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().DeadOutboxEvents(ctx, fc.Args["limit"].(*int32))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.DeadOutboxEvent) graphql.Marshaler {
+			return ec.marshalNDeadOutboxEvent2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐDeadOutboxEventᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_deadOutboxEvents(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeadOutboxEvent(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_deadOutboxEvents_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -217692,6 +218094,74 @@ func (ec *executionContext) _DataResource(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var deadOutboxEventImplementors = []string{"DeadOutboxEvent"}
+
+func (ec *executionContext) _DeadOutboxEvent(ctx context.Context, sel ast.SelectionSet, obj *model.DeadOutboxEvent) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, deadOutboxEventImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("DeadOutboxEvent")
+		case "id":
+			out.Values[i] = ec._DeadOutboxEvent_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "eventType":
+			out.Values[i] = ec._DeadOutboxEvent_eventType(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._DeadOutboxEvent_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "diedAt":
+			out.Values[i] = ec._DeadOutboxEvent_diedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "attempts":
+			out.Values[i] = ec._DeadOutboxEvent_attempts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastError":
+			out.Values[i] = ec._DeadOutboxEvent_lastError(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requestId":
+			out.Values[i] = ec._DeadOutboxEvent_requestId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var deliveryKindImplementors = []string{"DeliveryKind"}
 
 func (ec *executionContext) _DeliveryKind(ctx context.Context, sel ast.SelectionSet, obj *model.DeliveryKind) graphql.Marshaler {
@@ -227009,6 +227479,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "issueCreditMemo":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_issueCreditMemo(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "retryDeadOutboxEvent":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_retryDeadOutboxEvent(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -237821,6 +238298,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_creditableQuantities(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "deadOutboxEvents":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_deadOutboxEvents(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -254128,6 +254627,32 @@ func (ec *executionContext) marshalNDataResource2ᚖgithubᚗcomᚋskeletgᚋske
 		return graphql.Null
 	}
 	return ec._DataResource(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNDeadOutboxEvent2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐDeadOutboxEventᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DeadOutboxEvent) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNDeadOutboxEvent2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐDeadOutboxEvent(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNDeadOutboxEvent2ᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐDeadOutboxEvent(ctx context.Context, sel ast.SelectionSet, v *model.DeadOutboxEvent) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._DeadOutboxEvent(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNDeliveryKind2ᚕᚖgithubᚗcomᚋskeletgᚋskeletᚋappsᚋbackendᚋcoreᚋgraphᚋadminᚋmodelᚐDeliveryKindᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DeliveryKind) graphql.Marshaler {
