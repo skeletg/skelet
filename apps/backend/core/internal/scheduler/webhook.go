@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
 )
@@ -64,7 +65,7 @@ func (r *webhookRunner) open(c WebhookConfig) (WebhookConfig, error) {
 			return v, nil
 		}
 		if r.cipher == nil {
-			return "", fmt.Errorf("webhook config is sealed but no encryption key is configured")
+			return "", apperr.Unavailable("webhook config is sealed but no encryption key is configured")
 		}
 		return r.cipher.Decrypt(v)
 	})
@@ -121,10 +122,10 @@ func (r *webhookRunner) run(ctx context.Context, payload []byte) error {
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return fmt.Errorf("webhook returned a redirect (HTTP %d) - point the job at the final URL", resp.StatusCode)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook returned a redirect (HTTP %d) - point the job at the final URL", resp.StatusCode))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("webhook returned HTTP %d", resp.StatusCode)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook returned HTTP %d", resp.StatusCode))
 	}
 	return nil
 }
@@ -136,7 +137,7 @@ func ValidateWebhookURL(raw string, allowPrivate bool) error {
 
 func validateMethod(m string) error {
 	if !slices.Contains(webhookMethods, normalizeMethod(m)) {
-		return fmt.Errorf("webhook method must be one of %s", strings.Join(webhookMethods, ", "))
+		return apperr.Invalidf("webhook method must be one of %s", strings.Join(webhookMethods, ", "))
 	}
 	return nil
 }

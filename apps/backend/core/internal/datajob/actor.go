@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Who queued a job, as they stand when it runs
@@ -54,9 +55,9 @@ func (s *Service) asActor(ctx context.Context, job Job) (context.Context, error)
 			return nil, fmt.Errorf("could not check who queued this import: %w", err)
 		}
 		if job.ChannelID != uuid.Nil && !res.GlobalFor(dataio.DirectionImport) {
-			return nil, fmt.Errorf("the account that queued this import no longer holds %s on its channel", res.ImportPermission)
+			return nil, apperr.New("FORBIDDEN", apperr.ClassForbidden, fmt.Sprintf("the account that queued this import no longer holds %s on its channel", res.ImportPermission))
 		}
-		return nil, fmt.Errorf("the account that queued this import no longer holds %s", res.ImportPermission)
+		return nil, apperr.New("FORBIDDEN", apperr.ClassForbidden, fmt.Sprintf("the account that queued this import no longer holds %s", res.ImportPermission))
 	}
 	return actx, nil
 }

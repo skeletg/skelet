@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
@@ -178,11 +179,11 @@ func (s *Service) policyFor(ctx context.Context, channelID *uuid.UUID) Policy {
 func (s *Service) CreateCategory(ctx context.Context, in CreateCategoryInput) (Category, error) {
 	in.Slug = strings.TrimSpace(in.Slug)
 	if in.Slug == "" {
-		return Category{}, fmt.Errorf("review: slug required")
+		return Category{}, apperr.Invalid("review: slug required")
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return Category{}, fmt.Errorf("review: name required")
+		return Category{}, apperr.Invalid("review: name required")
 	}
 	return s.repo.CreateCategory(ctx, in)
 }
@@ -202,7 +203,7 @@ func (s *Service) ListActiveCategories(ctx context.Context) ([]Category, error) 
 func (s *Service) UpdateCategory(ctx context.Context, in UpdateCategoryInput) (Category, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return Category{}, fmt.Errorf("review: name required")
+		return Category{}, apperr.Invalid("review: name required")
 	}
 	return s.repo.UpdateCategory(ctx, in)
 }
@@ -239,11 +240,11 @@ func (s *Service) SetReviewCategories(ctx context.Context, reviewID uuid.UUID, s
 func (s *Service) CreateModerationTag(ctx context.Context, in CreateModerationTagInput) (ModerationTag, error) {
 	in.Slug = strings.TrimSpace(in.Slug)
 	if in.Slug == "" {
-		return ModerationTag{}, fmt.Errorf("review: slug required")
+		return ModerationTag{}, apperr.Invalid("review: slug required")
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return ModerationTag{}, fmt.Errorf("review: name required")
+		return ModerationTag{}, apperr.Invalid("review: name required")
 	}
 	return s.repo.CreateModerationTag(ctx, in)
 }
@@ -263,7 +264,7 @@ func (s *Service) ListActiveModerationTags(ctx context.Context) ([]ModerationTag
 func (s *Service) UpdateModerationTag(ctx context.Context, in UpdateModerationTagInput) (ModerationTag, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return ModerationTag{}, fmt.Errorf("review: name required")
+		return ModerationTag{}, apperr.Invalid("review: name required")
 	}
 	return s.repo.UpdateModerationTag(ctx, in)
 }
@@ -300,7 +301,7 @@ func (s *Service) SetReviewModerationTags(ctx context.Context, reviewID uuid.UUI
 func (s *Service) CreateQuestion(ctx context.Context, in CreateQuestionInput) (Question, error) {
 	in.Slug = strings.TrimSpace(in.Slug)
 	if in.Slug == "" {
-		return Question{}, fmt.Errorf("review: slug required")
+		return Question{}, apperr.Invalid("review: slug required")
 	}
 	if !in.InputType.IsValid() {
 		return Question{}, ErrInvalidInputType
@@ -337,7 +338,7 @@ func (s *Service) UpsertQuestionContent(ctx context.Context, in QuestionContentI
 	}
 	in.Label = strings.TrimSpace(in.Label)
 	if in.Label == "" {
-		return QuestionContent{}, fmt.Errorf("review: label required")
+		return QuestionContent{}, apperr.Invalid("review: label required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
@@ -801,7 +802,7 @@ func (s *Service) PlaceMediaOutOfPlace(ctx context.Context) (int, error) {
 		}
 	}
 	if failed > 0 {
-		return moved, fmt.Errorf("review media placement: %d files could not be moved", failed)
+		return moved, apperr.Internalf("review media placement: %d files could not be moved", failed)
 	}
 	return moved, nil
 }

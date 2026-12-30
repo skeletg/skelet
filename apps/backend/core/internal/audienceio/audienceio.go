@@ -6,13 +6,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -86,11 +86,11 @@ func Resource(members Members, emails Emails) dataio.Resource {
 		NewExporter: func(_ context.Context, o dataio.Opts) (dataio.Exporter, error) {
 			raw := o.Str(optSegmentID)
 			if raw == "" {
-				return nil, errors.New("pick the segment to export")
+				return nil, apperr.Invalid("pick the segment to export")
 			}
 			id, err := uuid.Parse(raw)
 			if err != nil {
-				return nil, fmt.Errorf("invalid segment id %q", raw)
+				return nil, apperr.Invalidf("invalid segment id %q", raw)
 			}
 			return &exporter{members: members, emails: emails, segmentID: id, actorID: o.ActorID}, nil
 		},

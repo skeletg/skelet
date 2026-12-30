@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func init() { registerCodec(jsonlCodec{}) }
@@ -93,7 +95,7 @@ func (r *jsonlReader) Next() (*Row, error) {
 		}
 		// An object's keys are the file's columns, and nothing but the line length bounds how many one line can name
 		if len(obj) > MaxImportColumns {
-			return nil, fmt.Errorf("line %d: more than %d columns", r.line, MaxImportColumns)
+			return nil, apperr.Invalidf("line %d: more than %d columns", r.line, MaxImportColumns)
 		}
 		row := NewRow()
 		row.Line = r.line
@@ -110,7 +112,7 @@ func (r *jsonlReader) Next() (*Row, error) {
 			}
 		}
 		if len(r.headers) > MaxImportColumns {
-			return nil, fmt.Errorf("line %d: the file has more than %d columns", r.line, MaxImportColumns)
+			return nil, apperr.Invalidf("line %d: the file has more than %d columns", r.line, MaxImportColumns)
 		}
 		return row, nil
 	}

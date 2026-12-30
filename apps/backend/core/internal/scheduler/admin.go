@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Job is the admin-facing view of a scheduled job - Webhook secrets are never
@@ -262,7 +262,7 @@ func (s *Service) UpdateWebhook(ctx context.Context, in UpdateWebhookInput, by *
 		return Job{}, err
 	}
 	if cur.Kind != "webhook" {
-		return Job{}, fmt.Errorf("job %q is not a webhook job", cur.Name)
+		return Job{}, apperr.Conflictf("job %q is not a webhook job", cur.Name)
 	}
 	var prev WebhookConfig
 	_ = json.Unmarshal(cur.Payload, &prev)
@@ -310,7 +310,7 @@ func (s *Service) WebhookDetail(ctx context.Context, id uuid.UUID) (WebhookDetai
 		return WebhookDetail{}, err
 	}
 	if row.Kind != "webhook" {
-		return WebhookDetail{}, fmt.Errorf("job %q is not a webhook job", row.Name)
+		return WebhookDetail{}, apperr.Conflictf("job %q is not a webhook job", row.Name)
 	}
 	var stored WebhookConfig
 	_ = json.Unmarshal(row.Payload, &stored)

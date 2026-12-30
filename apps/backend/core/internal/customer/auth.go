@@ -16,6 +16,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/consent"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
@@ -416,7 +417,7 @@ func (s *Service) SendSignupConfirmation(ctx context.Context, channelID uuid.UUI
 		return nil
 	}
 	if s.authFallback == nil {
-		return fmt.Errorf("signup confirmation: no flow handled it and no fallback is wired")
+		return apperr.Unavailable("signup confirmation: no flow handled it and no fallback is wired")
 	}
 	return s.authFallback.SendSignupConfirmation(ctx, channelID, store.fromHeader(), to, storefront, email.SignupConfirmationEmailData{
 		FirstName: firstName, Link: link, StoreName: name, ExpiresIn: expiresIn,

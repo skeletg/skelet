@@ -3,7 +3,6 @@ package webform
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -329,7 +328,7 @@ func ValidateSchema(fields []Field) error {
 		}
 		if f.Validation != nil && f.Validation.Pattern != "" {
 			if _, err := regexp.Compile(f.Validation.Pattern); err != nil {
-				return errors.Join(ErrInvalidSchema, errorsf("field %q has an invalid pattern: %v", f.Key, err))
+				return errors.Join(ErrInvalidSchema, errorsf("field %q has an invalid pattern: %s", f.Key, apperr.Quote(err)))
 			}
 		}
 		if err := validateMatrixRepeaterSchema(f); err != nil {
@@ -574,5 +573,5 @@ func toFloat(v any) (float64, bool) {
 }
 
 func errorsf(format string, args ...any) error {
-	return fmt.Errorf(format, args...)
+	return apperr.Invalidf(format, args...)
 }

@@ -466,7 +466,7 @@ func (s *Service) fireAlert(ctx context.Context, row db.ScheduledJob, failures i
 func (s *Service) invoke(ctx context.Context, row db.ScheduledJob) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
+			err = apperr.Internalf("panic: %v", r)
 			slog.Error("scheduler: job panicked", "job", row.Name, "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
@@ -483,7 +483,7 @@ func (s *Service) invoke(ctx context.Context, row db.ScheduledJob) (err error) {
 		}
 		return reg.handler(ctx)
 	default:
-		return fmt.Errorf("unknown job kind %q", row.Kind)
+		return apperr.Internalf("unknown job kind %q", row.Kind)
 	}
 }
 
@@ -511,7 +511,7 @@ func (s *Service) RunNowByName(ctx context.Context, name string) error {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("no scheduled job named %q", name)
+		return apperr.NotFoundf("no scheduled job named %q", name)
 	}
 	return nil
 }

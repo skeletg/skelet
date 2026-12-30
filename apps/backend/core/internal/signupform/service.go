@@ -26,6 +26,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
 )
@@ -315,7 +316,7 @@ func (s *Service) Submit(ctx context.Context, channelID uuid.UUID, formSlugOrID,
 		return "", err
 	}
 	if s.mailer == nil {
-		return "", errors.New("signup confirmation mail is not wired")
+		return "", apperr.Unavailable("signup confirmation mail is not wired")
 	}
 	if err := s.q.RecordSignupSubmission(ctx, db.RecordSignupSubmissionParams{
 		FormID: f.ID, ChannelID: channelID, Email: em,
@@ -358,7 +359,7 @@ func (s *Service) ConfirmationPending(ctx context.Context, token string) (bool, 
 // The claim is handed back when the contact or consent write fails, so the subscriber can press confirm again
 func (s *Service) Confirm(ctx context.Context, token string) error {
 	if s.contact == nil || s.consent == nil {
-		return errors.New("signup confirmation hooks are not wired")
+		return apperr.Unavailable("signup confirmation hooks are not wired")
 	}
 	row, err := s.q.ClaimSignupConfirmation(ctx, hashToken(token))
 	if errors.Is(err, sql.ErrNoRows) {

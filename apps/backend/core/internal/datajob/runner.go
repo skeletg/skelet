@@ -15,6 +15,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -80,7 +81,7 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 		return ErrNoStorage
 	}
 	if job.badOptions {
-		return errors.New("the job's stored options could not be read")
+		return apperr.Internal("the job's stored options could not be read")
 	}
 	// Its own cancel so a cancellation noticed mid-run unwinds the driver without touching the tick's ctx
 	runCtx, stop := context.WithCancel(ctx)
@@ -103,7 +104,7 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 		// a panic in a resource's setup or finish would otherwise take the whole process down, once per attempt
 		defer func() {
 			if rec := recover(); rec != nil {
-				err = fmt.Errorf("data job panicked: %v", rec)
+				err = apperr.Internalf("data job panicked: %v", rec)
 				slog.Error("datajob panicked", "job", job.ID, "resource", job.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 			}
 		}()
@@ -189,7 +190,7 @@ func (s *Service) runExport(ctx context.Context, job Job, run dataio.Run) error 
 			// failed run and a poisoned pipe instead
 			defer func() {
 				if rec := recover(); rec != nil {
-					err = fmt.Errorf("export panicked: %v", rec)
+					err = apperr.Internalf("export panicked: %v", rec)
 					slog.Error("datajob export panicked", "resource", run.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 				}
 			}()

@@ -2,7 +2,6 @@ package dataio
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -12,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // One record in either direction. Readers accumulate cell errors instead of returning them, so a row
@@ -198,7 +199,7 @@ func (r *Row) Err() error {
 	if len(r.errs) == 0 {
 		return nil
 	}
-	return errors.New(strings.Join(r.errs, "; "))
+	return apperr.Invalid(strings.Join(r.errs, "; "))
 }
 
 func (r *Row) Int(name string) int64 {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
@@ -180,7 +181,7 @@ func (s *Service) CleanupPendingUploads(ctx context.Context, olderThan time.Dura
 		}
 	}
 	if failed > 0 {
-		return deleted, fmt.Errorf("webform: %d abandoned uploads could not be removed", failed)
+		return deleted, apperr.Internalf("webform: %d abandoned uploads could not be removed", failed)
 	}
 	return deleted, nil
 }

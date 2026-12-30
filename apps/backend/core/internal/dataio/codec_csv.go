@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func init() { registerCodec(csvCodec{}) }
@@ -84,7 +86,7 @@ func (csvCodec) Reader(r io.Reader) (RowReader, error) {
 	rec, err := cr.Read()
 	if errors.Is(err, io.EOF) { // a wrapping reader (size cap, gzip) can hand back a wrapped EOF, which == would miss and report as a read failure
 
-		return nil, fmt.Errorf("the file is empty")
+		return nil, apperr.Invalid("the file is empty")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read header: %w", err)
@@ -97,7 +99,7 @@ func (csvCodec) Reader(r io.Reader) (RowReader, error) {
 			continue
 		}
 		if seen[h] {
-			return nil, fmt.Errorf("duplicate column %q", h)
+			return nil, apperr.Invalidf("duplicate column %q", h)
 		}
 		seen[h] = true
 		headers[i] = h
@@ -134,7 +136,7 @@ func (g *csvGuard) Read(p []byte) (int, error) {
 	for _, c := range p[:n] {
 		g.step(c)
 		if g.size > MaxFieldBytes {
-			g.err = fmt.Errorf("line %d: a field is larger than %d MiB", g.start, MaxFieldBytes>>20)
+			g.err = apperr.Invalidf("line %d: a field is larger than %d MiB", g.start, MaxFieldBytes>>20)
 		}
 		if g.err != nil {
 			return 0, g.err
@@ -181,7 +183,7 @@ func (g *csvGuard) step(c byte) {
 		case ',':
 			g.size, g.start = 0, g.line
 			if g.width++; g.width >= MaxImportColumns {
-				g.err = fmt.Errorf("line %d: more than %d columns", g.line, MaxImportColumns)
+				g.err = apperr.Invalidf("line %d: more than %d columns", g.line, MaxImportColumns)
 			}
 		default:
 			g.size++

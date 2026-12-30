@@ -2,10 +2,10 @@ package companyreview
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -45,7 +45,7 @@ func init() {
 		// The registry stores any string under a select; a subject the code doesn't know would read as the default
 		Check: func(v string) error {
 			if !Subject(v).Valid() {
-				return errors.New("choose each order or the company")
+				return apperr.Invalid("choose each order or the company")
 			}
 			return nil
 		},

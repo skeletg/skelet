@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The set of live resources. An instance rather than a package global so a test (or a process wiring a
@@ -71,60 +73,60 @@ func (r *Registry) Slugs() []string {
 func validate(res Resource) error {
 	switch {
 	case res.Slug == "":
-		return fmt.Errorf("slug is required")
+		return apperr.Internal("slug is required")
 	case res.Label == "":
-		return fmt.Errorf("label is required")
+		return apperr.Internal("label is required")
 	case res.ViewPermission == "":
-		return fmt.Errorf("a view permission is required")
+		return apperr.Internal("a view permission is required")
 	case res.NewExporter == nil && res.NewImporter == nil:
-		return fmt.Errorf("neither importable nor exportable")
+		return apperr.Internal("neither importable nor exportable")
 	case res.NewImporter != nil && res.ImportPermission == "":
-		return fmt.Errorf("an importer needs an import permission")
+		return apperr.Internal("an importer needs an import permission")
 	case len(res.Fields) == 0:
-		return fmt.Errorf("at least one field is required")
+		return apperr.Internal("at least one field is required")
 	}
 	for i, p := range res.ViewAlsoRequires {
 		if p == "" || p == res.ViewPermission || slices.Contains(res.ViewAlsoRequires[:i], p) {
-			return fmt.Errorf("view-also permission %q must be non-empty and distinct", p)
+			return apperr.Internalf("view-also permission %q must be non-empty and distinct", p)
 		}
 	}
 	seen := map[string]bool{}
 	for _, f := range res.Fields {
 		if f.Name == "" {
-			return fmt.Errorf("a field is missing its name")
+			return apperr.Internal("a field is missing its name")
 		}
 		if f.Name != strings.ToLower(f.Name) || strings.ContainsAny(f.Name, " \t") {
-			return fmt.Errorf("field %q must be lowercase and space-free", f.Name)
+			return apperr.Internalf("field %q must be lowercase and space-free", f.Name)
 		}
 		if seen[f.Name] {
-			return fmt.Errorf("duplicate field %q", f.Name)
+			return apperr.Internalf("duplicate field %q", f.Name)
 		}
 		seen[f.Name] = true
 	}
 	for _, f := range res.Fields {
 		for _, a := range f.Aliases {
 			if seen[a] || a != strings.ToLower(a) {
-				return fmt.Errorf("field %q alias %q must be lowercase and unique", f.Name, a)
+				return apperr.Internalf("field %q alias %q must be lowercase and unique", f.Name, a)
 			}
 			seen[a] = true
 		}
 	}
 	// An importer with no identifier has nothing to upsert on, so every row would create a duplicate
 	if res.NewImporter != nil && len(res.identifiers()) == 0 {
-		return fmt.Errorf("an importer needs at least one Identifier field")
+		return apperr.Internal("an importer needs at least one Identifier field")
 	}
 	optSeen := map[string]bool{}
 	for _, o := range res.Options {
 		if o.Name == "" {
-			return fmt.Errorf("an option is missing its name")
+			return apperr.Internal("an option is missing its name")
 		}
 		if optSeen[o.Name] {
-			return fmt.Errorf("duplicate option %q", o.Name)
+			return apperr.Internalf("duplicate option %q", o.Name)
 		}
 		optSeen[o.Name] = true
 		// A select with nothing to select from renders as an empty dropdown nobody can satisfy
 		if o.Type == OptSelect && len(o.Choices) == 0 && o.Source == "" {
-			return fmt.Errorf("option %q is a select with neither choices nor a source", o.Name)
+			return apperr.Internalf("option %q is a select with neither choices nor a source", o.Name)
 		}
 	}
 	return nil
@@ -152,7 +154,7 @@ func (r *Registry) Choices(ctx context.Context, o OptionDef) ([]Choice, error) {
 	p, ok := r.sources[o.Source]
 	r.mu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("unknown choice source %q on option %q", o.Source, o.Name)
+		return nil, apperr.Internalf("unknown choice source %q on option %q", o.Source, o.Name)
 	}
 	return p(ctx)
 }
@@ -168,7 +170,7 @@ func (r *Registry) ValidateSources() error {
 				continue
 			}
 			if _, ok := r.sources[o.Source]; !ok {
-				return fmt.Errorf("resource %q option %q names unregistered choice source %q", res.Slug, o.Name, o.Source)
+				return apperr.Internalf("resource %q option %q names unregistered choice source %q", res.Slug, o.Name, o.Source)
 			}
 		}
 	}

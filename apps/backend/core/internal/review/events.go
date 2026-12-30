@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/syncveto"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -52,7 +53,7 @@ func (e *Submitting) ApplyWebhookResponse(body []byte) (bool, string, error) {
 	if resp.Status != "" {
 		status := Status(resp.Status)
 		if !status.IsValid() {
-			return false, "", fmt.Errorf("webhook response status %q is not a review status", resp.Status)
+			return false, "", apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook response status %q is not a review status", resp.Status))
 		}
 		if e.Status != nil {
 			*e.Status = status
