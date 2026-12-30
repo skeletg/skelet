@@ -224,6 +224,30 @@ func (q *Queries) MarkOutboxDelivered(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const outboxBacklog = `-- name: OutboxBacklog :one
+SELECT
+    (SELECT count(*) FROM event_outbox d WHERE d.dead_at IS NOT NULL)::bigint AS dead,
+    count(*)::bigint AS due,
+    COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(o.next_attempt_at)), 0)::float8 AS oldest_late_seconds
+FROM event_outbox o
+WHERE o.delivered_at IS NULL AND o.dead_at IS NULL AND o.next_attempt_at <= NOW()
+`
+
+type OutboxBacklogRow struct {
+	Dead              int64   `json:"dead"`
+	Due               int64   `json:"due"`
+	OldestLateSeconds float64 `json:"oldest_late_seconds"`
+}
+
+// What the relay owes right now: the rows that are due and that no claim is holding (a claimed row's next_attempt_at is its lease, in the future,
+// and a row waiting out a retry backoff is not due yet), how far past due the oldest of them is, and how many rows are dead
+func (q *Queries) OutboxBacklog(ctx context.Context) (OutboxBacklogRow, error) {
+	row := q.db.QueryRowContext(ctx, outboxBacklog)
+	var i OutboxBacklogRow
+	err := row.Scan(&i.Dead, &i.Due, &i.OldestLateSeconds)
+	return i, err
+}
+
 const requeueDeadOutboxEvent = `-- name: RequeueDeadOutboxEvent :one
 UPDATE event_outbox
 SET dead_at = NULL,

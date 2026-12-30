@@ -72,3 +72,21 @@ func (o *Outbox) Requeue(ctx context.Context, id uuid.UUID) (eventType string, e
 	}
 	return "", ErrEventNotDead
 }
+
+// A Backlog is what the relay owes at one moment, for the health panel
+type Backlog struct {
+	Dead int // events that ran out of attempts and are kept
+	// Events that are due and that no claim is holding. One being dispatched, and one waiting out a retry's backoff, is not counted: the relay has it in hand
+	Due int
+	// How far past due the oldest of those is. A relay that is running claims a due row within its poll, so minutes here mean nothing is draining
+	OldestLate time.Duration
+}
+
+// Backlog reads what the relay owes right now
+func (o *Outbox) Backlog(ctx context.Context) (Backlog, error) {
+	row, err := o.queries.OutboxBacklog(ctx)
+	if err != nil {
+		return Backlog{}, apperr.Internal("the outbox backlog could not be read").Because(err)
+	}
+	return Backlog{Dead: int(row.Dead), Due: int(row.Due), OldestLate: time.Duration(row.OldestLateSeconds * float64(time.Second))}, nil
+}

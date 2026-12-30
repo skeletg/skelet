@@ -667,7 +667,7 @@ The table is generated from the source, so it cannot fall behind it.
 | `INTEGRATION_NAME_TOO_LONG` | VALIDATION | integration name is too long | admin |  | `core/internal/integration` |
 | `INTEGRATION_NOT_FOUND` | NOT_FOUND | integration not found | admin |  | `core/internal/integration` |
 | `INTEGRATION_UNKNOWN_PERMISSION` | VALIDATION | unknown permission | admin |  | `core/internal/integration` |
-| `INTERNAL` | INTERNAL | one of 123 sentences, by where it is returned | admin, storefront, Signals |  | 41 packages |
+| `INTERNAL` | INTERNAL | one of 124 sentences, by where it is returned | admin, storefront, Signals |  | 41 packages |
 | `INVALID_BUNDLE_INPUT_TYPE` | VALIDATION | invalid bundle input type | admin, storefront |  | `core/internal/catalog` |
 | `INVALID_BUNDLE_LIMITS` | VALIDATION | invalid bundle option selection limits | admin, storefront |  | `core/internal/catalog` |
 | `INVALID_BUNDLE_PRICING` | VALIDATION | bundle pricing must be sum, fixed or sum_minus_percent, with a discount of 0-100 percent | admin, storefront |  | `core/internal/catalog` |

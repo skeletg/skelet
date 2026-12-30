@@ -12,6 +12,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/embedding"
 	"github.com/skeletg/skelet/apps/backend/core/internal/health"
+	"github.com/skeletg/skelet/apps/backend/core/internal/outbox"
 	pluginhost "github.com/skeletg/skelet/apps/backend/core/internal/plugin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/scheduler"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
@@ -41,6 +42,7 @@ type healthDeps struct {
 	Config        *config.Service
 	Embeddings    *embedding.Indexer
 	Email         email.Sender
+	Outbox        *outbox.Outbox
 }
 
 // A check that fails says why with apperr.Describe, not err.Error(): an outage named at its seam keeps the refused dial out of its message, which is what a caller is answered,
@@ -191,6 +193,45 @@ func registerBackgroundChecks(r *health.Registry, d healthDeps) {
 			}
 			return health.OK(detail + ", none overdue")
 		}})
+
+	// The outbox is how a committed change reaches everything that reacts to it - mail, search, webhooks, points. Nothing on a page says it has stopped
+	r.Register(health.Check{Group: "background", Key: "outbox", Label: "Event outbox", Order: 2,
+		Run: func(ctx context.Context) health.Result {
+			owed, err := d.Outbox.Backlog(ctx)
+			if err != nil {
+				return health.Bad("unreadable", apperr.Describe(err))
+			}
+			return outboxHealth(owed)
+		}})
+}
+
+// The relay polls every second, so an event minutes past due is not being drained; half an hour is an outage of everything that reacts to an event.
+// A dead event is BAD on its own, however healthy the queue: something that was committed never had its effects, and stays that way until someone acts
+const (
+	outboxLagWarn = 5 * time.Minute
+	outboxLagBad  = 30 * time.Minute
+)
+
+func outboxHealth(owed outbox.Backlog) health.Result {
+	waiting := "nothing overdue"
+	if owed.Due > 0 {
+		waiting = fmt.Sprintf("%d due, the oldest %s late", owed.Due, roundDur(owed.OldestLate))
+	}
+	stuck := owed.OldestLate > outboxLagBad
+	switch {
+	case owed.Dead > 0:
+		hint := "An event ran out of attempts, so what reacts to it never ran. Dead events are listed below with their last error: fix the cause, then run each again"
+		if stuck {
+			hint += ". Events are also waiting past their time - the relay may not be running, so check that a process with the jobs role is alive"
+		}
+		return health.Bad(fmt.Sprintf("%d dead, %s", owed.Dead, waiting), hint)
+	case stuck:
+		return health.Bad(waiting, "Events are waiting long past their time, and nothing that reacts to them - mail, search, webhooks - is running. "+
+			"The relay may not be running: check that a process with the jobs role is alive")
+	case owed.OldestLate > outboxLagWarn:
+		return health.Warn(waiting, "Events are waiting past their time. A burst clears in less: check that a process with the jobs role is alive, and the database's load")
+	}
+	return health.OK(waiting)
 }
 
 func registerDeliveryChecks(r *health.Registry, d healthDeps) {

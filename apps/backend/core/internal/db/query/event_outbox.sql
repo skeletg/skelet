@@ -69,3 +69,13 @@ SET dead_at = NULL,
     next_attempt_at = NOW()
 WHERE id = $1 AND dead_at IS NOT NULL
 RETURNING event_type;
+
+-- name: OutboxBacklog :one
+-- What the relay owes right now: the rows that are due and that no claim is holding (a claimed row's next_attempt_at is its lease, in the future,
+-- and a row waiting out a retry backoff is not due yet), how far past due the oldest of them is, and how many rows are dead
+SELECT
+    (SELECT count(*) FROM event_outbox d WHERE d.dead_at IS NOT NULL)::bigint AS dead,
+    count(*)::bigint AS due,
+    COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(o.next_attempt_at)), 0)::float8 AS oldest_late_seconds
+FROM event_outbox o
+WHERE o.delivered_at IS NULL AND o.dead_at IS NULL AND o.next_attempt_at <= NOW();
