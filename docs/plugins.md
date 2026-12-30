@@ -284,6 +284,28 @@ all out of tree. This is what the SDK gives it.
   record. A `json` field's exported value is marshalled for you, and read-only columns are
   ignored on import, however a spreadsheet reformatted them. See [import-export.md](import-export.md).
 
+### Errors
+
+Where a seam hands your error on to the caller - a resolver, a sync event, a checkout field - it is
+classified by its type. Return an
+`sdk.UserError` and the caller reads your sentence with the class you chose; return anything
+else and it is a fault - the storefront reads `internal error` with a request id, and the cause is
+in the log under your plugin's slug and the hook that failed.
+
+```go
+return sdk.Invalid("amountCents must be positive")                  // VALIDATION
+return sdk.Unavailable("the carrier did not answer")                // UNAVAILABLE - the caller may retry
+return sdk.UserErrorWithCode(sdk.ErrorConflict, "ACME_ALREADY_CAPTURED", "already captured")
+```
+
+The kinds are `ErrorValidation`, `ErrorNotFound`, `ErrorConflict`, `ErrorForbidden` and
+`ErrorUnavailable`. Give a refusal a code when a client has to tell it from another of the same
+kind, prefixed with your plugin's name. The message reaches the client: write it for the person
+reading it, and keep a provider's response, a config value or a key out of it - log those with the
+context you were handed (`slog.ErrorContext(ctx, ...)`), and the line carries the request's id
+without your naming it. The classes, what a client receives and how core logs are in
+[errors.md](errors.md); your own codes are not in its table.
+
 ### Checkout fields
 
 ```go
@@ -563,7 +585,10 @@ draws with the same components the dashboard's own pages do. Ship your source
 (`"exports": { ".": "./src/plugin.tsx" }`), take `@skelet/dashboard` as a peer and, where you use
 them, the packages it shares with you rather than owns - `react`, `react-dom`, `react-router-dom`,
 `@apollo/client`, `@lingui/core`, `@lingui/react` and `sonner` - and query through the dashboard's
-Apollo client with `@apollo/client/react`'s hooks. A storefront package imports from
+Apollo client with `@apollo/client/react`'s hooks. A failed request is read the way the dashboard's
+own screens read one, with three more of the SDK's exports: `readError(err)` for the code, class,
+field and reference to decide on, `errorText(err, fallback)` for one line and `<ErrorNotice>` for a
+block - a fault then shows your fallback and the reference to quote, not the server's words. A storefront package imports from
 `@skelet/storefront-react/plugins/registry` and takes `@skelet/storefront-react` as a peer too - a
 copy of its own would be a registry no page reads.
 

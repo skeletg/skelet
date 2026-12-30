@@ -73,6 +73,8 @@ Editing any of these is always a mistake; regenerate instead.
 | `**/*.gql.ts`, `graphql/schema.types.ts` | `*.graphql` docs + the live schema | `skelet gen` |
 | `plugins/firstparty/`, `plugin_resolvers.go` | `plugins/plugins.json` | `skelet gen` |
 | `docs/{permissions,webhooks,settings}.md` | the code-defined registries | `skelet gen` |
+| the code table in `docs/errors.md` | every error the Go source builds | `skelet gen` |
+| `packages/storefront-core/errors/codes.gen.ts` | `graph/front/shopper_codes.go` | `skelet gen` |
 | `apps/dashboard/headers.template`, `deploy/caddy/Caddyfile` | `httpx/securityheaders.go` | `skelet gen` |
 
 `skelet check codegen` fails when committed output has drifted. The TS half needs a
@@ -157,6 +159,17 @@ across, settings are administered through it, and every moment a flow can start 
 raised through `Enroll`. Core never opens the signals database - Pulse (campaigns, flows,
 the email builder) runs in the suite, and the dashboard reaches it through core's relaying
 resolvers like the rest of Signals.
+
+**Errors are classified, and read in one place.** A service returns through `lib/apperr`
+(`apperr.Invalid`, `NotFound`, `Conflict`, or a registered sentinel), never a bare
+`errors.New` - an unclassified error answers `internal error`, and `classification_test.go`
+fails on one. The cause goes in `.Because(err)`, not in the message. Log with the context
+(`slog.ErrorContext(ctx, ...)`), never the `log` package, and never `_ = f()` without
+`//nolint:errcheck // why`. A plain HTTP handler answers through `httpx.WriteError`. The
+dashboard reads a failure only through `readError` / `errorText` / `ErrorNotice`, and a
+storefront says a refusal by its code from `storefront-core/errors/codes.ts` - a new
+shopper-facing code needs a row there and a sentence in every language the template ships.
+The whole contract: [docs/errors.md](docs/errors.md).
 
 **Everything is channel-scoped.** Catalog data is global; per-channel availability is a
 listing row. Permissions are scoped per channel too. When you add a resolver, decide its

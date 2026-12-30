@@ -2,23 +2,264 @@
 
 Every refusal and every fault the backend answers with carries a **code** and a **class**.
 The class is what a client branches on - retry, sign in, show the sentence. The code says
-which refusal it was, for the few places that have to tell two apart.
+which refusal it was, for the few places that have to tell two apart. Every answer also
+carries the **request id** its log line was written under, so "what happened" is one search
+away from "what the shopper saw".
 
-The table below is every code the backend can answer with. It is generated from the source,
-so it cannot fall behind it.
+This page is the contract for anyone returning, logging or reading an error. The table at
+the end is every code, generated from the source.
 
-- **Class** is what the client is sent: `VALIDATION`, `NOT_FOUND`, `CONFLICT`, `FORBIDDEN`,
-  `UNAUTHENTICATED`, `TOO_MANY_REQUESTS`, `UNAVAILABLE` or `INTERNAL`
+## Classes
+
+| Class | Means | The client |
+|---|---|---|
+| `VALIDATION` | what was sent is missing, malformed or out of range | shows the sentence, by the field when one is named |
+| `NOT_FOUND` | the thing named does not exist, or not for this caller | shows the sentence or a not-found page |
+| `CONFLICT` | the record's state forbids it: taken, already done, in use | shows the sentence |
+| `FORBIDDEN` | signed in, and not allowed | shows the sentence |
+| `UNAUTHENTICATED` | not signed in, or the session ended | signs in again |
+| `TOO_MANY_REQUESTS` | a rate limit | waits and retries |
+| `UNAVAILABLE` | a subsystem is not wired, or a provider is down | may retry; reads no detail |
+| `INTERNAL` | the server failed | quotes the request id; reads no detail |
+
+The first six are **refusals**: the message is a sentence written for the caller and reaches
+them as written. The last two are **faults**: the storefront API, the plain HTTP endpoints
+and the Signals contract replace the message with `internal error`, and the cause stays in
+the log. The admin GraphQL API answers a fault's message as it is, with `op` and `origin`
+beside it; the dashboard shows it only on demand.
+
+An error nobody classified is `INTERNAL`. That is the safe default, and it is why a plain
+`errors.New("name is required")` is a bug: the caller reads "internal error" for something
+they could have fixed.
+
+## Returning an error
+
+### From a service
+
+`lib/apperr` has a constructor per class. Each one records the line that called it, which
+is the `origin` in the log.
+
+```go
+return apperr.Invalid("name is required")
+return apperr.InvalidField("email", "enter a valid email")   // adds extensions.field
+return apperr.Invalidf("quantity must be at least %d", min)
+return apperr.NotFound("order")                              // "order not found"
+return apperr.Conflict("the order is already shipped")
+return apperr.Unavailable("search is not configured")
+return apperr.Internal("loyalty points can't be negative")   // an invariant that broke
+```
+
+A refusal a client must tell from its neighbours gets a name of its own, `DOMAIN_REASON`:
+
+```go
+return apperr.New("CHECKOUT_FIELD_REQUIRED", apperr.ClassValidation, msg)
+```
+
+An error the package compares against (`errors.Is(err, ErrCurrencyInUse)`) is a sentinel,
+and is registered once in the package's `register.go`:
+
+```go
+apperr.RegisterSentinel(ErrCurrencyInUse, "CURRENCY_IN_USE", apperr.ClassConflict)
+```
+
+Four rules go with them:
+
+- **The message of a refusal is fixed wording and the caller's own input, nothing else.**
+  A cause - a driver error, a provider's answer - goes in `.Because(err)`, which keeps it
+  for the log and out of the message. The one way an error's text enters a message is
+  `apperr.Quote(err)`, for a parse error of what the caller sent
+- **A value the client needs goes in an extension, not in the sentence:**
+  `apperr.Detail(ErrCurrencyInUse, "references", n)`, or `.With(key, value)` on an error
+  you built. The client reads the number; nothing parses the text
+- **An error answers as its outermost classified part.** Wrapping a sentinel with a detail
+  - `fmt.Errorf("%w: %s: %w", ErrInvalidOption, def.Label, err)` - keeps the sentinel's code, whatever
+  the detail is classified as. The first classified error met on the way in decides
+- **Wrap with `%w`.** `fmt.Errorf("load cart: %w", err)` keeps the class of what it wraps.
+  Without `%w` the chain is cut and the error becomes `INTERNAL`
+
+### From a resolver
+
+A resolver returns what the service returned. For what it checks itself - an id that does
+not parse, a channel that was not sent - each surface has helpers in its own
+`errors_helpers.go` (`errInvalidID`, `errNotFound`, `errNotConfigured` on the admin side;
+`invalidID`, `storeRequired` on the storefront's). The presenter adds the code, the class
+and the request id to the answer and writes the one log line; a resolver does not log an
+error it returns.
+
+### From a plugin
+
+A plugin does not import `lib/apperr`. It returns an `sdk.UserError` and core gives it the
+matching class; any other error from a plugin is a fault.
+
+```go
+return sdk.Invalid("amountCents must be positive")
+return sdk.Unavailable("the carrier did not answer")
+return sdk.UserErrorWithCode(sdk.ErrorConflict, "ACME_ALREADY_CAPTURED", "already captured")
+```
+
+The message reaches the client, so the same rule holds: no upstream response, no config
+value, no key. A plugin's own codes are prefixed with its name and are not in the table
+below - core cannot list them.
+
+### From a gRPC handler
+
+The Signals contract answers statuses. A handler in `signalsgrpc` passes what its domain
+returned through `grpcErr(ctx, err)`, which maps the class:
+
+| Class | Status |
+|---|---|
+| `VALIDATION` | `InvalidArgument` |
+| `NOT_FOUND` | `NotFound` |
+| `CONFLICT` | `Aborted` |
+| `FORBIDDEN` | `PermissionDenied` |
+| `UNAUTHENTICATED` | `Unauthenticated` |
+| `TOO_MANY_REQUESTS` | `ResourceExhausted` |
+| `UNAVAILABLE`, `INTERNAL`, unclassified | `Internal`, message `internal error`, cause logged |
+
+A handler with a finer answer for one sentinel (`AlreadyExists` for a taken slug,
+`FailedPrecondition` for a state that forbids the change) maps that one first and hands
+the rest to `grpcErr`. `Unavailable` is not in the table on purpose: on this wire it means
+the suite could not be reached, and core retries on it. Core's `signalsErr` reads each
+status back into the same class, with a `SIGNALS_` code. `status_coverage_test.go` fails on
+a handler that returns an error that is not a status.
+
+### From an HTTP handler
+
+Every plain endpoint - uploads, imports, exports, downloads, the beacons - answers a
+failure with one body, through `lib/httpx`:
+
+```go
+httpx.WriteError(w, r, http.StatusBadRequest, err)   // an error value; one log line
+httpx.Refuse(w, r, http.StatusRequestEntityTooLarge, "MEDIA_FILE_TOO_LARGE", apperr.ClassValidation, "that SVG is over the 2 MB limit")
+httpx.NotFound(w, r)
+httpx.MethodNotAllowed(w, r)
+httpx.TooManyRequests(w, r)                          // no log line: the limiter is doing its job
+```
+
+```json
+{"error":{"code":"MEDIA_FILE_TOO_LARGE","class":"VALIDATION","message":"that SVG is over the 2 MB limit","request_id":"01JH30C5V2W9K7D4"}}
+```
+
+`field` is added when the error names one. The status is the handler's to choose; the
+code, the class and the scrubbing of a fault are the same as on GraphQL. The exceptions
+keep their own bodies: the health probes, and the MCP endpoint, whose protocol has its own.
+
+## What a caller receives
+
+A GraphQL error's `extensions`:
+
+| Key | Surface | When |
+|---|---|---|
+| `code`, `class`, `request_id` | both | always |
+| `field` | both | the refusal is about one input - the GraphQL input's name |
+| `references` | both | a delete refused because the record is in use - how many use it |
+| `op`, `origin` | admin | the operation and the source line that built the error |
+| `denied_permission`, `denied_channel_id`, `denied_locale` | both | a `FORBIDDEN` from a permission gate, in development only |
+
+A code may add its own (`totalCents` on `CHECKOUT_TOTAL_CHANGED`). The request id is also
+the `X-Request-Id` answer header on every HTTP response. A caller may send its own
+`X-Request-Id` (4 to 64 of `A-Z a-z 0-9 . _ -`) and it is kept, which is how a storefront's
+log line and the backend's carry the same id.
+
+## Logging
+
+Log through `log/slog` with the context: `slog.ErrorContext(ctx, "msg", "order_id", id, "err", err)`.
+The standard `log` package is refused by lint under `internal/`, `lib/`, `graph/` and
+`plugins/`, and so is a slog call that has a context in reach and does not pass it.
+
+The context carries a **scope**, and every line logged with it gets the scope's fields
+without the call site naming them:
+
+| Field | Set by |
+|---|---|
+| `request_id` | the HTTP middleware, the gRPC interceptor (from `x-request-id`), the outbox relay and the webhook worker from the row they are working |
+| `trace_id` | an active trace |
+| `caller_kind`, `caller_id` | wherever a credential is accepted - `admin`, `customer`, `integration`. Ids only, never an email. A boundary's error line says `anonymous` when nobody is signed in |
+| `channel_id` | the channel middleware |
+| `gql_op`, `gql_type` | the GraphQL server |
+| `run_id`, `run` | `applog.NewRun(ctx, "kind")` - work no request started: a scheduled job, a queue worker's pass |
+| `plugin`, `hook` | the plugin host, around a plugin's call |
+
+Add to it with `applog.With(ctx, "import_id", id)`; everything logged below that point
+carries the field.
+
+**Levels mean something.** Error is a fault and reaches the error reporter; Warn is a
+refusal, or something the code carried on without. A shopper's typo is never an Error.
+
+**A returned error is logged once, at the boundary** - the GraphQL presenter,
+`httpx.WriteError`, the gRPC status interceptor, the job runner. Code in between wraps and
+returns; it does not log and return. The boundary's line has the code, the class, `op`,
+`origin`, the whole chain of causes (`apperr.Describe`) and, when a query failed underneath,
+`db_query` and `db_origin`: the query's name and the repository line that ran it.
+
+## Discarding an error
+
+`_ = f()` fails lint (`errcheck` with `check-blank`). An error is returned, or it is one of:
+
+- **Logged, and the code carries on.** `applog.Survived(ctx, err, "cart lines keep their stored names", "cart_id", id)`
+  says what the reader got instead, at Warn, with the record it concerns. It logs nothing
+  for nil, so it sits straight under the call
+- **A stored JSON column that may not decode.** `dbconn.DecodeJSON(ctx, "scheduled_jobs.payload", row.ID, row.Payload, &cfg)`
+  leaves `dst` at its default and warns once a minute for that row
+- **Safe to ignore, and saying why:** `//nolint:errcheck // a meter refuses only a malformed name, and this one is a literal`.
+  The reason is required, and so is the linter's name
+
+On the dashboard a rejection swallowed with no reason on the line - `.catch(() => {})` -
+fails `error-reading-coverage.test.ts`.
+
+## The gates
+
+- `lib/apperr/classification_test.go` reads the source and fails on an `errors.New`, or a
+  `fmt.Errorf` without `%w`, in a function body under `graph/`, `internal/` or `lib/` -
+  outside the few boot-only packages it lists, each with its reason. The Signals module
+  runs the same scan
+- `sentinel_coverage_test.go` fails on a package-level error variable that is not registered
+- The scan also fails on a code used with two classes, and on a code that is computed with
+  nothing saying what it can be
+
+Two line comments answer the scan, and each takes its reason:
+
+```go
+return errors.New("SIGNALS_CH_URL is not set") //apperr:unclassified read at boot: stops the process, no caller reads it
+return apperr.New(r.Code, apperr.ClassValidation, r.Message) //apperr:codes CHECKOUT_EMAIL_REQUIRED CHECKOUT_PHONE_REQUIRED
+return apperr.New(ue.Code, class, ue.Message) //apperr:codes * a plugin names its own
+```
+
+`//apperr:unclassified` is for an error no caller is answered with. `//apperr:codes` lists
+what a computed code can be, or `*` with why nobody can list it. A directive on a line that
+no longer needs it fails too.
+
+## Reading an error
+
+**The dashboard** reads a failure in one place, `src/shared/errors/readError.ts`, and shows
+it with `errorText` (one line) or `ErrorNotice` (a block with the reference and a copy
+button). Nothing else reads `.message` or matches on an error's text - see
+[conventions.md](conventions.md#dashboard-hygiene).
+
+**A storefront** looks a refusal up by its code in `packages/storefront-core/errors/codes.ts`
+and says it from the template's messages; a fault reads one general sentence with the
+request id as the reference to quote - see [conventions.md](conventions.md#storefront-hygiene).
+The codes a storefront is expected to word are the **Shopper** column below.
+
+**An integrator** branches on `extensions.class`, on `extensions.code` where two refusals
+of a class differ, and logs `extensions.request_id`. The message is for people and can be
+reworded; the class and the code are what to depend on.
+
+## Every code
+
+The table is generated from the source, so it cannot fall behind it.
+
+- **Class** is what the client is sent
 - **Message** is the sentence the error is built with, `%s` and the like standing where a
   value goes; "computed" means it is put together where the error is returned. A storefront
-  never sees the message of an `INTERNAL` or `UNAVAILABLE` error - it is replaced there, and
-  the request id is what ties the answer to the log line
+  never sees the message of an `INTERNAL` or `UNAVAILABLE` error
 - **Can answer** names the API whose resolvers can reach the package that declares the code.
   It is read from imports, so it says what is possible, not what happens: most of the
   backend is in reach of both APIs
 - **Shopper** marks the codes a storefront is expected to word in every language it ships.
   The list is kept in `apps/backend/core/graph/front/shopper_codes.go`, and
-  `packages/storefront-core/errors/codes.gen.ts` is generated from it
+  `packages/storefront-core/errors/codes.gen.ts` is generated from it. Adding a code to the
+  list fails the template's tests until every language has a sentence for it
 
 <!-- BEGIN GENERATED ERROR CODES -->
 <!-- Generated by cmd/docsref via skelet gen. Edits here are overwritten. -->
