@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/leasequeue"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -87,7 +88,7 @@ func (w *Worker) prepare(ctx context.Context, due []Delivery) func(context.Conte
 		defer func() {
 			if rec := recover(); rec != nil { // a kind's mapping bug must not retry forever - it takes the ladder like any failure
 				slog.Error("tracking send panicked", "delivery", item.ID, "kind", d.Kind, "panic", rec, "stack", string(debug.Stack()))
-				w.fail(ctx, item, &d, fmt.Errorf("send panicked: %v", rec))
+				w.fail(ctx, item, &d, apperr.Internalf("send panicked: %v", rec))
 			}
 		}()
 		w.deliver(ctx, item, d)

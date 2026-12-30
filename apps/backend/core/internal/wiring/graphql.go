@@ -2,7 +2,6 @@ package wiring
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +31,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/plugin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shoptools"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	authpkg "github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
 	"github.com/skeletg/skelet/apps/backend/core/lib/observability"
@@ -254,11 +254,11 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 		InitFunc: func(ctx context.Context, initPayload transport.InitPayload) (context.Context, *transport.InitPayload, error) {
 			tokenStr := strings.TrimPrefix(initPayload.Authorization(), "Bearer ")
 			if tokenStr == "" {
-				return ctx, nil, errors.New("missing authorization in connection_init")
+				return ctx, nil, apperr.New("UNAUTHENTICATED", apperr.ClassAuth, "missing authorization in connection_init")
 			}
 			claims, err := authpkg.ValidateToken(tokenStr, infra.Config.AdminKeys)
 			if err != nil {
-				return ctx, nil, errors.New("invalid token")
+				return ctx, nil, apperr.New("UNAUTHENTICATED", apperr.ClassAuth, "invalid token")
 			}
 			ctx = authpkg.WithAdmin(ctx, claims)
 			ctx = authpkg.WithRequestCache(ctx)
@@ -427,7 +427,7 @@ type originCheckedWebsocket struct { // coder/websocket checks origins off a sta
 func (u originCheckedWebsocket) Accept(w http.ResponseWriter, r *http.Request, options transport.WebsocketAcceptOptions) (transport.WebsocketConn, error) {
 	if !u.allow(r) {
 		http.Error(w, "websocket origin not allowed", http.StatusForbidden)
-		return nil, errors.New("websocket origin not allowed")
+		return nil, apperr.New("FORBIDDEN", apperr.ClassForbidden, "websocket origin not allowed")
 	}
 	inner := transport.CoderWebsocketImplementation{AcceptOptions: coderws.AcceptOptions{InsecureSkipVerify: true}} // allow() already ran - coder's own check would re-reject what we let through
 	return inner.Accept(w, r, options)

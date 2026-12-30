@@ -21,6 +21,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/embedding"
 	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
@@ -90,7 +91,7 @@ func (s *Service) Overview(ctx context.Context, ch channel.Channel, who Shopper,
 		defer func() {
 			if r := recover(); r != nil {
 				slog.ErrorContext(ctx, "shoptools: writing a search overview panicked", "channel", ch.ID, "panic", r)
-				o, err = Overview{}, fmt.Errorf("shoptools: writing the overview panicked: %v", r)
+				o, err = Overview{}, apperr.Internalf("shoptools: writing the overview panicked: %v", r)
 			}
 		}()
 		gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), overviewTimeout)

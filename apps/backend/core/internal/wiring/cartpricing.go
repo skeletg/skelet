@@ -9,6 +9,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Adapts a remoteprovider kind=pricing endpoint to cart.RemotePricingSource - it runs on every cart op, so SET A CACHE TTL on the provider
@@ -60,7 +61,7 @@ func (r *cartRemotePricing) Price(ctx context.Context, channelID uuid.UUID, sku 
 		// A provider that answers without a price has not priced the line. fail_closed is for catalogs that must never sell at list, so
 		// falling back to list here is the one outcome that policy exists to prevent
 		if p.FailurePolicy == remoteprovider.FailClosed {
-			return 0, false, fmt.Errorf("pricing provider %q returned no price for %q", p.Slug, sku)
+			return 0, false, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("pricing provider %q returned no price for %q", p.Slug, sku))
 		}
 		return 0, false, nil
 	}

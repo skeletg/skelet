@@ -22,6 +22,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/aitrace"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/otelx"
 )
@@ -421,7 +422,7 @@ func openaiText(data []byte) (string, error) {
 		return "", fmt.Errorf("ai: decode: %w", err)
 	}
 	if len(out.Choices) == 0 {
-		return "", fmt.Errorf("ai: empty response")
+		return "", apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: empty response")
 	}
 	if err := openaiStop(out.Choices[0].FinishReason); err != nil {
 		return "", err
@@ -488,7 +489,7 @@ func (s *Service) SuggestEmailSubjects(ctx context.Context, context string, n in
 // Rewrites a block of email copy per an instruction like "make it punchier" or "friendlier tone"
 func (s *Service) RewriteEmailText(ctx context.Context, text, instruction string) (string, error) {
 	if strings.TrimSpace(text) == "" {
-		return "", fmt.Errorf("ai: nothing to rewrite")
+		return "", apperr.Invalid("ai: nothing to rewrite")
 	}
 	if strings.TrimSpace(instruction) == "" {
 		instruction = "improve the clarity and impact"
@@ -505,13 +506,13 @@ func (s *Service) RewriteEmailText(ctx context.Context, text, instruction string
 // Writes concise alt text for an image sent as base64, using the configured vision model and falling back to the main one
 func (s *Service) GenerateAltText(ctx context.Context, mimeType string, image []byte) (string, error) {
 	if len(image) == 0 {
-		return "", fmt.Errorf("ai: empty image")
+		return "", apperr.Invalid("ai: empty image")
 	}
 	if len(image) > maxImageBytes {
-		return "", fmt.Errorf("ai: image too large (%d bytes, max %d)", len(image), maxImageBytes)
+		return "", apperr.Invalidf("ai: image too large (%d bytes, max %d)", len(image), maxImageBytes)
 	}
 	if !strings.HasPrefix(mimeType, "image/") {
-		return "", fmt.Errorf("ai: not an image (%s)", mimeType)
+		return "", apperr.Invalidf("ai: not an image (%s)", mimeType)
 	}
 	pc := s.providerConfig(ctx)
 	model := pc.visionModel
@@ -551,7 +552,7 @@ func (s *Service) Translate(ctx context.Context, sourceLocale, targetLocale stri
 		return nil, fmt.Errorf("ai: translate parse: %w", err)
 	}
 	if len(out) != len(items) {
-		return nil, fmt.Errorf("ai: translate returned %d items, expected %d", len(out), len(items))
+		return nil, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("ai: translate returned %d items, expected %d", len(out), len(items)))
 	}
 	return out, nil
 }
@@ -583,7 +584,7 @@ func (s *Service) Chat(ctx context.Context, system string, messages []ChatMessag
 		return "", ErrNotConfigured
 	}
 	if len(messages) == 0 {
-		return "", fmt.Errorf("ai: no messages")
+		return "", apperr.Invalid("ai: no messages")
 	}
 	ctx, gen := aitrace.Start(ctx, "Model call", aitrace.Generation)
 	defer gen.End()
@@ -752,7 +753,7 @@ func slugAllowed(slug string, slugAt func(int) string, n int) bool {
 // A balanced 2-3 sentence "what customers say" summary from a product's reviews, written in the language of locale whatever languages the reviews are in - the page it is shown on is in that language - with "" leaving the language to the model - the joined input is truncated as a cost guard
 func (s *Service) SummarizeReviews(ctx context.Context, productName, locale string, reviews []string) (string, error) {
 	if len(reviews) == 0 {
-		return "", fmt.Errorf("ai: no reviews to summarize")
+		return "", apperr.Invalid("ai: no reviews to summarize")
 	}
 	system := "You summarize customer reviews for an e-commerce product page. Write a balanced, neutral 2-3 sentence " +
 		"\"what customers say\" summary covering common praise AND common complaints. Use ONLY information present in the " +

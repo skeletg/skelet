@@ -11,6 +11,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 )
 
@@ -52,7 +53,7 @@ func (r *repository) open(stored string) (string, error) {
 		return stored, nil
 	}
 	if r.sealer == nil {
-		return "", fmt.Errorf("destination secret is encrypted but no key is configured")
+		return "", apperr.Unavailable("destination secret is encrypted but no key is configured")
 	}
 	return r.sealer.Decrypt(stored)
 }

@@ -4,7 +4,8 @@ package contract
 
 import (
 	"embed"
-	"fmt"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The wire contract's own version, sent on every invocation as X-Provider-Contract-Version and in the envelope, so a provider can log what it was built against and detect drift - 0.x while the contract is unfrozen: a breaking change (removed/renamed field, changed type, new required expectation) bumps the minor, an additive one (new kind, new optional field) the patch contract_lock_test.go refuses schema drift without a bump here
@@ -18,7 +19,7 @@ var files embed.FS
 func ExampleRequest(kind string) ([]byte, error) {
 	b, err := files.ReadFile(kind + ".request.json")
 	if err != nil {
-		return nil, fmt.Errorf("no generated example for kind %q (run skelet gen)", kind)
+		return nil, apperr.Internalf("no generated example for kind %q (run skelet gen)", kind)
 	}
 	return b, nil
 }

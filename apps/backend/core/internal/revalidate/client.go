@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type LogEntry struct {
@@ -284,7 +286,7 @@ func (c *Client) post(ctx context.Context, t target, tags, paths, warm []string)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
-		return 0, fmt.Errorf("%s returned HTTP %d", t.url, resp.StatusCode)
+		return 0, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("%s returned HTTP %d", t.url, resp.StatusCode))
 	}
 	var out struct {
 		Warmed int `json:"warmed"`
@@ -304,7 +306,7 @@ func (c *Client) warmPath(ctx context.Context, surface string, tags []string, pa
 		return err
 	}
 	if warmed < 1 {
-		return fmt.Errorf("warm did not complete for %s", path)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("warm did not complete for %s", path))
 	}
 	return nil
 }

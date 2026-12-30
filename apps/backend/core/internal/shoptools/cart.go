@@ -324,7 +324,7 @@ func runCheckout(ctx context.Context, c call) (string, error) {
 	case err != nil:
 		return "", cartRefusal(err)
 	case ct.Handoff == nil:
-		return "", fmt.Errorf("start_checkout: cart %s closed without a link", ct.ID)
+		return "", apperr.Internalf("start_checkout: cart %s closed without a link", ct.ID)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Checkout link for the shopper, valid until %s:\n%s\n\nIt puts these in their cart on the store:\n",

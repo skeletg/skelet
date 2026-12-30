@@ -3,7 +3,6 @@ package wiring
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"math"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/embedding"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/ratelimit"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
@@ -91,7 +91,7 @@ func onEvent[E events.Event](bus *events.Bus, name string, handle func(context.C
 	bus.Subscribe(name, func(ctx context.Context, e events.Event) error {
 		ev, ok := e.(E)
 		if !ok {
-			return fmt.Errorf("embedding: %s carried a %T", name, e)
+			return apperr.Internalf("embedding: %s carried a %T", name, e)
 		}
 		err := handle(ctx, ev)
 		for _, wait := range enqueueRetries {

@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -175,7 +177,7 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 			log.Printf("[webhook] circuit open, skipping sync webhook %q for %s", wh.Name, e.Type())
 			return nil
 		}
-		return fmt.Errorf("webhook %q rejected: endpoint circuit is open after repeated failures - fix the endpoint or switch the webhook to fail_open", wh.Name)
+		return apperr.New("WEBHOOK_UNAVAILABLE", apperr.ClassUnavailable, fmt.Sprintf("webhook %q rejected: endpoint circuit is open after repeated failures - fix the endpoint or switch the webhook to fail_open", wh.Name))
 	}
 
 	delivery, respBody := d.attemptDelivery(ctx, wh, secret, body, e.Type(), 1, effectiveTimeout(wh, syncHTTPTimeout))
@@ -194,7 +196,7 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 			log.Printf("[webhook] sync webhook %q failed for %s: %s (fail_open, continuing)", wh.Name, e.Type(), reason)
 			return nil
 		}
-		return fmt.Errorf("webhook %q rejected: %s", wh.Name, reason)
+		return apperr.New("WEBHOOK_UNAVAILABLE", apperr.ClassUnavailable, fmt.Sprintf("webhook %q rejected: %s", wh.Name, reason))
 	}
 
 	// 2xx - hand the body to the event - Only events implementing the interface can be mutated or rejected; the rest treat sync delivery as a blocking notification
@@ -216,7 +218,7 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 			if reason == "" {
 				reason = "no reason given"
 			}
-			return fmt.Errorf("webhook %q rejected: %s", wh.Name, reason)
+			return fmt.Errorf("webhook %q rejected: %s", wh.Name, reason) //apperr:unclassified an integrator's veto - whether its reason is the shopper's to read is an open decision, so it still answers as a fault
 		}
 	}
 	return nil

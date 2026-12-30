@@ -14,6 +14,7 @@ import (
 	"time"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 
@@ -241,7 +242,7 @@ func (a WebformFileStore) Head(ctx context.Context, key string) (int64, string, 
 		return 0, "", err
 	}
 	if !exists {
-		return 0, "", fmt.Errorf("uploaded file not received")
+		return 0, "", apperr.Conflict("uploaded file not received")
 	}
 	return size, mime, nil
 }
@@ -400,7 +401,7 @@ func (a CartCatalogAdapter) ResolveProductOptions(ctx context.Context, channelID
 		return cart.ProductOptionsResolution{}, err
 	}
 	if a.channels == nil {
-		return cart.ProductOptionsResolution{}, errors.New("resolve product options: no channel lookup wired")
+		return cart.ProductOptionsResolution{}, apperr.Unavailable("resolve product options: no channel lookup wired")
 	}
 	ch, err := a.channels.GetByID(ctx, channelID)
 	if err != nil {
@@ -574,7 +575,7 @@ func (a CartCatalogAdapter) ResolveBundleBySKU(ctx context.Context, channelID uu
 		return cart.BundleSnapshot{}, err
 	}
 	if p.Kind != catalog.KindBundle {
-		return cart.BundleSnapshot{}, fmt.Errorf("product %q is kind %q, not bundle", p.SKU, string(p.Kind))
+		return cart.BundleSnapshot{}, apperr.Invalidf("product %q is kind %q, not bundle", p.SKU, string(p.Kind))
 	}
 	listings, err := a.svc.ListProductChannelListings(ctx, p.ID)
 	if err != nil {
@@ -1048,13 +1049,13 @@ type SubscriptionRenewalCharger struct {
 
 func (c SubscriptionRenewalCharger) ChargeInvoice(ctx context.Context, sub subscription.Subscription, inv subscription.Invoice) (string, error) {
 	if sub.CustomerID == nil {
-		return "", fmt.Errorf("subscription has no customer")
+		return "", apperr.Conflict("subscription has no customer")
 	}
 	if sub.PaymentMethodID == nil {
-		return "", fmt.Errorf("no saved payment method selected")
+		return "", apperr.Conflict("no saved payment method selected")
 	}
 	if sub.ChannelID == nil {
-		return "", fmt.Errorf("subscription has no channel")
+		return "", apperr.Conflict("subscription has no channel")
 	}
 	m, err := c.vault.Get(ctx, *sub.CustomerID, *sub.PaymentMethodID)
 	if err != nil {
@@ -1448,7 +1449,7 @@ type storedDownloads struct {
 
 func (d storedDownloads) OpenAsset(ctx context.Context, assetID uuid.UUID) (io.ReadCloser, string, string, error) {
 	if d.lib == nil {
-		return nil, "", "", errors.New("the media library isn't available to downloads")
+		return nil, "", "", apperr.Unavailable("the media library isn't available to downloads")
 	}
 	body, asset, err := d.lib.Open(ctx, assetID)
 	if err != nil {
@@ -1476,7 +1477,7 @@ func (d storedDownloads) Open(ctx context.Context, key string) (io.ReadCloser, i
 		return nil, 0, "", err
 	}
 	if !found {
-		return nil, 0, "", fmt.Errorf("download file %s is missing from storage", key)
+		return nil, 0, "", apperr.Internalf("download file %s is missing from storage", key)
 	}
 	body, err := d.st.GetStream(ctx, key)
 	if err != nil {

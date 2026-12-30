@@ -3,7 +3,6 @@ package wiring
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"sync"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type deliveryDeps struct {
@@ -79,7 +79,7 @@ type inventoryPointSource struct{ svc *inventory.Service }
 
 func (s *inventoryPointSource) points(ctx context.Context, channelID uuid.UUID) ([]delivery.Point, error) {
 	if s.svc == nil {
-		return nil, errors.New("inventory not wired")
+		return nil, apperr.Unavailable("inventory not wired")
 	}
 	locs, err := s.svc.PickupLocations(ctx, channelID)
 	if err != nil {

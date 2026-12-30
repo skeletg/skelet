@@ -16,6 +16,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -96,7 +97,7 @@ func (o *Outbox) newEvent(eventType string) (events.Event, bool) {
 // Writes through the caller's transaction - the row only becomes visible to the relay when that commits, and a rollback discards it with everything else
 func (o *Outbox) Enqueue(ctx context.Context, sqlTx *sql.Tx, e events.Event) error {
 	if _, ok := o.newEvent(e.Type()); !ok {
-		return fmt.Errorf("outbox: event type %q not registered", e.Type())
+		return apperr.Internalf("outbox: event type %q not registered", e.Type())
 	}
 	payload, err := json.Marshal(e)
 	if err != nil {

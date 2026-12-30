@@ -77,7 +77,7 @@ func LoadConfig() (Config, error) { // an error here fails the boot before a sin
 	// Signs anon review-vote cookie tokens, so a hostile caller can't forge a voter with any UUID - the storefront mints them with the same value
 	c.VoterTokenSecret = []byte(strings.TrimSpace(os.Getenv("REVIEW_VOTER_TOKEN_SECRET")))
 	if len(c.VoterTokenSecret) == 0 {
-		return Config{}, errors.New("REVIEW_VOTER_TOKEN_SECRET is not set - it signs anonymous review votes, shared with the storefront")
+		return Config{}, errors.New("REVIEW_VOTER_TOKEN_SECRET is not set - it signs anonymous review votes, shared with the storefront") //apperr:unclassified read at boot - the process refuses to start, no request sees it
 	}
 	return c, nil
 }
@@ -115,7 +115,7 @@ func loadBase() (Config, error) {
 		c.Role = RoleServer
 	}
 	if c.Role != RoleServer && c.Role != RoleWorker {
-		return Config{}, fmt.Errorf("SKELET_ROLE=%q is not a role (want %q or %q)", c.Role, RoleServer, RoleWorker)
+		return Config{}, fmt.Errorf("SKELET_ROLE=%q is not a role (want %q or %q)", c.Role, RoleServer, RoleWorker) //apperr:unclassified read at boot - the process refuses to start, no request sees it
 	}
 	c.RunBackground = c.Role == RoleWorker || !c.JobsExternal
 

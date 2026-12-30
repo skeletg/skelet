@@ -22,6 +22,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/observability"
 	"github.com/skeletg/skelet/apps/backend/core/lib/ratelimit"
@@ -251,7 +252,7 @@ func (h *handler) scoped(next mcp.MethodHandler) mcp.MethodHandler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				h.panicked(ctx, method, rec)
-				res, err = nil, errors.New("internal error")
+				res, err = nil, apperr.Internal("internal error")
 				if method == "tools/call" {
 					res, err = textResult(ai.ToolResult{IsError: true, Content: "The tool failed unexpectedly."}), nil
 				}
@@ -259,7 +260,7 @@ func (h *handler) scoped(next mcp.MethodHandler) mcp.MethodHandler {
 		}()
 		sc, ok := ctx.Value(scopeKey{}).(*scope)
 		if !ok {
-			return nil, errors.New("no caller scope")
+			return nil, apperr.Internal("no caller scope")
 		}
 		res, err = next(ctx, method, req)
 		if err != nil {

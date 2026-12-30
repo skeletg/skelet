@@ -2,7 +2,6 @@ package graphqlx
 
 import (
 	"context"
-	"fmt"
 	"runtime/debug"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -36,6 +35,6 @@ func panicAsError(rec any) error {
 	case error:
 		return v
 	default:
-		return fmt.Errorf("panic: %v", v)
+		return apperr.Internalf("panic: %v", v)
 	}
 }

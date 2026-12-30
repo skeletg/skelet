@@ -25,11 +25,11 @@ func newSignalsClient(lc fx.Lifecycle, cfg Config, enabled SignalsEnabled, adm *
 	if !bool(enabled) {
 		addr = "" // the switch is the same thing as having nowhere to dial
 	} else if addr == "" {
-		return nil, errors.New(envcheck.ErrSignalsUnaddressed)
+		return nil, errors.New(envcheck.ErrSignalsUnaddressed) //apperr:unclassified read at boot - the process refuses to start, no request sees it
 	}
 	// A missing secret would otherwise read as "no suite", and every call would quietly go nowhere
 	if addr != "" && !cfg.SignalsServiceKeys.Configured() {
-		return nil, errors.New("SIGNALS_GRPC_ADDR is set but SIGNALS_SERVICE_SECRET is not - core signs every call on the contract with it, and the suite verifies with the same value")
+		return nil, errors.New("SIGNALS_GRPC_ADDR is set but SIGNALS_SERVICE_SECRET is not - core signs every call on the contract with it, and the suite verifies with the same value") //apperr:unclassified read at boot - the process refuses to start, no request sees it
 	}
 	tr, err := signalsclient.TransportFromEnv(os.Getenv)
 	if err != nil && addr != "" {

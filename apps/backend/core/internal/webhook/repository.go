@@ -12,6 +12,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -341,7 +342,7 @@ func (r *postgresRepository) PruneDeliveries(ctx context.Context, before time.Ti
 func (r *postgresRepository) GetDelivery(ctx context.Context, id uuid.UUID) (Delivery, error) {
 	row, err := r.queries.GetWebhookDelivery(ctx, id)
 	if err != nil {
-		return Delivery{}, fmt.Errorf("delivery not found")
+		return Delivery{}, apperr.NotFoundf("delivery not found")
 	}
 	return toDelivery(row), nil
 }

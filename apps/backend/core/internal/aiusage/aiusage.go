@@ -15,6 +15,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
 )
@@ -226,7 +227,7 @@ func (s *Service) price(ctx context.Context, path string) (float64, bool) {
 	}
 	v, err := strconv.ParseFloat(strings.TrimPrefix(raw, "$"), 64)
 	if err != nil || v < 0 || math.IsInf(v, 0) || math.IsNaN(v) {
-		s.warn(ctx, path, raw, fmt.Errorf("not a price in USD: %q", raw))
+		s.warn(ctx, path, raw, apperr.Invalidf("not a price in USD: %q", raw))
 		return 0, false
 	}
 	return v, true

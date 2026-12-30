@@ -20,6 +20,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/menu"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -297,7 +298,7 @@ func (inv Invalidator) Invalidate(ctx context.Context, kind string, id uuid.UUID
 	case "cms-page":
 		r.cmsPage(ctx, id, reason)
 	default:
-		return fmt.Errorf("cacheinvalidate: no storefront pages of kind %q", kind)
+		return apperr.Internalf("cacheinvalidate: no storefront pages of kind %q", kind) // the caller is a plugin's code, not a request
 	}
 	return nil
 }

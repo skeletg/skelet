@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/circuit"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 )
 
@@ -116,7 +117,7 @@ func (c *Client) SegmentMemberIDs(ctx context.Context, segmentID uuid.UUID) ([]u
 			return out, nil
 		}
 		if seen[token] {
-			return nil, fmt.Errorf("segment %s members: page token %q came back twice", segmentID, token)
+			return nil, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("segment %s members: page token %q came back twice", segmentID, token))
 		}
 		seen[token] = true
 	}
