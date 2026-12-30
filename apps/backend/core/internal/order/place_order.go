@@ -870,9 +870,12 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 		Token:        token,
 		VaultedToken: in.VaultedPaymentToken,
 	})
+	// The gateway has answered: what it said is written whatever has become of the request since (RecordContext)
+	rctx, done := RecordContext(ctx)
+	defer done()
 	if err != nil {
 		slog.ErrorContext(ctx, "order: payment not authorized", "order_id", placed.ID, "provider", placed.PaymentProvider, "err", err)
-		if _, evErr := s.repo.AddOrderEvent(ctx, OrderEvent{
+		if _, evErr := s.repo.AddOrderEvent(rctx, OrderEvent{
 			OrderID: placed.ID,
 			Type:    "payment_authorization_failed",
 			Message: fmt.Sprintf("Payment authorization failed (%s): %v", placed.PaymentProvider, err),
@@ -883,11 +886,11 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 	}
 	// The hold is real once the gateway confirms it - record it, or every later capture is rejected against a zero authorized total. Offline providers return a zero outcome and correctly record nothing
 	if outcome.Authorized {
-		if _, aerr := s.RecordAuthorization(ctx, placed.ID, amountDue, placed.PaymentProvider, outcome.ProviderReference); aerr != nil {
+		if _, aerr := s.RecordAuthorization(rctx, placed.ID, amountDue, placed.PaymentProvider, outcome.ProviderReference); aerr != nil {
 			slog.ErrorContext(ctx, "order: authorization ledger row not recorded", "order_id", placed.ID, "err", aerr)
 			// The gateway is holding the money and the ledger doesn't know - every later capture is rejected
 			// against a zero authorized total, so this has to be visible on the order an operator actually opens
-			if _, evErr := s.repo.AddOrderEvent(ctx, OrderEvent{
+			if _, evErr := s.repo.AddOrderEvent(rctx, OrderEvent{
 				OrderID: placed.ID,
 				Type:    "payment_ledger_desync",
 				Message: fmt.Sprintf("Payment (%s) was authorized at the gateway but the ledger row failed to write - capture will be refused until this is reconciled.", placed.PaymentProvider),
@@ -900,11 +903,11 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 		// park the provider reference on the order - without it an abandoned redirect/3DS order carries
 		// nothing the payment-sync sweep or finalizeOrderPayment could ask the gateway about
 		if outcome.ProviderReference != "" {
-			if _, perr := s.repo.SetPaymentReference(ctx, placed.ID, outcome.ProviderReference); perr != nil {
+			if _, perr := s.repo.SetPaymentReference(rctx, placed.ID, outcome.ProviderReference); perr != nil {
 				slog.ErrorContext(ctx, "order: provider reference not parked", "order_id", placed.ID, "err", perr)
 				// Without the parked reference the sync sweep has nothing to ask the gateway about, so a
 				// customer who completes 3DS is never settled - surface it on the timeline
-				if _, evErr := s.repo.AddOrderEvent(ctx, OrderEvent{
+				if _, evErr := s.repo.AddOrderEvent(rctx, OrderEvent{
 					OrderID: placed.ID,
 					Type:    "payment_reference_lost",
 					Message: fmt.Sprintf("Payment (%s) needs customer authentication but its gateway reference could not be stored - this order will not settle automatically.", placed.PaymentProvider),
@@ -913,7 +916,7 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 				}
 			}
 		}
-		if _, evErr := s.repo.AddOrderEvent(ctx, OrderEvent{
+		if _, evErr := s.repo.AddOrderEvent(rctx, OrderEvent{
 			OrderID: placed.ID,
 			Type:    "payment_action_required",
 			Message: fmt.Sprintf("Payment (%s) awaiting customer authentication (3DS).", placed.PaymentProvider),

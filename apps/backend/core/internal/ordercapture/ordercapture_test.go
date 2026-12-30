@@ -23,6 +23,8 @@ type fakeOrders struct {
 	key       string
 	finalized []bool
 	failures  int
+	// whether the context each record was written on had ended
+	finalizedOnDead, failureOnDead bool
 }
 
 func (f *fakeOrders) GetByID(context.Context, uuid.UUID) (order.Order, error) {
@@ -33,21 +35,29 @@ func (f *fakeOrders) RecordCaptureIntentKeyed(_ context.Context, _ uuid.UUID, _ 
 	f.key = key
 	return f.intent, f.intentEr
 }
-func (f *fakeOrders) FinalizePaymentTransaction(_ context.Context, _ uuid.UUID, ok bool, _ string) (order.Order, error) {
+func (f *fakeOrders) FinalizePaymentTransaction(ctx context.Context, _ uuid.UUID, ok bool, _ string) (order.Order, error) {
 	f.finalized = append(f.finalized, ok)
+	f.finalizedOnDead = ctx.Err() != nil
 	return f.o, nil
 }
-func (f *fakeOrders) RecordCaptureFailure(context.Context, uuid.UUID, string, error) { f.failures++ }
+func (f *fakeOrders) RecordCaptureFailure(ctx context.Context, _ uuid.UUID, _ string, _ error) {
+	f.failures++
+	f.failureOnDead = ctx.Err() != nil
+}
 
 type fakePayments struct {
 	err      error
 	captures int
 	lastReq  payment.CaptureRequest
+	onAnswer func() // runs as the gateway answers, before the handler hears of it
 }
 
 func (f *fakePayments) Capture(_ context.Context, _ string, req payment.CaptureRequest) (payment.CaptureResult, error) {
 	f.captures++
 	f.lastReq = req
+	if f.onAnswer != nil {
+		f.onAnswer()
+	}
 	if f.err != nil {
 		return payment.CaptureResult{}, f.err
 	}
@@ -199,5 +209,33 @@ func TestAReplayResumesItsOwnIntent(t *testing.T) {
 	}
 	if again.captures != 0 || len(done.finalized) != 0 {
 		t.Error("a capture an earlier delivery finished was charged or finalized again")
+	}
+}
+
+// The gateway has taken the money, or refused to, by the time it answers. Either answer reaches the ledger even when the delivery that asked has ended since -
+// a handler past its deadline, a process shutting down - or the row stays pending over money that moved
+func TestTheGatewaysAnswerIsRecordedWhenTheDeliveryEndedAsItAnswered(t *testing.T) {
+	for name, gatewayErr := range map[string]error{"captured": nil, "declined": errors.New("card declined")} {
+		ctx, end := context.WithCancel(context.Background())
+		o := &fakeOrders{o: authorized(), intent: order.PaymentTransaction{ID: uuid.New(), IdempotencyKey: "k"}}
+		p := &fakePayments{err: gatewayErr, onAnswer: end}
+		bus := events.NewBus()
+		Register(bus, o, p)
+		if err := bus.DispatchAsyncNow(ctx, &order.OrderFulfillmentCreated{OrderID: uuid.New()}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if ctx.Err() == nil || p.captures != 1 {
+			t.Fatalf("%s: the gateway was asked %d times and the delivery is still live", name, p.captures)
+		}
+		if len(o.finalized) != 1 || o.finalized[0] != (gatewayErr == nil) {
+			t.Errorf("%s: finalized %v", name, o.finalized)
+		}
+		if o.finalizedOnDead {
+			t.Errorf("%s: the ledger row was finalized on the context that had ended", name)
+		}
+		if gatewayErr != nil && (o.failures != 1 || o.failureOnDead) {
+			t.Errorf("%s: the failure was recorded %d times, on an ended context: %v", name, o.failures, o.failureOnDead)
+		}
+		end()
 	}
 }

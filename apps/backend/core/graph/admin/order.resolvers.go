@@ -366,7 +366,9 @@ func (r *mutationResolver) CapturePayment(ctx context.Context, orderID string, a
 	if capErr == nil {
 		ref = res.ProviderReference
 	}
-	updated, finErr := r.OrderSvc.FinalizePaymentTransaction(ctx, txn.ID, capErr == nil, ref)
+	rctx, done := order.RecordContext(ctx) // the gateway has answered: the ledger is told whatever has become of the request since
+	defer done()
+	updated, finErr := r.OrderSvc.FinalizePaymentTransaction(rctx, txn.ID, capErr == nil, ref)
 	if capErr != nil {
 		return nil, capErr
 	}
@@ -442,13 +444,16 @@ func (r *mutationResolver) VoidPayment(ctx context.Context, orderID string) (*mo
 	}); err != nil {
 		return nil, err
 	}
-	// Record the void so the ledger explains the released hold and derivePaymentStatus's voided branch stops being dead code
+	// Record the void so the ledger explains the released hold and derivePaymentStatus's voided branch stops being dead code.
+	// The gateway has let the hold go by now, so both writes run whatever has become of the request since
+	rctx, done := order.RecordContext(ctx)
+	defer done()
 	if authorized > 0 {
-		if _, err := r.OrderSvc.RecordVoid(ctx, o.ID, authorized, o.PaymentProvider, o.PaymentReference); err != nil {
+		if _, err := r.OrderSvc.RecordVoid(rctx, o.ID, authorized, o.PaymentProvider, o.PaymentReference); err != nil {
 			return nil, err
 		}
 	}
-	updated, err := r.OrderSvc.SettlePayment(ctx, o.ID, order.PaymentVoided, o.PaymentReference)
+	updated, err := r.OrderSvc.SettlePayment(rctx, o.ID, order.PaymentVoided, o.PaymentReference)
 	if err != nil {
 		return nil, err
 	}
@@ -628,7 +633,9 @@ func (r *mutationResolver) IssueReturnRefund(ctx context.Context, id string, rea
 		actionErr = refErr
 	}
 
-	_, updatedReturn, finErr := r.OrderSvc.FinalizeReturnRefund(ctx, intent.Txn.ID, ret.ID, actionErr == nil, providerRef, giftCardID)
+	rctx, done := order.RecordContext(ctx) // the money has gone back, or the gateway has refused: the ledger is told whatever has become of the request since
+	defer done()
+	_, updatedReturn, finErr := r.OrderSvc.FinalizeReturnRefund(rctx, intent.Txn.ID, ret.ID, actionErr == nil, providerRef, giftCardID)
 	if actionErr != nil {
 		return nil, actionErr
 	}
