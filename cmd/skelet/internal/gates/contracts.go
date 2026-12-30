@@ -18,7 +18,8 @@ import (
 
 const ContractsAbout = `The SYNC comments name contracts that span two or three apps; this is the mechanical half, so drift
 fails a build: every path a SYNC comment names still exists, the CMS block types agree across the
-backend, the dashboard and each storefront, the anonymous-cacheable operations match, every lexical
+backend, the dashboard and each storefront, the anonymous-cacheable operations match, the storefront
+waits longer for exactly the writes the backend gives longer, every lexical
 node the dashboard authors has a storefront renderer, the conditional-option evaluators are the same
 code, the consent cookie's format and the click ids it forwards agree between the backend and the storefront,
 the security headers match across the copies that must, every x-widget a Go schema asks for is
@@ -38,6 +39,8 @@ const (
 	// The storefront logic every template shares - checked once, here, rather than per storefront
 	storefrontPkg = "packages/storefront-core"
 	publicOps     = storefrontPkg + "/public-ops.ts"
+	slowWrites    = storefrontPkg + "/slow-writes.ts"
+	frontDeadline = "apps/backend/core/internal/wiring/deadlines.go"
 	assistantPage = storefrontPkg + "/assistant/page.ts"
 	assistantGo   = "apps/backend/core/internal/shoptools/assistant.go"
 	reactPkg      = "packages/storefront-react"
@@ -61,6 +64,7 @@ func contractCheck(root string, out io.Writer) int {
 	c.syncPaths()
 	c.blockTypes()
 	c.cacheableOps()
+	c.slowWrites()
 	c.privatePages()
 	c.lexicalNodes()
 	c.evaluators()
@@ -304,6 +308,34 @@ func (c contracts) cacheableOps() {
 	default:
 		c.r.bad("storefront-core PUBLIC_OPS != frontCacheableOps")
 		c.sides(ops, sf)
+	}
+}
+
+var deadlinesStart = regexp.MustCompile(`var frontFieldDeadlines = map\[string\]time\.Duration\{`)
+
+// slowWrites - the backend gives its checkout fields a minute where the surface gets twenty seconds, and the storefront
+// waits longer still for a mutation that selects one. A field only the backend lists is a shopper told the store is out
+// of reach while their order is being placed; one only the storefront lists is a page held for a minute by a backend
+// that gave up long before
+func (c contracts) slowWrites() {
+	c.r.section("the storefront waits longer for the writes the backend gives longer")
+	fields := set(between(c.read(frontDeadline), deadlinesStart, closeBrace), quotedOp)
+	if len(fields) == 0 {
+		c.r.bad("frontFieldDeadlines extraction came back empty - %s moved", frontDeadline)
+		return
+	}
+	if !c.inPackage(slowWrites) {
+		return
+	}
+	sf := set(between(c.read(slowWrites), setStart, setEnd), quotedOp)
+	switch {
+	case len(sf) == 0:
+		c.r.bad("SLOW_WRITES extraction came back empty - %s changed shape", slowWrites)
+	case slices.Equal(fields, sf):
+		c.r.pass("storefront-core SLOW_WRITES == frontFieldDeadlines (%d fields)", len(fields))
+	default:
+		c.r.bad("storefront-core SLOW_WRITES != frontFieldDeadlines")
+		c.sides(fields, sf)
 	}
 }
 

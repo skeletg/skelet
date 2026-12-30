@@ -185,7 +185,8 @@ trade. Run it yourself before a PR that touched a `.sql`, `.graphqls` or
 Some invariants span two or three apps: the CMS block-type list (backend
 validator, dashboard palette, storefront renderer), the
 anonymous-cacheable operation list (backend allowlist, storefront
-token-stripper), the lexical node types the dashboard authors and the
+token-stripper), the checkout writes that are given a minute (the backend's
+`frontFieldDeadlines`, the storefront's `SLOW_WRITES`), the lexical node types the dashboard authors and the
 storefront renders, the conditional-option evaluator (ported into both
 frontends from `internal/cart/options_visibility.go`), and the security
 headers the backend and the dashboard's `headers.template` both set.

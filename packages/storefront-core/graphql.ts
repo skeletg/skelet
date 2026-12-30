@@ -12,6 +12,7 @@ import { isPublicOp } from "./public-ops";
 import { FRONT_API_URL } from "./backend-url";
 import { decodeOfferSession, OFFER_COOKIE, OFFER_HEADER } from "./cart/offer-cookie";
 import { randomId } from "./random-id";
+import { SLOW_WRITES } from "./slow-writes";
 
 // The operation name drives the public-op check below, so an unnamed document is
 // treated as private rather than silently sharing a cache entry
@@ -22,6 +23,27 @@ function extractOpName<TData, TVariables>(
     if (def.kind === "OperationDefinition" && def.name?.value) return def.name.value;
   }
   return "(anonymous)";
+}
+
+// How long this server waits for the backend before it stops waiting and treats the store as out of reach. Without a
+// limit a backend that accepts the connection and then says nothing holds the page, and the server's worker, for good.
+// A page is waiting on a read, so it gets ten seconds - less than the backend allows itself, since a shopper is gone by
+// then. A write gets longer than the backend allows itself, so that the backend is the one to give up: its answer - a
+// refusal, or TIMEOUT - is what the shopper should be told, and this limit is only for a backend that never answers
+export const READ_DEADLINE_MS = 10_000;
+export const WRITE_DEADLINE_MS = 30_000;
+// The checkout's writes, which the backend gives 60 seconds (slow-writes.ts)
+export const SLOW_WRITE_DEADLINE_MS = 65_000;
+
+// What kind of operation a document is, and how long it is waited for unless the caller says otherwise. An aliased
+// field is still the field. A document that is not a mutation is a read
+function operationOf<TData, TVariables>(document: TypedDocumentNode<TData, TVariables>): { write: boolean; deadlineMs: number } {
+  for (const def of (document as DocumentNode).definitions ?? []) {
+    if (def.kind !== "OperationDefinition" || def.operation !== "mutation") continue;
+    const slow = def.selectionSet.selections.some((sel) => sel.kind === "Field" && SLOW_WRITES.has(sel.name.value));
+    return { write: true, deadlineMs: slow ? SLOW_WRITE_DEADLINE_MS : WRITE_DEADLINE_MS };
+  }
+  return { write: false, deadlineMs: READ_DEADLINE_MS };
 }
 
 export type GraphQLError = {
@@ -156,6 +178,9 @@ export type FetchOptions = {
   surface?: string;
   // Cancels the backend call with the caller's request, so a turn nobody waits for stops costing anything
   signal?: AbortSignal;
+  // How long to wait for the backend, in place of the limit the operation would get (READ_DEADLINE_MS and its
+  // neighbours). For a call that is known to take longer, or one a page cannot afford to wait that long for
+  timeoutMs?: number;
 };
 
 // `cached` is a read whose answer the framework keeps and hands to other shoppers. It carries nothing of the one who
@@ -218,63 +243,90 @@ export async function gqlFetch<TData, TVariables>(
     }
   }
 
-  let res: Response;
-  try {
-    res = await request().fetch(
-      FRONT_API_URL,
-      {
-        method: "POST",
-        headers,
-        signal: options.signal,
-        body: JSON.stringify({
-          query: print(document as DocumentNode),
-          variables,
-          // The backend's response cache allowlists by operationName, so without it no storefront read was ever cached there
-          ...(opName !== "(anonymous)" ? { operationName: opName } : {}),
-          ...(options.cacheKeyExtra ? { __cacheKey: options.cacheKeyExtra } : {}),
-        }),
-      },
-      hint,
-    );
-  } catch (err) {
-    rethrowControlFlow(err);
-    if (options.signal?.aborted) throw err;
-    const detail = `GraphQL transport failure calling ${FRONT_API_URL} (${opName || "op"}): ${err instanceof Error ? err.message : String(err)}`;
-    logFailedCall("error", opName, `could not reach ${FRONT_API_URL}: ${err instanceof Error ? err.message : String(err)}`, { requestId: sentId });
-    throw new BackendUnavailableError(detail, sentId);
-  }
-
-  // The backend echoes the id it was sent and makes one up when it was sent none; a proxy in front of a backend that
-  // is down answers with neither, and the id this call was sent with is then all there is
-  const answeredId = res.headers.get("x-request-id") || sentId;
-
-  if (!res.ok) {
-    // Body deliberately not read into the message - pages render err.message to the shopper
-    const detail = `GraphQL HTTP ${res.status} ${res.statusText} from ${FRONT_API_URL} (${opName || "op"})`;
-    logFailedCall("error", opName, `answered HTTP ${res.status} ${res.statusText} from ${FRONT_API_URL}`, { requestId: answeredId });
-    throw new BackendUnavailableError(detail, answeredId);
-  }
-
-  const body = (await res.json()) as {
-    data?: TData;
-    errors?: GraphQLError[];
+  // The deadline covers the whole call, the body included: a backend that sends its headers and then stalls is no more
+  // use to the page than one that sends nothing. A timer of this call's own, cleared when the call ends, so a finished
+  // call leaves nothing behind it
+  const { deadlineMs: defaultMs } = operationOf(document);
+  const deadlineMs = options.timeoutMs ?? defaultMs;
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new DOMException(`no answer in ${deadlineMs} ms`, "TimeoutError")), deadlineMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
+  // The caller leaving is the caller's to handle, as it always was. Running out of time is the store being out of reach
+  const gaveUp = () => {
+    logFailedCall("error", opName, `gave up after ${deadlineMs} ms waiting for ${FRONT_API_URL}`, { requestId: sentId });
+    return new BackendUnavailableError(`GraphQL deadline of ${deadlineMs} ms passed calling ${FRONT_API_URL} (${opName || "op"})`, sentId);
   };
-  if (body.errors?.length) {
-    // Auth failures (UNAUTHENTICATED) are not retried here - the adapter's proxy keeps the
-    // access token fresh before render
-    const requestId = extension(body.errors, "request_id") ?? answeredId;
-    const cls = extension(body.errors, "class");
-    const message = body.errors.map((e) => e.message).join("; ");
-    logFailedCall(isFaultClass(cls) ? "error" : "warn", opName, `was answered: ${message}`, {
-      code: extension(body.errors, "code"),
-      class: cls,
-      requestId,
-    });
-    throw new GraphQLRequestError(message, body.errors, requestId);
+
+  try {
+    return await call();
+  } finally {
+    clearTimeout(timer);
   }
-  if (body.data === undefined) {
-    throw new Error("GraphQL response had neither data nor errors");
+
+  async function call(): Promise<GqlResult<TData>> {
+    let res: Response;
+    try {
+      res = await request().fetch(
+        FRONT_API_URL,
+        {
+          method: "POST",
+          headers,
+          signal,
+          body: JSON.stringify({
+            query: print(document as DocumentNode),
+            variables,
+            // The backend's response cache allowlists by operationName, so without it no storefront read was ever cached there
+            ...(opName !== "(anonymous)" ? { operationName: opName } : {}),
+            ...(options.cacheKeyExtra ? { __cacheKey: options.cacheKeyExtra } : {}),
+          }),
+        },
+        hint,
+      );
+    } catch (err) {
+      rethrowControlFlow(err);
+      if (options.signal?.aborted) throw err;
+      if (deadline.signal.aborted) throw gaveUp();
+      const detail = `GraphQL transport failure calling ${FRONT_API_URL} (${opName || "op"}): ${err instanceof Error ? err.message : String(err)}`;
+      logFailedCall("error", opName, `could not reach ${FRONT_API_URL}: ${err instanceof Error ? err.message : String(err)}`, { requestId: sentId });
+      throw new BackendUnavailableError(detail, sentId);
+    }
+
+    // The backend echoes the id it was sent and makes one up when it was sent none; a proxy in front of a backend that
+    // is down answers with neither, and the id this call was sent with is then all there is
+    const answeredId = res.headers.get("x-request-id") || sentId;
+
+    if (!res.ok) {
+      // Body deliberately not read into the message - pages render err.message to the shopper
+      const detail = `GraphQL HTTP ${res.status} ${res.statusText} from ${FRONT_API_URL} (${opName || "op"})`;
+      logFailedCall("error", opName, `answered HTTP ${res.status} ${res.statusText} from ${FRONT_API_URL}`, { requestId: answeredId });
+      throw new BackendUnavailableError(detail, answeredId);
+    }
+
+    let body: { data?: TData; errors?: GraphQLError[] };
+    try {
+      body = (await res.json()) as typeof body;
+    } catch (err) {
+      if (options.signal?.aborted) throw err;
+      if (deadline.signal.aborted) throw gaveUp();
+      throw err;
+    }
+    if (body.errors?.length) {
+      // Auth failures (UNAUTHENTICATED) are not retried here - the adapter's proxy keeps the
+      // access token fresh before render
+      const requestId = extension(body.errors, "request_id") ?? answeredId;
+      const cls = extension(body.errors, "class");
+      const message = body.errors.map((e) => e.message).join("; ");
+      logFailedCall(isFaultClass(cls) ? "error" : "warn", opName, `was answered: ${message}`, {
+        code: extension(body.errors, "code"),
+        class: cls,
+        requestId,
+      });
+      throw new GraphQLRequestError(message, body.errors, requestId);
+    }
+    if (body.data === undefined) {
+      throw new Error("GraphQL response had neither data nor errors");
+    }
+    return { data: body.data };
   }
-  return { data: body.data };
 }
 

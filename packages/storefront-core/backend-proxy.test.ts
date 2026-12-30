@@ -4,7 +4,7 @@ vi.mock("./shopper-headers", () => ({
   shopperHeaders: async () => ({ "X-Consent": "v2:a1.d0.p0", "X-Anon-Id": "visitor-1" }),
 }));
 
-const { proxyToBackend, MAX_PROXIED_BODY_BYTES } = await import("./backend-proxy");
+const { proxyToBackend, MAX_PROXIED_BODY_BYTES, PROXY_HEADER_DEADLINE_MS } = await import("./backend-proxy");
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -106,5 +106,69 @@ describe("proxyToBackend body limit", () => {
     expect((fetchMock.mock.calls[0]![1].body as ArrayBuffer).byteLength).toBe(0);
     await proxyToBackend(new Request("http://shop.example/media/t/w320/a.jpg"), "http://backend");
     expect(fetchMock.mock.calls[1]![1].body).toBeUndefined();
+  });
+});
+
+// The backend is given a limit to start answering, and none to finish: a download is as long as it is
+describe("proxyToBackend header deadline", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("answers 504 when the backend takes the connection and never answers", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+          }),
+      ),
+    );
+    let res: Response | undefined;
+    void proxyToBackend(new Request("http://shop.example/download/abc"), "http://backend").then((r) => (res = r));
+
+    await vi.advanceTimersByTimeAsync(PROXY_HEADER_DEADLINE_MS - 1);
+    expect(res).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(res?.status).toBe(504);
+  });
+
+  it("still answers 502 for a backend that could not be reached", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
+    const res = await proxyToBackend(new Request("http://shop.example/download/abc"), "http://backend");
+    expect(res.status).toBe(502);
+  });
+
+  it("lets a download that has started stream past the limit", async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        init.signal?.addEventListener("abort", () => (aborted = true));
+        // Headers at once; the file in two parts, the second long after the header limit
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("first half, "));
+              setTimeout(() => {
+                controller.enqueue(new TextEncoder().encode("second half"));
+                controller.close();
+              }, PROXY_HEADER_DEADLINE_MS * 3);
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/pdf" } },
+        );
+      }),
+    );
+    const res = await proxyToBackend(new Request("http://shop.example/download/abc"), "http://backend");
+    expect(res.status).toBe(200);
+    const whole = res.text();
+
+    await vi.advanceTimersByTimeAsync(PROXY_HEADER_DEADLINE_MS * 3);
+
+    expect(await whole).toBe("first half, second half");
+    expect(aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

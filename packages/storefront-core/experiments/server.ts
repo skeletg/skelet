@@ -10,6 +10,8 @@ import { shopperHeaders } from "../shopper-headers";
 
 // Server-side Prism assignment
 
+export const EXPERIMENTS_DEADLINE_MS = 3_000;
+
 // Hits the backend config endpoint directly (not via the /t rewrite) with the channel
 // id the proxy can't inject
 async function loadExperiments(channelId: string, accessToken?: string | null): Promise<Experiment[]> {
@@ -21,7 +23,13 @@ async function loadExperiments(channelId: string, accessToken?: string | null): 
   // Without the shopper's IP every SSR render shares one rate-limit bucket and experiments silently disappear under load
   Object.assign(headers, await shopperHeaders());
   try {
-    const r = await fetch(`${BACKEND_INTERNAL_URL}${BEACON.experiments}`, { headers, cache: "no-store" });
+    // Every page that runs an experiment waits on this list before it renders. Three seconds, the body included, and then
+    // the page goes out with no experiment on it - which is what it does when the backend cannot be reached at all
+    const r = await fetch(`${BACKEND_INTERNAL_URL}${BEACON.experiments}`, {
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(EXPERIMENTS_DEADLINE_MS),
+    });
     return r.ok ? ((await r.json()) as Experiment[]) : [];
   } catch {
     return [];

@@ -130,3 +130,108 @@ it("does not log a backend failure again where it is caught, and still logs anyt
   logUnlessBackend("address delete failed", bug);
   expect(error).toHaveBeenCalledExactlyOnceWith("address delete failed:", bug);
 });
+
+// Requirement 15.1: a call gives up after a deadline, and that reads as the store being out of reach
+
+// A backend that takes the connection and says nothing - until the call is aborted, as fetch does
+const neverAnswers = (_url: string, init: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    init.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+  });
+
+// A backend that sends its headers at once and then never finishes the body
+const stallsInTheBody = async (_url: string, init: RequestInit) =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"data":'));
+        init.signal?.addEventListener("abort", () => controller.error(init.signal!.reason));
+      },
+    }),
+  );
+
+// Where a call stands once `ms` have gone by on the clock
+async function after<T>(ms: number, call: Promise<T>): Promise<"waiting" | { error: unknown } | { data: T }> {
+  let outcome: "waiting" | { error: unknown } | { data: T } = "waiting";
+  call.then(
+    (data) => (outcome = { data }),
+    (error: unknown) => (outcome = { error }),
+  );
+  await vi.advanceTimersByTimeAsync(ms);
+  return outcome;
+}
+
+const placeOrder = parse("mutation PlaceOrder { order: placeOrder { __typename } }");
+
+it.each([
+  ["a read", product, 10_000],
+  ["a write", applyCoupon, 30_000],
+  ["a checkout write, which the backend gives 60 seconds, by its field and not its alias", placeOrder, 65_000],
+])("gives up on %s that is never answered, and not a moment sooner", async (_what, document, limit) => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementation(neverAnswers);
+  const call = gqlFetch(document, {});
+
+  expect(await after(limit - 1, call)).toBe("waiting");
+  const out = (await after(1, call)) as { error: InstanceType<typeof BackendUnavailableError> };
+
+  expect(out.error).toBeInstanceOf(BackendUnavailableError);
+  const sent = sentHeaders()["X-Request-Id"];
+  expect(out.error.requestId).toBe(sent);
+  expect(out.error.message).not.toMatch(/ms|deadline|http/i); // what a page may show the shopper
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(error.mock.calls[0][0]).toMatch(new RegExp(`^backend call \\w+ gave up after ${limit} ms waiting for \\S+ code=- class=- request_id=${sent}$`));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("waits as long as the caller says, in place of the operation's own limit", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementation(neverAnswers);
+
+  const short = gqlFetch(product, {}, { timeoutMs: 2_000 });
+  expect(await after(1_999, short)).toBe("waiting");
+  expect(((await after(1, short)) as { error: unknown }).error).toBeInstanceOf(BackendUnavailableError);
+
+  const long = gqlFetch(product, {}, { timeoutMs: 45_000 });
+  expect(await after(44_999, long)).toBe("waiting");
+  expect(((await after(1, long)) as { error: unknown }).error).toBeInstanceOf(BackendUnavailableError);
+});
+
+it("counts a body that never finishes against the same deadline", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementation(stallsInTheBody);
+  const call = gqlFetch(product, {});
+
+  expect(await after(9_999, call)).toBe("waiting");
+  const out = (await after(1, call)) as { error: unknown };
+
+  expect(out.error).toBeInstanceOf(BackendUnavailableError);
+  expect(error.mock.calls[0][0]).toMatch(/gave up after 10000 ms/);
+});
+
+it("leaves the caller's own cancel to the caller: no outage, no log line", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementation(neverAnswers);
+  const caller = new AbortController();
+  const call = gqlFetch(product, {}, { signal: caller.signal });
+
+  expect(await after(500, call)).toBe("waiting");
+  const left = new DOMException("the shopper left", "AbortError");
+  caller.abort(left);
+  const out = (await after(0, call)) as { error: unknown };
+
+  expect(out.error).toBe(left);
+  expect(out.error).not.toBeInstanceOf(BackendUnavailableError);
+  expect(error).not.toHaveBeenCalled();
+});
+
+it("leaves no timer behind a call that was answered, or one that failed", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementation(async () => answer({ data: { __typename: "Query" } }));
+  await gqlFetch(product, {});
+  expect(vi.getTimerCount()).toBe(0);
+
+  fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+  await gqlFetch(product, {}).catch(() => {});
+  expect(vi.getTimerCount()).toBe(0);
+});
