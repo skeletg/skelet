@@ -18,6 +18,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 )
 
@@ -260,7 +261,10 @@ func (s *Store) flushLoop() { // writes buffered events in batches until Close
 }
 
 func (s *Store) logFlush() {
-	if err := s.flush(context.Background()); err != nil { // detached - buffered events outlive their request
+	// Detached - buffered events outlive their request - and bounded: flush holds flushMu, so a write ClickHouse never answers would stop this loop and the queue's drain behind it. A batch that is cut goes back in the buffer
+	ctx, cancel := dbconn.Bound(context.Background())
+	defer cancel()
+	if err := s.flush(ctx); err != nil {
 		slog.Error("spinech: flush failed", "err", err)
 	}
 }

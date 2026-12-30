@@ -118,7 +118,7 @@ func (w *Worker) deliver(ctx context.Context, item Delivery, d Destination) {
 		w.fail(ctx, item, &d, err)
 		return
 	}
-	if err := w.store.MarkSent(ctx, item.ID); err != nil {
+	if err := leasequeue.Record(ctx, func(ctx context.Context) error { return w.store.MarkSent(ctx, item.ID) }); err != nil {
 		slog.WarnContext(ctx, "mark tracking delivery sent", "delivery", item.ID, "err", err) // the lease replays it, and the platform dedupes on the event id
 	}
 }
@@ -136,13 +136,16 @@ func (w *Worker) fail(ctx context.Context, item Delivery, d *Destination, err er
 		w.dead(ctx, item, *d, reason)
 		return
 	}
-	if err := w.store.Reschedule(ctx, item.ID, time.Now().Add(delay), reason); err != nil {
+	err = leasequeue.Record(ctx, func(ctx context.Context) error {
+		return w.store.Reschedule(ctx, item.ID, time.Now().Add(delay), reason)
+	})
+	if err != nil {
 		slog.WarnContext(ctx, "reschedule tracking delivery", "delivery", item.ID, "err", err)
 	}
 }
 
 func (w *Worker) dead(ctx context.Context, item Delivery, d Destination, reason string) {
-	if err := w.store.MarkDead(ctx, item.ID, redact(reason, &d)); err != nil {
+	if err := leasequeue.Record(ctx, func(ctx context.Context) error { return w.store.MarkDead(ctx, item.ID, redact(reason, &d)) }); err != nil {
 		slog.WarnContext(ctx, "mark tracking delivery dead", "delivery", item.ID, "err", err)
 	}
 }

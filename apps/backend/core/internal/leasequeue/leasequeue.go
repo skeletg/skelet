@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 type Runner[T any] struct {
@@ -41,7 +42,9 @@ func (r Runner[T]) Run(ctx context.Context) {
 			r.RunOnce(ctx)
 		case <-hourly.C:
 			if r.Hourly != nil {
-				r.Hourly(ctx)
+				hctx, cancel := dbconn.Bound(ctx)
+				r.Hourly(hctx)
+				cancel()
 			}
 		}
 	}
@@ -52,7 +55,7 @@ func (r Runner[T]) Run(ctx context.Context) {
 func (r Runner[T]) RunOnce(ctx context.Context) int {
 	done := 0
 	for ctx.Err() == nil {
-		items, err := r.Claim(ctx, r.Batch, r.Lease)
+		items, err := r.claim(ctx)
 		if err != nil {
 			slog.WarnContext(ctx, "claim due rows", "queue", r.Name, "err", err)
 			return done
@@ -68,8 +71,23 @@ func (r Runner[T]) RunOnce(ctx context.Context) int {
 	return done
 }
 
+// The loop's own statements - the claim, the parents a batch shares, the housekeeping - run on a bounded context: the loop's has no deadline, and one of them waiting on a lock
+// would stop the queue until the lock is let go. A row's send has the timeout its queue gives it, and the record of its outcome is bounded by the queue (Record)
+func (r Runner[T]) claim(ctx context.Context) ([]T, error) {
+	ctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	return r.Claim(ctx, r.Batch, r.Lease)
+}
+
+// Record runs the statement that writes a row's outcome under the loop's statement limit, and answers its error for the queue to log - the lease replays a row whose outcome was not written
+func Record(ctx context.Context, statement func(ctx context.Context) error) error {
+	return dbconn.Do(ctx, statement)
+}
+
 func (r Runner[T]) send(ctx context.Context, items []T) {
-	deliver := r.Prepare(ctx, items)
+	pctx, cancel := dbconn.Bound(ctx)
+	deliver := r.Prepare(pctx, items)
+	cancel()
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, r.Workers)
 	defer wg.Wait()

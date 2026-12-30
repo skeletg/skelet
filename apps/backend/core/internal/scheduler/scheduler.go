@@ -21,6 +21,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 )
 
@@ -214,6 +215,22 @@ func (s *Service) Seed(ctx context.Context) error {
 	return nil
 }
 
+// The tick's own statements run on a bounded context: the loop's has no deadline, and a claim waiting on a lock would stop every job from starting until the lock is let go
+func (s *Service) claim(ctx context.Context, free int) ([]db.ScheduledJob, error) {
+	ctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	return s.queries.ClaimDueScheduledJobs(ctx, db.ClaimDueScheduledJobsParams{
+		Now:       time.Now(),
+		BatchSize: int32(free),
+	})
+}
+
+func (s *Service) enabled(ctx context.Context) bool {
+	ctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	return s.cfg.SchedulerEnabled(ctx)
+}
+
 func (s *Service) Run(ctx context.Context) {
 	// Drain in-flight runs before returning so shutdown still waits on them
 	defer s.runWG.Wait()
@@ -234,7 +251,7 @@ func (s *Service) Run(ctx context.Context) {
 // slot while everything else claims and runs on subsequent polls; waiting for the whole batch would freeze every job behind it
 func (s *Service) tick(ctx context.Context) {
 	// Global pause switch - skip claiming entirely while disabled, so due jobs just wait with next_run_at in the past and fire once re-enabled
-	if s.cfg != nil && !s.cfg.SchedulerEnabled(ctx) {
+	if s.cfg != nil && !s.enabled(ctx) {
 		return
 	}
 	for ctx.Err() == nil {
@@ -243,10 +260,7 @@ func (s *Service) tick(ctx context.Context) {
 		if free <= 0 {
 			return
 		}
-		rows, err := s.queries.ClaimDueScheduledJobs(ctx, db.ClaimDueScheduledJobsParams{
-			Now:       time.Now(),
-			BatchSize: int32(free),
-		})
+		rows, err := s.claim(ctx, free)
 		if err != nil {
 			slog.ErrorContext(ctx, "scheduler: claim due jobs", "err", err)
 			return

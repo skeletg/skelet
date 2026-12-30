@@ -18,6 +18,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 const (
@@ -133,13 +134,19 @@ func (o *Outbox) Run(ctx context.Context) {
 		case <-poll.C:
 			o.drainDue(ctx, &wg, sem)
 		case <-cleanup.C:
-			cutoff := time.Now().Add(-deliveredRetention)
-			if n, err := o.queries.DeleteDeliveredOutboxBefore(ctx, cutoff); err != nil {
-				slog.ErrorContext(ctx, "outbox: cleanup failed", "err", err)
-			} else if n > 0 {
-				slog.InfoContext(ctx, "outbox: delivered rows swept", "count", n)
-			}
+			o.sweepDelivered(ctx)
 		}
+	}
+}
+
+// Deletes delivered rows past their retention. Bounded like the claim: a sweep waiting on a lock must not hold up delivery
+func (o *Outbox) sweepDelivered(ctx context.Context) {
+	sctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	if n, err := o.queries.DeleteDeliveredOutboxBefore(sctx, time.Now().Add(-deliveredRetention)); err != nil {
+		slog.ErrorContext(ctx, "outbox: cleanup failed", "err", err)
+	} else if n > 0 {
+		slog.InfoContext(ctx, "outbox: delivered rows swept", "count", n)
 	}
 }
 
@@ -155,10 +162,7 @@ func (o *Outbox) DrainPending(ctx context.Context) int {
 func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan struct{}) int {
 	dispatched := 0
 	for ctx.Err() == nil {
-		rows, err := o.queries.ClaimDueOutboxEvents(ctx, db.ClaimDueOutboxEventsParams{
-			BatchSize:    claimBatchSize,
-			LeaseSeconds: leaseSeconds,
-		})
+		rows, err := o.claim(ctx)
 		if err != nil {
 			slog.ErrorContext(ctx, "outbox: claim failed", "err", err)
 			return dispatched
@@ -190,6 +194,16 @@ func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan stru
 		}
 	}
 	return dispatched
+}
+
+// The claim runs on a bounded context: the loop's own has no deadline, and a claim waiting on a lock would stop every event behind it until the lock is let go
+func (o *Outbox) claim(ctx context.Context) ([]db.EventOutbox, error) {
+	ctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	return o.queries.ClaimDueOutboxEvents(ctx, db.ClaimDueOutboxEventsParams{
+		BatchSize:    claimBatchSize,
+		LeaseSeconds: leaseSeconds,
+	})
 }
 
 // Undecodable rows retry via lease expiry until maxAttempts and then drop loudly; a failed delivered-mark just leaves the row to be re-claimed, which is the at-least-once part

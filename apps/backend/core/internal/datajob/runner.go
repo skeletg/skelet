@@ -17,6 +17,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 const (
@@ -51,12 +52,19 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) tick(ctx context.Context) error {
-	rows, err := s.q.ClaimDueDataJobs(ctx, db.ClaimDueDataJobsParams{
+// The claim runs on a bounded context: the loop's has no deadline, and a claim waiting on a lock would stop every import and export from starting until the lock is let go
+func (s *Service) claim(ctx context.Context) ([]db.DataJob, error) {
+	ctx, cancel := dbconn.Bound(ctx)
+	defer cancel()
+	return s.q.ClaimDueDataJobs(ctx, db.ClaimDueDataJobsParams{
 		LeaseSeconds: s.leaseSeconds,
 		MaxAttempts:  maxAttempts,
 		BatchSize:    claimBatch,
 	})
+}
+
+func (s *Service) tick(ctx context.Context) error {
+	rows, err := s.claim(ctx)
 	if err != nil {
 		return err
 	}
@@ -261,6 +269,8 @@ func (s *Service) finish(ctx context.Context, job Job, p db.FinishDataJobParams)
 	p.ID = job.ID
 	p.Attempt = int32(job.Attempts)
 	p.RetentionSeconds = int32(s.retention() / time.Second)
+	ctx, cancel := dbconn.Bound(ctx) // the record of an outcome: bounded, so a write waiting on a lock cannot hold the loop on a job that has finished
+	defer cancel()
 	if _, err := s.q.FinishDataJob(ctx, p); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return errLostLease
