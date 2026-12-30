@@ -32,6 +32,12 @@ export type AppError = {
   status: number | null
   /** What the server said for a fault, word for word - shown on demand, never as the message */
   raw: string | null
+  /**
+   * Asking again soon can help: nothing answered for the server, a gateway answered in its place, or the server marked the
+   * error `retryable` (a dependency it needs is out). Never true for a TIMEOUT - the server already spent the request's whole
+   * time on it, and the same question would cost it that again
+   */
+  retryable: boolean
 }
 
 // Read when the error is, not when this module loads: the admin's language arrives after the first import
@@ -39,8 +45,10 @@ export const faultSentence = () => t`The server ran into a problem.`
 export const unreachableSentence = () => t`The server could not be reached. It may be restarting, or the connection dropped - try again in a moment.`
 
 const FAULT_CLASSES = new Set(['INTERNAL', 'UNAVAILABLE'])
-// What a proxy answers when the server behind it does not
+// What a proxy answers when the server behind it does not - and what the server itself answers while it is shutting down
 const GATEWAY_STATUSES = new Set([502, 503, 504])
+// The code of a request that ran into the server's deadline
+const TIMEOUT = 'TIMEOUT'
 // What fetch rejects with when the request never got an answer: Chrome, Firefox and Safari in that order. A browser
 // gives a failed fetch no code and no type of its own, so its wording is all there is to tell it from a bug in a caller
 const FETCH_FAILED = /failed to fetch|networkerror when attempting to fetch|load failed/i
@@ -51,7 +59,19 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ?
 const count = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 function make(kind: ErrorKind, message: string, rest: Partial<AppError> = {}): AppError {
-  const out: AppError = { kind, message, code: null, class: null, requestId: null, field: null, references: null, status: null, raw: null, ...rest }
+  const out: AppError = {
+    kind,
+    message,
+    code: null,
+    class: null,
+    requestId: null,
+    field: null,
+    references: null,
+    status: null,
+    raw: null,
+    retryable: kind === 'unreachable',
+    ...rest,
+  }
   read.add(out)
   return out
 }
@@ -71,6 +91,10 @@ function fromGraphQL(errors: readonly GraphQLErrorLike[], status: number | null)
     field: text(ext.field),
     references: count(ext.references),
     status,
+    // Any part of the answer timing out rules it out; otherwise one part the server marked, or a gateway's status, is enough
+    retryable:
+      !errors.some((e) => e.extensions?.code === TIMEOUT) &&
+      (errors.some((e) => e.extensions?.retryable === true) || (status !== null && GATEWAY_STATUSES.has(status))),
   }
   if (fault) return make('fault', faultSentence(), { ...fields, raw: text(fault.message) })
   // Several refusals are several sentences, each said once
@@ -79,7 +103,14 @@ function fromGraphQL(errors: readonly GraphQLErrorLike[], status: number | null)
 }
 
 function fromHttp(err: HttpError): AppError {
-  const fields = { code: err.code, class: err.errorClass, requestId: err.requestId, field: err.field, status: err.status }
+  const fields = {
+    code: err.code,
+    class: err.errorClass,
+    requestId: err.requestId,
+    field: err.field,
+    status: err.status,
+    retryable: err.code !== TIMEOUT && (GATEWAY_STATUSES.has(err.status) || err.status === 0),
+  }
   if (err.errorClass && FAULT_CLASSES.has(err.errorClass)) return make('fault', faultSentence(), { ...fields, raw: err.serverMessage })
   // No class means the backend did not write the body: a proxy's page, object storage's XML, nothing at all
   if (!err.errorClass && (GATEWAY_STATUSES.has(err.status) || err.status === 0)) return make('unreachable', unreachableSentence(), fields)

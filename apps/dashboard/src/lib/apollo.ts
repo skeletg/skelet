@@ -13,6 +13,7 @@ import { isUnauthError } from '@/lib/auth-errors'
 import { getEffectiveLocale } from '@/lib/locale-store'
 import { getEffectiveChannelId } from '@/lib/channel-store'
 import { devMonitorLink } from '@/lib/dev-monitor'
+import { retryLink } from '@/lib/retry-link'
 import { ADMIN_GRAPHQL_ENDPOINT } from '@/lib/api-endpoint'
 import { typePolicies } from '@/lib/apollo-type-policies'
 import { setSignalsDown } from '@/shared/signals/health'
@@ -128,7 +129,9 @@ const transportLink = ApolloLink.split(
     return def.kind === 'OperationDefinition' && def.operation === 'subscription'
   },
   wsLink,
-  signalsHealthLink.concat(terminalLink),
+  // Under the session renewal above, so a request sent again with a new token is retried like any other; over the Signals
+  // banner and the dev monitor, so each of them sees every try
+  retryLink.concat(signalsHealthLink).concat(terminalLink),
 )
 
 export const apolloClient = new ApolloClient({

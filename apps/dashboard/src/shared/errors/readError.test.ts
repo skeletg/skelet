@@ -27,6 +27,7 @@ describe('readError', () => {
       references: 3,
       status: null,
       raw: null,
+      retryable: false,
     })
   })
 
@@ -147,6 +148,32 @@ describe('readError', () => {
   it('returns what it already read unchanged', () => {
     const once = readError(gql({ message: 'no', extensions: { code: 'X', class: 'CONFLICT' } }))
     expect(readError(once)).toBe(once)
+  })
+
+  it('says when asking again soon can help', () => {
+    const marked = { message: 'internal error', extensions: { code: 'DEPENDENCY_UNAVAILABLE', class: 'UNAVAILABLE', retryable: true } }
+    const timedOut = { message: 'internal error', extensions: { code: 'TIMEOUT', class: 'UNAVAILABLE' } }
+    const served = (status: number, body: string, type = 'application/json') =>
+      new ServerError(`Response not successful: Received status code ${status}`, { response: response(status, '', { 'content-type': type }), bodyText: body })
+
+    // Nothing answered, a gateway answered in the server's place, or the server said so itself
+    expect(readError(new TypeError('Failed to fetch')).retryable).toBe(true)
+    expect(readError(served(502, '<html>Bad Gateway</html>', 'text/html')).retryable).toBe(true)
+    expect(readError(served(503, JSON.stringify({ errors: [{ message: 'internal error', extensions: { class: 'UNAVAILABLE' } }] }))).retryable).toBe(true)
+    expect(readError(new HttpError(504, 'Download failed.')).retryable).toBe(true)
+    expect(readError(gql(marked)).retryable).toBe(true)
+
+    // A TIMEOUT never is, alone, beside a marked part, or under a gateway's status
+    expect(readError(gql(timedOut)).retryable).toBe(false)
+    expect(readError(gql(marked, timedOut)).retryable).toBe(false)
+    expect(readError(served(504, JSON.stringify({ errors: [timedOut] }))).retryable).toBe(false)
+    expect(readError(new HttpError(504, 'Download failed.', { code: 'TIMEOUT', class: 'UNAVAILABLE' })).retryable).toBe(false)
+
+    // Nor is a refusal, a fault nobody marked, or the dashboard's own throw
+    expect(readError(gql({ message: 'slug is taken', extensions: { code: 'SLUG_TAKEN', class: 'CONFLICT' } })).retryable).toBe(false)
+    expect(readError(gql({ message: 'boom', extensions: { code: 'INTERNAL', class: 'INTERNAL' } })).retryable).toBe(false)
+    expect(readError(served(500, 'boom', 'text/plain')).retryable).toBe(false)
+    expect(readError(new Error('Pick a file first.')).retryable).toBe(false)
   })
 
   it('tells a failure the admin can fix from one they cannot', () => {
