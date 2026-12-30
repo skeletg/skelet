@@ -117,4 +117,13 @@ func walk(err error, visit func(error) bool) bool {
 	return false
 }
 
+// Whether err is the caller's to act on: it has a class, and the class is neither a server fault nor an outage. An error nobody classified is a fault. A code is not the test - apperr.Internal carries one
+func IsRefusal(err error) bool {
+	switch ClassOf(err) {
+	case ClassUnknown, ClassInternal, ClassUnavailable:
+		return false
+	}
+	return true
+}
+
 func IsNotFound(err error) bool { return ClassOf(err) == ClassNotFound } // for call sites where a miss is a quiet fallback rather than a propagated failure, as in the catalog services' locale-fallback pattern

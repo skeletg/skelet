@@ -80,3 +80,23 @@ func TestAnErrorThatCannotBeComparedIsWalkedPast(t *testing.T) {
 		t.Errorf("class = %v, want UNKNOWN", got)
 	}
 }
+
+func TestARefusalIsAClassTheCallerCanActOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"bad input":              {apperr.Invalid("x"), true},
+		"a missing thing":        {apperr.NotFound("order"), true},
+		"a state that forbids":   {apperr.Conflict("already shipped"), true},
+		"a registered sentinel":  {fmt.Errorf("save: %w", errDocument), true},
+		"a broken invariant":     {apperr.Internal("no pricer"), false},
+		"a subsystem not wired":  {apperr.Unavailable("search is not configured"), false},
+		"an error with no class": {errors.New("pq: connection refused"), false},
+		"nothing":                {nil, false},
+	} {
+		if got := apperr.IsRefusal(tc.err); got != tc.want {
+			t.Errorf("%s: IsRefusal = %v, want %v", name, got, tc.want)
+		}
+	}
+}

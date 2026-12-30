@@ -154,7 +154,7 @@ func applyCart(ctx context.Context, c call, ct cart.Cart, caller *uuid.UUID) (no
 			continue
 		}
 		code := apperr.CodeOf(err)
-		if code == "" {
+		if code == "" || !apperr.IsRefusal(err) { // a fault has a code too (INTERNAL): it stops the edit, it is not a note about one line
 			return nil, edit, err
 		}
 		notes = append(notes, fmt.Sprintf("%s wasn't changed: %s", sku, lineRefusal(code, err)))
