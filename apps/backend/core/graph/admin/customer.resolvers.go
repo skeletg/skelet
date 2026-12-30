@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
 	"github.com/skeletg/skelet/apps/backend/core/internal/tax"
@@ -67,7 +68,7 @@ func (r *mutationResolver) SetCustomerVatID(ctx context.Context, customerID stri
 		// A malformed id blocks the save, a VIES outage doesn't - that one stores as "unavailable" for a later re-check
 		res, err := tax.ValidateVATID(ctx, vatID)
 		if err != nil {
-			return nil, apperr.New("VAT_ID_INVALID_FORMAT", apperr.ClassValidation, err.Error())
+			return nil, apperr.New("VAT_ID_INVALID_FORMAT", apperr.ClassValidation, apperr.Quote(err)) // what is wrong with the id as it was typed
 		}
 		stored, status = res.VatID, res.Status
 	}

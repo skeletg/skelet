@@ -285,9 +285,9 @@ func dataJobError(err error) error {
 		return apperr.New("DATA_STORAGE_MISSING", apperr.ClassUnavailable, datajob.ErrNoStorage.Error())
 	case errors.Is(err, dataio.ErrUnknownResource), errors.Is(err, dataio.ErrUnknownFormat),
 		errors.Is(err, dataio.ErrNotImportable), errors.Is(err, dataio.ErrNotExportable):
-		return apperr.New("DATA_UNSUPPORTED", apperr.ClassValidation, err.Error())
+		return apperr.New("DATA_UNSUPPORTED", apperr.ClassValidation, apperr.Quote(err)) // the resource or format that was asked for
 	case errors.Is(err, dataio.ErrInvalidOption):
-		return apperr.New("DATA_INVALID_OPTION", apperr.ClassValidation, err.Error())
+		return apperr.New("DATA_INVALID_OPTION", apperr.ClassValidation, apperr.Quote(err)) // the option and what is wrong with its value
 	}
 	return err
 }

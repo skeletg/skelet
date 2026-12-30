@@ -20,6 +20,14 @@ import (
 // It goes at the end of the line that builds the error, or alone on the line above it. A directive that matches nothing is itself a finding
 const DirectivePrefix = "//apperr:unclassified"
 
+// CodesPrefix opens the line comment a call whose code is computed declares its codes with, so the list of codes a tree can answer with stays whole:
+//
+//	//apperr:codes CHECKOUT_EMAIL_REQUIRED CHECKOUT_PHONE_REQUIRED   the codes this call answers with
+//	//apperr:codes * a plugin names its own                          a set nobody can list, and why
+//
+// It is placed like the other directive, and like it is a finding when it sits on no such call
+const CodesPrefix = "//apperr:codes"
+
 // The import path every apperr call is recognised by, whatever name a file imports it under
 const apperrSuffix = "/lib/apperr"
 
@@ -61,18 +69,31 @@ type Registration struct {
 }
 
 // Code is one place a code is tied to a class: a registration, apperr.New, an apperr.Error literal with a Code, or one of the short constructors
+// A Leak is an error's own text on its way into a refusal's message: a constructor of a class both surfaces answer verbatim, with an error value among its arguments. Only apperr.Quote lets one through - which makes each a decision somebody took, for a parse error of what the caller sent - and anything else belongs in Because.
+// Read without types, so an error value is told by how it is written: err, a name ending in err or Err, an exported Err* sentinel, or a call to .Error()
+type Leak struct {
+	Pos
+	Dir  string
+	Call string // "Invalidf", "New", "WrapClass", ...
+	Arg  string // "err", "perr", "cause.Error()"
+}
+
 type Code struct {
 	Pos
-	Dir   string
-	Code  string // "" when the code is not a string literal
-	Class string // the apperr.Class* identifier, "" when it is not one
-	Via   string // "RegisterSentinel", "New", "Error{}", "Invalid", ...
+	Dir     string
+	Code    string // "" when the code is not a string literal
+	Class   string // the apperr.Class* identifier, "" when it is not one
+	Via     string // "RegisterSentinel", "New", "Error{}", "Invalid", ...
+	Dynamic bool   // the code or the class is computed, and an //apperr:codes directive on the call says what it can be - "" for a set the directive calls open
 }
 
 type Directive struct {
 	Pos
 	Reason string
-	Used   bool // a Site or a Sentinel sits on its line, or on the line below when the directive has its line to itself
+	Used   bool     // what it speaks for sits on its line, or on the line below when the directive has its line to itself
+	Codes  []string // an //apperr:codes directive's list, nil for an open one and for //apperr:unclassified
+	Open   bool     // //apperr:codes * <reason>
+	codes  bool     // an //apperr:codes directive
 	alone  bool
 }
 
@@ -90,6 +111,7 @@ type Tree struct {
 	Dirs          []string // every package directory that had a file to read
 	Sites         []Site
 	Parses        []Parse
+	Leaks         []Leak
 	Sentinels     []Sentinel
 	Registrations []Registration
 	Codes         []Code
@@ -204,11 +226,22 @@ func (t *Tree) readFile(fset *token.FileSet, file string, f *ast.File, src []byt
 	}
 	for _, group := range f.Comments {
 		for _, c := range group.List {
-			if rest, ok := strings.CutPrefix(c.Text, DirectivePrefix); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t') {
-				at := fset.Position(c.Pos())
-				before := src[at.Offset-(at.Column-1) : at.Offset]
-				t.Directives = append(t.Directives, Directive{Pos: s.pos(c.Pos()), Reason: strings.TrimSpace(rest), alone: strings.TrimSpace(string(before)) == ""})
+			rest, ok := strings.CutPrefix(c.Text, DirectivePrefix)
+			codes := false
+			if !ok {
+				rest, ok = strings.CutPrefix(c.Text, CodesPrefix)
+				codes = true
 			}
+			if !ok || (rest != "" && rest[0] != ' ' && rest[0] != '\t') {
+				continue
+			}
+			at := fset.Position(c.Pos())
+			before := src[at.Offset-(at.Column-1) : at.Offset]
+			d := Directive{Pos: s.pos(c.Pos()), Reason: strings.TrimSpace(rest), codes: codes, alone: strings.TrimSpace(string(before)) == ""}
+			if codes {
+				d.Reason, d.Codes, d.Open = readCodes(d.Reason)
+			}
+			t.Directives = append(t.Directives, d)
 		}
 	}
 	for _, decl := range f.Decls {
@@ -252,6 +285,7 @@ func (s *fileScan) walk(root ast.Node, fn string, inFunc bool) {
 			}
 		case *ast.CallExpr:
 			s.codes(x)
+			s.leaks(x)
 			if inFunc {
 				if call := s.unclassified(x); call != "" {
 					pos := s.pos(x.Pos())
@@ -336,7 +370,7 @@ func (s *fileScan) codes(call *ast.CallExpr) {
 		s.t.Registrations = append(s.t.Registrations, reg)
 		s.t.Codes = append(s.t.Codes, Code{Pos: pos, Dir: s.dir, Code: reg.Code, Class: reg.Class, Via: name})
 	case name == "New" && len(call.Args) == 3:
-		s.t.Codes = append(s.t.Codes, Code{Pos: pos, Dir: s.dir, Code: stringLit(call.Args[0]), Class: s.class(call.Args[1]), Via: name})
+		s.code(Code{Pos: pos, Dir: s.dir, Code: stringLit(call.Args[0]), Class: s.class(call.Args[1]), Via: name})
 	default:
 		if c, short := constructors[name]; short {
 			s.t.Codes = append(s.t.Codes, Code{Pos: pos, Dir: s.dir, Code: c[0], Class: c[1], Via: name})
@@ -371,19 +405,137 @@ func (s *fileScan) literal(lit *ast.CompositeLit) {
 	if class != nil {
 		c.Class = s.class(class)
 	}
-	s.t.Codes = append(s.t.Codes, c)
+	s.code(c)
+}
+
+// code records a code built in place. One whose code or class is computed is looked up in an //apperr:codes directive: a listed set becomes one entry each, an open set one entry with no code, and with no directive the entry stays as it is for NonLiteral to report
+func (s *fileScan) code(c Code) {
+	if c.Code != "" && c.Class != "" {
+		s.t.Codes = append(s.t.Codes, c)
+		return
+	}
+	d := s.claimCodes(c.Line)
+	switch {
+	case d == nil, !d.Open && len(d.Codes) == 0: // a directive that lists nothing speaks for nothing
+		s.t.Codes = append(s.t.Codes, c)
+	case d.Open:
+		c.Dynamic = true
+		s.t.Codes = append(s.t.Codes, c)
+	default:
+		for _, name := range d.Codes {
+			s.t.Codes = append(s.t.Codes, Code{Pos: c.Pos, Dir: c.Dir, Code: name, Class: c.Class, Via: c.Via, Dynamic: true})
+		}
+	}
+}
+
+// The classes whose message the storefront never answers: it is replaced there, so what it holds is an operator's to read
+func masked(class string) bool { return class == "ClassInternal" || class == "ClassUnavailable" }
+
+// leaks records an error value among the arguments of a refusal's message
+func (s *fileScan) leaks(call *ast.CallExpr) {
+	name, ok := s.apperrCall(call)
+	if !ok {
+		return
+	}
+	args := call.Args
+	switch {
+	case name == "New" && len(call.Args) == 3:
+		if masked(s.class(call.Args[1])) {
+			return
+		}
+		args = call.Args[2:]
+	case name == "WrapClass" && len(call.Args) == 3: // the wrapped error's text is the message. A class that is computed cannot be judged here, and the one such call hands the reporter a fault
+		if class := s.class(call.Args[1]); class != "" && !masked(class) {
+			s.t.Leaks = append(s.t.Leaks, Leak{Pos: s.pos(call.Pos()), Dir: s.dir, Call: name, Arg: written(call.Args[0])})
+		}
+		return
+	default:
+		if c, short := constructors[name]; !short || masked(c[1]) {
+			return
+		}
+	}
+	for _, arg := range args {
+		ast.Inspect(arg, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				if q, ok := s.apperrCall(x); ok && q == "Quote" {
+					return false
+				}
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Error" && len(x.Args) == 0 {
+					s.t.Leaks = append(s.t.Leaks, Leak{Pos: s.pos(call.Pos()), Dir: s.dir, Call: name, Arg: written(x)})
+					return false
+				}
+			case *ast.Ident:
+				if errorName(x.Name) {
+					s.t.Leaks = append(s.t.Leaks, Leak{Pos: s.pos(call.Pos()), Dir: s.dir, Call: name, Arg: x.Name})
+				}
+			}
+			return true
+		})
+	}
+}
+
+// errorName says whether an identifier is written the way this codebase writes an error value: err, perr, parseErr, ErrNotFound. errMsg and the like are not - a lower-case err prefix names a string as often as an error
+func errorName(name string) bool {
+	if name == "err" || strings.HasSuffix(name, "Err") || (strings.HasSuffix(name, "err") && name == strings.ToLower(name)) {
+		return true
+	}
+	return len(name) > 3 && strings.HasPrefix(name, "Err") && name[3] >= 'A' && name[3] <= 'Z'
+}
+
+// An expression as its author wrote it, as far as a finding needs: a name, a selector, a call
+func written(x ast.Expr) string {
+	switch e := x.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		return written(e.X) + "." + e.Sel.Name
+	case *ast.CallExpr:
+		return written(e.Fun) + "()"
+	}
+	return "an expression"
+}
+
+// readCodes splits what follows //apperr:codes: a list of codes, or * and the reason the set is open. Anything that is not a code makes the directive say nothing, which Stale reports
+func readCodes(rest string) (reason string, codes []string, open bool) {
+	if after, ok := strings.CutPrefix(rest, "*"); ok {
+		return strings.TrimSpace(after), nil, true
+	}
+	for f := range strings.FieldsSeq(rest) {
+		for i, ch := range f {
+			if !(ch >= 'A' && ch <= 'Z') && (i == 0 || (ch != '_' && !(ch >= '0' && ch <= '9'))) {
+				return "", nil, false
+			}
+		}
+		codes = append(codes, f)
+	}
+	return "", codes, false
 }
 
 // claim returns the reason of the directive at the end of this line, or alone on the line above, and marks it used - one trailing the line above belongs to that line's own error
 func (s *fileScan) claim(line int) string {
 	for i := s.first; i < len(s.t.Directives); i++ {
 		d := &s.t.Directives[i]
-		if d.Line == line || (d.Line == line-1 && d.alone) {
+		if !d.codes && (d.Line == line || (d.Line == line-1 && d.alone)) {
 			d.Used = true
 			return d.Reason
 		}
 	}
 	return ""
+}
+
+// claimCodes is claim for an //apperr:codes directive
+func (s *fileScan) claimCodes(line int) *Directive {
+	for i := s.first; i < len(s.t.Directives); i++ {
+		d := &s.t.Directives[i]
+		if d.codes && (d.Line == line || (d.Line == line-1 && d.alone)) {
+			d.Used = true
+			return d
+		}
+	}
+	return nil
 }
 
 // parses records where a function hands a parser's error on. Three shapes: `if err := parse(v); err != nil { return ... }`, `x, err := parse(v)` with the check on the next line, and `return parse(v)`
@@ -607,12 +759,27 @@ func (t *Tree) Unclassified() []Site {
 	return out
 }
 
-// Stale is every directive that sits on nothing, or gives no reason
+// Stale is every directive that sits on nothing, or says nothing: no reason, or for //apperr:codes neither a list of codes nor * and a reason
 func (t *Tree) Stale() []Directive {
 	var out []Directive
 	for _, d := range t.Directives {
-		if !d.Used || d.Reason == "" {
+		said := d.Reason != ""
+		if d.codes && !d.Open {
+			said = len(d.Codes) > 0
+		}
+		if !d.Used || !said {
 			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// NonLiteral is every code built with a code or a class that is computed and no //apperr:codes directive to say what it can be - one the list of codes cannot hold, and Clashes cannot check
+func (t *Tree) NonLiteral() []Code {
+	var out []Code
+	for _, c := range t.Codes {
+		if (c.Code == "" || c.Class == "") && !c.Dynamic {
+			out = append(out, c)
 		}
 	}
 	return out

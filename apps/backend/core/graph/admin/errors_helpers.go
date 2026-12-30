@@ -10,19 +10,20 @@ import (
 
 // errInvalidID is a malformed identifier in the request (a UUID that won't parse) - the client sent it, so it's VALIDATION. The parse error describes what was sent, so it is quoted into the message
 func errInvalidID(field string, err error) error {
-	return apperr.New("INVALID_ID", apperr.ClassValidation, said(field+" is not a valid id", err)).At(1)
+	return apperr.New("INVALID_ID", apperr.ClassValidation, said(field+" is not a valid id", apperr.Quote(err))).At(1)
 }
 
 // errInvalidInput is a malformed request payload that isn't an identifier - a JSON field that won't decode, a bad token
 func errInvalidInput(field string, err error) error {
-	return apperr.Invalid(said(field+" is not valid", err)).At(1)
+	return apperr.Invalid(said(field+" is not valid", apperr.Quote(err))).At(1)
 }
 
-func said(msg string, err error) string {
-	if err == nil {
+// The parse error is quoted where the refusal is built, in plain sight of the classification gate
+func said(msg, cause string) string {
+	if cause == "" {
 		return msg
 	}
-	return msg + ": " + apperr.Quote(err)
+	return msg + ": " + cause
 }
 
 // errNotFound is the resolver-side "nothing under this id" answer, for lookups the service reports with a bool rather than a sentinel

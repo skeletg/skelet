@@ -1,6 +1,7 @@
 package errscan_test
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -106,6 +107,9 @@ func TestScanFindsRegistrations(t *testing.T) {
 func TestScanFindsEveryCodeWithItsClass(t *testing.T) {
 	var got []string
 	for _, c := range scan(t).Codes {
+		if path.Base(c.File) == "gate.go" { // the computed codes and the leaks, read in their own tests
+			continue
+		}
 		got = append(got, path.Base(c.Dir)+" "+c.Via+" "+c.Code+" "+c.Class)
 	}
 	same(t, "codes", got, []string{
@@ -130,11 +134,19 @@ func TestClashesNamesACodeUsedWithTwoClasses(t *testing.T) {
 
 func TestStaleNamesADirectiveOnNothingOrWithNoReason(t *testing.T) {
 	tree := scan(t)
-	if len(tree.Directives) != 6 {
-		t.Fatalf("read %d directives, want 6", len(tree.Directives))
+	var unclassified, got []string
+	for _, d := range tree.Directives {
+		if path.Base(d.File) != "gate.go" { // gate.go holds the //apperr:codes directives, read in their own test
+			unclassified = append(unclassified, d.Reason)
+		}
 	}
-	var got []string
+	if len(unclassified) != 6 {
+		t.Fatalf("read %d directives, want 6", len(unclassified))
+	}
 	for _, d := range tree.Stale() {
+		if path.Base(d.File) == "gate.go" {
+			continue
+		}
 		got = append(got, "["+d.Reason+"]")
 	}
 	same(t, "stale directives", got, []string{"[nothing is built below this]", "[]"})
@@ -165,6 +177,61 @@ func TestScanFindsParserErrorsHandedOnWithoutAClass(t *testing.T) {
 		"body json.Decode bare", // json.NewDecoder(r).Decode(into), returned straight through
 		"token base64.DecodeString wrapped",
 		// classified adds none: an error given a class, another error bound to the same name, a swallowed one, a branch that is not the failure
+	})
+}
+
+// A call whose code is computed says what it can answer with, so the list of codes has no holes: a listed set becomes an entry each, an open one is let through with its reason, and one that says nothing is reported
+func TestScanReadsWhatAComputedCodeCanBe(t *testing.T) {
+	tree := scan(t)
+	var dynamic []string
+	for _, c := range tree.Codes {
+		if c.Dynamic {
+			dynamic = append(dynamic, "["+c.Code+"] "+c.Class)
+		}
+	}
+	same(t, "codes a directive spoke for", dynamic, []string{
+		"[SHOP_EMAIL_REQUIRED] ClassValidation",
+		"[SHOP_PHONE_REQUIRED] ClassValidation",
+		"[] ",          // the plugin's: an open set
+		"[SHOP_KIND] ", // a literal code with a computed class, open with no reason - let through here, reported as stale
+	})
+	var bare []string
+	for _, c := range tree.NonLiteral() {
+		bare = append(bare, path.Base(c.File)+" ["+c.Code+"] "+c.Class)
+	}
+	same(t, "computed codes nothing speaks for", bare, []string{
+		"gate.go [] ClassConflict", // its directive lists something that is not a code
+		"service.go [] ",           // coded(): no directive at all
+	})
+	var stale []string
+	for _, d := range tree.Stale() {
+		if path.Base(d.File) == "gate.go" {
+			stale = append(stale, fmt.Sprintf("open=%v codes=%v used=%v", d.Open, d.Codes, d.Used))
+		}
+	}
+	same(t, "stale code directives", stale, []string{
+		"open=true codes=[] used=true",              // * with no reason
+		"open=false codes=[] used=true",             // not a list of codes
+		"open=false codes=[SHOP_LISTED] used=false", // on a call whose code is a literal
+	})
+}
+
+// An error's text in the message of a refusal, which both surfaces answer verbatim
+func TestScanFindsAnErrorValueInARefusalsMessage(t *testing.T) {
+	var got []string
+	for _, l := range scan(t).Leaks {
+		if path.Base(l.File) != "gate.go" {
+			t.Errorf("a leak was read from %s", l.File)
+		}
+		got = append(got, l.Call+" "+l.Arg)
+	}
+	same(t, "leaks", got, []string{
+		"Invalidf perr",
+		"New parseErr.Error()",
+		"Conflict ErrNotFound", // and not errMsg, which is a string
+		"WrapClass perr",       // the wrapped error's text is the message
+		"NotFoundf err",
+		// quiet adds none: through Quote, in Because, in a fault's or an outage's message, wrapped as a fault, and a string named errMsg
 	})
 }
 

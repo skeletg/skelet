@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	"github.com/skeletg/skelet/apps/backend/core/internal/datajob"
@@ -18,7 +19,7 @@ func (r *mutationResolver) StartDataExport(ctx context.Context, input model.Star
 	}
 	res, err := r.DataJobSvc.Registry().Get(input.Resource)
 	if err != nil {
-		return nil, apperr.New("DATA_UNKNOWN_RESOURCE", apperr.ClassValidation, err.Error())
+		return nil, apperr.New("DATA_UNKNOWN_RESOURCE", apperr.ClassValidation, apperr.Quote(err)) // the name that was asked for
 	}
 	channelID, err := parseOptionalChannel(input.ChannelID)
 	if err != nil {

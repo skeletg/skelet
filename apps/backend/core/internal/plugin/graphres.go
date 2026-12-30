@@ -79,7 +79,7 @@ func translateUserError(err error) error {
 	if !errors.As(err, &ue) {
 		return err
 	}
-	return apperr.New(ue.Code, userErrorClass(ue.Kind), ue.Message)
+	return apperr.New(ue.Code, userErrorClass(ue.Kind), ue.Message) //apperr:codes * a plugin names its own codes and says their kind - core cannot list them
 }
 
 func userErrorClass(k sdk.ErrorKind) apperr.Class {

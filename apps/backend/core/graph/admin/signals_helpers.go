@@ -75,7 +75,7 @@ func signalsErr(err error) error {
 	case codes.ResourceExhausted:
 		class = apperr.ClassRateLimited
 	}
-	return apperr.New("SIGNALS_"+grpcCodeName(st.Code()), class, st.Message())
+	return apperr.New("SIGNALS_"+grpcCodeName(st.Code()), class, st.Message()) //apperr:codes * SIGNALS_ and the gRPC status the suite answered with, classed by that status above
 }
 
 // The permission gate core can make on its own - the suite gates again on the channel the data belongs to
