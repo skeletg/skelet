@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	emailpkg "github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/emailtrack"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
@@ -647,7 +648,7 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 		e, ok := s.ownEmail(ctx, f.ChannelID, node.Data.EmailID)
 		if !ok {
 			if transactional {
-				return fmt.Errorf("email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
+				return apperr.NotFoundf("email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
 			}
 			log.Printf("[flow] email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
 			return nil

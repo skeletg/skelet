@@ -201,7 +201,7 @@ func (q *Queue) Healthy() error {
 		return nil
 	}
 	if idle := time.Since(time.Unix(0, q.reached.Load())); idle > stallAfter {
-		return fmt.Errorf("signals queue consumer has not reached the stream for %s", idle.Round(time.Second))
+		return fmt.Errorf("signals queue consumer has not reached the stream for %s", idle.Round(time.Second)) //apperr:unclassified the health probe's finding: the probe logs it and answers its own line, no call is answered with it
 	}
 	return nil
 }

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -170,7 +169,7 @@ func (r *repo) SoftDelete(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("campaign not found")
+		return ErrNotFound
 	}
 	return nil
 }
@@ -181,7 +180,7 @@ func (r *repo) Restore(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("campaign not found")
+		return ErrNotFound
 	}
 	return nil
 }

@@ -167,7 +167,6 @@ func TestAnErrorThatIsNotAStatusIsLoggedWithItsCauseAndAnsweredInternal(t *testi
 		cause, code, cls string
 	}{
 		"a storage failure":                 {fmt.Errorf("load segment: %w", errors.New("pq: connection refused")), "pq: connection refused", "", ""},
-		"a classified error nobody mapped":  {apperr.Invalid("a segment needs a name"), "a segment needs a name", "INVALID_INPUT", "VALIDATION"},
 		"a classified fault with its cause": {apperr.Internal("count members").Because(errors.New("clickhouse: read timeout")), "clickhouse: read timeout", "INTERNAL", "INTERNAL"},
 	} {
 		for method, call := range map[string]func(context.Context, *grpc.ClientConn) error{probeDo: do, probeWatch: watch} {
@@ -189,6 +188,22 @@ func TestAnErrorThatIsNotAStatusIsLoggedWithItsCauseAndAnsweredInternal(t *testi
 				t.Errorf("%s over %s: want an Error line with the cause, the method and the request's id, logged:\n%s", name, method, logs)
 			}
 		}
+	}
+}
+
+// The net answers by class too: a refusal a handler forgot to map still reaches the admin as the refusal it is, with its sentence, and is no line in the log
+func TestAClassifiedRefusalNobodyMappedIsAnsweredByItsClass(t *testing.T) {
+	logs := applogtest.Capture(t)
+	refuses := func(context.Context) error { return fmt.Errorf("save: %w", apperr.Invalid("a segment needs a name")) }
+	conn := probeConn(t, &probe{unary: refuses, stream: refuses})
+	for method, call := range map[string]func(context.Context, *grpc.ClientConn) error{probeDo: do, probeWatch: watch} {
+		st, _ := status.FromError(call(sending("req-unmapped"), conn))
+		if st.Code() != codes.InvalidArgument || st.Message() != "save: a segment needs a name" {
+			t.Errorf("%s: answered %s %q, want InvalidArgument with the refusal's sentence", method, st.Code(), st.Message())
+		}
+	}
+	if n := len(logs.Named("signals grpc error")); n != 0 {
+		t.Errorf("a refusal wrote %d error lines:\n%s", n, logs)
 	}
 }
 

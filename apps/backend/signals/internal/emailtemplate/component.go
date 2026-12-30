@@ -1,12 +1,13 @@
 package emailtemplate
 
 import (
-	"fmt"
 	"html"
 	"regexp"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Helpers for parameterized and HTML-body blocks, the capability a standalone "block type" would otherwise carry - field-schema validation and safe rendering of an admin-authored HTML body
@@ -34,14 +35,14 @@ func validateFields(fields []FieldDef) error {
 	seen := map[string]bool{}
 	for _, f := range fields {
 		if !fieldKeyRe.MatchString(f.Key) {
-			return fmt.Errorf("field key %q must be lowercase letters/digits/underscores (start with a letter)", f.Key)
+			return apperr.Invalidf("field key %q must be lowercase letters/digits/underscores (start with a letter)", f.Key)
 		}
 		if seen[f.Key] {
-			return fmt.Errorf("duplicate field key %q", f.Key)
+			return apperr.Invalidf("duplicate field key %q", f.Key)
 		}
 		seen[f.Key] = true
 		if !validFieldKind(f.Kind) {
-			return fmt.Errorf("field %q has invalid kind %q", f.Key, f.Kind)
+			return apperr.Invalidf("field %q has invalid kind %q", f.Key, f.Kind)
 		}
 	}
 	return nil

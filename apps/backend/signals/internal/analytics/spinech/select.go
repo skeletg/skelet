@@ -11,7 +11,7 @@ import (
 func DSN() (string, error) {
 	dsn := os.Getenv("SIGNALS_CH_URL")
 	if dsn == "" {
-		return "", errors.New("SIGNALS_CH_URL is not set - the spine lives in ClickHouse, and the suite has no other engine for it")
+		return "", errors.New("SIGNALS_CH_URL is not set - the spine lives in ClickHouse, and the suite has no other engine for it") //apperr:unclassified read at boot: an unset SIGNALS_CH_URL stops the process before anything is served
 	}
 	return dsn, nil
 }

@@ -52,7 +52,7 @@ func (s *campaignServer) CreateCampaign(ctx context.Context, req *signalsv1.Crea
 	}
 	c, err := s.svc.Create(ctx, in)
 	if err != nil {
-		return nil, campaignErr(err)
+		return nil, campaignErr(ctx, err)
 	}
 	return &signalsv1.CreateCampaignResponse{Campaign: campaignProto(c)}, nil
 }
@@ -69,7 +69,7 @@ func (s *campaignServer) UpdateCampaign(ctx context.Context, req *signalsv1.Upda
 	in.ChannelID = existing.ChannelID
 	c, err := s.svc.Update(ctx, existing.ID, in)
 	if err != nil {
-		return nil, campaignErr(err)
+		return nil, campaignErr(ctx, err)
 	}
 	return &signalsv1.UpdateCampaignResponse{Campaign: campaignProto(c)}, nil
 }
@@ -102,7 +102,7 @@ func (s *campaignServer) ScheduleCampaign(ctx context.Context, req *signalsv1.Sc
 		return nil, err
 	}
 	if err := s.svc.Schedule(ctx, c.ID, timeFromTS(req.GetScheduledFor())); err != nil {
-		return nil, campaignErr(err)
+		return nil, campaignErr(ctx, err)
 	}
 	c, err = s.reload(ctx, c)
 	if err != nil {
@@ -117,7 +117,7 @@ func (s *campaignServer) CancelCampaign(ctx context.Context, req *signalsv1.Canc
 		return nil, err
 	}
 	if err := s.svc.Cancel(ctx, c.ID); err != nil {
-		return nil, campaignErr(err)
+		return nil, campaignErr(ctx, err)
 	}
 	c, err = s.reload(ctx, c)
 	if err != nil {
@@ -132,7 +132,7 @@ func (s *campaignServer) SendCampaignTest(ctx context.Context, req *signalsv1.Se
 		return nil, err
 	}
 	if err := s.svc.SendTest(ctx, c.ID, req.GetTo()); err != nil {
-		return nil, campaignErr(err)
+		return nil, campaignErr(ctx, err)
 	}
 	return &signalsv1.SendCampaignTestResponse{}, nil
 }
@@ -148,7 +148,7 @@ func (s *campaignServer) EstimateCampaignAudience(ctx context.Context, req *sign
 	}
 	total, eligible, err := s.svc.EstimateAudience(ctx, cid, req.GetAudienceKind(), aid)
 	if err != nil {
-		return nil, campaignErr(err)
+		return nil, campaignErr(ctx, err)
 	}
 	return &signalsv1.EstimateCampaignAudienceResponse{Total: int32(total), Eligible: int32(eligible)}, nil
 }
@@ -168,7 +168,7 @@ func (s *campaignServer) RenderCampaignPreview(ctx context.Context, req *signals
 	}
 	subject, html, err := s.svc.Preview(ctx, cid, req.GetSubject(), blocks, styles)
 	if err != nil {
-		return nil, campaignErr(err)
+		return nil, campaignErr(ctx, err)
 	}
 	return &signalsv1.RenderCampaignPreviewResponse{Subject: subject, Html: html}, nil
 }
@@ -250,17 +250,15 @@ func campaignProto(c campaign.Campaign) *signalsv1.Campaign {
 	}
 }
 
-// The campaign service's sentinels as the codes core's resolvers render - anything else is the suite's own failure
-func campaignErr(err error) error {
+// The two campaign sentinels with a code of their own: a campaign in the wrong state for the request is FAILED_PRECONDITION, finer than its class, and a test send the provider
+// failed is UNAVAILABLE as it always was - with the provider's words in the log and not on the wire. Everything else, a status included, is grpcErr's to answer
+func campaignErr(ctx context.Context, err error) error {
 	switch {
-	case errors.Is(err, campaign.ErrNotFound):
-		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, campaign.ErrInvalid):
-		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, campaign.ErrWrongState):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, campaign.ErrSendFailed):
-		return status.Error(codes.Unavailable, err.Error())
+		logFault(ctx, codes.Unavailable, err)
+		return status.Error(codes.Unavailable, internalMessage)
 	}
-	return err
+	return grpcErr(ctx, err)
 }

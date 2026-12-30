@@ -11,6 +11,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/ext"
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 )
 
@@ -973,7 +974,7 @@ func (s *Store) SegmentActors(ctx context.Context, channelID uuid.UUID, conds []
 		positives++
 	}
 	if positives == 0 {
-		return nil, fmt.Errorf("a segment needs at least one positive (did) condition")
+		return nil, apperr.Invalid("a segment needs at least one positive (did) condition")
 	}
 	for _, c := range conds {
 		if !c.Negate {

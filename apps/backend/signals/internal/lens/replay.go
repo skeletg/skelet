@@ -5,13 +5,13 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 	signalsdb "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
 )
@@ -277,7 +277,7 @@ func (s *Service) SessionEvents(ctx context.Context, id uuid.UUID) ([]byte, erro
 		return nil, err
 	}
 	if s.blobs == nil {
-		return nil, errors.New("lens: no object store, which is where replay chunks live")
+		return nil, apperr.Unavailable("lens: no object store, which is where replay chunks live")
 	}
 	all := []json.RawMessage{}
 	read := 0

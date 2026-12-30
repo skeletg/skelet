@@ -6,7 +6,7 @@ package signalsgrpc
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"log"
 
 	"github.com/google/uuid"
@@ -62,7 +62,7 @@ func (s *flowServer) CreateFlow(ctx context.Context, req *signalsv1.CreateFlowRe
 	}
 	f, err := s.svc.Create(ctx, in)
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.CreateFlowResponse{Flow: flowProto(f)}, nil
 }
@@ -79,7 +79,7 @@ func (s *flowServer) UpdateFlow(ctx context.Context, req *signalsv1.UpdateFlowRe
 	in.ChannelID = existing.ChannelID // a flow does not move between channels
 	f, err := s.svc.Update(ctx, existing.ID, in)
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.UpdateFlowResponse{Flow: flowProto(f)}, nil
 }
@@ -113,7 +113,7 @@ func (s *flowServer) SetFlowStatus(ctx context.Context, req *signalsv1.SetFlowSt
 	}
 	updated, err := s.svc.SetStatus(ctx, f.ID, req.GetStatus())
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SetFlowStatusResponse{Flow: flowProto(updated)}, nil
 }
@@ -189,7 +189,7 @@ func (s *flowServer) SeedStarterContent(ctx context.Context, req *signalsv1.Seed
 	}
 	res, err := s.svc.SeedStarterContent(ctx, channelID)
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SeedStarterContentResponse{Blocks: int32(res.Blocks), Emails: int32(res.Emails), Flows: int32(res.Flows)}, nil
 }
@@ -212,16 +212,19 @@ func (s *flowServer) Enroll(ctx context.Context, req *signalsv1.EnrollRequest) (
 		payload = json.RawMessage(raw)
 	}
 	n, err := s.svc.EnrollMoment(ctx, req.GetTriggerType(), channelID, customerID, req.GetEmail(), payload, req.GetIdempotencyKey())
-	return enrollAnswer(req.GetTriggerType(), n, err)
+	return enrollAnswer(ctx, req.GetTriggerType(), n, err)
 }
 
-// A flow that took the moment has already sent, so a partial failure still answers the count
-func enrollAnswer(trigger string, n int, err error) (*signalsv1.EnrollResponse, error) {
+// A flow that took the moment has already sent, so a partial failure still answers the count.
+// A moment no flow took answers INTERNAL whatever class the failure has: core reads a refusal as "no flow wanted it" and lets the moment go, and a flow that
+// could not send - its email gone from the library, its provider down - is one core has to offer again
+func enrollAnswer(ctx context.Context, trigger string, n int, err error) (*signalsv1.EnrollResponse, error) {
 	if err == nil {
 		return &signalsv1.EnrollResponse{Enrolled: int32(n)}, nil
 	}
 	if n == 0 {
-		return nil, status.Errorf(codes.Internal, "enroll %s: %v", trigger, err)
+		logFault(ctx, codes.Internal, fmt.Errorf("enroll %s: %w", trigger, err))
+		return nil, status.Error(codes.Internal, internalMessage)
 	}
 	log.Printf("[flow] enroll %s taken by %d flows, the rest failed: %v", trigger, n, err)
 	return &signalsv1.EnrollResponse{Enrolled: int32(n), Incomplete: true}, nil
@@ -301,15 +304,4 @@ func runProto(r flow.FlowRun) *signalsv1.FlowRun {
 		out.ContextJson = string(r.Context)
 	}
 	return out
-}
-
-// The flow service's sentinels as the codes core's resolvers render - anything else is the suite's own failure
-func flowErr(err error) error {
-	switch {
-	case errors.Is(err, flow.ErrNotFound):
-		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, flow.ErrInvalid):
-		return status.Error(codes.InvalidArgument, err.Error())
-	}
-	return err
 }

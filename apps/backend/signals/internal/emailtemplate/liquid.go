@@ -11,6 +11,7 @@ import (
 
 	"github.com/osteele/liquid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 )
 
@@ -98,7 +99,7 @@ func checkScripted(sn Snippet) error {
 			lo, _ := strconv.Atoi(m[1])
 			hi, _ := strconv.Atoi(m[2])
 			if hi-lo >= maxScriptedRange {
-				return fmt.Errorf("scripted block loops over %s, the most one loop may run is %d", m[0], maxScriptedRange)
+				return apperr.Invalidf("scripted block loops over %s, the most one loop may run is %d", m[0], maxScriptedRange)
 			}
 		}
 	}
@@ -111,10 +112,13 @@ func checkScripted(sn Snippet) error {
 	go func() {
 		for _, src := range []string{sn.HTMLTemplate, sn.TextTemplate} {
 			if _, over, err := renderLiquid(src, bindings); over {
-				done <- fmt.Errorf("scripted block renders more than %d KB", maxScriptedOutput>>10)
+				done <- apperr.Invalidf("scripted block renders more than %d KB", maxScriptedOutput>>10)
 				return
-			} else if err != nil {
+			} else if errors.Is(err, errNoCapture) {
 				done <- fmt.Errorf("scripted block: %w", err)
+				return
+			} else if err != nil { // Liquid's verdict on the template the admin wrote, which is what they need to read to fix it
+				done <- apperr.Invalidf("scripted block: %s", apperr.Quote(err))
 				return
 			}
 		}
@@ -124,7 +128,7 @@ func checkScripted(sn Snippet) error {
 	case err := <-done:
 		return err
 	case <-time.After(scriptedTrialBudget):
-		return fmt.Errorf("scripted block takes longer than %s to render", scriptedTrialBudget)
+		return apperr.Invalidf("scripted block takes longer than %s to render", scriptedTrialBudget)
 	}
 }
 

@@ -24,7 +24,7 @@ func TLSFromEnv(getenv func(string) string) (credentials.TransportCredentials, e
 	case cert == "" && key == "":
 		return nil, nil
 	case cert == "" || key == "":
-		return nil, fmt.Errorf("%s and %s go together - set both to serve TLS, or neither for plaintext", EnvTLSCert, EnvTLSKey)
+		return nil, fmt.Errorf("%s and %s go together - set both to serve TLS, or neither for plaintext", EnvTLSCert, EnvTLSKey) //apperr:unclassified read at boot: a half-set TLS pair stops the process before it listens
 	}
 	r := &certReloader{certFile: cert, keyFile: key}
 	if _, err := r.get(nil); err != nil {

@@ -44,18 +44,6 @@ func callingAdmin(ctx context.Context) *uuid.UUID {
 	return &id
 }
 
-// A domain "not found" travels as NOT_FOUND, and the composer's own validation as INVALID_ARGUMENT -
-// the resolvers on the other side render each differently
-func domainErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	if strings.Contains(err.Error(), "not found") {
-		return status.Error(codes.NotFound, err.Error())
-	}
-	return status.Error(codes.InvalidArgument, err.Error())
-}
-
 func blocksFromJSON(raw string) ([]emailtemplate.Block, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil

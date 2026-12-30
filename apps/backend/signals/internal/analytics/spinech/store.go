@@ -110,7 +110,7 @@ func open(ctx context.Context, dsn string) (driver.Conn, *clickhouse.Options, er
 		if uerr, ok := errors.AsType[*url.Error](err); ok {
 			return nil, nil, fmt.Errorf("parse SIGNALS_CH_URL (value redacted): %w", uerr.Err)
 		}
-		return nil, nil, errors.New("parse SIGNALS_CH_URL: invalid DSN (value redacted)")
+		return nil, nil, errors.New("parse SIGNALS_CH_URL: invalid DSN (value redacted)") //apperr:unclassified read at boot: a DSN that does not parse stops the process before anything is served
 	}
 	if opts.Settings == nil {
 		opts.Settings = clickhouse.Settings{}

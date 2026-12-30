@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // System email-group slugs - the groups themselves are schema seed data, and these constants are just the stable identifiers the code finds them by, with no group content hardcoded
@@ -66,7 +68,7 @@ func standardBlocks() []Snippet {
 // Ensures a channel's block library has the starter reusable blocks - idempotent, so a slug that already exists is left untouched and an operator's edits are never clobbered - Returns how many were created
 func (s *Service) SeedStandardBlocks(ctx context.Context, channelID uuid.UUID) (int, error) {
 	if channelID == uuid.Nil {
-		return 0, fmt.Errorf("channel is required")
+		return 0, apperr.Invalid("channel is required")
 	}
 	created := 0
 	for _, b := range standardBlocks() {
@@ -114,7 +116,7 @@ func SlotLabel(slot string) string {
 // Idempotent - a slot that already has an assigned email, seeded earlier or customized, is left untouched, and the built-in Go render stays the ultimate safety net for any slot left unseeded - Returns how many were created
 func (s *Service) SeedTransactional(ctx context.Context, channelID uuid.UUID) (int, error) {
 	if channelID == uuid.Nil {
-		return 0, fmt.Errorf("channel is required")
+		return 0, apperr.Invalid("channel is required")
 	}
 	groups, err := s.repo.ListEmailGroups(ctx)
 	if err != nil {
@@ -129,7 +131,7 @@ func (s *Service) SeedTransactional(ctx context.Context, channelID uuid.UUID) (i
 		}
 	}
 	if txGroup == nil {
-		return 0, fmt.Errorf("the %q email group is missing - run migrations first", GroupSlugTransactional)
+		return 0, apperr.Internalf("the %q email group is missing - run migrations first", GroupSlugTransactional)
 	}
 
 	created := 0

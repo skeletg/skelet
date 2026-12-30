@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/emailtemplate"
@@ -198,7 +198,7 @@ func (c *Catalog) query(ctx context.Context, channelID uuid.UUID, q string, vars
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("storefront api answered %d", res.StatusCode)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("storefront api answered %d", res.StatusCode))
 	}
 	var envelope struct {
 		Data   json.RawMessage `json:"data"`
@@ -210,7 +210,7 @@ func (c *Catalog) query(ctx context.Context, channelID uuid.UUID, q string, vars
 		return err
 	}
 	if len(envelope.Errors) > 0 {
-		return errors.New(envelope.Errors[0].Message)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "storefront api answered an error: "+envelope.Errors[0].Message)
 	}
 	return json.Unmarshal(envelope.Data, into)
 }
