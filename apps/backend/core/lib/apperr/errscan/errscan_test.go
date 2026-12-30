@@ -104,6 +104,55 @@ func TestScanFindsRegistrations(t *testing.T) {
 	})
 }
 
+// What a code list prints beside each code: the sentence where it is written in place, and for a registration the way to its sentinel's
+func TestScanReadsTheMessageACodeIsBuiltWith(t *testing.T) {
+	tree := scan(t)
+	var got []string
+	for _, c := range tree.Codes {
+		if path.Base(c.File) == "gate.go" || c.Code == "" {
+			continue
+		}
+		got = append(got, c.Via+" "+c.Code+": "+c.Message)
+	}
+	same(t, "messages", got, []string{
+		"RegisterSentinel SHOP_GONE: ", // the text is the sentinel's
+		"RegisterSentinel OTHER_ELSEWHERE: ",
+		"New SHOP_BUILT: built with its class",
+		"Conflict CONFLICT: built by a short constructor",
+		"New SHOP_CLOSED: the shop is closed",
+		"Error{} SHOP_LITERAL: built as a literal",
+		"Invalidf INVALID_INPUT: %d is not a quantity",
+		"httpx.Refuse SHOP_UPLOAD_TOO_LARGE: the upload is too large",
+		"New SHOP_CLOSED: the same code under a second class",
+	})
+
+	text := map[string]string{}
+	for _, s := range tree.Sentinels {
+		text[path.Base(s.Dir)+"."+s.Name] = s.Message
+	}
+	for name, want := range map[string]string{
+		"shop.ErrGone":       "the shop is gone",
+		"shop.ErrBuilt":      "built with its class",
+		"shop.ErrShort":      "built by a short constructor", // read through the .With that follows it
+		"shop.ErrFmt":        "a formatted sentinel",
+		"other.ErrElsewhere": "declared here, registered by a neighbour",
+	} {
+		if text[name] != want {
+			t.Errorf("%s: message %q, want %q", name, text[name], want)
+		}
+	}
+
+	for _, r := range tree.Registrations {
+		want := ""
+		if r.Pkg == "other" {
+			want = "example.test/other"
+		}
+		if r.PkgPath != want {
+			t.Errorf("%s.%s: registered from %q, want %q", r.Pkg, r.Name, r.PkgPath, want)
+		}
+	}
+}
+
 func TestScanFindsEveryCodeWithItsClass(t *testing.T) {
 	var got []string
 	for _, c := range scan(t).Codes {

@@ -1,4 +1,4 @@
-// Command docsref fills the generated reference tables in docs/ from the code-defined registries - permissions, webhook events and settings Each is declared in a domain package's init(), so importing internal/wiring for its transitive side effects is what makes the published list the one the server enforces Prose around each block stays hand-written; only the marked region is rewritten
+// Command docsref fills the generated reference tables in docs/ from the code-defined registries - permissions, webhook events and settings - and the table of error codes, which errors.go reads from the source. Each registry is declared in a domain package's init(), so importing internal/wiring for its transitive side effects is what makes the published list the one the server enforces Prose around each block stays hand-written; only the marked region is rewritten
 package main
 
 import (
@@ -28,6 +28,8 @@ func main() {
 		{root + "/docs/permissions.md", "PERMISSIONS", renderPermissions},
 		{root + "/docs/webhooks.md", "WEBHOOK EVENTS", renderWebhookEvents},
 		{root + "/docs/settings.md", "SETTINGS", renderSettings},
+		// Read from the source, not from a registry: a code is wherever an error is built
+		{root + "/docs/errors.md", "ERROR CODES", func() (string, int, error) { return renderErrorCodes(root) }},
 	}
 	failed := false
 	for _, t := range targets {
@@ -35,6 +37,10 @@ func main() {
 			fmt.Fprintf(os.Stderr, "docsref: %s: %v\n", t.path, err)
 			failed = true
 		}
+	}
+	if err := writeShopperCodes(root); err != nil {
+		fmt.Fprintf(os.Stderr, "docsref: %s: %v\n", shopperCodesFile, err)
+		failed = true
 	}
 	if failed {
 		os.Exit(1)

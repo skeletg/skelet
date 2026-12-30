@@ -53,10 +53,11 @@ type Site struct {
 // Sentinel is a package-level variable holding an error built in place
 type Sentinel struct {
 	Pos
-	Dir    string
-	Name   string
-	Call   string // "errors.New" and "fmt.Errorf" need a registration; "apperr.New" and the other constructors carry their own code and class
-	Reason string // what its directive says, "" when it has none
+	Dir     string
+	Name    string
+	Call    string // "errors.New" and "fmt.Errorf" need a registration; "apperr.New" and the other constructors carry their own code and class
+	Reason  string // what its directive says, "" when it has none
+	Message string // the text it was built with, "" when that is not written in place
 }
 
 // Classified reports whether the sentinel states its own code and class, so the registry has nothing to add
@@ -64,11 +65,12 @@ func (s Sentinel) Classified() bool { return strings.HasPrefix(s.Call, "apperr."
 
 type Registration struct {
 	Pos
-	Dir   string
-	Pkg   string // the qualifier when the sentinel is another package's, "" for one of the package's own
-	Name  string
-	Code  string // "" when the argument is not a string literal
-	Class string // the apperr.Class* identifier, "" when the argument is not one
+	Dir     string
+	Pkg     string // the qualifier when the sentinel is another package's, "" for one of the package's own
+	PkgPath string // the import path that qualifier names in the file, "" for one of the package's own
+	Name    string
+	Code    string // "" when the argument is not a string literal
+	Class   string // the apperr.Class* identifier, "" when the argument is not one
 }
 
 // Code is one place a code is tied to a class: a registration, apperr.New, an apperr.Error literal with a Code, or one of the short constructors
@@ -87,6 +89,7 @@ type Code struct {
 	Code    string // "" when the code is not a string literal
 	Class   string // the apperr.Class* identifier, "" when it is not one
 	Via     string // "RegisterSentinel", "New", "Error{}", "Invalid", ...
+	Message string // the sentence it is built with, when that is written in place: a string literal, or the format handed to an ...f constructor or to fmt.Sprintf. "" when it is computed, and for a registration, whose text is its sentinel's
 	Dynamic bool   // the code or the class is computed, and an //apperr:codes directive on the call says what it can be - "" for a set the directive calls open
 }
 
@@ -344,17 +347,74 @@ func (s *fileScan) built(call *ast.CallExpr) string {
 
 func (s *fileScan) sentinel(name, built string, call *ast.CallExpr) {
 	pos := s.pos(call.Pos())
-	sen := Sentinel{Pos: pos, Dir: s.dir, Name: name, Call: built}
+	sen := Sentinel{Pos: pos, Dir: s.dir, Name: name, Call: built, Message: s.builtWith(call)}
 	if !sen.Classified() {
 		sen.Reason = s.claim(pos.Line)
 	}
 	s.t.Sentinels = append(s.t.Sentinels, sen)
 }
 
+// The text a package-level error was built with: the first argument of errors.New and fmt.Errorf, the message of an apperr constructor
+func (s *fileScan) builtWith(call *ast.CallExpr) string {
+	if s.isCall(call, "errors", "New") || s.isCall(call, "fmt", "Errorf") {
+		return sentence(call.Args, 0)
+	}
+	if name, ok := s.apperrCall(call); ok {
+		return sentence(call.Args, messageArg(name))
+	}
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if inner, ok := sel.X.(*ast.CallExpr); ok {
+			return s.builtWith(inner)
+		}
+	}
+	return ""
+}
+
+// Which argument of an apperr constructor is the message
+func messageArg(name string) int {
+	switch name {
+	case "New":
+		return 2
+	case "InvalidField":
+		return 1
+	}
+	return 0
+}
+
+// sentence reads the message at args[i] as far as it is written in place: a string literal, the format of a fmt.Sprintf, or the literal a concatenation opens with, followed by "..."
+func sentence(args []ast.Expr, i int) string {
+	if i >= len(args) {
+		return ""
+	}
+	switch x := args[i].(type) {
+	case *ast.BasicLit:
+		return stringLit(x)
+	case *ast.CallExpr:
+		if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Sprintf" && len(x.Args) > 0 {
+			return stringLit(x.Args[0])
+		}
+	case *ast.BinaryExpr:
+		if x.Op == token.ADD {
+			left := x.X
+			for {
+				inner, ok := left.(*ast.BinaryExpr)
+				if !ok || inner.Op != token.ADD {
+					break
+				}
+				left = inner.X
+			}
+			if lead := stringLit(left); lead != "" {
+				return lead + "..."
+			}
+		}
+	}
+	return ""
+}
+
 // codes records the code and class a call ties together, walking into a receiver chain so apperr.New(...).Because(err) is still read
 func (s *fileScan) codes(call *ast.CallExpr) {
 	if s.isRefuse(call) {
-		s.code(Code{Pos: s.pos(call.Pos()), Dir: s.dir, Code: stringLit(call.Args[3]), Class: s.class(call.Args[4]), Via: "httpx.Refuse"})
+		s.code(Code{Pos: s.pos(call.Pos()), Dir: s.dir, Code: stringLit(call.Args[3]), Class: s.class(call.Args[4]), Via: "httpx.Refuse", Message: sentence(call.Args, 5)})
 		return
 	}
 	name, ok := s.apperrCall(call)
@@ -372,15 +432,16 @@ func (s *fileScan) codes(call *ast.CallExpr) {
 			reg.Name = a.Sel.Name
 			if q, ok := a.X.(*ast.Ident); ok {
 				reg.Pkg = q.Name
+				reg.PkgPath = s.imports[q.Name]
 			}
 		}
 		s.t.Registrations = append(s.t.Registrations, reg)
 		s.t.Codes = append(s.t.Codes, Code{Pos: pos, Dir: s.dir, Code: reg.Code, Class: reg.Class, Via: name})
 	case name == "New" && len(call.Args) == 3:
-		s.code(Code{Pos: pos, Dir: s.dir, Code: stringLit(call.Args[0]), Class: s.class(call.Args[1]), Via: name})
+		s.code(Code{Pos: pos, Dir: s.dir, Code: stringLit(call.Args[0]), Class: s.class(call.Args[1]), Via: name, Message: sentence(call.Args, 2)})
 	default:
 		if c, short := constructors[name]; short {
-			s.t.Codes = append(s.t.Codes, Code{Pos: pos, Dir: s.dir, Code: c[0], Class: c[1], Via: name})
+			s.t.Codes = append(s.t.Codes, Code{Pos: pos, Dir: s.dir, Code: c[0], Class: c[1], Via: name, Message: sentence(call.Args, messageArg(name))})
 		}
 	}
 }
@@ -391,7 +452,7 @@ func (s *fileScan) literal(lit *ast.CompositeLit) {
 	if !ok || sel.Sel.Name != "Error" || !s.isApperr(sel.X) {
 		return
 	}
-	var code, class ast.Expr
+	var code, class, message ast.Expr
 	for _, elt := range lit.Elts {
 		kv, ok := elt.(*ast.KeyValueExpr)
 		if !ok {
@@ -403,12 +464,17 @@ func (s *fileScan) literal(lit *ast.CompositeLit) {
 			code = kv.Value
 		case key.Name == "Class":
 			class = kv.Value
+		case key.Name == "Message":
+			message = kv.Value
 		}
 	}
 	if code == nil {
 		return
 	}
 	c := Code{Pos: s.pos(lit.Pos()), Dir: s.dir, Code: stringLit(code), Via: "Error{}"}
+	if message != nil {
+		c.Message = sentence([]ast.Expr{message}, 0)
+	}
 	if class != nil {
 		c.Class = s.class(class)
 	}
@@ -430,7 +496,7 @@ func (s *fileScan) code(c Code) {
 		s.t.Codes = append(s.t.Codes, c)
 	default:
 		for _, name := range d.Codes {
-			s.t.Codes = append(s.t.Codes, Code{Pos: c.Pos, Dir: c.Dir, Code: name, Class: c.Class, Via: c.Via, Dynamic: true})
+			s.t.Codes = append(s.t.Codes, Code{Pos: c.Pos, Dir: c.Dir, Code: name, Class: c.Class, Via: c.Via, Message: c.Message, Dynamic: true})
 		}
 	}
 }
