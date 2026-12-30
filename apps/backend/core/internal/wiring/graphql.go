@@ -184,6 +184,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 		AuthLimiter:       rl.Auth,
 		LoginThrottle:     rl.Login,
 		Scheduler:         s.Scheduler,
+		Outbox:            s.Outbox,
 	}
 
 	graphadmin.ExposeRefs(adminResolver) // plugins' types that point back at core's records load them through these

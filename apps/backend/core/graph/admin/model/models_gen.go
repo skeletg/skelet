@@ -2849,6 +2849,16 @@ type DataResource struct {
 	DynamicPrefixes []string `json:"dynamicPrefixes"`
 }
 
+type DeadOutboxEvent struct {
+	ID        string    `json:"id"`
+	EventType string    `json:"eventType"`
+	CreatedAt time.Time `json:"createdAt"`
+	DiedAt    time.Time `json:"diedAt"`
+	Attempts  int32     `json:"attempts"`
+	LastError string    `json:"lastError"`
+	RequestID *string   `json:"requestId,omitempty"`
+}
+
 type DefaultValueUpdate struct {
 	Value any   `json:"value,omitempty"`
 	Clear *bool `json:"clear,omitempty"`

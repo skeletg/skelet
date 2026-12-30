@@ -848,8 +848,8 @@ The table is generated from the source, so it cannot fall behind it.
 | `ORDER_STAGE_RACED` | CONFLICT | the order moved while its stage was being set - reload and try again<br>the order's stage changed while this was being decided - try again | admin, storefront |  | `core/internal/order` |
 | `ORDER_STAGE_UNKNOWN` | VALIDATION | no stage %q on this order's channel | admin, storefront |  | `core/internal/order` |
 | `ORDER_STATUS_RACED` | CONFLICT | the order left %q before it could move to %q - reload it and try again | admin, storefront |  | `core/internal/order` |
-| `OUTBOX_EVENT_NOT_DEAD` | CONFLICT | this event is not dead: it is still being delivered, or it already was | an endpoint or a job |  | `core/internal/outbox` |
-| `OUTBOX_EVENT_NOT_FOUND` | NOT_FOUND | no such outbox event | an endpoint or a job |  | `core/internal/outbox` |
+| `OUTBOX_EVENT_NOT_DEAD` | CONFLICT | this event is not dead: it is still being delivered, or it already was | admin |  | `core/internal/outbox` |
+| `OUTBOX_EVENT_NOT_FOUND` | NOT_FOUND | no such outbox event | admin |  | `core/internal/outbox` |
 | `PARENT_NOT_CONFIGURABLE` | VALIDATION | parent product must be of kind 'configurable' to accept children | admin, storefront |  | `core/internal/catalog` |
 | `PASSWORD_TOO_LONG` | VALIDATION | password must be at most %d bytes | admin, storefront | yes | `core/lib/auth` |
 | `PAYMENT_ACTION_REQUIRED` | CONFLICT | gateway requires customer action (3DS) - cannot complete off-session | admin, storefront |  | `core/internal/payment` |
