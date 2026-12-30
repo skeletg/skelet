@@ -9,6 +9,7 @@ import (
 
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 type postgresRepository struct {
@@ -36,7 +37,7 @@ func (r *postgresRepository) Create(ctx context.Context, input CreateCurrencyInp
 		}
 		return Currency{}, fmt.Errorf("create currency: %w", err)
 	}
-	return toCurrency(row), nil
+	return toCurrency(ctx, row), nil
 }
 
 func (r *postgresRepository) GetByCode(ctx context.Context, code string) (Currency, error) {
@@ -47,7 +48,7 @@ func (r *postgresRepository) GetByCode(ctx context.Context, code string) (Curren
 		}
 		return Currency{}, fmt.Errorf("get currency: %w", err)
 	}
-	return toCurrency(row), nil
+	return toCurrency(ctx, row), nil
 }
 
 func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Currency, error) {
@@ -58,7 +59,7 @@ func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Curre
 		}
 		out := make([]Currency, len(rows))
 		for i, row := range rows {
-			out[i] = toCurrency(row)
+			out[i] = toCurrency(ctx, row)
 		}
 		return out, nil
 	}
@@ -68,7 +69,7 @@ func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Curre
 	}
 	out := make([]Currency, len(rows))
 	for i, row := range rows {
-		out[i] = toCurrency(row)
+		out[i] = toCurrency(ctx, row)
 	}
 	return out, nil
 }
@@ -116,7 +117,7 @@ func (r *postgresRepository) Update(ctx context.Context, input UpdateCurrencyInp
 	if err != nil {
 		return Currency{}, fmt.Errorf("update currency: %w", err)
 	}
-	return toCurrency(row), nil
+	return toCurrency(ctx, row), nil
 }
 
 func (r *postgresRepository) Delete(ctx context.Context, code string) error {
@@ -167,7 +168,7 @@ func (r *postgresRepository) SetRate(ctx context.Context, code string, rate floa
 	return nil
 }
 
-func toCurrency(row db.Currency) Currency {
+func toCurrency(ctx context.Context, row db.Currency) Currency {
 	c := Currency{
 		Code:           row.Code,
 		Name:           row.Name,
@@ -176,7 +177,7 @@ func toCurrency(row db.Currency) Currency {
 		SymbolPosition: SymbolPosition(row.SymbolPosition),
 		IsActive:       row.IsActive,
 		SortOrder:      row.SortOrder,
-		Metadata:       jsonToMap(row.Metadata),
+		Metadata:       jsonToMap(ctx, row.Code, row.Metadata),
 		CreatedAt:      row.CreatedAt,
 		UpdatedAt:      row.UpdatedAt,
 	}
@@ -202,12 +203,9 @@ func mapToJSON(m map[string]string) json.RawMessage {
 	return out
 }
 
-func jsonToMap(raw json.RawMessage) map[string]string {
-	if len(raw) == 0 {
-		return map[string]string{}
-	}
+func jsonToMap(ctx context.Context, code string, raw json.RawMessage) map[string]string {
 	out := map[string]string{}
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if !dbconn.DecodeJSON(ctx, "currencies.metadata", code, raw, &out) || out == nil {
 		return map[string]string{}
 	}
 	return out

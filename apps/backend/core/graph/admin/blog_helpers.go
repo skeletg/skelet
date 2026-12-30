@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
@@ -73,16 +74,7 @@ func rawJSON(v any) json.RawMessage {
 	return raw
 }
 
-func unmarshalJSON(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil
-	}
-	return v
-}
+func unmarshalJSON(raw json.RawMessage) any { return modelconv.JSONValue(raw) }
 
 func strLowerStatus(s model.BlogPostStatus) string {
 	switch s {

@@ -2,12 +2,12 @@ package search
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // Falls back on a nil config service or a read error - search should never wedge because a config row went missing
@@ -43,7 +43,7 @@ func loadAttributes(ctx context.Context, cfg *config.Service, path string, fallb
 		return fallback
 	}
 	var out []Attribute
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+	if !dbconn.DecodeJSON(ctx, "config_values.value", path, []byte(raw), &out) {
 		return fallback
 	}
 	if len(out) == 0 {

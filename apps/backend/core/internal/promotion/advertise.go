@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // PublicPromotion is an automatic promotion as shoppers may see it: the label and terms the merchant published for them
@@ -100,7 +102,9 @@ func (s *Service) withConditions(ctx context.Context, rules []Rule) ([]Rule, err
 // store, the clock, the customer's group and segments; for a badge the store and the clock - and what only a cart settles, like a
 // minimum spend, is left to the cart
 func mightApply(ctx context.Context, reg *Registry, may settles, r Rule, env Environment) bool {
-	return !slices.ContainsFunc(r.Conditions, func(c Condition) bool { return conditionVerdict(ctx, reg, env, may, c.Type, c.Params) == ruledOut })
+	return !slices.ContainsFunc(r.Conditions, func(c Condition) bool {
+		return conditionVerdict(ctx, reg, env, may, r.ID, c.Type, c.Params) == ruledOut
+	})
 }
 
 type verdict int
@@ -138,18 +142,18 @@ type childCondition struct {
 
 // conditionVerdict reads one condition without a cart: it applies, it rules the rule out, or only a cart can say. Composites are
 // read through, so a store or a schedule nested in all_of, any_of or not counts as it does at the top
-func conditionVerdict(ctx context.Context, reg *Registry, env Environment, may settles, slug string, params json.RawMessage) verdict {
+func conditionVerdict(ctx context.Context, reg *Registry, env Environment, may settles, rule uuid.UUID, slug string, params json.RawMessage) verdict {
 	switch slug {
 	case "core.all_of", "core.any_of":
 		var p struct {
 			Conditions []childCondition `json:"conditions"`
 		}
-		if json.Unmarshal(params, &p) != nil {
+		if !dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, params, &p) {
 			return ruledOut
 		}
 		seen := map[verdict]bool{}
 		for _, c := range p.Conditions {
-			seen[conditionVerdict(ctx, reg, env, may, c.Type, c.Params)] = true
+			seen[conditionVerdict(ctx, reg, env, may, rule, c.Type, c.Params)] = true
 		}
 		switch {
 		case slug == "core.all_of" && seen[ruledOut], slug == "core.any_of" && !seen[applies] && !seen[cartDecides]:
@@ -162,10 +166,10 @@ func conditionVerdict(ctx context.Context, reg *Registry, env Environment, may s
 		var p struct {
 			Condition childCondition `json:"condition"`
 		}
-		if json.Unmarshal(params, &p) != nil {
+		if !dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, params, &p) {
 			return ruledOut
 		}
-		switch conditionVerdict(ctx, reg, env, may, p.Condition.Type, p.Condition.Params) {
+		switch conditionVerdict(ctx, reg, env, may, rule, p.Condition.Type, p.Condition.Params) {
 		case applies:
 			return ruledOut
 		case ruledOut:

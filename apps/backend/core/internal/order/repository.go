@@ -1397,9 +1397,9 @@ func toOrder(ctx context.Context, row db.Order) Order {
 		CustomerNote:      row.CustomerNote.String,
 		PONumber:          row.PoNumber.String,
 		FulfillmentNeed:   row.FulfillmentNeed,
-		BusinessIDs:       decodeBusinessIDs(row.BusinessIds),
-		CheckoutFields:    decodeCheckoutFields(row.CheckoutFields),
-		Seller:            decodeSeller(row.Seller),
+		BusinessIDs:       decodeBusinessIDs(ctx, row.ID, row.BusinessIds),
+		CheckoutFields:    decodeCheckoutFields(ctx, row.ID, row.CheckoutFields),
+		Seller:            decodeSeller(ctx, row.ID, row.Seller),
 		Fees:              fees,
 		feesUnreadable:    !feesOK,
 		Shopper:           shopper,
@@ -1623,9 +1623,9 @@ func sellerJSON(s *Seller) pqtype.NullRawMessage {
 	return pqtype.NullRawMessage{RawMessage: b, Valid: true}
 }
 
-func decodeSeller(raw pqtype.NullRawMessage) *Seller {
+func decodeSeller(ctx context.Context, orderID uuid.UUID, raw pqtype.NullRawMessage) *Seller {
 	var s Seller
-	if !raw.Valid || json.Unmarshal(raw.RawMessage, &s) != nil {
+	if !raw.Valid || !dbconn.DecodeJSON(ctx, "orders.seller", orderID, raw.RawMessage, &s) {
 		return nil
 	}
 	return &s
@@ -1639,17 +1639,17 @@ func checkoutFieldsJSON(fields []CheckoutFieldAnswer) json.RawMessage {
 	return b
 }
 
-func decodeCheckoutFields(raw json.RawMessage) []CheckoutFieldAnswer {
+func decodeCheckoutFields(ctx context.Context, orderID uuid.UUID, raw json.RawMessage) []CheckoutFieldAnswer {
 	var fields []CheckoutFieldAnswer
-	if json.Unmarshal(raw, &fields) != nil {
+	if !dbconn.DecodeJSON(ctx, "orders.checkout_fields", orderID, raw, &fields) {
 		return nil
 	}
 	return fields
 }
 
-func decodeBusinessIDs(raw json.RawMessage) []BusinessID {
+func decodeBusinessIDs(ctx context.Context, orderID uuid.UUID, raw json.RawMessage) []BusinessID {
 	var ids []BusinessID
-	if json.Unmarshal(raw, &ids) != nil {
+	if !dbconn.DecodeJSON(ctx, "orders.business_ids", orderID, raw, &ids) {
 		return nil
 	}
 	return ids

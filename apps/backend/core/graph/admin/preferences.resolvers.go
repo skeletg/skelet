@@ -2,9 +2,9 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -31,12 +31,7 @@ func (r *queryResolver) MyPreferences(ctx context.Context) ([]*model.AdminPrefer
 	out := make([]*model.AdminPreference, len(prefs))
 	for i, p := range prefs {
 		entry := &model.AdminPreference{Key: p.Key, UpdatedAt: p.UpdatedAt}
-		if len(p.Value) > 0 {
-			var v any
-			if json.Unmarshal(p.Value, &v) == nil {
-				entry.Value = v
-			}
-		}
+		entry.Value = modelconv.JSONValue(p.Value)
 		out[i] = entry
 	}
 	return out, nil

@@ -15,6 +15,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 type postgresRepository struct {
@@ -34,7 +35,7 @@ func (r *postgresRepository) GetCartByID(ctx context.Context, cartID uuid.UUID) 
 	if err != nil {
 		return Cart{}, fmt.Errorf("get cart: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) GetCartByCustomerAndChannel(ctx context.Context, customerID, channelID uuid.UUID) (Cart, error) {
@@ -45,7 +46,7 @@ func (r *postgresRepository) GetCartByCustomerAndChannel(ctx context.Context, cu
 	if err != nil {
 		return Cart{}, fmt.Errorf("get cart: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) CreateCart(ctx context.Context, customerID *uuid.UUID, channelID uuid.UUID) (Cart, error) {
@@ -60,7 +61,7 @@ func (r *postgresRepository) CreateCart(ctx context.Context, customerID *uuid.UU
 	if err != nil {
 		return Cart{}, fmt.Errorf("create cart: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) ListCarts(ctx context.Context, f CartFilter) ([]CartListItem, error) {
@@ -159,7 +160,7 @@ func (r *postgresRepository) LockCart(ctx context.Context, cartID uuid.UUID) (Ca
 	if err != nil {
 		return Cart{}, err
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) SetCheckout(ctx context.Context, cartID uuid.UUID, c Checkout) error {
@@ -302,7 +303,7 @@ func (r *postgresRepository) ReassignCart(ctx context.Context, cartID, customerI
 		}
 		return Cart{}, fmt.Errorf("reassign cart: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) GetCartLineByID(ctx context.Context, lineID uuid.UUID) (CartLine, error) {
@@ -610,7 +611,7 @@ func (r *postgresRepository) CreateAgentCart(ctx context.Context, channelID uuid
 	if err != nil {
 		return Cart{}, fmt.Errorf("create agent cart: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) StartHandoff(ctx context.Context, cartID uuid.UUID, expiresAt time.Time) (Cart, error) {
@@ -621,7 +622,7 @@ func (r *postgresRepository) StartHandoff(ctx context.Context, cartID uuid.UUID,
 		}
 		return Cart{}, fmt.Errorf("start handoff: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) GetCartByHandoffToken(ctx context.Context, token string) (Cart, error) {
@@ -629,7 +630,7 @@ func (r *postgresRepository) GetCartByHandoffToken(ctx context.Context, token st
 	if err != nil {
 		return Cart{}, fmt.Errorf("load cart by handoff link: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) RecordHandoffRedemption(ctx context.Context, agentCartID, cartID uuid.UUID) (bool, error) {
@@ -673,7 +674,7 @@ func (r *postgresRepository) GetOfferByToken(ctx context.Context, token string) 
 	if err != nil {
 		return Cart{}, fmt.Errorf("load offer by token: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) CreateOfferCart(ctx context.Context, in CreateOfferInput) (Cart, error) {
@@ -687,7 +688,7 @@ func (r *postgresRepository) CreateOfferCart(ctx context.Context, in CreateOffer
 	if err != nil {
 		return Cart{}, fmt.Errorf("create offer cart: %w", err)
 	}
-	return toCart(row), nil
+	return toCart(ctx, row), nil
 }
 
 func (r *postgresRepository) SetOffer(ctx context.Context, cartID uuid.UUID, in OfferSettings) error {
@@ -734,7 +735,7 @@ func (r *postgresRepository) ListCustomerOffers(ctx context.Context, customerID,
 	if err != nil {
 		return nil, fmt.Errorf("list customer offers: %w", err)
 	}
-	return toCarts(rows), nil
+	return toCarts(ctx, rows), nil
 }
 
 func (r *postgresRepository) ListExpiredOffers(ctx context.Context, limit int32) ([]Cart, error) {
@@ -742,7 +743,7 @@ func (r *postgresRepository) ListExpiredOffers(ctx context.Context, limit int32)
 	if err != nil {
 		return nil, fmt.Errorf("list expired offers: %w", err)
 	}
-	return toCarts(rows), nil
+	return toCarts(ctx, rows), nil
 }
 
 func (r *postgresRepository) MarkOffersExpiredNotified(ctx context.Context, ids []uuid.UUID) ([]Cart, error) {
@@ -753,7 +754,7 @@ func (r *postgresRepository) MarkOffersExpiredNotified(ctx context.Context, ids 
 	if err != nil {
 		return nil, err
 	}
-	return toCarts(rows), nil
+	return toCarts(ctx, rows), nil
 }
 
 func (r *postgresRepository) SetLinePrice(ctx context.Context, lineID uuid.UUID, p LinePrice) (CartLine, error) {
@@ -802,17 +803,17 @@ func (r *postgresRepository) InsertCustomLine(ctx context.Context, cartID uuid.U
 	return toCartLine(row), nil
 }
 
-func toCarts(rows []db.Cart) []Cart {
+func toCarts(ctx context.Context, rows []db.Cart) []Cart {
 	out := make([]Cart, len(rows))
 	for i, row := range rows {
-		out[i] = toCart(row)
+		out[i] = toCart(ctx, row)
 	}
 	return out
 }
 
 // --- mappers ---
 
-func toCart(row db.Cart) Cart {
+func toCart(ctx context.Context, row db.Cart) Cart {
 	var customerID *uuid.UUID
 	if row.CustomerID.Valid {
 		id := row.CustomerID.UUID
@@ -831,10 +832,10 @@ func toCart(row db.Cart) Cart {
 		Email:       row.Email,
 		Note:        row.Note,
 		Checkout: Checkout{
-			ShippingAddress:       decodeAddress(row.ShippingAddress),
+			ShippingAddress:       decodeAddress(ctx, "carts.shipping_address", row.ID, row.ShippingAddress),
 			ShippingAddressID:     sqlnull.UUIDPtr(row.ShippingAddressID),
 			BillingSameAsShipping: row.BillingSameAsShipping,
-			BillingAddress:        decodeAddress(row.BillingAddress),
+			BillingAddress:        decodeAddress(ctx, "carts.billing_address", row.ID, row.BillingAddress),
 			BillingAddressID:      sqlnull.UUIDPtr(row.BillingAddressID),
 			ShippingCarrierSlug:   row.ShippingCarrierSlug,
 			ShippingMethodCode:    row.ShippingMethodCode,
@@ -850,10 +851,10 @@ func toCart(row db.Cart) Cart {
 			ContactPhone:  row.ContactPhone,
 			PurchaseType:  row.PurchaseType,
 			Company:       row.CompanyName,
-			BusinessIDs:   decodeStringMap(row.BusinessIds),
-			Fields:        decodeStringMap(row.CheckoutFields),
-			PickupContact: decodePickupContact(row.PickupContact),
-			Deliveries:    decodeDeliveries(row.Deliveries),
+			BusinessIDs:   decodeStringMap(ctx, "carts.business_ids", row.ID, row.BusinessIds),
+			Fields:        decodeStringMap(ctx, "carts.checkout_fields", row.ID, row.CheckoutFields),
+			PickupContact: decodePickupContact(ctx, row.ID, row.PickupContact),
+			Deliveries:    decodeDeliveries(ctx, row.ID, row.Deliveries),
 			SplitDelivery: row.SplitDelivery,
 		},
 		CheckoutVersion: row.CheckoutVersion,
@@ -894,40 +895,40 @@ func encodeAddress(a *Address) (pqtype.NullRawMessage, error) {
 	return sqlnull.Raw(b), nil
 }
 
-func decodeStringMap(raw json.RawMessage) map[string]string {
+func decodeStringMap(ctx context.Context, column string, cartID uuid.UUID, raw json.RawMessage) map[string]string {
 	var ids map[string]string
-	if json.Unmarshal(raw, &ids) != nil || len(ids) == 0 {
+	if !dbconn.DecodeJSON(ctx, column, cartID, raw, &ids) || len(ids) == 0 {
 		return nil
 	}
 	return ids
 }
 
-func decodeDeliveries(raw json.RawMessage) map[string]DeliverySelection {
+func decodeDeliveries(ctx context.Context, cartID uuid.UUID, raw json.RawMessage) map[string]DeliverySelection {
 	var d map[string]DeliverySelection
-	if json.Unmarshal(raw, &d) != nil || len(d) == 0 {
+	if !dbconn.DecodeJSON(ctx, "carts.deliveries", cartID, raw, &d) || len(d) == 0 {
 		return nil
 	}
 	return d
 }
 
-func decodePickupContact(n pqtype.NullRawMessage) *PickupContact {
+func decodePickupContact(ctx context.Context, cartID uuid.UUID, n pqtype.NullRawMessage) *PickupContact {
 	if !n.Valid {
 		return nil
 	}
 	var p PickupContact
-	if json.Unmarshal(n.RawMessage, &p) != nil {
+	if !dbconn.DecodeJSON(ctx, "carts.pickup_contact", cartID, n.RawMessage, &p) {
 		return nil
 	}
 	return &p
 }
 
 // Only SetCheckout writes these columns, so an undecodable one reads as unset and the shopper re-enters it rather than the cart failing to load
-func decodeAddress(n pqtype.NullRawMessage) *Address {
+func decodeAddress(ctx context.Context, column string, cartID uuid.UUID, n pqtype.NullRawMessage) *Address {
 	if !n.Valid {
 		return nil
 	}
 	var a Address
-	if json.Unmarshal(n.RawMessage, &a) != nil {
+	if !dbconn.DecodeJSON(ctx, column, cartID, n.RawMessage, &a) {
 		return nil
 	}
 	return &a

@@ -2,10 +2,10 @@ package search
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // One row of the operator-curated sort list on browse pages, mapping a stable URL slug onto an OpenSearch field and direction - it lives in config so the dashboard can reorder or add options without a deploy "_score" only means anything when the browse query has a search term, and falls back to a stable product_id tie-breaker otherwise attr_<slug>.keyword sorts on a filterable attribute, but numerics sort lexicographically since the indexer stores them as strings - a proper attrnum_<slug> long subfield is deferred
@@ -48,7 +48,7 @@ func loadSortOptions(ctx context.Context, cfg *config.Service) []SortOption {
 		return defaultSortOptions
 	}
 	var out []SortOption
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+	if !dbconn.DecodeJSON(ctx, "config_values.value", pathProductsSortOptions, []byte(raw), &out) {
 		return defaultSortOptions
 	}
 	if len(out) == 0 {

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
@@ -281,14 +282,10 @@ func toOrderShipmentModel(s order.Shipment) *model.OrderShipment {
 }
 
 func rawToAny(raw []byte, empty any) any {
-	if len(raw) == 0 {
-		return empty
+	if v := modelconv.JSONValue(raw); v != nil {
+		return v
 	}
-	var v any
-	if json.Unmarshal(raw, &v) != nil || v == nil {
-		return empty
-	}
-	return v
+	return empty
 }
 
 func mustJSON(v any) []byte {

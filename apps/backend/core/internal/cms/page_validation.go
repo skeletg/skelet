@@ -1,6 +1,7 @@
 package cms
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -9,11 +10,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // Enforces a write-time schema on a page's bag of custom field values, returning sanitized scalar and content data (unknown keys dropped, types coerced) plus verified selections and relationships
 // nil inputs mean "no change", so update paths only validate the slices they supplied, and required-field enforcement runs only on create, when both maps are non-nil
 func (s *pageService) validatePageData(
+	ctx context.Context,
 	pt PageType,
 	scalarData, contentData json.RawMessage,
 	selections []PageAttributeSelection,
@@ -67,7 +70,7 @@ func (s *pageService) validatePageData(
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
-		if err := validateAttributeRules(pta.Attribute, coerced); err != nil {
+		if err := validateAttributeRules(ctx, pta.Attribute, coerced); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
 		cleanScalars[k] = coerced
@@ -85,7 +88,7 @@ func (s *pageService) validatePageData(
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
-		if err := validateAttributeRules(pta.Attribute, coerced); err != nil {
+		if err := validateAttributeRules(ctx, pta.Attribute, coerced); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
 		cleanContent[k] = coerced
@@ -226,13 +229,13 @@ type attrValidationRules struct {
 }
 
 // Enforces an attribute's validation JSONB against an already type-coerced value - applied on every write, and malformed rules are ignored rather than blocking saves
-func validateAttributeRules(a Attribute, v any) error {
+func validateAttributeRules(ctx context.Context, a Attribute, v any) error {
 	if len(a.Validation) == 0 || v == nil {
 		return nil
 	}
 	var r attrValidationRules
-	if err := json.Unmarshal(a.Validation, &r); err != nil {
-		return nil
+	if !dbconn.DecodeJSON(ctx, "cms_attributes.validation", a.ID, a.Validation, &r) {
+		return nil // rules that do not decode are not enforced: a save is not blocked by them, and the warning says which attribute
 	}
 	switch a.InputType {
 	case InputNumber:

@@ -237,7 +237,7 @@ func (r *postgresRepository) ListShipments(ctx context.Context, orderID uuid.UUI
 		}
 		if row.ShipTo.Valid {
 			var a OrderAddress
-			if json.Unmarshal(row.ShipTo.RawMessage, &a) == nil {
+			if dbconn.DecodeJSON(ctx, "order_shipments.ship_to", row.ID, row.ShipTo.RawMessage, &a) {
 				sh.ShipTo = &a
 			}
 		}

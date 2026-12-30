@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 const (
@@ -39,7 +40,7 @@ func (s *Service) Strings(ctx context.Context, adminID uuid.UUID, key string) ([
 		return nil, err
 	}
 	var out []string
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if !dbconn.DecodeJSON(ctx, "admin_preferences.value", adminID.String()+" "+key, raw, &out) {
 		return nil, nil
 	}
 	return out, nil

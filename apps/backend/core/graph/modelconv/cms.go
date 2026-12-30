@@ -9,16 +9,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 )
 
-func unmarshalJSON(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil
-	}
-	return v
-}
+func unmarshalJSON(raw json.RawMessage) any { return JSONValue(raw) }
 
 func CMSRelationshipTarget(t cms.RelationshipTarget) model.CMSRelationshipTarget {
 	switch t {

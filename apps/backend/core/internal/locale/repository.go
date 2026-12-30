@@ -13,6 +13,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 type postgresRepository struct {
@@ -55,7 +56,7 @@ func (r *postgresRepository) Create(ctx context.Context, input CreateLocaleInput
 		}
 		return Locale{}, fmt.Errorf("create locale: %w", err)
 	}
-	return toLocale(row), nil
+	return toLocale(ctx, row), nil
 }
 
 func (r *postgresRepository) GetByCode(ctx context.Context, code string) (Locale, error) {
@@ -66,7 +67,7 @@ func (r *postgresRepository) GetByCode(ctx context.Context, code string) (Locale
 		}
 		return Locale{}, fmt.Errorf("get locale: %w", err)
 	}
-	return toLocale(row), nil
+	return toLocale(ctx, row), nil
 }
 
 func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Locale, error) {
@@ -80,7 +81,7 @@ func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Local
 	}
 	out := make([]Locale, len(rows))
 	for i, row := range rows {
-		out[i] = toLocale(row)
+		out[i] = toLocale(ctx, row)
 	}
 	return out, nil
 }
@@ -121,7 +122,7 @@ func (r *postgresRepository) Update(ctx context.Context, input UpdateLocaleInput
 		}
 		return Locale{}, false, fmt.Errorf("update locale: %w", err)
 	}
-	return toLocale(row.Locale), row.WasActive, nil
+	return toLocale(ctx, row.Locale), row.WasActive, nil
 }
 
 func (r *postgresRepository) Delete(ctx context.Context, code string) error {
@@ -143,7 +144,7 @@ func (r *postgresRepository) CountReferences(ctx context.Context, code string) (
 	return n, nil
 }
 
-func toLocale(row db.Locale) Locale {
+func toLocale(ctx context.Context, row db.Locale) Locale {
 	return Locale{
 		Code:                  row.Code,
 		Name:                  row.Name,
@@ -163,7 +164,7 @@ func toLocale(row db.Locale) Locale {
 		PluralRule:            row.PluralRule,
 		EmailFromNameOverride: row.EmailFromNameOverride,
 		Description:           row.Description,
-		Metadata:              jsonToMap(row.Metadata),
+		Metadata:              jsonToMap(ctx, row.Code, row.Metadata),
 		CreatedAt:             row.CreatedAt,
 		UpdatedAt:             row.UpdatedAt,
 	}
@@ -182,12 +183,9 @@ func mapToJSON(m map[string]string) json.RawMessage {
 	return out
 }
 
-func jsonToMap(raw json.RawMessage) map[string]string {
-	if len(raw) == 0 {
-		return map[string]string{}
-	}
+func jsonToMap(ctx context.Context, code string, raw json.RawMessage) map[string]string {
 	out := map[string]string{}
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if !dbconn.DecodeJSON(ctx, "locales.metadata", code, raw, &out) || out == nil {
 		return map[string]string{}
 	}
 	return out

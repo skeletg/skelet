@@ -87,7 +87,7 @@ func (s *pageService) CreatePage(ctx context.Context, in CreatePageInput) (Page,
 	if err := s.checkBody(ctx, in.Body); err != nil {
 		return Page{}, err
 	}
-	scalarData, contentData, sels, rels, err := s.validatePageData(pt, in.Data, in.ContentData, in.Selections, in.Relationships)
+	scalarData, contentData, sels, rels, err := s.validatePageData(ctx, pt, in.Data, in.ContentData, in.Selections, in.Relationships)
 	if err != nil {
 		return Page{}, err
 	}
@@ -395,7 +395,7 @@ func (s *pageService) UpdatePage(ctx context.Context, in UpdatePageInput) (Page,
 		if err != nil {
 			return Page{}, err
 		}
-		scalarData, _, _, _, err := s.validatePageData(pt, in.Data, nil, nil, nil)
+		scalarData, _, _, _, err := s.validatePageData(ctx, pt, in.Data, nil, nil, nil)
 		if err != nil {
 			return Page{}, err
 		}
@@ -775,7 +775,7 @@ func (s *pageService) UpsertPageContent(ctx context.Context, pageID uuid.UUID, i
 		if err != nil {
 			return Page{}, err
 		}
-		_, contentData, _, _, err := s.validatePageData(pt, nil, in.Data, nil, nil)
+		_, contentData, _, _, err := s.validatePageData(ctx, pt, nil, in.Data, nil, nil)
 		if err != nil {
 			return Page{}, err
 		}
@@ -847,7 +847,7 @@ func (s *pageService) SetPageSelections(ctx context.Context, pageID, attributeID
 	for i, vid := range valueIDs {
 		sels[i] = PageAttributeSelection{AttributeID: attributeID, ValueID: vid}
 	}
-	if _, _, _, _, err := s.validatePageData(pt, nil, nil, sels, nil); err != nil {
+	if _, _, _, _, err := s.validatePageData(ctx, pt, nil, nil, sels, nil); err != nil {
 		return Page{}, err
 	}
 	if err := s.editContent(ctx, pageID, func(r *postgresRepository) error {
@@ -878,7 +878,7 @@ func (s *pageService) SetPageRelationships(ctx context.Context, pageID, attribut
 		rl.Position = int32(i)
 		out[i] = rl
 	}
-	if _, _, _, _, err := s.validatePageData(pt, nil, nil, nil, out); err != nil {
+	if _, _, _, _, err := s.validatePageData(ctx, pt, nil, nil, nil, out); err != nil {
 		return Page{}, err
 	}
 	if err := s.checkRelationshipTargets(ctx, out); err != nil {

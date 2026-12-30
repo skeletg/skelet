@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -1066,7 +1066,7 @@ func (s *Service) freeGiftOffersForRules(ctx context.Context, ruleIDs []uuid.UUI
 			ProductSKU string  `json:"product_sku"`
 			Qty        float64 `json:"qty"`
 		}
-		if err := json.Unmarshal(a.Params, &p); err != nil {
+		if !dbconn.DecodeJSON(ctx, "promotion_rules.actions", a.RuleID.String()+" "+a.Type, a.Params, &p) {
 			continue
 		}
 		if p.ProductSKU == "" || p.Qty <= 0 {

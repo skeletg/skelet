@@ -123,7 +123,7 @@ func TestTagsJSONRoundTrips(t *testing.T) { // the column is jsonb and the moder
 			t.Errorf("%s: tagsJSON = %q, which is not valid JSON", name, raw)
 			continue
 		}
-		got := parseTagsJSON(raw)
+		got := parseTagsJSON(t.Context(), "reviews.moderation_tags", uuid.Nil, raw)
 		if len(got) != len(in) {
 			t.Errorf("%s: round-tripped to %v, want %v", name, got, in)
 			continue
@@ -157,11 +157,11 @@ func TestParseTagsJSONFailsSoftToNoTags(t *testing.T) { // a hand-edited or malf
 		"a string":    json.RawMessage(`"spam"`),
 		"mixed types": json.RawMessage(`["spam",1]`),
 	} {
-		if got := parseTagsJSON(raw); got != nil {
+		if got := parseTagsJSON(t.Context(), "reviews.moderation_tags", uuid.Nil, raw); got != nil {
 			t.Errorf("%s: parseTagsJSON = %v, want nil", name, got)
 		}
 	}
-	if got := parseTagsJSON(json.RawMessage(`[]`)); len(got) != 0 {
+	if got := parseTagsJSON(t.Context(), "reviews.moderation_tags", uuid.Nil, json.RawMessage(`[]`)); len(got) != 0 {
 		t.Errorf("an empty array = %v, want no tags", got)
 	}
 }
