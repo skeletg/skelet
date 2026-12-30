@@ -39,7 +39,7 @@ func (a *ConfigAdapter) SchedulerEnabled(ctx context.Context) bool {
 }
 
 func (a *ConfigAdapter) AlertWebhookURL(ctx context.Context) string {
-	v, _ := a.cfg.GetString(ctx, cfgAlertWebhook, config.DefaultScope)
+	v := config.String(ctx, a.cfg, cfgAlertWebhook, config.DefaultScope)
 	return v
 }
 

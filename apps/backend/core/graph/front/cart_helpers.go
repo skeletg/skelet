@@ -20,6 +20,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -162,7 +163,8 @@ func (r *Resolver) HydrateCartLineNames(ctx context.Context, m *frontmodel.Cart)
 	for _, p := range bySKU {
 		ids = append(ids, p.ID)
 	}
-	content, _ := r.CatalogSvc.LoadProductsContent(ctx, ids, locale)
+	content, cerr := r.CatalogSvc.LoadProductsContent(ctx, ids, locale)
+	applog.Survived(ctx, cerr, "cart lines keep the names they were added with", "cart_id", m.ID, "locale", locale)
 	imageBySKU := r.batchLineImages(ctx, bySKU, ids)
 
 	nameFor := func(sku string) (string, bool) {
@@ -276,7 +278,8 @@ func (r *Resolver) HydrateCartSavedItems(ctx context.Context, m *frontmodel.Cart
 				ids = append(ids, pr.ID)
 			}
 			imageBySKU = r.batchLineImages(ctx, bySKU, ids)
-			content, _ := r.CatalogSvc.LoadProductsContent(ctx, ids, r.activeLocale(ctx))
+			content, cerr := r.CatalogSvc.LoadProductsContent(ctx, ids, r.activeLocale(ctx))
+			applog.Survived(ctx, cerr, "saved items keep the names they were saved with", "cart_id", m.ID)
 			for sku, pr := range bySKU {
 				nameBySKU[sku] = content[pr.ID].Name
 			}
@@ -307,7 +310,8 @@ func (r *Resolver) batchLineImages(ctx context.Context, bySKU map[string]catalog
 	if err != nil || len(mediaByID) == 0 {
 		return out
 	}
-	rolesByID, _ := r.CatalogSvc.ListProductMediaRolesByProductIDs(ctx, ids)
+	rolesByID, rerr := r.CatalogSvc.ListProductMediaRolesByProductIDs(ctx, ids)
+	applog.Survived(ctx, rerr, "cart line images picked without their roles")
 	for sku, p := range bySKU {
 		items := mediaByID[p.ID]
 		if len(items) == 0 {

@@ -43,7 +43,7 @@ func writeConsentPage(w http.ResponseWriter, status int, title, body, button str
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = consentPage.Execute(w, struct{ Title, Body, Button string }{title, body, button})
+	_ = consentPage.Execute(w, struct{ Title, Body, Button string }{title, body, button}) //nolint:errcheck // the template is fixed and takes three strings, so only the write can fail, and then the reader has gone
 }
 
 func pageTooMany(w http.ResponseWriter) {

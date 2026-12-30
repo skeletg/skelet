@@ -336,7 +336,7 @@ func (r reactor) productEvict(ctx context.Context, productID uuid.UUID, reason s
 
 // The configured product mode, "" when off
 func (r reactor) productMode(ctx context.Context) string {
-	mode, _ := r.cfg.GetString(ctx, catalog.CacheProductMode, config.DefaultScope)
+	mode := config.String(ctx, r.cfg, catalog.CacheProductMode, config.DefaultScope)
 	if mode == "off" {
 		return ""
 	}
@@ -344,6 +344,6 @@ func (r reactor) productMode(ctx context.Context) string {
 }
 
 func (r reactor) toggle(ctx context.Context, path string) bool {
-	enabled, _ := r.cfg.GetBool(ctx, path, config.DefaultScope)
+	enabled := config.Bool(ctx, r.cfg, path, config.DefaultScope)
 	return enabled
 }

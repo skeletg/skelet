@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/leasequeue"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Delivers queued async webhooks - the dispatcher enqueues one webhook_queue row per matching webhook, and this worker claims due rows under a short lease with SKIP LOCKED so replicas partition the work, attempts one delivery each, reschedules failures on the retry ladder and parks exhausted rows as dead letters Rows are claimed by pushing next_attempt_at forward, so a crash mid-delivery replays the row after the lease - delivery is at-least-once and receivers must dedupe Unlike an in-memory retry chain this survives restarts between attempts, exposes a dead-letter queue, and makes redelivery possible
@@ -74,7 +75,7 @@ func (w *QueueWorker) prepare(ctx context.Context, items []QueueItem) func(conte
 		if !ok {
 			// The webhook row is gone - the FK cascade should have removed the queue row, but be defensive and drop the item
 			log.Printf("[webhook] queue item %s: webhook %s missing, dropping", item.ID, item.WebhookID)
-			_ = w.svc.repo.DeleteQueueItem(ctx, item.ID)
+			applog.Survived(ctx, w.svc.repo.DeleteQueueItem(ctx, item.ID), "webhook queue item without a webhook not dropped", "item_id", item.ID, "webhook_id", item.WebhookID)
 			return
 		}
 		w.deliverItem(ctx, item, wh)

@@ -13,6 +13,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/admin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webform"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // GET <this>/<submission id>/files/<field key> - a shopper's upload, which lives in the private store, so this route is the only way to it
@@ -97,6 +98,6 @@ func serveWebformFile(svc webformFiles, allowed func(r *http.Request, channelID 
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		h.Set("Cache-Control", "private, no-store")
-		_, _ = io.Copy(w, body)
+		httpx.Stream(w, r, body)
 	}
 }

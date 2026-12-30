@@ -289,7 +289,7 @@ func rawToAny(raw []byte, empty any) any {
 }
 
 func mustJSON(v any) []byte {
-	b, _ := json.Marshal(v)
+	b, _ := json.Marshal(v) //nolint:errcheck // called with a shipment's lines only: strings and integers
 	return b
 }
 

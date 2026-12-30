@@ -539,7 +539,7 @@ func emailEventsHandler(token string, signalsOn bool, cfg deliverabilityConfig, 
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if on, _ := cfg.GetBool(r.Context(), "signals/deliverability/auto_suppress", config.DefaultScope); !on {
+		if on := config.Bool(r.Context(), cfg, "signals/deliverability/auto_suppress", config.DefaultScope); !on {
 			w.WriteHeader(http.StatusNoContent) // ingest accepted but auto-suppress off
 			return
 		}

@@ -60,7 +60,7 @@ func promptVersion(system string, tools []byte) string {
 func toolsDigest(tools []ai.Tool) []byte {
 	h := sha256.New()
 	for _, t := range tools {
-		schema, _ := json.Marshal(t.Schema)
+		schema, _ := json.Marshal(t.Schema) //nolint:errcheck // the digest only tells two tool sets apart, and a schema the model was sent has already encoded once
 		h.Write([]byte(t.Name + "\x00" + t.Description + "\x00"))
 		h.Write(schema)
 	}

@@ -22,7 +22,29 @@ linters:
     # The plugin/SDK boundary - plugins compile in the same module, so nothing but this stops one
     # coupling to core surface with no compatibility contract (sdk/api.json covers the SDK alone)
     - depguard
+    # A //nolint has to name the linter it silences and say why - the reason is the whole point of a discard that is allowed
+    - nolintlint
   settings:
+    errcheck:
+      # An error assigned to _ is a decision somebody made, and the line has to carry it: returned, logged with the record it
+      # concerns, or //nolint:errcheck // <why it is safe>. Tests are let off below - what they discard decides nothing
+      check-blank: true
+      exclude-functions:
+        # A response write fails when the client has gone, and then there is nobody left to tell
+        - (net/http.ResponseWriter).Write
+        # Deferred beside every Commit: after one it answers ErrTxDone, and a rollback that fails has already lost its connection
+        - (*database/sql.Tx).Rollback
+        # The driver always knows the count - the error is for drivers that cannot say
+        - (database/sql.Result).RowsAffected
+        # Answers a value and a bool. The value is an error type, which is all errcheck sees
+        - errors.AsType
+        # Fail only for a flag the command never defined, which its first run shows
+        - (*github.com/spf13/pflag.FlagSet).GetBool
+        - (*github.com/spf13/pflag.FlagSet).GetString
+        - (*github.com/spf13/pflag.FlagSet).GetStringSlice
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     depguard:
       rules:
         # Contract tests are exempt - they legitimately drive the host side
@@ -65,6 +87,12 @@ linters:
           - staticcheck
         text: SA5011
         path: _test\.go
+      # A test's `_ =` discards an error nothing depends on. Only the blank form is let through: an error a test never
+      # looks at at all is still reported
+      - linters:
+          - errcheck
+        path: _test\.go
+        source: (^|\W)_(\W.*)?=
       # QF1001 ("apply De Morgan's law") is a quickfix that often hurts readability as much as it helps
       - linters:
           - staticcheck

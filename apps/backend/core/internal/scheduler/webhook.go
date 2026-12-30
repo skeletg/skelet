@@ -120,7 +120,7 @@ func (r *webhookRunner) run(ctx context.Context, payload []byte) error {
 		return fmt.Errorf("webhook request: %w", err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024)) //nolint:errcheck // drained so the connection can be reused - the status is the answer
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook returned a redirect (HTTP %d) - point the job at the final URL", resp.StatusCode))
 	}

@@ -137,7 +137,7 @@ func (l *companyReviewAspectLabeller) review(ctx context.Context, rev companyrev
 		return nil, err
 	}
 	for _, aspect := range set.ordered {
-		id, _ := uuid.Parse(aspect.ID)
+		id, _ := uuid.Parse(aspect.ID) //nolint:errcheck // written from a uuid when the aspect set was built
 		if rating, ok := rev.AspectRatings[id]; ok {
 			out.AspectRatings = append(out.AspectRatings, &model.CompanyReviewAspectRating{Aspect: aspect, Rating: int32(rating)}) //nolint:gosec // 1 to 5
 		}

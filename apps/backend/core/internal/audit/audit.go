@@ -198,7 +198,7 @@ func encodeDetail(d map[string]any) pqtype.NullRawMessage {
 		return pqtype.NullRawMessage{}
 	}
 	if len(raw) > maxDetailBytes { // the field names still say roughly what the mutation touched
-		raw, _ = json.Marshal(map[string]any{"truncated": true, "bytes": len(raw), "keys": sortedKeys(d)})
+		raw, _ = json.Marshal(map[string]any{"truncated": true, "bytes": len(raw), "keys": sortedKeys(d)}) //nolint:errcheck // a bool, an int and strings always encode
 	}
 	return pqtype.NullRawMessage{RawMessage: raw, Valid: true}
 }

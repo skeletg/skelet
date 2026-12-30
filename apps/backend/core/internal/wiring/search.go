@@ -93,9 +93,9 @@ func newSearchTier(d searchDeps) SearchTier {
 			productIndexer.SetAttributeCache(attrCache)
 			productIndexer.SetRemoteSource(search.NewRemoteSearchSource(d.RemoteProvider, d.RemoteInvoker)) // a remote provider answers the search box via an external engine, failing open to this OpenSearch indexer
 			blogPostIndexer = search.NewBlogPostIndexer(searchClient, d.Blog, d.Channel, d.Config)
-			_ = registry.Register(search.RegisteredIndex{Slug: "products", Lifecycle: productIndexer}) // register errors are duplicate slugs, impossible for the two core entries
-			_ = registry.Register(search.RegisteredIndex{Slug: "blog", Lifecycle: blogPostIndexer})
-			ctxBoot, cancelBoot := context.WithTimeout(d.Root.Context, 10*time.Second) // root ctx, not Background - this runs inside fx.New, and a hung cluster would otherwise sit out its full timeout ignoring SIGTERM
+			_ = registry.Register(search.RegisteredIndex{Slug: "products", Lifecycle: productIndexer}) //nolint:errcheck // Register refuses only a slug taken twice, and these are two literals
+			_ = registry.Register(search.RegisteredIndex{Slug: "blog", Lifecycle: blogPostIndexer})    //nolint:errcheck // Register refuses only a slug taken twice, and these are two literals
+			ctxBoot, cancelBoot := context.WithTimeout(d.Root.Context, 10*time.Second)                 // root ctx, not Background - this runs inside fx.New, and a hung cluster would otherwise sit out its full timeout ignoring SIGTERM
 			for slug, err := range registry.EnsureAll(ctxBoot) {
 				log.Printf("[search] %s index ensure failed: %v", slug, err)
 			}

@@ -1,7 +1,6 @@
 package wiring
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +17,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/datajob"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // Files move over HTTP rather than GraphQL: a multipart upload streams straight into the object store, and a
@@ -172,8 +172,7 @@ func dataImportHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handl
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"id": job.ID.String(), "status": string(job.Status)})
+		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"id": job.ID.String(), "status": string(job.Status)})
 	})
 }
 
@@ -250,8 +249,8 @@ func dataDownloadHandler(svc *datajob.Service, adminSvc *admin.Service) http.Han
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Disposition", attachment(name))
 		w.Header().Set("Cache-Control", "no-store")
-		// A mid-stream error can no longer change the status line - the truncated file is the signal
-		_, _ = io.Copy(w, body)
+		// A mid-stream error can no longer change the status line - the truncated file is the signal, and Stream logs it
+		httpx.Stream(w, r, body)
 	})
 }
 
@@ -288,7 +287,9 @@ func dataTemplateHandler(svc *datajob.Service, adminSvc *admin.Service) http.Han
 		w.Header().Set("Content-Type", codec.ContentType())
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-template.%s"`, slug, codec.Extension()))
 		w.Header().Set("Cache-Control", "no-store")
-		_ = svc.Registry().Template(r.Context(), slug, format, w)
+		if err := svc.Registry().Template(r.Context(), slug, format, w); err != nil && r.Context().Err() == nil {
+			slog.WarnContext(r.Context(), "import template cut short", "resource", slug, "format", format, "err", err)
+		}
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // POST {"path": "<a file route, with its query>"} answers {"url": "<the same>&ticket=..."}, a link the admin's browser can
@@ -54,7 +55,7 @@ func downloadTicketHandler(keys auth.AdminKeys) http.HandlerFunc {
 		q := target.Query()
 		q.Set("ticket", ticket)
 		target.RawQuery = q.Encode()
-		writeJSON(w, http.StatusOK, map[string]string{"url": target.String()})
+		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"url": target.String()})
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 const RefreshTokenTTL = 30 * 24 * time.Hour
@@ -141,7 +142,8 @@ func (s *RefreshStore) Rotate(ctx context.Context, oldToken string) (newToken st
 	switch res.Outcome {
 	case RotateWon:
 		ownerID = res.Owner
-		_ = s.backend.MarkRotated(ctx, oldHash, ownerID, ReuseDetectWindow) // so a later post-grace replay reads as reuse rather than an unknown token
+		// So a later post-grace replay reads as reuse rather than an unknown token
+		applog.Survived(ctx, s.backend.MarkRotated(ctx, oldHash, ownerID, ReuseDetectWindow), "rotated refresh token not marked, a replay after the grace window reads as unknown instead of reuse", "subject", s.subject(), "owner_id", ownerID)
 		s.publish(ctx, &RefreshRevoked{Subject: s.subject(), SubjectID: ownerID, Reason: "rotation"})
 		s.publish(ctx, &RefreshIssued{Subject: s.subject(), SubjectID: ownerID})
 		return candidate, ownerID, nil

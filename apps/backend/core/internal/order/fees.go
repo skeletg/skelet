@@ -146,7 +146,7 @@ func feesJSON(fees []Fee) json.RawMessage {
 	if fees == nil {
 		fees = []Fee{}
 	}
-	b, _ := json.Marshal(fees) // strings and integers - can't fail
+	b, _ := json.Marshal(fees) //nolint:errcheck // strings and integers always encode
 	return b
 }
 

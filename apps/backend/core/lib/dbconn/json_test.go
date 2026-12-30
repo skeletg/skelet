@@ -20,7 +20,7 @@ func captureWarnings(t *testing.T) func() []map[string]any {
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(applog.Scoped(slog.NewJSONHandler(&buf, nil))))
-	unreadable = &warned{at: map[string]time.Time{}}
+	unreadable = applog.NewThrottle(time.Minute, 4096)
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return func() []map[string]any {
 		t.Helper()

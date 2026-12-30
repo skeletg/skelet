@@ -17,6 +17,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
 	"github.com/skeletg/skelet/apps/backend/core/internal/review"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -423,10 +424,11 @@ func (r *Resolver) primeProductCards(ctx context.Context, productIDs []uuid.UUID
 		return
 	}
 	dataloaders.For(ctx).RegisterGroup(productIDs)
-	_ = r.primeListings(ctx, productIDs)
-	_ = r.primeReviewAggregates(ctx, productIDs)
+	const eachForItself = "product cards not primed, each one reads for itself"
+	applog.Survived(ctx, r.primeListings(ctx, productIDs), eachForItself, "what", "listings")
+	applog.Survived(ctx, r.primeReviewAggregates(ctx, productIDs), eachForItself, "what", "review aggregates")
 	r.primeProductAttributeLocaleValues(ctx, productIDs)
-	_ = r.primeStock(ctx, productIDs, channelID)
+	applog.Survived(ctx, r.primeStock(ctx, productIDs, channelID), eachForItself, "what", "stock")
 }
 
 func (r *Resolver) primeReviewAggregates(ctx context.Context, productIDs []uuid.UUID) error {

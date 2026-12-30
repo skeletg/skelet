@@ -12,8 +12,11 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/backinstock"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signupform"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/core/lib/ratelimit"
 )
 
@@ -85,7 +88,10 @@ func (d commerceBeaconDeps) backInStock(w http.ResponseWriter, r *http.Request, 
 			if cid := auth.VerifiedStorefrontCustomer(r, d.Customers, channelID); cid != uuid.Nil {
 				req.CustomerID = &cid
 			}
-			_ = d.BackInStock.Record(r.Context(), req)
+			// A refusal is the form's own doing and is not news; a request the shop lost is
+			if err := d.BackInStock.Record(r.Context(), req); err != nil && !apperr.IsRefusal(err) {
+				applog.Survived(r.Context(), err, "back-in-stock request not recorded", "channel_id", channelID, "product_id", pid)
+			}
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -97,13 +103,13 @@ func (d commerceBeaconDeps) activeForms(w http.ResponseWriter, r *http.Request, 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=60")
-	if on, _ := d.Config.GetBool(r.Context(), "outreach/forms/enabled", config.DefaultScope); !on {
-		_ = json.NewEncoder(w).Encode([]any{}) // master switch off
+	if on := config.Bool(r.Context(), d.Config, "outreach/forms/enabled", config.DefaultScope); !on {
+		httpx.WriteJSON(w, r, http.StatusOK, []any{}) // master switch off
 		return
 	}
-	forms, _ := d.Forms.Active(r.Context(), channelID)
+	forms, ferr := d.Forms.Active(r.Context(), channelID)
+	applog.Survived(r.Context(), ferr, "signup forms not read, the widget gets none", "channel_id", channelID)
 	type pubForm struct {
 		ID             string                   `json:"id"`
 		Slug           string                   `json:"slug"`
@@ -122,7 +128,7 @@ func (d commerceBeaconDeps) activeForms(w http.ResponseWriter, r *http.Request, 
 			ButtonLabel: f.ButtonLabel, SuccessMessage: f.SuccessMessage, CollectName: f.CollectName, Display: f.Display,
 		})
 	}
-	_ = json.NewEncoder(w).Encode(out)
+	httpx.WriteJSON(w, r, http.StatusOK, out)
 }
 
 // Records the lead and mails the double opt-in link - the contact, consent, segment and flow wait for the confirmation. Returns the success message
@@ -131,7 +137,7 @@ func (d commerceBeaconDeps) submitForm(w http.ResponseWriter, r *http.Request, c
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if on, _ := d.Config.GetBool(r.Context(), "outreach/forms/enabled", config.DefaultScope); !on {
+	if on := config.Bool(r.Context(), d.Config, "outreach/forms/enabled", config.DefaultScope); !on {
 		w.WriteHeader(http.StatusNotFound) // the master switch hides the widget, so a direct post finds no form either
 		return
 	}
@@ -140,10 +146,8 @@ func (d commerceBeaconDeps) submitForm(w http.ResponseWriter, r *http.Request, c
 		Email string `json:"email"`
 		Name  string `json:"name"`
 	}
-	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&b); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "bad request"})
+		httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return
 	}
 	msg, err := d.Forms.Submit(auth.WithRequest(r.Context(), r), channelID, b.Form, b.Email, b.Name) // the shopper's consent rides along to the lead
@@ -152,14 +156,12 @@ func (d commerceBeaconDeps) submitForm(w http.ResponseWriter, r *http.Request, c
 		switch {
 		case errors.Is(err, signupform.ErrEmailRequired), errors.Is(err, signupform.ErrEmailInvalid), errors.Is(err, signupform.ErrNameTooLong),
 			errors.Is(err, signupform.ErrFormNotFound):
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		default:
 			slog.Error("signup form submit", "channel", channelID, "form", b.Form, "err", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "could not submit right now"})
+			httpx.WriteJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "could not submit right now"})
 		}
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg})
+	httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"message": msg})
 }

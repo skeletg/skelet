@@ -102,7 +102,7 @@ func (s *Service) TotpEnable(ctx context.Context, adminID uuid.UUID, code string
 	if err != nil {
 		return nil, err
 	}
-	raw, _ := json.Marshal(hashes)
+	raw, _ := json.Marshal(hashes)                             //nolint:errcheck // strings always encode
 	enabled, err := s.repo.EnableTotp(ctx, adminID, raw, step) // the enabling code counts as used, so it can't be replayed at login
 	if err != nil {
 		return nil, err
@@ -187,8 +187,8 @@ func (s *Service) redeemRecoveryCode(ctx context.Context, user *AdminUser, code 
 		if bcrypt.CompareHashAndPassword([]byte(h), []byte(code)) != nil {
 			continue
 		}
-		expected, _ := json.Marshal(user.TotpRecoveryCodes)
-		remaining, _ := json.Marshal(append(append([]string{}, user.TotpRecoveryCodes[:i]...), user.TotpRecoveryCodes[i+1:]...))
+		expected, _ := json.Marshal(user.TotpRecoveryCodes)                                                                      //nolint:errcheck // strings always encode
+		remaining, _ := json.Marshal(append(append([]string{}, user.TotpRecoveryCodes[:i]...), user.TotpRecoveryCodes[i+1:]...)) //nolint:errcheck // strings always encode
 		redeemed, err := s.repo.RedeemTotpRecoveryCode(ctx, user.ID, expected, remaining)
 		if err != nil || !redeemed { // someone else changed the list since it was read - this code may already be spent
 			return false, err

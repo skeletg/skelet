@@ -77,7 +77,7 @@ func parseNumberFormat(s string) (numberFormat, error) {
 		}
 		token, width := s[m[2]:m[3]], 0
 		if m[4] >= 0 {
-			width, _ = strconv.Atoi(s[m[4]:m[5]])
+			width, _ = strconv.Atoi(s[m[4]:m[5]]) //nolint:errcheck // the pattern lets one or two digits through and nothing else
 		}
 		switch {
 		case token == "seq" && width > 12:
@@ -238,7 +238,7 @@ func (n *Numbering) storeNumber(ctx context.Context, ch channel.Channel, at time
 	f, err := parseNumberFormat(cmp.Or(read[numberFormatPath], DefaultNumberFormat))
 	if err != nil {
 		log.Warn("order: the order number format is unusable, the default stands in", "err", err)
-		f, _ = parseNumberFormat(DefaultNumberFormat)
+		f, _ = parseNumberFormat(DefaultNumberFormat) //nolint:errcheck // the default is a constant, and TestTheDefaultNumberFormatParses holds it
 	}
 	count, period := "", ""
 	if read[numberCountPath] == "channel" {

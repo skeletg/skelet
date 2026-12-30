@@ -11,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -77,7 +78,8 @@ func (b pgRefreshBackend) Rotate(ctx context.Context, oldHash, newHash, newRaw s
 		return auth.RotateResult{Outcome: auth.RotateGrace, Owner: row.OwnerID, Successor: row.SuccessorToken.String}, nil
 	}
 	if row.SuccessorToken.Valid { // grace is over, so the raw successor has no reader left - drop it now rather than at the next prune
-		_ = b.q.ClearRefreshSuccessor(ctx, db.ClearRefreshSuccessorParams{TokenHash: oldHash, Scope: b.scope})
+		err := b.q.ClearRefreshSuccessor(ctx, db.ClearRefreshSuccessorParams{TokenHash: oldHash, Scope: b.scope})
+		applog.Survived(ctx, err, "refresh successor left for the next prune", "scope", b.scope)
 	}
 	return auth.RotateResult{Outcome: auth.RotateInvalid}, nil
 }

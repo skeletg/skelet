@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/mailsend"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
@@ -334,7 +335,8 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 		return fmt.Errorf("password reset but session revoke failed: %w", err) // the reset stands, but say so - the admin believes old sessions are dead when they may not be
 	}
 	if s.bus != nil {
-		user, _ := s.repo.GetByID(ctx, adminID)
+		user, uerr := s.repo.GetByID(ctx, adminID)
+		applog.Survived(ctx, uerr, "password reset announced without the admin's email", "admin_id", adminID)
 		s.bus.Publish(ctx, &auth.PasswordResetCompleted{
 			Subject:   auth.SubjectAdmin,
 			SubjectID: adminID,
@@ -348,7 +350,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 func (s *Service) senderName(ctx context.Context) string {
 	name := ""
 	if s.config != nil {
-		n, _ := s.config.GetString(ctx, "general/contact/email_from_name", config.DefaultScope)
+		n := config.String(ctx, s.config, "general/contact/email_from_name", config.DefaultScope)
 		name = strings.TrimSpace(n)
 	}
 	if name == "" {

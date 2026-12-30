@@ -1569,7 +1569,7 @@ func businessIDsJSON(ids []BusinessID) json.RawMessage {
 	if ids == nil {
 		ids = []BusinessID{}
 	}
-	b, _ := json.Marshal(ids) // plain strings - can't fail
+	b, _ := json.Marshal(ids) //nolint:errcheck // plain strings always encode
 	return b
 }
 
@@ -1581,7 +1581,7 @@ func orderMetadataJSON(t *auth.Shopper, plugins map[string]string) json.RawMessa
 	if t != nil {
 		m["tracking"] = t
 	}
-	b, _ := json.Marshal(m) // strings and bools - can't fail
+	b, _ := json.Marshal(m) //nolint:errcheck // strings and bools always encode
 	return b
 }
 
@@ -1619,7 +1619,7 @@ func sellerJSON(s *Seller) pqtype.NullRawMessage {
 	if s == nil {
 		return pqtype.NullRawMessage{}
 	}
-	b, _ := json.Marshal(s) // plain strings - can't fail
+	b, _ := json.Marshal(s) //nolint:errcheck // plain strings always encode
 	return pqtype.NullRawMessage{RawMessage: b, Valid: true}
 }
 
@@ -1635,7 +1635,7 @@ func checkoutFieldsJSON(fields []CheckoutFieldAnswer) json.RawMessage {
 	if fields == nil {
 		fields = []CheckoutFieldAnswer{}
 	}
-	b, _ := json.Marshal(fields) // plain strings - can't fail
+	b, _ := json.Marshal(fields) //nolint:errcheck // plain strings always encode
 	return b
 }
 

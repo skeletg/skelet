@@ -99,8 +99,8 @@ func (s *Sender) from(ctx context.Context, spec Spec) string {
 	}
 	var addr, name string
 	if s.cfg != nil {
-		addr, _ = s.cfg.GetString(ctx, "general/contact/email_from_address", scope)
-		n, _ := s.cfg.GetString(ctx, "general/contact/email_from_name", scope)
+		addr = config.String(ctx, s.cfg, "general/contact/email_from_address", scope)
+		n := config.String(ctx, s.cfg, "general/contact/email_from_name", scope)
 		name = strings.TrimSpace(n)
 	}
 	if name == "" {

@@ -208,7 +208,7 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	dc, _ := json.Marshal(in.Display.sanitized())
+	dc, _ := json.Marshal(in.Display.sanitized()) //nolint:errcheck // a string and three integers always encode
 	row, err := s.q.CreateSignupForm(ctx, db.CreateSignupFormParams{
 		ChannelID: in.ChannelID, Slug: slugify(in.Slug), Name: in.Name, Status: normStatus(in.Status),
 		FormType: normType(in.Type), Heading: in.Heading, Body: in.Body, ButtonLabel: orDefault(in.ButtonLabel, defaultButtonLabel),
@@ -234,7 +234,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in SaveInput) (Form,
 	if err != nil {
 		return Form{}, err
 	}
-	dc, _ := json.Marshal(in.Display.sanitized())
+	dc, _ := json.Marshal(in.Display.sanitized()) //nolint:errcheck // a string and three integers always encode
 	row, err := s.q.UpdateSignupForm(ctx, db.UpdateSignupFormParams{
 		ID: id, Name: in.Name, Status: normStatus(in.Status), FormType: normType(in.Type),
 		Heading: in.Heading, Body: in.Body, ButtonLabel: orDefault(in.ButtonLabel, defaultButtonLabel),

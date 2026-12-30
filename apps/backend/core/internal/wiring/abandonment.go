@@ -26,8 +26,8 @@ type abandonmentWindow struct{ idleSince, maxAge time.Time }
 
 func channelWindow(ctx context.Context, cfg intSettings, ch uuid.UUID, minsPath, agePath string, defMins, defAgeH int64, now time.Time) abandonmentWindow {
 	scope := config.Scope{Kind: config.ScopeChannel, ChannelID: &ch}
-	mins, _ := cfg.GetInt(ctx, minsPath, scope)
-	ageH, _ := cfg.GetInt(ctx, agePath, scope)
+	mins := config.Int(ctx, cfg, minsPath, scope)
+	ageH := config.Int(ctx, cfg, agePath, scope)
 	if mins <= 0 {
 		mins = defMins
 	}

@@ -60,8 +60,8 @@ func (l CustomerStoreLookup) GetByID(ctx context.Context, id uuid.UUID) (custome
 	}
 	// EmailFromAddress / EmailFromName live in the config registry (general/contact/*), so read them scoped to this channel - best-effort: missing values fall back to the registry default (empty string) and the customer service applies its own no-reply@skelet.local fallback when rendering email headers
 	scope := config.Scope{Kind: config.ScopeChannel, ChannelID: &sv.ID}
-	fromAddr, _ := l.cfg.GetString(ctx, "general/contact/email_from_address", scope)
-	fromName, _ := l.cfg.GetString(ctx, "general/contact/email_from_name", scope)
+	fromAddr := config.String(ctx, l.cfg, "general/contact/email_from_address", scope)
+	fromName := config.String(ctx, l.cfg, "general/contact/email_from_name", scope)
 	return customer.StoreSnapshot{
 		ID:               sv.ID,
 		PublicURL:        sv.PublicURL,
@@ -1347,7 +1347,7 @@ func NewInventoryDefaultLocation(cfg *config.Service) InventoryDefaultLocation {
 func NewRiskHoldThreshold(cfg *config.Service) func(context.Context, uuid.UUID) int {
 	return func(ctx context.Context, channelID uuid.UUID) int {
 		scope := config.Scope{Kind: config.ScopeChannel, ChannelID: &channelID}
-		v, _ := cfg.GetInt(ctx, "sales/checkout/risk_hold_threshold", scope)
+		v := config.Int(ctx, cfg, "sales/checkout/risk_hold_threshold", scope)
 		return int(v)
 	}
 }
@@ -1373,7 +1373,7 @@ func NewShippingTax(cfg *config.Service) func(context.Context, uuid.UUID) (strin
 		if err != nil {
 			taxable = true
 		}
-		class, _ := cfg.GetString(ctx, "sales/checkout/shipping_tax_class", scope)
+		class := config.String(ctx, cfg, "sales/checkout/shipping_tax_class", scope)
 		return strings.TrimSpace(class), taxable
 	}
 }

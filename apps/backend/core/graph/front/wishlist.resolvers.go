@@ -8,6 +8,7 @@ import (
 	model1 "github.com/skeletg/skelet/apps/backend/core/graph/front/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 func (r *mutationResolver) AddToWishlist(ctx context.Context, productID string) (bool, error) {
@@ -67,7 +68,7 @@ func (r *mutationResolver) MoveToCart(ctx context.Context, productID string) (*m
 	if err != nil {
 		return nil, err
 	}
-	_ = r.WishlistSvc.Remove(ctx, claims.CustomerID, pid)
+	applog.Survived(ctx, r.WishlistSvc.Remove(ctx, claims.CustomerID, pid), "moved to the cart, and still on the wishlist", "customer_id", claims.CustomerID, "product_id", pid)
 	return r.fullCartModel(ctx, updated), nil
 }
 

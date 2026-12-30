@@ -77,7 +77,10 @@ func (r *MemRepo) List(_ context.Context) ([]Provider, error) {
 func (r *MemRepo) ListActiveForChannel(ctx context.Context, channelID *uuid.UUID) ([]Provider, error) {
 	var out []Provider
 	for _, k := range AllKinds {
-		ps, _ := r.ListActiveByKind(ctx, k, channelID)
+		ps, err := r.ListActiveByKind(ctx, k, channelID)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, ps...)
 	}
 	return out, nil

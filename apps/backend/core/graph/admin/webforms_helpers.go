@@ -1,10 +1,14 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
+
+	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webform"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // decodeJSON round-trips a GraphQL JSON scalar (decoded as `any`) into a typed destination. Used to turn the
@@ -73,4 +77,11 @@ func webFormSubmissionToModel(s webform.Submission) *model.WebFormSubmission {
 		m.CustomerID = &cid
 	}
 	return m
+}
+
+// webFormSubmissions is the count shown beside a form. A count that cannot be read shows as 0 and is logged with the form, so the form itself still opens
+func (r *Resolver) webFormSubmissions(ctx context.Context, formID uuid.UUID) int64 {
+	n, err := r.WebFormSvc.CountSubmissions(ctx, formID)
+	applog.Survived(ctx, err, "web form shown without its submission count", "form_id", formID)
+	return n
 }

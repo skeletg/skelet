@@ -15,6 +15,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/skeletg/skelet/apps/backend/core/internal/graphqlx"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
@@ -1383,11 +1384,13 @@ func (r *Resolver) browseFacetValues(ctx context.Context, slug string, query *st
 	indexerFilter := r.browseFilterFromInput(ctx, *storeID, filter)
 
 	var overrides []catalog.FacetOverride
+	var overridesErr error
 	if indexerFilter.CategoryID != nil {
-		overrides, _ = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
+		overrides, overridesErr = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
 	} else if indexerFilter.CollectionID != nil {
-		overrides, _ = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
+		overrides, overridesErr = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
 	}
+	applog.Survived(ctx, overridesErr, "filter values answered without the page's own settings, a filter hidden there is not held back", "attribute", slug, "category_id", indexerFilter.CategoryID, "collection_id", indexerFilter.CollectionID)
 	for _, o := range overrides {
 		if o.Hidden && o.AttributeSlug == slug {
 			return empty, nil

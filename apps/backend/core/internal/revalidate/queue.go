@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Tuning for the rebuild worker - conservative by default, so a big backlog drains steadily instead of stampeding the renderer
@@ -65,11 +66,12 @@ func (qu *Queue) EnqueuePaths(ctx context.Context, surface string, paths, tags [
 	}
 	if n > 0 && qu.client != nil && qu.client.store != nil {
 		// Log a SUMMARY only - the per-task table holds the individual paths, so recording the whole slice here would bloat one row at bulk scale
-		_ = qu.client.store.Record(ctx, LogEntry{
+		err := qu.client.store.Record(ctx, LogEntry{
 			Surface: surface,
 			Reason:  fmt.Sprintf("queued %d path(s) for rebuild: %s", n, reason),
 			ActorID: actor,
 		})
+		applog.Survived(ctx, err, "cache rebuild queued, its line in the activity log was not written", "surface", surface, "paths", n)
 	}
 	return n, nil
 }

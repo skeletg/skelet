@@ -191,13 +191,13 @@ func (s *S3Store) UploadStream(ctx context.Context, key, contentType string, bod
 		contentType = "application/octet-stream"
 	}
 	// manager is deprecated in favour of feature/s3/transfermanager, but that's still v0.x with no stability guarantee - migrate once it reaches v1
-	uploader := manager.NewUploader(s.internalClient, func(u *manager.Uploader) { //nolint:staticcheck
+	uploader := manager.NewUploader(s.internalClient, func(u *manager.Uploader) { //nolint:staticcheck // the replacement, feature/s3/transfermanager, is still v0.x - see above
 		// The default 5MB parts hit the 10k-part cap at ~49GB - a large DB dump exceeds
 		// that; 64MB parts raise the ceiling to ~640GB
 		u.PartSize = 64 * 1024 * 1024
 	})
 	// Strip everything but Read - pipe-backed *os.Files advertise Seek but fail with ESPIPE at runtime, and the uploader prefers seeking when the body claims to support it
-	_, err := uploader.Upload(ctx, &s3.PutObjectInput{ //nolint:staticcheck
+	_, err := uploader.Upload(ctx, &s3.PutObjectInput{ //nolint:staticcheck // the replacement, feature/s3/transfermanager, is still v0.x - see above
 		Bucket:      aws.String(s.cfg.Bucket),
 		Key:         aws.String(key),
 		Body:        struct{ io.Reader }{body},

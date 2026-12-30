@@ -132,12 +132,12 @@ func PushChannels(ctx context.Context, chans *channel.Service, cfg *config.Servi
 		if cfg != nil {
 			// general/branding/store_name is the customer-facing name a mail prints; channels.name is the
 			// operator's internal label ("US Wholesale B2B"), which is what the setting exists to keep out of one
-			if name, _ := cfg.GetString(ctx, channel.ConfigStoreName, scope); strings.TrimSpace(name) != "" {
+			if name := config.String(ctx, cfg, channel.ConfigStoreName, scope); strings.TrimSpace(name) != "" {
 				entry.Name = strings.TrimSpace(name)
 			}
-			entry.FromAddress, _ = cfg.GetString(ctx, "general/contact/email_from_address", scope)
-			entry.FromName, _ = cfg.GetString(ctx, "general/contact/email_from_name", scope)
-			entry.LogoURL, _ = cfg.GetString(ctx, channel.ConfigLogoURL, scope)
+			entry.FromAddress = config.String(ctx, cfg, "general/contact/email_from_address", scope)
+			entry.FromName = config.String(ctx, cfg, "general/contact/email_from_name", scope)
+			entry.LogoURL = config.String(ctx, cfg, channel.ConfigLogoURL, scope)
 		}
 		entries = append(entries, entry)
 	}

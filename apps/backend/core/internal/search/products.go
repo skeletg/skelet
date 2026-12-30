@@ -18,6 +18,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/blockkit"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -573,7 +574,8 @@ func (i *ProductIndexer) SearchProducts(ctx context.Context, query string, chann
 	}
 	// Searchable attributes auto-merge with default settings and stay overridable per field in the dashboard - a load failure falls back to core fields only rather than taking search down
 	// Filterable-only attributes are in the index but sit out the search query; only browseProducts uses them
-	indexed, _ := i.searchedAttributes(ctx)
+	indexed, aerr := i.searchedAttributes(ctx)
+	applog.Survived(ctx, aerr, "search ran on the core fields only", "channel_id", channelID)
 	searchable := indexed[:0]
 	for _, a := range indexed {
 		if a.Searchable {

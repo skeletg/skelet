@@ -139,7 +139,7 @@ func ReadRecap(recap string) []Shown {
 			if err != nil {
 				continue
 			}
-			label, _ := strconv.Unquote(quoted)
+			label, _ := strconv.Unquote(quoted) //nolint:errcheck // QuotedPrefix has already accepted it
 			if path, ok := strings.CutPrefix(rest[len(quoted):], " to "); ok {
 				out = append(out, Shown{Kind: ShownButton, Label: label, Path: path})
 			}

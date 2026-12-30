@@ -291,7 +291,7 @@ func (c *Client) post(ctx context.Context, t target, tags, paths, warm []string)
 	var out struct {
 		Warmed int `json:"warmed"`
 	}
-	_ = json.NewDecoder(resp.Body).Decode(&out)
+	_ = json.NewDecoder(resp.Body).Decode(&out) //nolint:errcheck // the count only words the log line - a 2xx with another body still revalidated
 	return out.Warmed, nil
 }
 

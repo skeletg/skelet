@@ -159,3 +159,10 @@ func TestAFailedSettingsReadNumbersNothing(t *testing.T) {
 		t.Errorf("numbered %q with the count setting unreadable", got)
 	}
 }
+
+// storeNumber falls back to the default when the configured format is unusable, and drops the error of parsing it
+func TestTheDefaultNumberFormatParses(t *testing.T) {
+	if _, err := parseNumberFormat(DefaultNumberFormat); err != nil {
+		t.Fatalf("the default order number format does not parse: %v", err)
+	}
+}

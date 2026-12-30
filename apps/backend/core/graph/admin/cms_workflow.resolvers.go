@@ -7,6 +7,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -225,7 +226,8 @@ func (r *queryResolver) CmsTags(ctx context.Context) ([]*model.CMSTag, error) {
 	if err != nil {
 		return nil, err
 	}
-	counts, _ := r.CMSSvc.TagUsageCounts(ctx)
+	counts, err := r.CMSSvc.TagUsageCounts(ctx)
+	applog.Survived(ctx, err, "cms tags shown without their page counts")
 	out := make([]*model.CMSTag, len(tags))
 	for i, t := range tags {
 		out[i] = toCMSTagModel(t, counts[t.Slug])

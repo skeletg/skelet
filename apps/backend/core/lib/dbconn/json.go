@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // DecodeJSON reads a stored JSON column into dst, for code that carries on with dst as it stands when the column cannot be read. The caller gets its default either way; this is where the operator learns that a row holds something the code no longer understands, and which row. column is "table.column", row whatever finds the row again - its id, a slug, a composite key as text.
@@ -22,34 +23,11 @@ func DecodeJSON(ctx context.Context, column string, row any, raw []byte, dst any
 	if err == nil {
 		return true
 	}
-	if unreadable.first(column + "\x00" + fmt.Sprint(row)) {
+	if unreadable.First(column + "\x00" + fmt.Sprint(row)) {
 		slog.WarnContext(ctx, "stored json unreadable", "column", column, "row", row, "bytes", len(raw), "err", err)
 	}
 	return false
 }
 
-const (
-	unreadableEvery = time.Minute
-	unreadableKeep  = 4096 // rows remembered; past it the memory starts over, which costs a repeated line and nothing else
-)
-
-var unreadable = &warned{at: map[string]time.Time{}}
-
-type warned struct {
-	mu sync.Mutex
-	at map[string]time.Time
-}
-
-func (w *warned) first(key string) bool {
-	now := time.Now()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if last, ok := w.at[key]; ok && now.Sub(last) < unreadableEvery {
-		return false
-	}
-	if len(w.at) >= unreadableKeep {
-		clear(w.at)
-	}
-	w.at[key] = now
-	return true
-}
+// rows remembered; past it the memory starts over
+var unreadable = applog.NewThrottle(time.Minute, 4096)

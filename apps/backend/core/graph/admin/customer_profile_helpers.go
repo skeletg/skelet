@@ -9,6 +9,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/internal/subscription"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
 )
 
@@ -63,7 +64,9 @@ func buildCustomerCommerce(ctx context.Context, r *Resolver, cid uuid.UUID, cust
 			}
 		}
 	}
-	out.MarketingOptedIn, _ = r.ConsentSvc.IsOptedIn(ctx, cid, consentkind.MarketingEmail)
+	opted, oerr := r.ConsentSvc.IsOptedIn(ctx, cid, consentkind.MarketingEmail)
+	applog.Survived(ctx, oerr, "customer shown as not opted in, the consent could not be read", "customer_id", cid)
+	out.MarketingOptedIn = opted
 	return out, nil
 }
 

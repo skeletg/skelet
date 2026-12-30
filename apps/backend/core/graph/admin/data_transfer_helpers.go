@@ -101,7 +101,7 @@ func toDataJobModel(job datajob.Job, label string) *model.DataJob {
 	for k, v := range job.Options {
 		opts[k] = v
 	}
-	raw, _ := json.Marshal(opts)
+	raw, _ := json.Marshal(opts) //nolint:errcheck // a map of strings always encodes
 	warnings := job.Warnings
 	if warnings == nil {
 		warnings = []string{}

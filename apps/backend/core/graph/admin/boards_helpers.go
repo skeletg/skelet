@@ -84,7 +84,7 @@ func (p *boardPeople) owner(id string) *model.BoardOwner {
 	if id == "" {
 		return nil // a shop board
 	}
-	uid, _ := uuid.Parse(id)
+	uid, _ := uuid.Parse(id) //nolint:errcheck // an id that does not parse is the nil id, which no admin has, so it reads as removed
 	a, ok := p.admins[uid]
 	if !ok {
 		return &model.BoardOwner{ID: id, Name: "A removed admin", Removed: true}
@@ -230,8 +230,8 @@ func boardSight(ctx context.Context, id uuid.UUID, superuser bool, grants []auth
 		return true, true
 	}
 	c := auth.NewGrantChecker(id, auth.NewGrantSet(grants))
-	boards, _ = c.HasChannelPermission(ctx, id, "boards.view", channelID, nil)
-	data, _ = c.HasChannelPermission(ctx, id, "customers.view", channelID, nil)
+	boards, _ = c.HasChannelPermission(ctx, id, "boards.view", channelID, nil)  //nolint:errcheck // the checker refuses only another admin's id, and it was built for this one two lines up
+	data, _ = c.HasChannelPermission(ctx, id, "customers.view", channelID, nil) //nolint:errcheck // the checker refuses only another admin's id, and it was built for this one two lines up
 	return boards, data
 }
 

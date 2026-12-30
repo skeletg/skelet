@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -252,7 +253,8 @@ func (i *ProductIndexer) browseScope(ctx context.Context, channelID uuid.UUID, l
 
 	// Filterable=true means the operator marked the attribute suitable for faceted browsing - a lookup failure degrades to hits with no facets
 	// IsPublic gates too: a private attribute must not surface as a facet nor be probeable through the filter input
-	attrs, _ := listAttributes(ctx, i.attrs, i.catalog)
+	attrs, aerr := listAttributes(ctx, i.attrs, i.catalog)
+	applog.Survived(ctx, aerr, "browse answered without facets", "channel_id", channelID)
 	filterable := make([]catalog.Attribute, 0, len(attrs))
 	for _, a := range attrs {
 		if a.Filterable && a.IsPublic {

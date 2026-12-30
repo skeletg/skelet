@@ -203,7 +203,7 @@ func fieldsToJSON(fields []BusinessIDField) json.RawMessage {
 	if fields == nil {
 		fields = []BusinessIDField{}
 	}
-	b, _ := json.Marshal(fields) // plain strings and bools - can't fail
+	b, _ := json.Marshal(fields) //nolint:errcheck // plain strings and bools always encode
 	return b
 }
 

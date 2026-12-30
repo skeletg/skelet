@@ -104,7 +104,7 @@ func (c *Client) EnsureIndex(ctx context.Context, name, mappingJSON string) erro
 
 // For the reindex CLI when the mapping shape changes - never called from server boot
 func (c *Client) RecreateIndex(ctx context.Context, name, mappingJSON string) error {
-	_, _ = c.api.Indices.Delete(ctx, &opensearchapi.IndicesDeleteReq{Indices: []string{name}})
+	_, _ = c.api.Indices.Delete(ctx, &opensearchapi.IndicesDeleteReq{Indices: []string{name}}) //nolint:errcheck // the index may not be there yet, and Create answers for anything real
 	_, err := c.api.Indices.Create(ctx, opensearchapi.IndicesCreateReq{
 		Index:      name,
 		BodyReader: strings.NewReader(mappingJSON),

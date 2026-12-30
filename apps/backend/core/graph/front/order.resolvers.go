@@ -224,7 +224,7 @@ func (r *mutationResolver) PlaceOrder(ctx context.Context, cartID *string, payme
 		}
 	}
 	// sales/checkout/min_order in cents, channel-scoped, checked against the cart's line subtotal
-	if minOrder, _ := r.ConfigSvc.GetInt(ctx, "sales/checkout/min_order", scope); minOrder > 0 && !c.IsOffer() {
+	if minOrder := config.Int(ctx, r.ConfigSvc, "sales/checkout/min_order", scope); minOrder > 0 && !c.IsOffer() {
 		var subtotal int64
 		for _, l := range c.Lines {
 			subtotal += money.LineTotal(l.UnitPrice, l.Quantity)

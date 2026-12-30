@@ -447,14 +447,14 @@ func (s *Service) fireAlert(ctx context.Context, row db.ScheduledJob, failures i
 	if url == "" {
 		return
 	}
-	body, _ := json.Marshal(map[string]any{
+	body, _ := json.Marshal(map[string]any{ //nolint:errcheck // strings and an integer always encode
 		"job":                  row.Name,
 		"kind":                 row.Kind,
 		"consecutive_failures": failures,
 		"last_error":           truncate(lastErr, 1000),
 		"at":                   time.Now().UTC().Format(time.RFC3339),
 	})
-	payload, _ := json.Marshal(WebhookConfig{URL: url, Method: "POST", Body: string(body)})
+	payload, _ := json.Marshal(WebhookConfig{URL: url, Method: "POST", Body: string(body)}) //nolint:errcheck // a struct of strings always encodes
 	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if err := s.webhook.run(actx, payload); err != nil {

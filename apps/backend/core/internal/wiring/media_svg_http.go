@@ -1,7 +1,6 @@
 package wiring
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -11,6 +10,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // SVG skips the GraphQL presign every other format uses, because the bytes must pass THROUGH the
@@ -73,14 +73,14 @@ func mediaSVGHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker)
 			// a rejected SVG describes the uploader's own file, so the reason is safe to echo back
 			if errors.Is(err, medialibrary.ErrInvalidMimeType) || errors.Is(err, media.ErrNotSVG) ||
 				errors.Is(err, media.ErrSVGUnsanitized) || errors.Is(err, medialibrary.ErrFileTooLarge) {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": svgRejectionMessage(err)})
+				httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": svgRejectionMessage(err)})
 				return
 			}
 			slog.Error("svg upload", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not store the file"})
+			httpx.WriteJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "could not store the file"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		httpx.WriteJSON(w, r, http.StatusOK, map[string]any{
 			"id":  asset.ID.String(),
 			"url": asset.URL,
 		})
@@ -96,10 +96,4 @@ func svgRejectionMessage(err error) string {
 	default:
 		return "that SVG could not be read - re-export it as plain SVG and try again"
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // GET <this><asset id> hands an admin a library file's bytes, or with ?w=<pixels> a resized copy. It is the only way to a
@@ -129,7 +130,7 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 		defer func() { _ = body.Close() }()
 		h.Set("Content-Type", asset.MimeType)
 		h.Set("Content-Disposition", attachment(sanitizeFilename(asset.Filename)))
-		_, _ = io.Copy(w, body)
+		httpx.Stream(w, r, body)
 	}
 }
 

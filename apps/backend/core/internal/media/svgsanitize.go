@@ -130,7 +130,7 @@ func SanitizeSVG(src []byte) ([]byte, error) {
 				out.WriteByte(' ')
 				out.WriteString(k)
 				out.WriteString(`="`)
-				_ = xml.EscapeText(&out, []byte(v)) // writing to a bytes.Buffer cannot fail
+				_ = xml.EscapeText(&out, []byte(v)) //nolint:errcheck // writing to a bytes.Buffer cannot fail
 				out.WriteByte('"')
 			}
 			out.WriteByte('>')
@@ -151,7 +151,7 @@ func SanitizeSVG(src []byte) ([]byte, error) {
 			if len(stack) > 0 {
 				switch stack[len(stack)-1] {
 				case "text", "tspan", "title", "desc":
-					_ = xml.EscapeText(&out, t)
+					_ = xml.EscapeText(&out, t) //nolint:errcheck // writing to a bytes.Buffer cannot fail
 				}
 			}
 		}

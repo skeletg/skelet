@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -79,7 +80,7 @@ func AdminTranslationsHandler() http.Handler {
 		}
 		switch {
 		case rest == "locales":
-			serveAdminLocales(w)
+			serveAdminLocales(w, r)
 		case strings.HasPrefix(rest, "catalog/"):
 			serveAdminCatalog(w, r, strings.TrimPrefix(rest, "catalog/"))
 		default:
@@ -88,7 +89,7 @@ func AdminTranslationsHandler() http.Handler {
 	})
 }
 
-func serveAdminLocales(w http.ResponseWriter) {
+func serveAdminLocales(w http.ResponseWriter, req *http.Request) {
 	r := &adminTranslationsRegistry
 	r.mu.Lock()
 	list := make([]adminLocaleInfo, 0, len(r.byLocale))
@@ -103,9 +104,8 @@ func serveAdminLocales(w http.ResponseWriter) {
 	}
 	r.mu.Unlock()
 	sort.Slice(list, func(i, j int) bool { return list[i].Locale < list[j].Locale })
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
-	_ = json.NewEncoder(w).Encode(map[string]any{"locales": list})
+	httpx.WriteJSON(w, req, http.StatusOK, map[string]any{"locales": list})
 }
 
 func serveAdminCatalog(w http.ResponseWriter, req *http.Request, locale string) {

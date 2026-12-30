@@ -35,7 +35,7 @@ func askAssistant(ctx context.Context, shop *shoptools.Service, messages []*mode
 		}
 	}
 	if conversation != nil {
-		who.Conversation, _ = uuid.Parse(*conversation)
+		who.Conversation, _ = uuid.Parse(*conversation) //nolint:errcheck // an id that does not parse is the nil id, and a turn without a conversation is kept in no transcript
 	}
 	if req, ok := auth.RequestFromContext(ctx); ok {
 		who.Address = auth.ClientIP(req)

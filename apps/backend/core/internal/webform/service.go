@@ -324,11 +324,11 @@ func (s *Service) PublicForm(ctx context.Context, id uuid.UUID) (PublicForm, err
 	}
 	out := PublicForm{Form: f}
 	if f.Settings.RequireCaptcha {
-		provider, _ := s.cfg.GetString(ctx, CfgCaptchaProvider, config.DefaultScope)
+		provider := config.String(ctx, s.cfg, CfgCaptchaProvider, config.DefaultScope)
 		provider = strings.TrimSpace(strings.ToLower(provider))
 		if provider != "" && provider != "none" {
 			out.CaptchaProvider = provider
-			out.CaptchaSiteKey, _ = s.cfg.GetString(ctx, CfgCaptchaSiteKey, config.DefaultScope)
+			out.CaptchaSiteKey = config.String(ctx, s.cfg, CfgCaptchaSiteKey, config.DefaultScope)
 		}
 	}
 	return out, nil

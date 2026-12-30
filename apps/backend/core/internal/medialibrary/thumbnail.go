@@ -39,7 +39,7 @@ func (s *Service) ThumbnailURL(ctx context.Context, a Asset, width int) string {
 	}
 	copyKey := media.DerivedKey(a.ObjectKey, width, 0, media.CanEncodeWebP)
 	if !s.thumbs.has(copyKey) {
-		if _, _, ok, _ := s.storage.Head(ctx, copyKey); !ok {
+		if _, _, ok, _ := s.storage.Head(ctx, copyKey); !ok { //nolint:errcheck // a store that cannot answer reads as no copy yet, and the transform route renders one
 			return media.TransformPath(media.AdminTransformRoute, a.ObjectKey, width)
 		}
 		s.thumbs.add(copyKey)

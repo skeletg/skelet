@@ -16,10 +16,11 @@ const (
 	HashCost         = 12
 )
 
-var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("skelet-login-timing-equalizer"), HashCost) // burns the same CPU as a real verify on the account-not-found login path, so response time doesn't leak whether an email is registered
+// Burns the same CPU as a real verify on the account-not-found login path, so response time doesn't leak whether an email is registered
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("skelet-login-timing-equalizer"), HashCost) //nolint:errcheck // refuses only a cost out of range or a password past 72 bytes, and both are constants
 
 func CompareDummyPassword(password string) {
-	_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+	_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password)) //nolint:errcheck // the answer is thrown away on purpose - the call is here for what it costs
 }
 
 var (

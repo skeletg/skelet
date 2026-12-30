@@ -169,7 +169,10 @@ func init() {
 
 	// fails until api_key is set, which is what readiness is for
 	p.RegisterReadinessCheck("config", func(ctx context.Context) error {
-		v, _ := sdk.PluginConfig(ctx, "payment/"+ProviderSlug+"/api_key")
+		v, err := sdk.PluginConfig(ctx, "payment/"+ProviderSlug+"/api_key")
+		if err != nil {
+			return err
+		}
 		if v == "" {
 			return errors.New("api_key not configured")
 		}

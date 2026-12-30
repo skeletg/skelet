@@ -241,9 +241,12 @@ func (s *Service) post(ctx context.Context, url string, headers map[string]strin
 		return nil, fmt.Errorf("ai: request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
 		return nil, newProviderError(hostOf(url), resp, truncate(strings.TrimSpace(string(data)), maxErrorSnippet))
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("ai: read response: %w", readErr)
 	}
 	return data, nil
 }

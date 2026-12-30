@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
 	"github.com/skeletg/skelet/apps/backend/core/internal/payment"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
@@ -169,7 +170,8 @@ func (r *Resolver) toAdminCartOfferModel(ctx context.Context, c cart.Cart) *mode
 	for i, l := range o.Locks {
 		locks[i] = model.CartOfferLock(strings.ToUpper(l))
 	}
-	ch, _ := r.offerChannel(ctx, c.ChannelID)
+	ch, cerr := r.offerChannel(ctx, c.ChannelID)
+	applog.Survived(ctx, cerr, "offer shown without its storefront link", "cart_id", c.ID, "channel_id", c.ChannelID)
 	m := &model.AdminCartOffer{
 		State:          model.CartOfferState(strings.ToUpper(string(c.OfferState(time.Now())))),
 		ExpiresAt:      o.ExpiresAt,

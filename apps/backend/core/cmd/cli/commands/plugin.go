@@ -407,7 +407,7 @@ func runPluginUninstall(cmd *cobra.Command, args []string) error {
 	if !skipPrompt {
 		fmt.Print("Proceed? [y/N]: ")
 		reader := bufio.NewReader(os.Stdin)
-		answer, _ := reader.ReadString('\n')
+		answer, _ := reader.ReadString('\n') //nolint:errcheck // anything but a typed y is a no, a closed stdin included
 		answer = strings.TrimSpace(strings.ToLower(answer))
 		if answer != "y" && answer != "yes" {
 			fmt.Println("Aborted.")

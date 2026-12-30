@@ -104,7 +104,7 @@ func providerFor(ctx context.Context, s Settings, a Audience, channelID uuid.UUI
 		return provider{}, false
 	}
 	read := func(name string) string {
-		v, _ := s.GetString(ctx, g+name, scope)
+		v := config.String(ctx, s, g+name, scope)
 		return strings.TrimSpace(v)
 	}
 	issuer, err := s.Get(ctx, g+"oidc_issuer", scope)
@@ -122,7 +122,7 @@ func providerFor(ctx context.Context, s Settings, a Audience, channelID uuid.UUI
 	}
 	p := provider{Issuer: strings.TrimSpace(issuer.Value), ClientID: read("oidc_client_id"), ClientSecret: strings.TrimSpace(secret.Value), Label: read("oidc_button_label")}
 	if a == Admins {
-		p.EnforcesMFA, _ = s.GetBool(ctx, g+"oidc_enforces_mfa", scope)
+		p.EnforcesMFA = config.Bool(ctx, s, g+"oidc_enforces_mfa", scope)
 		for d := range strings.SplitSeq(read("oidc_email_domains"), ",") {
 			if d = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@")); d != "" {
 				p.Domains = append(p.Domains, d)

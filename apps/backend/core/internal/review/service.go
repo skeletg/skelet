@@ -16,6 +16,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
@@ -667,7 +668,7 @@ func (s *Service) SubmitReview(ctx context.Context, productTypeID uuid.UUID, in 
 		return Review{}, err
 	}
 	if wasPublished || out.Status == StatusApproved {
-		_ = s.MarkSummaryStale(ctx, out.ProductID, out.ChannelID)
+		applog.Survived(ctx, s.MarkSummaryStale(ctx, out.ProductID, out.ChannelID), "review summary not marked stale", "product_id", out.ProductID, "channel_id", out.ChannelID)
 	}
 	// A submission the hook rejected outright never passes a moderator, so nothing else would take its files down
 	if out.Status == StatusRejected && len(in.MediaAssetIDs) > 0 {

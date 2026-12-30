@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -137,8 +138,10 @@ func runPluginAdd(cmd *cobra.Command, args []string) error {
 			if saveErr := set.Save("."); saveErr != nil {
 				return fmt.Errorf("smoke build failed AND disabling failed (%w):\n%s", saveErr, out)
 			}
-			_ = pluginset.Generate(".")
-			_ = pluginset.WriteGraphSchemas(".")
+			// Regenerated without the plugin, so the tree builds again. If that fails too, the generated code still names it, and the error says so
+			if genErr := errors.Join(pluginset.Generate("."), pluginset.WriteGraphSchemas(".")); genErr != nil {
+				return fmt.Errorf("smoke build failed - left disabled, but the generated code could not be put back (%w), so run skelet gen. Then fix and run: skelet cli plugin enable %s\n%s", genErr, slug, out)
+			}
 			return fmt.Errorf("smoke build failed - left disabled, fix and run: skelet cli plugin enable %s\n%s", slug, out)
 		}
 	}

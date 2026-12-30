@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -32,7 +34,10 @@ func main() {
 
 // Boot order: env → logger → observability → graph → cross-domain wiring → loops → HTTP server → SIGTERM → drain in LIFO - failures return through here rather than os.Exit so the deferred closes fire, except a graph that fails to CONSTRUCT, where fx has no started hooks to unwind and the open pools are left to process exit
 func run() error {
-	_ = godotenv.Load()
+	// No .env is the usual case outside dev. One that is there and cannot be read is worth a line, since every setting it holds is then missing
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn(".env not loaded", "err", err)
+	}
 
 	applog.Setup(os.Getenv("APP_ENV")) // Initialise the root logger before any other code can emit, so every boot-path failure below logs structurally with file:line
 

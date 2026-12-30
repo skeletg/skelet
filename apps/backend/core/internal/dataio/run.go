@@ -211,7 +211,7 @@ func (reg *Registry) Import(ctx context.Context, run Run, src io.Reader) (Import
 		}
 		if len(still) == len(waiting) {
 			for _, row := range still {
-				_ = applyRow(ctx, imp, row, &out, false)
+				_ = applyRow(ctx, imp, row, &out, false) //nolint:errcheck // with nothing left to defer to, applyRow books the failure on the row and answers nil
 			}
 			break
 		}

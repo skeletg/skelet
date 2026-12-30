@@ -146,8 +146,12 @@ func newSearchServices() (*searchServices, error) {
 	registry := search.NewIndexRegistry()
 	// Same slugs the server registers, so `skelet cli search reindex products` and the
 	// admin action address the same thing
-	_ = registry.Register(search.RegisteredIndex{Slug: "products", Lifecycle: newRankedProductIndexer(client, catalogSvc, channelSvc, queries, txMgr, configSvc)})
-	_ = registry.Register(search.RegisteredIndex{Slug: "blog", Lifecycle: search.NewBlogPostIndexer(client, blogSvc, channelSvc, configSvc)})
+	if err := registry.Register(search.RegisteredIndex{Slug: "products", Lifecycle: newRankedProductIndexer(client, catalogSvc, channelSvc, queries, txMgr, configSvc)}); err != nil {
+		return nil, err
+	}
+	if err := registry.Register(search.RegisteredIndex{Slug: "blog", Lifecycle: search.NewBlogPostIndexer(client, blogSvc, channelSvc, configSvc)}); err != nil {
+		return nil, err
+	}
 	return &searchServices{
 		indexes: registry,
 		cleanup: func() { conn.Close() },

@@ -130,8 +130,8 @@ func (s *pageService) validatePageData(
 		}
 	}
 
-	scalarOut, _ := json.Marshal(cleanScalars)
-	contentOut, _ := json.Marshal(cleanContent)
+	scalarOut, _ := json.Marshal(cleanScalars)  //nolint:errcheck // every value here was decoded from JSON, so it encodes back
+	contentOut, _ := json.Marshal(cleanContent) //nolint:errcheck // every value here was decoded from JSON, so it encodes back
 	return scalarOut, contentOut, selections, relationships, nil
 }
 
@@ -215,8 +215,8 @@ func applyAttributeDefaults(pt PageType, scalarData, contentData json.RawMessage
 	if !changed {
 		return scalarData, contentData
 	}
-	sb, _ := json.Marshal(scalarMap)
-	cb, _ := json.Marshal(contentMap)
+	sb, _ := json.Marshal(scalarMap)  //nolint:errcheck // every value here was decoded from JSON, so it encodes back
+	cb, _ := json.Marshal(contentMap) //nolint:errcheck // every value here was decoded from JSON, so it encodes back
 	return sb, cb
 }
 

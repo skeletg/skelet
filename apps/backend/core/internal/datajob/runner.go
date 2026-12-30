@@ -16,6 +16,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 const (
@@ -208,16 +209,16 @@ func (s *Service) runExport(ctx context.Context, job Job, run dataio.Run) error 
 	counted := &countingReader{r: pr}
 	uploadErr := s.blobs.UploadStream(ctx, key, codec.ContentType(), counted)
 	// Drain so the producer can never block in Write after the upload gave up
-	_, _ = io.Copy(io.Discard, pr)
+	_, _ = io.Copy(io.Discard, pr) //nolint:errcheck // only draining - the producer's own error arrives through done
 	pr.CloseWithError(uploadErr)
 	out := <-done
 
 	if out.err != nil {
-		_ = s.blobs.Delete(ctx, key)
+		applog.Survived(ctx, s.blobs.Delete(ctx, key), "failed export's file left in storage", "job_id", job.ID, "key", key)
 		return out.err
 	}
 	if uploadErr != nil {
-		_ = s.blobs.Delete(ctx, key)
+		applog.Survived(ctx, s.blobs.Delete(ctx, key), "failed export's file left in storage", "job_id", job.ID, "key", key)
 		return fmt.Errorf("store export: %w", uploadErr)
 	}
 

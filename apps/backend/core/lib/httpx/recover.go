@@ -97,5 +97,5 @@ func writeInternalErrorJSON(w http.ResponseWriter, requestID string) {
 			"request_id": requestID,
 		},
 	}
-	_ = json.NewEncoder(w).Encode(body)
+	_ = json.NewEncoder(w).Encode(body) //nolint:errcheck // strings always encode, and a write that fails has nobody left to tell
 }

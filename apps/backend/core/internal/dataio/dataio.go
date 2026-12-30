@@ -244,7 +244,7 @@ func (o Opts) Bool(name string) bool {
 }
 
 func (o Opts) Int(name string) int64 {
-	n, _ := parseInt(o.Str(name))
+	n, _ := parseInt(o.Str(name)) //nolint:errcheck // an option that is not a number reads as 0, the way an unset one does
 	return n
 }
 

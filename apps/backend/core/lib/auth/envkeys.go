@@ -52,7 +52,7 @@ func CustomerVerifierFromEnv(getenv func(string) string) (CustomerVerifier, erro
 
 // ServiceKeysFromEnv is the contract's key set - unset answers the zero value, which callers read as no suite to talk to
 func ServiceKeysFromEnv(getenv func(string) string) ServiceKeys {
-	k, _ := NewServiceKeys(getenv(EnvServiceSecret), SplitKeyList(getenv(EnvServiceSecretOld))...)
+	k, _ := NewServiceKeys(getenv(EnvServiceSecret), SplitKeyList(getenv(EnvServiceSecretOld))...) //nolint:errcheck // the only refusal is an unset secret, and that is the zero value this answers
 	return k
 }
 

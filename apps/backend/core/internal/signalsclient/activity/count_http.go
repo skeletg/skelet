@@ -2,11 +2,14 @@ package activity
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/ratelimit"
 )
@@ -16,6 +19,9 @@ const CountPath = "/api/front/count"
 // CountHandler takes a page view from a visitor who hasn't allowed analytics, sent by the storefront's proxy rather than
 // the browser - no cookie is read or set for it. It reaches Signals as nobody, through CountView: the path alone, with no
 // visitor, IP or user agent. The IP is used for the rate limit and dropped. Mount it behind channel.Middleware
+// Every page view meets a suite that cannot take it, so it is said once a minute
+var viewNotCounted = applog.NewThrottle(time.Minute, 1)
+
 func (t *Tracker) CountHandler(limiter *ratelimit.RedisLimiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		defer w.WriteHeader(http.StatusNoContent)
@@ -27,7 +33,9 @@ func (t *Tracker) CountHandler(limiter *ratelimit.RedisLimiter) http.HandlerFunc
 			return
 		}
 		if path, ok := countedPath(w, r); ok {
-			_ = t.CountView(r.Context(), ch.ID, path)
+			if err := t.CountView(r.Context(), ch.ID, path); err != nil && viewNotCounted.First("") {
+				slog.WarnContext(r.Context(), "page view not counted", "channel_id", ch.ID, "err", err)
+			}
 		}
 	}
 }

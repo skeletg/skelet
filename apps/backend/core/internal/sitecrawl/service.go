@@ -19,6 +19,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 var ErrAlreadyRunning = errors.New("a crawl is already running for this channel")
@@ -62,7 +63,7 @@ type StartInput struct {
 }
 
 func (s *Service) Start(ctx context.Context, in StartInput) (db.SeoCrawl, error) {
-	_ = s.queries.CancelStaleSeoCrawls(ctx, staleMinutes)
+	applog.Survived(ctx, s.queries.CancelStaleSeoCrawls(ctx, staleMinutes), "stale crawls not cancelled", "channel_id", in.ChannelID)
 	if existing, err := s.queries.RunningSeoCrawl(ctx, in.ChannelID); err == nil {
 		return existing, ErrAlreadyRunning
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -202,9 +203,10 @@ func (s *Service) run(ctx context.Context, row db.SeoCrawl, crawler *Crawler, lo
 			return err
 		}
 		lastProgress = time.Now()
-		_ = s.queries.UpdateSeoCrawlProgress(ctx, db.UpdateSeoCrawlProgressParams{
+		perr := s.queries.UpdateSeoCrawlProgress(ctx, db.UpdateSeoCrawlProgressParams{
 			ID: row.ID, PagesCrawled: int32(buf.pages), LinksFound: int32(buf.links),
 		})
+		applog.Survived(ctx, perr, "crawl progress not written", "crawl_id", row.ID)
 		return nil
 	})
 

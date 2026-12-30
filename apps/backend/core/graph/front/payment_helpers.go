@@ -18,7 +18,7 @@ func (r *Resolver) paymentInstructions(ctx context.Context, slug string, scope c
 	if r.ConfigSvc == nil || strings.TrimSpace(slug) == "" {
 		return "" // empty is normal - gateway methods carry no instructions
 	}
-	v, _ := r.ConfigSvc.GetString(ctx, "payment/"+slug+"/instructions", scope)
+	v := config.String(ctx, r.ConfigSvc, "payment/"+slug+"/instructions", scope)
 	return strings.TrimSpace(v)
 }
 

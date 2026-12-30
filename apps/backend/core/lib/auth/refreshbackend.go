@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // The storage primitive under RefreshStore - the security protocol (single-use rotation, grace window, reuse tripwire, events, admin_sessions sync) stays in refresh.go and is identical for every backend, since one copy of the rotation logic is one place for an auth bug to hide rather than two; the owner index is the backend's job (Valkey keeps a SET per owner, Postgres gets it free from an index) and every backend owes two atomicity rules: Consume has at most one winner per hash, and Rotate has at most one winner with everyone else seeing grace
@@ -109,7 +111,8 @@ func (b redisRefreshBackend) Consume(ctx context.Context, hash string) (uuid.UUI
 	if err != nil {
 		return uuid.Nil, err
 	}
-	_ = b.client.SRem(ctx, b.indexKey(owner), hash).Err() // best-effort de-index - the token key is already gone, so a stale index member is harmless and a later DEL on a missing key no-ops
+	// Best-effort de-index - the token key is already gone, so a stale index member is harmless and a later DEL on a missing key no-ops
+	_ = b.client.SRem(ctx, b.indexKey(owner), hash).Err() //nolint:errcheck // a stale index member is harmless, as the line above says
 	return owner, nil
 }
 
@@ -134,9 +137,10 @@ func (b redisRefreshBackend) Rotate(ctx context.Context, oldHash, newHash, newRa
 			return RotateResult{}, fmt.Errorf("parse id: %w", err)
 		}
 		idxKey := b.indexKey(owner) // indexing the successor and de-indexing the consumed token is best-effort for the same reason as Consume
-		_ = b.client.SAdd(ctx, idxKey, newHash).Err()
-		_ = b.client.Expire(ctx, idxKey, ttl).Err()
-		_ = b.client.SRem(ctx, idxKey, oldHash).Err()
+		// The successor is the one that matters: a token missing from its owner's index is not reached when all of the owner's sessions are revoked
+		applog.Survived(ctx, b.client.SAdd(ctx, idxKey, newHash).Err(), "rotated refresh token not indexed under its owner, revoking all the owner's sessions will miss it", "owner_id", owner)
+		applog.Survived(ctx, b.client.Expire(ctx, idxKey, ttl).Err(), "refresh token index kept its old expiry", "owner_id", owner)
+		_ = b.client.SRem(ctx, idxKey, oldHash).Err() //nolint:errcheck // a stale index member is harmless, as in Consume
 		return RotateResult{Outcome: RotateWon, Owner: owner}, nil
 	case "grace":
 		payload, _ := arr[1].(string)

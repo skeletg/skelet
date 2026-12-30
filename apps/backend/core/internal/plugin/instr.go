@@ -89,7 +89,7 @@ var hookInstruments = stdsync.OnceValue(func() *instruments {
 	if err != nil {
 		// no-op meter never errors; a real one only on a bad name - log + fallback, don't crash boot
 		slog.Error("plugin: failed to create hook calls counter", "err", err)
-		calls, _ = m.Int64Counter("plugin.hook.calls.fallback")
+		calls, _ = m.Int64Counter("plugin.hook.calls.fallback") //nolint:errcheck // a meter refuses only a malformed name, and this one is a literal
 	}
 	errs, err := m.Int64Counter(
 		"plugin.hook.errors",
@@ -97,7 +97,7 @@ var hookInstruments = stdsync.OnceValue(func() *instruments {
 	)
 	if err != nil {
 		slog.Error("plugin: failed to create hook errors counter", "err", err)
-		errs, _ = m.Int64Counter("plugin.hook.errors.fallback")
+		errs, _ = m.Int64Counter("plugin.hook.errors.fallback") //nolint:errcheck // a meter refuses only a malformed name, and this one is a literal
 	}
 	durs, err := m.Float64Histogram(
 		"plugin.hook.duration",
@@ -106,7 +106,7 @@ var hookInstruments = stdsync.OnceValue(func() *instruments {
 	)
 	if err != nil {
 		slog.Error("plugin: failed to create hook duration histogram", "err", err)
-		durs, _ = m.Float64Histogram("plugin.hook.duration.fallback")
+		durs, _ = m.Float64Histogram("plugin.hook.duration.fallback") //nolint:errcheck // a meter refuses only a malformed name, and this one is a literal
 	}
 	return &instruments{calls: calls, errs: errs, durs: durs}
 })

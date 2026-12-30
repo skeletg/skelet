@@ -187,7 +187,7 @@ func (c *Cache) FlushGroup(ctx context.Context, group string) {
 }
 
 func (c *Cache) resolvedKey(ctx context.Context, group, suffix string) string {
-	k, _ := keyScript.Run(ctx, c.client, c.genKeys(group), c.args(group, suffix)...).Text()
+	k, _ := keyScript.Run(ctx, c.client, c.genKeys(group), c.args(group, suffix)...).Text() //nolint:errcheck // read by the tests only, and an empty key fails the assertion made on it
 	return k
 }
 
@@ -207,7 +207,9 @@ func (c *Cache) DelPattern(ctx context.Context, pattern string) {
 			return
 		}
 		if len(batch) > 0 {
-			_ = c.client.Del(ctx, batch...).Err()
+			if err := c.client.Del(ctx, batch...).Err(); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Warn("cache delete error", "ns", c.prefix, "pattern", pattern, "err", err)
+			}
 		}
 		if next == 0 {
 			return

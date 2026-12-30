@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	authpkg "github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
@@ -664,7 +665,10 @@ func (s *Service) dropDerived(ctx context.Context, st Storage, keyOrPrefix strin
 
 func (s *Service) sweepAgain(st Storage, keyOrPrefix string) {
 	if st == s.storage {
-		s.later(func() { _ = s.dropResizedCopies(context.Background(), st, keyOrPrefix) })
+		s.later(func() {
+			ctx := context.Background()
+			applog.Survived(ctx, s.dropResizedCopies(ctx, st, keyOrPrefix), "resized copies of a removed file left in storage", "key", keyOrPrefix)
+		})
 	}
 }
 

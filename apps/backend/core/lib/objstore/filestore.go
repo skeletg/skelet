@@ -103,7 +103,7 @@ func (s *FileStore) Delete(_ context.Context, key string) error {
 	if err := s.root.Remove(key); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("media: delete: %w", err)
 	}
-	_ = s.root.Remove(metaDir + "/" + key)
+	_ = s.root.Remove(metaDir + "/" + key) //nolint:errcheck // a sidecar left without its object is never read, and the next write of the key replaces it
 	s.pruneEmpty(path.Dir(key))
 	s.pruneEmpty(path.Dir(metaDir + "/" + key))
 	return nil
@@ -153,12 +153,12 @@ func (s *FileStore) write(key, contentType string, body io.Reader, want int64) e
 	if err != nil {
 		return err
 	}
-	defer func() { _ = s.root.Remove(tmp) }()
+	defer func() { _ = s.root.Remove(tmp) }() //nolint:errcheck // already moved into place when the write went through
 	meta, err := s.writeTemp(strings.NewReader(contentType), -1)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = s.root.Remove(meta) }()
+	defer func() { _ = s.root.Remove(meta) }() //nolint:errcheck // already moved into place when the write went through
 	if err := s.place(meta, metaDir+"/"+key); err != nil {
 		return err
 	}
@@ -188,7 +188,7 @@ func (s *FileStore) writeTemp(body io.Reader, want int64) (string, error) {
 		err = cerr
 	}
 	if err != nil {
-		_ = s.root.Remove(name)
+		_ = s.root.Remove(name) //nolint:errcheck // the write's own error is the one to return - a temp file left behind is in the reserved folder, which no key can name
 		return "", err
 	}
 	return name, nil

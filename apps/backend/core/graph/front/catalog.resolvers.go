@@ -19,6 +19,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/recommend"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 func (r *categoryResolver) Products(ctx context.Context, obj *model.Category) ([]*model.Product, error) {
@@ -864,11 +865,13 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 	}
 	// Category/collection pages honor that page's filter presentation (admin-pinned order, hidden facets) - applied here so every engine tier gets the same treatment. Soft-fail: a lookup error leaves the default facet order rather than blanking the page
 	var facetOverrides []catalog.FacetOverride
+	var overridesErr error
 	if indexerFilter.CategoryID != nil {
-		facetOverrides, _ = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
+		facetOverrides, overridesErr = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
 	} else if indexerFilter.CollectionID != nil {
-		facetOverrides, _ = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
+		facetOverrides, overridesErr = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
 	}
+	applog.Survived(ctx, overridesErr, "filters shown in the default order, the page's own could not be read", "category_id", indexerFilter.CategoryID, "collection_id", indexerFilter.CollectionID)
 	if len(facetOverrides) > 0 {
 		order := make(map[string]int32, len(facetOverrides))
 		hidden := make(map[string]bool, len(facetOverrides))

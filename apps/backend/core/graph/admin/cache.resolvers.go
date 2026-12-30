@@ -102,8 +102,8 @@ func (r *queryResolver) CacheSurfaces(ctx context.Context) ([]*model.CacheSurfac
 	out := make([]*model.CacheSurface, 0, len(surfaces))
 	for _, s := range surfaces {
 		enabledPath, ttlPath := revalidate.SurfaceConfigPaths(s.Key)
-		enabled, _ := r.ConfigSvc.GetBool(ctx, enabledPath, config.DefaultScope)
-		ttl, _ := r.ConfigSvc.GetInt(ctx, ttlPath, config.DefaultScope)
+		enabled := config.Bool(ctx, r.ConfigSvc, enabledPath, config.DefaultScope)
+		ttl := config.Int(ctx, r.ConfigSvc, ttlPath, config.DefaultScope)
 		out = append(out, &model.CacheSurface{
 			Key:               s.Key,
 			Label:             s.Label,

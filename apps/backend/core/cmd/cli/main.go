@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"github.com/joho/godotenv"
@@ -18,7 +20,10 @@ var rootCmd = &cobra.Command{
 }
 
 func main() {
-	_ = godotenv.Load()
+	// No .env is the usual case outside dev. One that is there and cannot be read is worth a line, since every setting it holds is then missing
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintln(os.Stderr, "skelet: .env not loaded:", err)
+	}
 
 	pluginhost.Install()
 
