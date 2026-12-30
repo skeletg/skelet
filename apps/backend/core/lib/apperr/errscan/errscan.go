@@ -31,6 +31,9 @@ const CodesPrefix = "//apperr:codes"
 // The import path every apperr call is recognised by, whatever name a file imports it under
 const apperrSuffix = "/lib/apperr"
 
+// The import path of the HTTP error writer, whose Refuse(w, r, status, code, class, msg) answers with the code and class it is handed: the call is where they are read
+const httpxSuffix = "/lib/httpx"
+
 type Pos struct {
 	File string // slash-separated, under the root as it was given to Scan
 	Line int
@@ -350,6 +353,10 @@ func (s *fileScan) sentinel(name, built string, call *ast.CallExpr) {
 
 // codes records the code and class a call ties together, walking into a receiver chain so apperr.New(...).Because(err) is still read
 func (s *fileScan) codes(call *ast.CallExpr) {
+	if s.isRefuse(call) {
+		s.code(Code{Pos: s.pos(call.Pos()), Dir: s.dir, Code: stringLit(call.Args[3]), Class: s.class(call.Args[4]), Via: "httpx.Refuse"})
+		return
+	}
 	name, ok := s.apperrCall(call)
 	if !ok {
 		return
@@ -707,6 +714,15 @@ func (s *fileScan) isCall(call *ast.CallExpr, pkgPath, name string) bool {
 func (s *fileScan) isApperr(x ast.Expr) bool {
 	q, ok := x.(*ast.Ident)
 	return ok && strings.HasSuffix(s.imports[q.Name], apperrSuffix)
+}
+
+func (s *fileScan) isRefuse(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Refuse" || len(call.Args) != 6 {
+		return false
+	}
+	q, ok := sel.X.(*ast.Ident)
+	return ok && strings.HasSuffix(s.imports[q.Name], httpxSuffix)
 }
 
 func (s *fileScan) apperrCall(call *ast.CallExpr) (string, bool) {

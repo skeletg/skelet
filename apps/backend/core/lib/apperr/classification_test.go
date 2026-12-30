@@ -74,8 +74,12 @@ func TestEveryErrorARequestCanMeetIsClassified(t *testing.T) {
 	}
 
 	for _, c := range tree.NonLiteral() {
-		t.Errorf("%s: apperr.%s with a code or a class that is computed - write them as literals, or name what the call can answer with: %s CODE_ONE CODE_TWO, or %s * <why nobody can list them>",
-			at(c.File, c.Line), c.Via, errscan.CodesPrefix, errscan.CodesPrefix)
+		via := "apperr." + c.Via
+		if strings.Contains(c.Via, ".") { // read at a call outside apperr, which names its own package
+			via = c.Via
+		}
+		t.Errorf("%s: %s with a code or a class that is computed - write them as literals, or name what the call can answer with: %s CODE_ONE CODE_TWO, or %s * <why nobody can list them>",
+			at(c.File, c.Line), via, errscan.CodesPrefix, errscan.CodesPrefix)
 	}
 	for _, clash := range tree.Clashes() {
 		t.Errorf("one code, two classes - a client that reads the code cannot know which it got: %s", strings.ReplaceAll(clash, root, ""))

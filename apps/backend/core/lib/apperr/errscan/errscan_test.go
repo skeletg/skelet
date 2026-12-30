@@ -121,6 +121,7 @@ func TestScanFindsEveryCodeWithItsClass(t *testing.T) {
 		"shop Error{} SHOP_LITERAL ClassValidation",
 		"shop Invalidf INVALID_INPUT ClassValidation",
 		"shop New  ", // a code and a class that are not literals: for the gate to refuse
+		"shop httpx.Refuse SHOP_UPLOAD_TOO_LARGE ClassValidation", // a handler's refusal, read where it is called
 		"other New SHOP_CLOSED ClassValidation",
 	})
 }

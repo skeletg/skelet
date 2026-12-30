@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // WriteJSON answers status with v as its JSON body.
@@ -13,7 +15,8 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "response body did not encode", "path", r.URL.Path, "err", err)
-		http.Error(w, `{"error":"internal error"}`, http.StatusInternalServerError)
+		e, _ := errorFieldsOf(apperr.Internal("response body did not encode"))
+		writeErrorBody(w, r, http.StatusInternalServerError, e)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
