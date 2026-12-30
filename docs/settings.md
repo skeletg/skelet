@@ -606,6 +606,13 @@ waiting to be written rather than a setting with nothing to say.
 | `cache/nav/enabled` | Navigation (header, menus, currencies) - cached | bool | global | yes | `true` |
 | `cache/nav/ttl_seconds` | Navigation (header, menus, currencies) - TTL (seconds) | int | global | yes | `3600` |
 
+**CMS pages**
+
+| Path | What it does | Type | Scope | Public | Default |
+|---|---|---|---|---|---|
+| `cache/cms/enabled` | CMS pages - cached | bool | global | yes | `true` |
+| `cache/cms/ttl_seconds` | CMS pages - TTL (seconds) | int | global | yes | `3600` |
+
 **Products (PDP)**
 
 | Path | What it does | Type | Scope | Public | Default |
@@ -623,13 +630,6 @@ waiting to be written rather than a setting with nothing to say.
 |---|---|---|---|---|---|
 | `cache/catalog/enabled` | Catalog listings (categories, grids, collections) - cached | bool | global | yes | `true` |
 | `cache/catalog/ttl_seconds` | Catalog listings (categories, grids, collections) - TTL (seconds) | int | global | yes | `3600` |
-
-**CMS pages**
-
-| Path | What it does | Type | Scope | Public | Default |
-|---|---|---|---|---|---|
-| `cache/cms/enabled` | CMS pages - cached | bool | global | yes | `true` |
-| `cache/cms/ttl_seconds` | CMS pages - TTL (seconds) | int | global | yes | `3600` |
 
 **Company reviews**
 
