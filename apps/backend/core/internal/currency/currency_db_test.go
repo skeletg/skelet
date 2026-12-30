@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
 
@@ -97,8 +99,17 @@ func TestAGiftCardBalanceBlocksDelete(t *testing.T) {
 	if _, err := conn.Exec(`INSERT INTO gift_cards (code, currency_code, initial_balance, balance) VALUES ($1, $2, 500, 500)`, "T-"+uuid.NewString()[:8], code); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Delete(context.Background(), code); !errors.Is(err, ErrCurrencyInUse) {
+	err := svc.Delete(context.Background(), code)
+	if !errors.Is(err, ErrCurrencyInUse) {
 		t.Fatalf("delete under a gift card: %v, want ErrCurrencyInUse", err)
+	}
+	// The count is answered as a number, so the dashboard does not read it out of the sentence
+	var detailed interface{ ErrorExtensions() map[string]any }
+	if !errors.As(err, &detailed) || detailed.ErrorExtensions()["references"] != int64(1) {
+		t.Errorf("extensions.references is missing or not 1: %v", err)
+	}
+	if apperr.CodeOf(err) != "CURRENCY_IN_USE" || apperr.ClassOf(err) != apperr.ClassConflict || !strings.HasSuffix(err.Error(), "1 reference(s)") {
+		t.Errorf("answered %s/%v %q", apperr.CodeOf(err), apperr.ClassOf(err), err)
 	}
 }
 

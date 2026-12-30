@@ -146,7 +146,7 @@ func (s *Service) Delete(ctx context.Context, code string) error {
 		return err
 	}
 	if count > 0 {
-		return fmt.Errorf("%w: %d reference(s)", ErrCountryInUse, count)
+		return fmt.Errorf("%w: %d reference(s)", apperr.Detail(ErrCountryInUse, "references", count), count) // the count is answered in extensions.references too, so no client reads it out of the sentence
 	}
 	if err := s.repo.Delete(ctx, code); err != nil {
 		return err

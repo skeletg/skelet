@@ -12,6 +12,7 @@ import (
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type postgresRepository struct {
@@ -50,7 +51,7 @@ func (r *postgresRepository) Create(ctx context.Context, input CreateLocaleInput
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
-			return Locale{}, ErrLocaleCodeTaken
+			return Locale{}, apperr.Detail(ErrLocaleCodeTaken, "field", "code")
 		}
 		return Locale{}, fmt.Errorf("create locale: %w", err)
 	}
@@ -125,6 +126,10 @@ func (r *postgresRepository) Update(ctx context.Context, input UpdateLocaleInput
 
 func (r *postgresRepository) Delete(ctx context.Context, code string) error {
 	if err := r.queries.DeleteLocale(ctx, code); err != nil {
+		// A reference the count does not see, or one that landed after it. The currency and country repositories already read this as in-use; here it answered as a server fault, with the constraint's name in the message
+		if pgdb.IsForeignKeyViolation(err) {
+			return ErrLocaleInUse
+		}
 		return fmt.Errorf("delete locale: %w", err)
 	}
 	return nil

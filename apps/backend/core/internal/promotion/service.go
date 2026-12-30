@@ -117,7 +117,7 @@ func (s *Service) CreateRule(ctx context.Context, in CreateRuleInput) (Rule, err
 	}
 	// "10 off" on a rule every channel runs is 10 of whatever each one sells in
 	if in.Rule.ChannelID == nil && HoldsMoney(s.engine.registry, in.Conditions, in.Actions) {
-		return Rule{}, ErrAmountNeedsChannel
+		return Rule{}, needsChannel()
 	}
 	normalizeRule(&in.Rule)
 	var created Rule
@@ -214,7 +214,12 @@ func (s *Service) refuseAmountWithoutChannel(ctx context.Context, in UpdateRuleI
 	if stored.ChannelID == nil && sameConditions(stored.Conditions, conds) && sameActions(stored.Actions, acts) {
 		return nil
 	}
-	return ErrAmountNeedsChannel
+	return needsChannel()
+}
+
+// ErrAmountNeedsChannel with the input it is about, so the form marks the channel picker instead of reading the sentence for "money amount"
+func needsChannel() error {
+	return apperr.Detail(ErrAmountNeedsChannel, "field", "channelId").At(1)
 }
 
 // The same types with the same parameters in the same order - ids and sort positions are the store's, not the rule's meaning

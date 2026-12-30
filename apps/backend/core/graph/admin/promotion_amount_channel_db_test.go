@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion/actions"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion/conditions"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -52,6 +53,12 @@ func TestAmountNeedsChannel(t *testing.T) {
 		t.Helper()
 		if !errors.Is(err, promotion.ErrAmountNeedsChannel) {
 			t.Errorf("%s: err = %v, want ErrAmountNeedsChannel", what, err)
+			return
+		}
+		// The form marks the channel picker from extensions.field, where it used to look for "money amount" in the sentence
+		var detailed interface{ ErrorExtensions() map[string]any }
+		if !errors.As(err, &detailed) || detailed.ErrorExtensions()["field"] != "channelId" || apperr.CodeOf(err) != "PROMOTION_AMOUNT_NEEDS_CHANNEL" {
+			t.Errorf("%s: answered %s without extensions.field = channelId", what, apperr.CodeOf(err))
 		}
 	}
 

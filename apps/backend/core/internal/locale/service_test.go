@@ -3,7 +3,10 @@ package locale
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type fakeRepo struct {
@@ -350,6 +353,13 @@ func TestDeleteRefusesWhileReferenced(t *testing.T) {
 	if !errors.Is(err, ErrLocaleInUse) {
 		t.Fatalf("Delete with references = %v, want ErrLocaleInUse", err)
 	}
+	// The count is answered as a number, so the dashboard does not read it out of the sentence
+	if got := extension(err, "references"); got != int64(47) {
+		t.Errorf("extensions.references = %v (%T), want 47", got, got)
+	}
+	if apperr.CodeOf(err) != "LOCALE_IN_USE" || apperr.ClassOf(err) != apperr.ClassConflict || !strings.HasSuffix(err.Error(), "47 reference(s)") {
+		t.Errorf("answered %s/%v %q", apperr.CodeOf(err), apperr.ClassOf(err), err)
+	}
 	if len(repo.deleted) != 0 {
 		t.Error("the row was deleted despite the reference guard")
 	}
@@ -489,6 +499,67 @@ func TestValidationErrorsAreTyped(t *testing.T) {
 	} {
 		if _, err := svc.Create(ctx, in); !errors.Is(err, want) {
 			t.Errorf("got %v, want %v", err, want)
+		}
+	}
+}
+
+// What the presenter would answer in extensions under key, nil when the error says nothing there
+func extension(err error, key string) any {
+	var detailed interface{ ErrorExtensions() map[string]any }
+	if !errors.As(err, &detailed) {
+		return nil
+	}
+	return detailed.ErrorExtensions()[key]
+}
+
+// A refusal about one input names it in extensions.field, by the name the GraphQL input gives it. The dashboard used to find the field by reading the sentence, and two of its four patterns no longer matched the sentences they were written for
+func TestARefusalNamesTheFieldItIsAbout(t *testing.T) {
+	svc, repo := newTestService()
+	ctx := context.Background()
+	repo.rows["de"] = Locale{Code: "de", Name: "German", IsActive: true}
+	blank, threeLetter, bad := " ", "DEU", "de_DE"
+	cases := []struct {
+		name  string
+		call  func() error
+		is    error
+		code  string
+		field string
+	}{
+		{"create: no name", func() error { _, err := svc.Create(ctx, CreateLocaleInput{Code: "fr", Name: " "}); return err }, ErrNameRequired, "LOCALE_NAME_REQUIRED", "name"},
+		{"create: a code that is not one", func() error { _, err := svc.Create(ctx, CreateLocaleInput{Code: "fr_FR", Name: "French"}); return err }, ErrInvalidCode, "LOCALE_INVALID_CODE", "code"},
+		{"create: day 9", func() error {
+			_, err := svc.Create(ctx, CreateLocaleInput{Code: "fr", Name: "French", FirstDayOfWeek: day(9)})
+			return err
+		}, ErrInvalidFirstDay, "LOCALE_INVALID_FIRST_DAY", "firstDayOfWeek"},
+		{"create: a three-letter country", func() error {
+			_, err := svc.Create(ctx, CreateLocaleInput{Code: "fr", Name: "French", DefaultCountryCode: "FRA"})
+			return err
+		}, ErrInvalidCountry, "LOCALE_INVALID_COUNTRY", "defaultCountryCode"},
+		{"create: an hreflang that is not one", func() error {
+			_, err := svc.Create(ctx, CreateLocaleInput{Code: "fr", Name: "French", HreflangValue: "fr_FR"})
+			return err
+		}, ErrInvalidCode, "LOCALE_INVALID_CODE", "hreflangValue"},
+		{"update: no name", func() error { _, err := svc.Update(ctx, UpdateLocaleInput{Code: "de", Name: &blank}); return err }, ErrNameRequired, "LOCALE_NAME_REQUIRED", "name"},
+		{"update: day 9", func() error {
+			_, err := svc.Update(ctx, UpdateLocaleInput{Code: "de", FirstDayOfWeek: day(9)})
+			return err
+		}, ErrInvalidFirstDay, "LOCALE_INVALID_FIRST_DAY", "firstDayOfWeek"},
+		{"update: a three-letter country", func() error {
+			_, err := svc.Update(ctx, UpdateLocaleInput{Code: "de", DefaultCountryCode: &threeLetter})
+			return err
+		}, ErrInvalidCountry, "LOCALE_INVALID_COUNTRY", "defaultCountryCode"},
+		{"update: an hreflang that is not one", func() error {
+			_, err := svc.Update(ctx, UpdateLocaleInput{Code: "de", HreflangValue: &bad})
+			return err
+		}, ErrInvalidCode, "LOCALE_INVALID_CODE", "hreflangValue"},
+	}
+	for _, tc := range cases {
+		err := tc.call()
+		if !errors.Is(err, tc.is) || apperr.CodeOf(err) != tc.code || apperr.ClassOf(err) != apperr.ClassValidation {
+			t.Errorf("%s: answered %s/%v (%v), want %s", tc.name, apperr.CodeOf(err), apperr.ClassOf(err), err, tc.code)
+		}
+		if got := extension(err, "field"); got != tc.field {
+			t.Errorf("%s: extensions.field = %v, want %s", tc.name, got, tc.field)
 		}
 	}
 }
