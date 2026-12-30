@@ -123,18 +123,18 @@ func RegisterDomainSubscribers(d subscriberDeps) {
 	d.QnA.SetEventBus(bus) // never wired before, so both qna webhooks registered but never fired
 	d.QnA.SetOutbox(d.Outbox, d.Tx)
 	d.Catalog.SetOutbox(d.Outbox)                                                                       // a category move re-renders the product URLs under it off the request, and a crash after commit mustn't lose that
-	d.Outbox.SetDropAlert(func(ctx context.Context, eventType string, rowID uuid.UUID, reason string) { // a dropped row means a domain reaction (points, credit, capture) silently never ran - that needs an operator, not a log line
+	d.Outbox.SetDeadAlert(func(ctx context.Context, eventType string, rowID uuid.UUID, reason string) { // a dead row means a domain reaction (points, credit, capture) never ran - that needs an operator, not a log line
 		if err := d.Notification.Create(ctx, notification.Input{
 			Category:           notification.CategorySystem,
 			Severity:           notification.SeverityCritical,
 			Title:              "Event delivery gave up: " + eventType,
-			Body:               "An outbox event exhausted its retries and was dropped: " + reason,
+			Body:               "An event ran out of retries and is kept as dead, to be run again once its cause is fixed: " + reason,
 			RequiredPermission: notification.PermSystem,
 			EntityType:         "outbox_event",
 			EntityID:           rowID.String(),
 			DedupeKey:          "outbox_drop:" + rowID.String(),
 		}); err != nil {
-			slog.ErrorContext(ctx, "outbox: alert for a dropped event not sent", "event_type", eventType, "outbox_row", rowID, "err", err)
+			slog.ErrorContext(ctx, "outbox: alert for a dead event not sent", "event_type", eventType, "outbox_row", rowID, "err", err)
 		}
 	})
 

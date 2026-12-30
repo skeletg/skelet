@@ -1637,6 +1637,8 @@ type EventOutbox struct {
 	DeliveredAt   sql.NullTime    `json:"delivered_at"`
 	CreatedAt     time.Time       `json:"created_at"`
 	RequestID     sql.NullString  `json:"request_id"`
+	DeadAt        sql.NullTime    `json:"dead_at"`
+	LastError     sql.NullString  `json:"last_error"`
 }
 
 type GiftCard struct {

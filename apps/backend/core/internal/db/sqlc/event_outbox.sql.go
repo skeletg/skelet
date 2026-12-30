@@ -20,12 +20,12 @@ SET attempts = attempts + 1,
     next_attempt_at = NOW() + make_interval(secs => $1::int)
 WHERE id IN (
     SELECT id FROM event_outbox
-    WHERE delivered_at IS NULL AND next_attempt_at <= NOW()
+    WHERE delivered_at IS NULL AND dead_at IS NULL AND next_attempt_at <= NOW()
     ORDER BY created_at
     LIMIT $2
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at, request_id
+RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at, request_id, dead_at, last_error
 `
 
 type ClaimDueOutboxEventsParams struct {
@@ -52,6 +52,8 @@ func (q *Queries) ClaimDueOutboxEvents(ctx context.Context, arg ClaimDueOutboxEv
 			&i.DeliveredAt,
 			&i.CreatedAt,
 			&i.RequestID,
+			&i.DeadAt,
+			&i.LastError,
 		); err != nil {
 			return nil, err
 		}
@@ -64,6 +66,19 @@ func (q *Queries) ClaimDueOutboxEvents(ctx context.Context, arg ClaimDueOutboxEv
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteDeadOutboxBefore = `-- name: DeleteDeadOutboxBefore :execrows
+DELETE FROM event_outbox
+WHERE dead_at IS NOT NULL AND dead_at < $1::timestamptz
+`
+
+func (q *Queries) DeleteDeadOutboxBefore(ctx context.Context, dollar_1 time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteDeadOutboxBefore, dollar_1)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteDeliveredOutboxBefore = `-- name: DeleteDeliveredOutboxBefore :execrows
@@ -83,7 +98,7 @@ const insertOutboxEvent = `-- name: InsertOutboxEvent :one
 
 INSERT INTO event_outbox (event_type, payload, request_id)
 VALUES ($1, $2, $3)
-RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at, request_id
+RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at, request_id, dead_at, last_error
 `
 
 type InsertOutboxEventParams struct {
@@ -106,8 +121,28 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 		&i.DeliveredAt,
 		&i.CreatedAt,
 		&i.RequestID,
+		&i.DeadAt,
+		&i.LastError,
 	)
 	return i, err
+}
+
+const markOutboxDead = `-- name: MarkOutboxDead :exec
+UPDATE event_outbox
+SET dead_at = NOW(),
+    last_error = $1
+WHERE id = $2 AND delivered_at IS NULL
+`
+
+type MarkOutboxDeadParams struct {
+	LastError sql.NullString `json:"last_error"`
+	ID        uuid.UUID      `json:"id"`
+}
+
+// The row ran out of attempts. It is kept, out of the relay's reach, with the last error: not delivered, which it was not
+func (q *Queries) MarkOutboxDead(ctx context.Context, arg MarkOutboxDeadParams) error {
+	_, err := q.db.ExecContext(ctx, markOutboxDead, arg.LastError, arg.ID)
+	return err
 }
 
 const markOutboxDelivered = `-- name: MarkOutboxDelivered :exec
@@ -123,17 +158,20 @@ func (q *Queries) MarkOutboxDelivered(ctx context.Context, id uuid.UUID) error {
 
 const rescheduleOutboxEvent = `-- name: RescheduleOutboxEvent :exec
 UPDATE event_outbox
-SET next_attempt_at = NOW() + make_interval(secs => $1::int)
-WHERE id = $2 AND delivered_at IS NULL
+SET next_attempt_at = NOW() + make_interval(secs => $1::int),
+    last_error = $2
+WHERE id = $3 AND delivered_at IS NULL AND dead_at IS NULL
 `
 
 type RescheduleOutboxEventParams struct {
-	DelaySeconds int32     `json:"delay_seconds"`
-	ID           uuid.UUID `json:"id"`
+	DelaySeconds int32          `json:"delay_seconds"`
+	LastError    sql.NullString `json:"last_error"`
+	ID           uuid.UUID      `json:"id"`
 }
 
-// Shortens the claim lease after a subscriber failure, so the retry comes on a backoff rather than when the full lease runs out
+// Shortens the claim lease after a subscriber failure, so the retry comes on a backoff rather than when the full lease runs out - and keeps what the
+// subscriber said, so a row that is still retrying says why
 func (q *Queries) RescheduleOutboxEvent(ctx context.Context, arg RescheduleOutboxEventParams) error {
-	_, err := q.db.ExecContext(ctx, rescheduleOutboxEvent, arg.DelaySeconds, arg.ID)
+	_, err := q.db.ExecContext(ctx, rescheduleOutboxEvent, arg.DelaySeconds, arg.LastError, arg.ID)
 	return err
 }

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -118,6 +119,27 @@ func (r *relay) rowState(t *testing.T, id uuid.UUID) (attempts int, delivered bo
 		t.Fatalf("read row state: %v", err)
 	}
 	return attempts, deliveredAt.Valid
+}
+
+// When the row died and with what, if it did
+func (r *relay) rowDeath(t *testing.T, id uuid.UUID) (dead bool, lastError string) {
+	t.Helper()
+	var deadAt sql.NullTime
+	var said sql.NullString
+	if err := r.conn.QueryRow(`SELECT dead_at, last_error FROM event_outbox WHERE id = $1`, id).Scan(&deadAt, &said); err != nil {
+		t.Fatalf("read row death: %v", err)
+	}
+	return deadAt.Valid, said.String
+}
+
+// An event type whose one subscriber always fails with what it is given to say
+func (r *relay) failingType(t *testing.T, say string) string {
+	t.Helper()
+	kind := "outbox.failing." + uuid.NewString()
+	r.RegisterType(kind, func() events.Event { return &dbProbe{} })
+	r.bus.Subscribe(kind, func(context.Context, events.Event) error { return errors.New(say) })
+	t.Cleanup(func() { _, _ = r.conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, kind) })
+	return kind
 }
 
 func (r *relay) rowsOfKind(t *testing.T) int {
@@ -272,32 +294,37 @@ func TestABurstLargerThanOneBatchIsFullyDrained(t *testing.T) {
 	}
 }
 
-func TestAnUndispatchableRowRetriesThenDropsRatherThanPoisoningTheQueue(t *testing.T) {
-	// A row nothing can decode - a plugin's type after the plugin is gone, or a payload from an older schema - must not be dropped on its first miss (a redeploy may fix it) and must not be retried forever either, since the claim batch is ordered oldest-first and a permanent failure at the head would starve everything behind it
+func TestAnUndispatchableRowRetriesThenDiesRatherThanPoisoningTheQueue(t *testing.T) {
+	// A row nothing can decode - a plugin's type after the plugin is gone, or a payload from an older schema - must not be given up on its first miss (a redeploy may fix it) and must not be retried forever either, since the claim batch is ordered oldest-first and a permanent failure at the head would starve everything behind it
 	conn := testDB(t)
 	r := newRelay(t, conn)
 
 	for name, tc := range map[string]struct {
-		eventType     string
-		payload       string
-		attempts      int
-		wantDelivered bool
-		wantAttempts  int
+		eventType    string
+		payload      string
+		attempts     int
+		wantDead     bool
+		wantAttempts int
+		wantSaid     string
 	}{
-		"an unregistered type, first misses": {"outbox.gone." + uuid.NewString(), `{}`, 0, false, 1},
-		"an unregistered type, out of tries": {"outbox.gone." + uuid.NewString(), `{}`, maxAttempts - 1, true, maxAttempts},
-		"a payload that will not decode":     {r.kind, `"not an object"`, maxAttempts - 1, true, maxAttempts},
+		"an unregistered type, first misses": {"outbox.gone." + uuid.NewString(), `{}`, 0, false, 1, ""},
+		"an unregistered type, out of tries": {"outbox.gone." + uuid.NewString(), `{}`, maxAttempts - 1, true, maxAttempts, "no decoder is registered for the event type"},
+		"a payload that will not decode":     {r.kind, `"not an object"`, maxAttempts - 1, true, maxAttempts, "the payload could not be decoded: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			id := r.insertRaw(t, tc.eventType, tc.payload, tc.attempts)
 			r.DrainPending(context.Background())
 
 			attempts, delivered := r.rowState(t, id)
-			if delivered != tc.wantDelivered {
-				t.Errorf("delivered = %v, want %v", delivered, tc.wantDelivered)
+			if delivered {
+				t.Error("the row is marked delivered, which it never was")
 			}
 			if attempts != tc.wantAttempts {
 				t.Errorf("attempts = %d, want %d", attempts, tc.wantAttempts)
+			}
+			dead, said := r.rowDeath(t, id)
+			if dead != tc.wantDead || !strings.HasPrefix(said, tc.wantSaid) || (tc.wantSaid == "") != (said == "") {
+				t.Errorf("dead = %v saying %q, want %v saying %q", dead, said, tc.wantDead, tc.wantSaid)
 			}
 		})
 	}
@@ -454,8 +481,8 @@ func TestAFailedSubscriberIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *test
 	}
 }
 
-// A row dropped after its last attempt is a committed event whose side effects are abandoned
-func TestADroppedRowIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T) {
+// A row given up on after its last attempt is a committed event whose side effects are abandoned
+func TestADeadRowIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T) {
 	conn := testDB(t)
 	r := newRelay(t, conn)
 	log := applogtest.Capture(t)
@@ -464,13 +491,14 @@ func TestADroppedRowIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T)
 
 	r.DrainPending(context.Background())
 
-	recs := log.Named("outbox: event dropped after its last attempt")
+	recs := log.Named("outbox: event is dead after its last attempt")
 	if len(recs) != 1 {
 		t.Fatalf("want one line, got:\n%s", log)
 	}
 	rec := recs[0]
-	if rec.Level != slog.LevelError || rec.Text("event_type") != unknown || rec.Text("outbox_row") != id.String() || rec.Text("attempt") == "" || rec.Text("reason") != "undecodable payload" {
-		t.Fatalf("the line does not say which event and row were dropped, after which attempt, and why: %+v", rec)
+	if rec.Level != slog.LevelError || rec.Text("event_type") != unknown || rec.Text("outbox_row") != id.String() || rec.Text("attempt") == "" ||
+		rec.Text("reason") != "no decoder is registered for the event type" {
+		t.Fatalf("the line does not say which event and row died, after which attempt, and why: %+v", rec)
 	}
 }
 
@@ -589,5 +617,133 @@ func TestAnEventWrittenOutsideARequestStoresNoRequestID(t *testing.T) {
 	}
 	if stored.Valid {
 		t.Fatalf("want NULL, the row holds %q", stored.String)
+	}
+}
+
+// The heart of the dead state. An event whose subscribers failed to the last attempt used to be marked delivered: it read as handled, kept nothing of
+// why it was not, and could not be told from one that was. It is kept as dead, with what the subscriber said, the alert fires, and one Error record
+// under the request that wrote it says which event, which row and after which attempt
+func TestAnEventThatExhaustsItsAttemptsIsKeptAsDeadWithItsError(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	failing := r.failingType(t, "smtp: 451 try again later")
+	var alerted []string
+	r.SetDeadAlert(func(_ context.Context, eventType string, rowID uuid.UUID, reason string) {
+		alerted = append(alerted, eventType+" "+rowID.String()+" "+reason)
+	})
+	var id uuid.UUID
+	if err := conn.QueryRow(`INSERT INTO event_outbox (event_type, payload, attempts, request_id) VALUES ($1, jsonb_build_object('kind', $1::text), $2, 'req-that-wrote-it') RETURNING id`,
+		failing, maxAttempts-1).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	log := applogtest.Capture(t)
+
+	r.DrainPending(context.Background())
+
+	attempts, delivered := r.rowState(t, id)
+	dead, said := r.rowDeath(t, id)
+	if !dead || delivered || attempts != maxAttempts {
+		t.Fatalf("dead = %v, delivered = %v, attempts = %d: want dead, not delivered, after %d attempts", dead, delivered, attempts, maxAttempts)
+	}
+	if !strings.Contains(said, "subscribers kept failing") || !strings.Contains(said, "smtp: 451 try again later") {
+		t.Errorf("last_error = %q, want what the subscriber said", said)
+	}
+	if len(alerted) != 1 || !strings.HasPrefix(alerted[0], failing+" "+id.String()+" subscribers kept failing") {
+		t.Errorf("alerts: %v, want one for the row", alerted)
+	}
+	recs := log.Named("outbox: event is dead after its last attempt")
+	if len(recs) != 1 {
+		t.Fatalf("want one record of the death, got:\n%s", log)
+	}
+	rec := recs[0]
+	if rec.Level != slog.LevelError || rec.Text("event_type") != failing || rec.Text("outbox_row") != id.String() ||
+		rec.Text("attempt") != strconv.Itoa(maxAttempts) || rec.Text("request_id") != "req-that-wrote-it" {
+		t.Errorf("the record does not say which event, row, attempt and request: %+v", rec)
+	}
+}
+
+// Dead is out of the relay's reach: however due the row looks, it is not claimed, its subscribers are not called and its attempts do not move
+func TestADeadEventIsNotClaimed(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	id := r.insertRaw(t, r.kind, `{"kind":"x","note":"dead"}`, maxAttempts)
+	if _, err := conn.Exec(`UPDATE event_outbox SET dead_at = NOW(), last_error = 'gave up', next_attempt_at = NOW() - interval '1 hour' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 3 {
+		r.DrainPending(context.Background())
+	}
+
+	if got := r.delivered(); len(got) != 0 {
+		t.Errorf("a dead event reached its subscribers %d times", len(got))
+	}
+	if attempts, delivered := r.rowState(t, id); attempts != maxAttempts || delivered {
+		t.Errorf("attempts = %d, delivered = %v: a dead row was touched", attempts, delivered)
+	}
+}
+
+// The sweep that prunes delivered rows after a day leaves a dead one alone: it is the only record that the event is still owed. Ninety days on,
+// nobody is going to run it again, and the sweep deletes it and says how many it deleted
+func TestADeadEventOutlivesTheDeliveredSweepAndIsDeletedAfterNinetyDays(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	aged := func(days int) uuid.UUID {
+		id := r.insertRaw(t, r.kind, `{}`, maxAttempts)
+		if _, err := conn.Exec(`UPDATE event_outbox SET dead_at = NOW() - make_interval(days => $1), last_error = 'gave up' WHERE id = $2`, days, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	recent, old, ancient := aged(2), aged(89), aged(91)
+
+	r.sweepDelivered(context.Background())
+
+	exists := func(id uuid.UUID) bool {
+		var n int
+		if err := conn.QueryRow(`SELECT count(*) FROM event_outbox WHERE id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	if !exists(recent) || !exists(old) {
+		t.Error("a dead event inside its 90 days was deleted: two days dead is long past the delivered rows' one")
+	}
+	if exists(ancient) {
+		t.Error("a dead event 91 days old is still there")
+	}
+	recs := log.Named("outbox: dead events deleted, nobody ran them again in time")
+	if len(recs) != 1 || recs[0].Text("count") != "1" {
+		t.Errorf("want one line counting the one deleted, got:\n%s", log)
+	}
+}
+
+// A row that is still retrying says why: the admin reading the queue should not have to find the log line
+func TestAFailedDeliveryKeepsWhatTheSubscriberSaid(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	failing := r.failingType(t, "search index is read-only")
+	id := r.insertRaw(t, failing, `{"kind":"`+failing+`"}`, 0) // the probe's type is its kind: without it the event is nobody's, and is delivered to no one
+
+	r.DrainPending(context.Background())
+
+	dead, said := r.rowDeath(t, id)
+	if dead || !strings.Contains(said, "search index is read-only") {
+		t.Errorf("dead = %v, last_error = %q: want a live row that remembers the failure", dead, said)
+	}
+}
+
+func TestAStoredErrorIsCutOnARuneBoundary(t *testing.T) {
+	long := strings.Repeat("é", maxStoredError) // two bytes each: the cut lands in the middle of one
+	got := storedError("x" + long)
+	if !got.Valid || len(got.String) > maxStoredError || !utf8.ValidString(got.String) || len(got.String) < maxStoredError-3 {
+		t.Errorf("stored %d bytes, valid utf-8 = %v: want at most %d, whole characters", len(got.String), utf8.ValidString(got.String), maxStoredError)
+	}
+	if short := storedError("smtp down"); short.String != "smtp down" {
+		t.Errorf("a short error was changed: %q", short.String)
+	}
+	if empty := storedError(""); empty.Valid {
+		t.Error("no error is stored as an empty string, where NULL says there is none")
 	}
 }

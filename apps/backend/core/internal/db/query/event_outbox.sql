@@ -13,7 +13,7 @@ SET attempts = attempts + 1,
     next_attempt_at = NOW() + make_interval(secs => sqlc.arg(lease_seconds)::int)
 WHERE id IN (
     SELECT id FROM event_outbox
-    WHERE delivered_at IS NULL AND next_attempt_at <= NOW()
+    WHERE delivered_at IS NULL AND dead_at IS NULL AND next_attempt_at <= NOW()
     ORDER BY created_at
     LIMIT sqlc.arg(batch_size)
     FOR UPDATE SKIP LOCKED
@@ -30,7 +30,20 @@ DELETE FROM event_outbox
 WHERE delivered_at IS NOT NULL AND delivered_at < $1::timestamptz;
 
 -- name: RescheduleOutboxEvent :exec
--- Shortens the claim lease after a subscriber failure, so the retry comes on a backoff rather than when the full lease runs out
+-- Shortens the claim lease after a subscriber failure, so the retry comes on a backoff rather than when the full lease runs out - and keeps what the
+-- subscriber said, so a row that is still retrying says why
 UPDATE event_outbox
-SET next_attempt_at = NOW() + make_interval(secs => sqlc.arg(delay_seconds)::int)
+SET next_attempt_at = NOW() + make_interval(secs => sqlc.arg(delay_seconds)::int),
+    last_error = sqlc.arg(last_error)
+WHERE id = sqlc.arg(id) AND delivered_at IS NULL AND dead_at IS NULL;
+
+-- name: MarkOutboxDead :exec
+-- The row ran out of attempts. It is kept, out of the relay's reach, with the last error: not delivered, which it was not
+UPDATE event_outbox
+SET dead_at = NOW(),
+    last_error = sqlc.arg(last_error)
 WHERE id = sqlc.arg(id) AND delivered_at IS NULL;
+
+-- name: DeleteDeadOutboxBefore :execrows
+DELETE FROM event_outbox
+WHERE dead_at IS NOT NULL AND dead_at < $1::timestamptz;
