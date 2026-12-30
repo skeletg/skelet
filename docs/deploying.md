@@ -253,7 +253,9 @@ is configured in `next.config.ts`, which the storefront doesn't ship.
 **Health.** The API serves `/health` (pings Postgres + Valkey) and `/readyz`
 (503s while optional pieces are unconfigured); the worker, media, signals and
 ingest tiers each serve `/healthz`. The compose healthchecks already point at all
-of these.
+of these. The worker's `/healthz` answers 503 when one of its loops has stopped
+coming round, so an orchestrator that probes it restarts a stuck worker - the
+limits are in [resilience.md](resilience.md#background-loops).
 
 **Backups.** skelet takes none - that belongs to your infrastructure. Turn on
 point-in-time recovery if you're on managed Postgres, or run pgBackRest or wal-g

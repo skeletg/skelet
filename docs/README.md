@@ -21,6 +21,7 @@ A new doc gets a row here rather than a link buried in a section, or nobody find
 | [database.md](database.md) | The three migration streams, what the generated baselines are, and how to add to or regenerate one |
 | [permissions-enforcement.md](permissions-enforcement.md) | The permission model - the contract for resolver authors |
 | [errors.md](errors.md) | How an error is returned, logged, discarded and read, what a caller receives, and the generated list of every code with its class |
+| [resilience.md](resilience.md) | What happens when a dependency is slow or down: request deadlines, what each outage is called and what keeps working, who retries what, goroutines and background loops, dead events, and where each limit is set |
 | [releasing.md](releasing.md) | The branch model, what each version number means, and how a release is cut |
 
 ## Running a store

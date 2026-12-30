@@ -19,7 +19,7 @@ the end is every code, generated from the source.
 | `FORBIDDEN` | signed in, and not allowed | shows the sentence |
 | `UNAUTHENTICATED` | not signed in, or the session ended | signs in again |
 | `TOO_MANY_REQUESTS` | a rate limit | waits and retries |
-| `UNAVAILABLE` | a subsystem is not wired, or a provider is down | may retry; reads no detail |
+| `UNAVAILABLE` | a subsystem is not wired, a dependency is down, or the request ran out of time | retries when `extensions.retryable` says so; reads no detail |
 | `INTERNAL` | the server failed | quotes the request id; reads no detail |
 
 The first six are **refusals**: the message is a sentence written for the caller and reaches
@@ -76,6 +76,36 @@ Four rules go with them:
   the detail is classified as. The first classified error met on the way in decides
 - **Wrap with `%w`.** `fmt.Errorf("load cart: %w", err)` keeps the class of what it wraps.
   Without `%w` the chain is cut and the error becomes `INTERNAL`
+
+### An outage, a timeout, a caller who left
+
+Three failures are nobody's refusal and no bug either, and a service names none of them:
+
+| What happened | Code | Class | Built by |
+|---|---|---|---|
+| a dependency could not be reached | `<DEPENDENCY>_UNAVAILABLE` | `UNAVAILABLE`, with `retryable: true` | the dependency's own seam, with `apperr.Outage(dep, call, cause)` |
+| the request ran into its deadline | `TIMEOUT` | `UNAVAILABLE` | the boundary |
+| the caller went away | `REQUEST_CANCELLED` | `UNAVAILABLE` | the boundary |
+
+A seam is the one place a dependency's calls pass through - the database driver's
+classifier, the Valkey hook, the search client's transport, the SMTP sender, the ClickHouse
+connection. It tags the failure there, so a service has nothing to do but return what it
+was handed, wrapped with `%w`. The boundary then asks `apperr.Resolve(ctx, err)`, which
+decides in this order: a refusal stays a refusal; a context that has ended is `TIMEOUT` or
+`REQUEST_CANCELLED`, whatever the error says; an outage anywhere in the chain is the outage,
+even under a service's `INTERNAL`; anything else is what it was.
+
+Two rules for code that calls out:
+
+- **Pass the request's `ctx` down.** It carries the deadline, and the call it cuts is
+  reported once, as `TIMEOUT`, for the whole operation
+- **A context that has ended is never an outage.** A new seam asks `apperr.Ended(ctx)`
+  before it calls `Outage`: the socket's own timeout can arrive a moment before the
+  context's, and a request that ran out of time must not be told to try again
+
+`retryable` means asking again in a moment can help. `TIMEOUT` does not carry it - the
+request already cost its whole time - and neither does a breaker that is open. Who acts on
+it, and what keeps working through each outage: [resilience.md](resilience.md).
 
 ### From a resolver
 
@@ -153,6 +183,7 @@ A GraphQL error's `extensions`:
 | `code`, `class`, `request_id` | both | always |
 | `field` | both | the refusal is about one input - the GraphQL input's name |
 | `references` | both | a delete refused because the record is in use - how many use it |
+| `retryable` | both | `true` on an outage: the same request, sent again in a moment, may go through. Absent otherwise |
 | `op`, `origin` | admin | the operation and the source line that built the error |
 | `denied_permission`, `denied_channel_id`, `denied_locale` | both | a `FORBIDDEN` from a permission gate, in development only |
 
@@ -243,7 +274,9 @@ The codes a storefront is expected to word are the **Shopper** column below.
 
 **An integrator** branches on `extensions.class`, on `extensions.code` where two refusals
 of a class differ, and logs `extensions.request_id`. The message is for people and can be
-reworded; the class and the code are what to depend on.
+reworded; the class and the code are what to depend on. A read answered with
+`extensions.retryable` is worth sending again after a pause; a mutation answered `TIMEOUT`
+may or may not have been applied, so read the record before sending it again.
 
 ## Every code
 

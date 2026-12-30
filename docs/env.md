@@ -1003,6 +1003,12 @@ that asks a remote provider included. A provider answers within 5 seconds
 unless its own timeout was raised, so if you give one more than the surface
 allows, raise `FRONT_REQUEST_TIMEOUT_MS` with it.
 
+A storefront waits for the backend under limits of its own, which these
+variables do not move: 10 seconds for a read, 30 for a write, 65 for the
+checkout fields above. Raise the storefront API's deadline past 30 seconds
+and a storefront still gives up on a plain write at 30 - see
+[resilience.md](resilience.md#who-asks-again).
+
 Subscriptions have no deadline, and the endpoints that stream - imports,
 exports, uploads, downloads, media, feeds, the assistant stream, MCP - keep
 the limits they already had. The bundled Caddy sets no limit of its own; a

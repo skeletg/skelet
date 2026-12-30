@@ -171,6 +171,16 @@ storefront says a refusal by its code from `storefront-core/errors/codes.ts` - a
 shopper-facing code needs a row there and a sentence in every language the template ships.
 The whole contract: [docs/errors.md](docs/errors.md).
 
+**A request has a deadline, and a goroutine is started through `safego`.** Every query and
+mutation is cut when its surface's time is up (20 s storefront, 60 s admin), so pass the
+request's `ctx` to everything and never call out on `context.Background()` inside one. An
+outage is named by the dependency's own seam with `apperr.Outage`, not by the service that
+met it - return it wrapped with `%w`. A bare `go`, `.Go(` or `time.AfterFunc` fails
+`lib/safego/coverage_test.go`: use `safego.Go`, or `defer safego.Recover(ctx, "...")` as the
+first line, and run a long-lived loop under `safego.Supervise`. A storefront mutation that
+gets a longer deadline in `wiring/deadlines.go` needs the same name in
+`storefront-core/slow-writes.ts`. The whole of it: [docs/resilience.md](docs/resilience.md).
+
 **Everything is channel-scoped.** Catalog data is global; per-channel availability is a
 listing row. Permissions are scoped per channel too. When you add a resolver, decide its
 scope deliberately - [docs/channels.md](docs/channels.md).

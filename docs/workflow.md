@@ -61,6 +61,7 @@ It can only see what Go and vitest can trace. A test that depends on the date, o
 | `skelet cli config list/get/set/reset/orphans/prune` | Config registry management |
 | `skelet cli customer group list` | List customer groups |
 | `skelet cli signals backfill-orders` | Replay past orders into Signals at their placement time - safe to re-run |
+| `skelet cli outbox dead` / `retry <id>` | List the events the outbox gave up on, with their last error, and queue one again - [resilience.md](resilience.md#dead-events) |
 
 ## Docker setup
 
