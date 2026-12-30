@@ -2,6 +2,8 @@ package wiring
 
 import (
 	"context"
+	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -9,6 +11,11 @@ import (
 
 	"go.uber.org/fx"
 	"go.uber.org/goleak"
+
+	"github.com/skeletg/skelet/apps/backend/core/internal/notification"
+	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 type recordingLifecycle struct{ hooks []fx.Hook }
@@ -74,12 +81,12 @@ func TestLoopsStopOnLifecycleStop(t *testing.T) {
 		running, stopped := make(chan struct{}), make(chan struct{})
 
 		parkLoops(lc, RootContext{Context: context.Background()}, BackgroundWaitGroup{WaitGroup: &bg}, "test", // root ctx is never cancelled here, so only the hook's own cancel can end this loop
-			func(ctx context.Context) {
+			safego.Loop{Name: "test", Run: func(ctx context.Context) {
 				close(running)
 				<-ctx.Done()
 				time.Sleep(20 * time.Millisecond) // unwinds, but not instantly - a hook that cancelled without waiting would race past
 				close(stopped)
-			})
+			}})
 
 		if err := lc.hooks[0].OnStart(context.Background()); err != nil {
 			t.Fatalf("OnStart: %v", err)
@@ -98,5 +105,92 @@ func TestLoopsStopOnLifecycleStop(t *testing.T) {
 			t.Fatal("OnStop returned while a loop was still running - the pools would close under it")
 		}
 		bg.Wait() // the entrypoint's group has to be settled too, or its own drain would return early
+	})
+}
+
+// Without Valkey the notification hub and the promotion cache relay have nothing to listen to, and return at once. A supervisor that restarts whatever
+// returns would spin them for the life of the process, an Error line each time. They say they are done, and are left alone
+func TestTheServerLoopsStandDownWithoutValkey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := applogtest.Capture(t)
+		var bg sync.WaitGroup
+		lc := &recordingLifecycle{}
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop() // a loop still being restarted ends here, so a failure is a failure and not a test that never returns
+		startServerLoops(lc, RootContext{Context: ctx}, BackgroundWaitGroup{WaitGroup: &bg}, notification.NewHub(nil), &promotion.Service{})
+		if err := lc.hooks[0].OnStart(t.Context()); err != nil {
+			t.Fatalf("OnStart: %v", err)
+		}
+		gone := make(chan struct{})
+		go func() { bg.Wait(); close(gone) }()
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		select {
+		case <-gone:
+		default:
+			t.Error("ten minutes on, a loop with nothing to do is still being kept")
+		}
+
+		if n := len(logs.At(slog.LevelError)); n != 0 {
+			t.Errorf("%d Error lines from loops that had nothing to do:\n%s", n, logs)
+		}
+		if n := len(logs.Named("background loop restarting")); n != 0 {
+			t.Errorf("an idle loop was restarted %d times", n)
+		}
+		var stood []string
+		for _, rec := range logs.Named("background loop has nothing to do in this process") {
+			stood = append(stood, rec.Text("loop"))
+		}
+		slices.Sort(stood)
+		if !slices.Equal(stood, []string{"notification hub", "promotion cache relay"}) {
+			t.Errorf("stood down: %v, want both loops, each once", stood)
+		}
+	})
+}
+
+// A loop that panics is started again by name, and the others parked beside it are not disturbed
+func TestAParkedLoopThatPanicsIsStartedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := applogtest.Capture(t)
+		var bg sync.WaitGroup
+		var mu sync.Mutex
+		runs := map[string]int{}
+		ran := func(name string) int {
+			mu.Lock()
+			defer mu.Unlock()
+			runs[name]++
+			return runs[name]
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		lc := &recordingLifecycle{}
+		parkLoops(lc, RootContext{Context: ctx}, BackgroundWaitGroup{WaitGroup: &bg}, "test",
+			safego.Loop{Name: "outbox", Run: func(ctx context.Context) {
+				if ran("outbox") == 1 {
+					panic("a row with no payload")
+				}
+				<-ctx.Done()
+			}},
+			safego.Loop{Name: "scheduler", Run: func(ctx context.Context) {
+				ran("scheduler")
+				<-ctx.Done()
+			}},
+		)
+		if err := lc.hooks[0].OnStart(t.Context()); err != nil {
+			t.Fatalf("OnStart: %v", err)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		stop()
+		bg.Wait()
+
+		mu.Lock()
+		defer mu.Unlock()
+		if runs["outbox"] != 2 || runs["scheduler"] != 1 {
+			t.Errorf("runs: %v, want the outbox started again and the scheduler left running", runs)
+		}
+		panics := logs.Named("goroutine panicked")
+		if len(panics) != 1 || panics[0].Text("loop") != "outbox" || panics[0].Text("loops") != "test" {
+			t.Errorf("want one panic record naming the loop and its group; logged:\n%s", logs)
+		}
 	})
 }

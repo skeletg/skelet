@@ -24,6 +24,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/envcheck"
 	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/core/lib/observability"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/boot"
 )
 
@@ -96,14 +97,14 @@ func run() error {
 	var wg sync.WaitGroup
 	if queue := d.Stack.Queue; queue != nil { // this process never wraps its spine, so the recorder's store is the engine itself
 		wg.Go(func() {
-			// SuperviseLoop keeps a panicking consumer from killing the process, and Run attaches again after an error
-			boot.SuperviseLoop(ctx, func(ctx context.Context) {
+			// Supervise keeps a panicking consumer from ending the process and starts it again, and Run attaches again after an error
+			safego.Supervise(ctx, safego.Loop{Name: "ingest queue consumer", Run: func(ctx context.Context) {
 				queue.Run(ctx, d.Stack.Recorder.SpineStore())
-			})
+			}})
 		})
 		slog.Info("signals ingest queue consumer started")
 	}
-	wg.Go(func() { boot.SuperviseLoop(ctx, d.Rollup.Run) })
+	wg.Go(func() { safego.Supervise(ctx, safego.Loop{Name: "traffic rollup", Run: d.Rollup.Run}) })
 
 	// The wire contract, on its own listener - grpc needs one
 	grpcAddr := ":" + boot.EnvOr("SIGNALS_GRPC_PORT", "8092")

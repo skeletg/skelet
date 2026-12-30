@@ -52,7 +52,9 @@ return n
 `
 	fb := NewMemory(rate, window)
 	// Sweep for the process lifetime so the fallback map can't grow unbounded - a nil stop never fires, and one goroutine per limiter is negligible
-	safego.Go(context.Background(), "rate limiter: sweep of the in-memory fallback", func(context.Context) { fb.Sweep(nil) })
+	safego.Go(context.Background(), "rate limiter: sweep of the in-memory fallback", func(ctx context.Context) {
+		safego.Supervise(ctx, safego.Loop{Name: "rate limiter sweep", Run: func(context.Context) { fb.Sweep(nil) }})
+	})
 	return &RedisLimiter{
 		client:   client,
 		rate:     rate,

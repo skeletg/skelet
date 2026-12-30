@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // The Valkey pub/sub channel rule invalidations fan out on - every replica subscribes, so a rule edited on one pod stops firing on all of them at once
@@ -38,6 +40,7 @@ func (b *CacheBus) publish(ctx context.Context) {
 // Call it once per process in a goroutine, the same way notification.Hub.Run is wired
 func (e *Engine) RunCacheInvalidation(ctx context.Context) {
 	if e == nil || e.bus == nil || e.bus.client == nil {
+		safego.Done(ctx) // no Valkey to hear other replicas on: this process is the only one, and there is nothing here to restart
 		return
 	}
 	for {
