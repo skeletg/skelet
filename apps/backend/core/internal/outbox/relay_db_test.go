@@ -15,6 +15,7 @@ import (
 
 	dbsqlc "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
@@ -513,5 +514,80 @@ func TestASubscribersOwnLinesSayWhichRowTheyAreAbout(t *testing.T) {
 	}
 	if relayed[0].Text("run_id") != in.Text("run_id") {
 		t.Fatalf("the relay's line and the subscriber's are not tied by one run id: %+v and %+v", relayed[0], in)
+	}
+}
+
+// An event written while a request is served keeps that request's id: on the row, and on every line the relay and the
+// subscribers write about it afterwards - so the id a shopper quotes finds the email that never went out
+func TestAnEventRemembersTheRequestThatWroteIt(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	failing := "outbox.failing." + uuid.NewString()
+	r.RegisterType(failing, func() events.Event { return &dbProbe{} })
+	r.bus.Subscribe(failing, func(ctx context.Context, _ events.Event) error {
+		slog.WarnContext(ctx, "inside the subscriber")
+		return errors.New("smtp down")
+	})
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, failing) })
+
+	request := "req-" + uuid.NewString()
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(applog.WithRequestID(context.Background(), request), tx, &dbProbe{Kind: failing}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var stored sql.NullString
+	if err := conn.QueryRow(`SELECT request_id FROM event_outbox WHERE event_type = $1`, failing).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.String != request {
+		t.Fatalf("the row holds request id %q, want %q", stored.String, request)
+	}
+
+	r.DrainPending(context.Background()) // the relay's own context knows nothing of the request
+
+	inside, relayed := log.Named("inside the subscriber"), log.Named("outbox: subscriber failed, the event is replayed")
+	if len(inside) != 1 || len(relayed) != 1 {
+		t.Fatalf("want the subscriber's line and the relay's, got:\n%s", log)
+	}
+	for _, rec := range []applogtest.Record{inside[0], relayed[0]} {
+		if rec.Text("request_id") != request {
+			t.Fatalf("%q is not logged under the request that wrote the event: %+v", rec.Message, rec)
+		}
+		if rec.Text("run_id") != "" {
+			t.Fatalf("%q has a run id as well as a request id - the request's is the one to search by: %+v", rec.Message, rec)
+		}
+	}
+}
+
+// An event no request was behind - a job's, a worker's - stores no id rather than an empty one
+func TestAnEventWrittenOutsideARequestStoresNoRequestID(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	kind := "outbox.quiet." + uuid.NewString()
+	r.RegisterType(kind, func() events.Event { return &dbProbe{} })
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, kind) })
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(context.Background(), tx, &dbProbe{Kind: kind}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var stored sql.NullString
+	if err := conn.QueryRow(`SELECT request_id FROM event_outbox WHERE event_type = $1`, kind).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Valid {
+		t.Fatalf("want NULL, the row holds %q", stored.String)
 	}
 }

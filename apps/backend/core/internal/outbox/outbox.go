@@ -95,7 +95,8 @@ func (o *Outbox) newEvent(eventType string) (events.Event, bool) {
 	return fn(), true
 }
 
-// Writes through the caller's transaction - the row only becomes visible to the relay when that commits, and a rollback discards it with everything else
+// Writes through the caller's transaction - the row only becomes visible to the relay when that commits, and a rollback discards it with everything else.
+// The row keeps the id of the request it was written in, so what the relay and the subscribers log about it, minutes or retries later, is found by the id the caller was given
 func (o *Outbox) Enqueue(ctx context.Context, sqlTx *sql.Tx, e events.Event) error {
 	if _, ok := o.newEvent(e.Type()); !ok {
 		return apperr.Internalf("outbox: event type %q not registered", e.Type())
@@ -107,6 +108,7 @@ func (o *Outbox) Enqueue(ctx context.Context, sqlTx *sql.Tx, e events.Event) err
 	_, err = o.queries.WithTx(sqlTx).InsertOutboxEvent(ctx, db.InsertOutboxEventParams{
 		EventType: e.Type(),
 		Payload:   payload,
+		RequestID: requestIDOf(ctx),
 	})
 	if err != nil {
 		return fmt.Errorf("outbox: insert %s: %w", e.Type(), err)
@@ -234,9 +236,21 @@ func (o *Outbox) dispatchRow(ctx context.Context, row db.EventOutbox) {
 	}
 }
 
-// rowScope gives the work on one row an id of its own and says what the row is - the event, the row, the attempt - on every line written while it is dispatched: the relay's, and each subscriber's
+// rowScope says what the row is - the event, the row, the attempt - on every line written while it is dispatched: the relay's, and each subscriber's.
+// The lines go under the id of the request that wrote the event; an event no request was behind gets a run id of its own instead
 func rowScope(ctx context.Context, row db.EventOutbox) context.Context {
-	return applog.With(applog.NewRun(ctx, "outbox"), "event_type", row.EventType, "outbox_row", row.ID, "attempt", row.Attempts)
+	if row.RequestID.Valid && row.RequestID.String != "" {
+		ctx = applog.WithRequestID(ctx, row.RequestID.String)
+	} else {
+		ctx = applog.NewRun(ctx, "outbox")
+	}
+	return applog.With(ctx, "event_type", row.EventType, "outbox_row", row.ID, "attempt", row.Attempts)
+}
+
+// requestIDOf is the id of the request ctx is serving as the column stores it: NULL when no request is behind the work
+func requestIDOf(ctx context.Context) sql.NullString {
+	id := applog.RequestID(ctx)
+	return sql.NullString{String: id, Valid: id != ""}
 }
 
 // dropRow abandons a row after maxAttempts - marked delivered so it can't poison the queue, alerted

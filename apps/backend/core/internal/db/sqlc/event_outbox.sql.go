@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -24,7 +25,7 @@ WHERE id IN (
     LIMIT $2
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at
+RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at, request_id
 `
 
 type ClaimDueOutboxEventsParams struct {
@@ -50,6 +51,7 @@ func (q *Queries) ClaimDueOutboxEvents(ctx context.Context, arg ClaimDueOutboxEv
 			&i.NextAttemptAt,
 			&i.DeliveredAt,
 			&i.CreatedAt,
+			&i.RequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -79,19 +81,21 @@ func (q *Queries) DeleteDeliveredOutboxBefore(ctx context.Context, dollar_1 time
 
 const insertOutboxEvent = `-- name: InsertOutboxEvent :one
 
-INSERT INTO event_outbox (event_type, payload)
-VALUES ($1, $2)
-RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at
+INSERT INTO event_outbox (event_type, payload, request_id)
+VALUES ($1, $2, $3)
+RETURNING id, event_type, payload, attempts, next_attempt_at, delivered_at, created_at, request_id
 `
 
 type InsertOutboxEventParams struct {
 	EventType string          `json:"event_type"`
 	Payload   json.RawMessage `json:"payload"`
+	RequestID sql.NullString  `json:"request_id"`
 }
 
 // ==================== Event outbox (internal/outbox relay) ====================
+// request_id is the id of the request the event was written in, NULL when there was none
 func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) (EventOutbox, error) {
-	row := q.db.QueryRowContext(ctx, insertOutboxEvent, arg.EventType, arg.Payload)
+	row := q.db.QueryRowContext(ctx, insertOutboxEvent, arg.EventType, arg.Payload, arg.RequestID)
 	var i EventOutbox
 	err := row.Scan(
 		&i.ID,
@@ -101,6 +105,7 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 		&i.NextAttemptAt,
 		&i.DeliveredAt,
 		&i.CreatedAt,
+		&i.RequestID,
 	)
 	return i, err
 }
