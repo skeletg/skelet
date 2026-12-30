@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 type postStore interface {
@@ -76,7 +75,7 @@ func (s *postService) CreatePost(ctx context.Context, in CreatePostInput) (Post,
 	}
 
 	var created Post
-	if err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
 		r := s.repo.WithTx(t)
 		p, err := r.CreatePost(ctx, in)
 		if err != nil {
@@ -104,14 +103,11 @@ func (s *postService) CreatePost(ctx context.Context, in CreatePostInput) (Post,
 			}
 		}
 		created = p
-		return nil
+		return writeAddress(ctx, rw, entityPost, p.ID, "blog/"+p.Slug)
 	}); err != nil {
 		return Post{}, err
 	}
 
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.SyncCanonical(ctx, entityPost, created.ID, "blog/"+created.Slug)
-	}
 	if s.bus != nil {
 		s.bus.Publish(ctx, &PostCreated{PostID: created.ID, Slug: created.Slug})
 	}
@@ -288,17 +284,19 @@ func (s *postService) UpdatePost(ctx context.Context, in UpdatePostInput) (Post,
 			return Post{}, err
 		}
 	}
-	updated, err := s.repo.UpdatePost(ctx, in)
-	if err != nil {
+	var updated Post
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		u, err := s.repo.WithTx(t).UpdatePost(ctx, in)
+		if err != nil {
+			return err
+		}
+		updated = u
+		if u.Slug == current.Slug {
+			return nil
+		}
+		return moveAddress(ctx, rw, entityPost, u.ID, "blog/"+current.Slug, "blog/"+u.Slug)
+	}); err != nil {
 		return Post{}, err
-	}
-	if s.urlRewrites != nil && in.Slug != nil && *in.Slug != current.Slug {
-		if err := s.urlRewrites.SyncCanonical(ctx, entityPost, updated.ID, "blog/"+updated.Slug); err != nil {
-			applog.From(ctx).Error("sync canonical url rewrite", "entity", entityPost, "id", updated.ID, "err", err)
-		}
-		if err := s.urlRewrites.CreateRedirect(ctx, "blog/"+current.Slug, entityPost, updated.ID, 301); err != nil {
-			applog.From(ctx).Error("create rename redirect", "entity", entityPost, "id", updated.ID, "err", err)
-		}
 	}
 	if s.bus != nil {
 		s.bus.Publish(ctx, &PostUpdated{PostID: updated.ID, Slug: updated.Slug})
@@ -398,11 +396,13 @@ func (s *postService) DeletePost(ctx context.Context, id uuid.UUID) error {
 	if p, err := s.repo.GetPostByID(ctx, id); err == nil {
 		slug = p.Slug
 	}
-	if err := s.repo.DeletePost(ctx, id); err != nil {
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		if err := s.repo.WithTx(t).DeletePost(ctx, id); err != nil {
+			return err
+		}
+		return dropAddress(ctx, rw, entityPost, id)
+	}); err != nil {
 		return err
-	}
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.DeleteAllForEntity(ctx, entityPost, id)
 	}
 	if s.bus != nil {
 		s.bus.Publish(ctx, &PostDeleted{PostID: id, Slug: slug})

@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 type authorStore interface {
@@ -44,7 +43,7 @@ func (s *authorService) CreateAuthor(ctx context.Context, in CreateAuthorInput) 
 	}
 
 	var created Author
-	if err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
 		r := s.repo.WithTx(t)
 		a, err := r.CreateAuthor(ctx, in)
 		if err != nil {
@@ -60,13 +59,9 @@ func (s *authorService) CreateAuthor(ctx context.Context, in CreateAuthorInput) 
 			}
 		}
 		created = a
-		return nil
+		return writeAddress(ctx, rw, entityAuthor, a.ID, "blog/author/"+a.Slug)
 	}); err != nil {
 		return Author{}, err
-	}
-
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.SyncCanonical(ctx, entityAuthor, created.ID, "blog/author/"+created.Slug)
 	}
 
 	return s.GetAuthor(ctx, created.ID, "")
@@ -150,30 +145,30 @@ func (s *authorService) UpdateAuthor(ctx context.Context, in UpdateAuthorInput) 
 	if err != nil {
 		return Author{}, err
 	}
-	updated, err := s.repo.UpdateAuthor(ctx, in)
-	if err != nil {
+	var updated Author
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		u, err := s.repo.WithTx(t).UpdateAuthor(ctx, in)
+		if err != nil {
+			return err
+		}
+		updated = u
+		if u.Slug == current.Slug {
+			return nil
+		}
+		return moveAddress(ctx, rw, entityAuthor, u.ID, "blog/author/"+current.Slug, "blog/author/"+u.Slug)
+	}); err != nil {
 		return Author{}, err
-	}
-	if s.urlRewrites != nil && in.Slug != nil && *in.Slug != current.Slug {
-		// Canonical FIRST - until it moves, this entity's own row still holds the old path and the redirect insert dies on the unique index, so the rename left no 301 at all. Errors are logged rather than dropped: a missing redirect is an invisible SEO leak otherwise
-		if err := s.urlRewrites.SyncCanonical(ctx, entityAuthor, updated.ID, "blog/author/"+updated.Slug); err != nil {
-			applog.From(ctx).Error("sync canonical url rewrite", "entity", entityAuthor, "id", updated.ID, "err", err)
-		}
-		if err := s.urlRewrites.CreateRedirect(ctx, "blog/author/"+current.Slug, entityAuthor, updated.ID, 301); err != nil {
-			applog.From(ctx).Error("create rename redirect", "entity", entityAuthor, "id", updated.ID, "err", err)
-		}
 	}
 	return s.GetAuthor(ctx, updated.ID, "")
 }
 
 func (s *authorService) DeleteAuthor(ctx context.Context, id uuid.UUID) error {
-	if err := s.repo.DeleteAuthor(ctx, id); err != nil {
-		return err
-	}
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.DeleteAllForEntity(ctx, entityAuthor, id)
-	}
-	return nil
+	return s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		if err := s.repo.WithTx(t).DeleteAuthor(ctx, id); err != nil {
+			return err
+		}
+		return dropAddress(ctx, rw, entityAuthor, id)
+	})
 }
 
 func (s *authorService) UpsertAuthorContent(ctx context.Context, authorID uuid.UUID, in AuthorContentInput) (Author, error) {

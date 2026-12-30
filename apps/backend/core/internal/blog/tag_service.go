@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 type tagStore interface {
@@ -40,7 +39,7 @@ func (s *tagService) CreateTag(ctx context.Context, in CreateTagInput) (Tag, err
 	}
 
 	var created Tag
-	if err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
 		r := s.repo.WithTx(t)
 		t2, err := r.CreateTag(ctx, in)
 		if err != nil {
@@ -59,13 +58,9 @@ func (s *tagService) CreateTag(ctx context.Context, in CreateTagInput) (Tag, err
 			}
 		}
 		created = t2
-		return nil
+		return writeAddress(ctx, rw, entityTag, t2.ID, "blog/tag/"+t2.Slug)
 	}); err != nil {
 		return Tag{}, err
-	}
-
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.SyncCanonical(ctx, entityTag, created.ID, "blog/tag/"+created.Slug)
 	}
 
 	return s.GetTag(ctx, created.ID, in.Locale)
@@ -108,29 +103,30 @@ func (s *tagService) UpdateTag(ctx context.Context, in UpdateTagInput) (Tag, err
 	if err != nil {
 		return Tag{}, err
 	}
-	updated, err := s.repo.UpdateTag(ctx, in)
-	if err != nil {
+	var updated Tag
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		u, err := s.repo.WithTx(t).UpdateTag(ctx, in)
+		if err != nil {
+			return err
+		}
+		updated = u
+		if u.Slug == current.Slug {
+			return nil
+		}
+		return moveAddress(ctx, rw, entityTag, u.ID, "blog/tag/"+current.Slug, "blog/tag/"+u.Slug)
+	}); err != nil {
 		return Tag{}, err
-	}
-	if s.urlRewrites != nil && in.Slug != nil && *in.Slug != current.Slug {
-		if err := s.urlRewrites.SyncCanonical(ctx, entityTag, updated.ID, "blog/tag/"+updated.Slug); err != nil {
-			applog.From(ctx).Error("sync canonical url rewrite", "entity", entityTag, "id", updated.ID, "err", err)
-		}
-		if err := s.urlRewrites.CreateRedirect(ctx, "blog/tag/"+current.Slug, entityTag, updated.ID, 301); err != nil {
-			applog.From(ctx).Error("create rename redirect", "entity", entityTag, "id", updated.ID, "err", err)
-		}
 	}
 	return s.GetTag(ctx, updated.ID, "")
 }
 
 func (s *tagService) DeleteTag(ctx context.Context, id uuid.UUID) error {
-	if err := s.repo.DeleteTag(ctx, id); err != nil {
-		return err
-	}
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.DeleteAllForEntity(ctx, entityTag, id)
-	}
-	return nil
+	return s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		if err := s.repo.WithTx(t).DeleteTag(ctx, id); err != nil {
+			return err
+		}
+		return dropAddress(ctx, rw, entityTag, id)
+	})
 }
 
 func (s *tagService) UpsertTagContent(ctx context.Context, tagID uuid.UUID, in TagContentInput) (Tag, error) {
