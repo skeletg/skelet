@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/ratelimit"
 )
@@ -31,7 +33,10 @@ func (s *Service) BrowserHandler(limiter *ratelimit.RedisLimiter, customers auth
 		if !ok {
 			return
 		}
-		_ = s.Track(auth.WithRequest(r.Context(), r), ev)
+		// A refusal is the browser's own doing and is not news; a store or a queue that failed is
+		if err := s.Track(auth.WithRequest(r.Context(), r), ev); err != nil && !apperr.IsRefusal(err) {
+			applog.Survived(r.Context(), err, "browser event not tracked", "channel_id", ch.ID, "event", ev.Name)
+		}
 	}
 }
 

@@ -90,11 +90,7 @@ func CollectionContentModels(content []catalog.CollectionContent) []*model.Colle
 			MetaKeywords:    c.MetaKeywords,
 			UpdatedAt:       c.UpdatedAt,
 		}
-		if len(c.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(c.Description, &v)
-			m.Description = v
-		}
+		m.Description = JSONValue(c.Description)
 		out[i] = m
 	}
 	return out
@@ -362,17 +358,9 @@ func ProductContentModels(content []catalog.ProductContent) []*model.ProductCont
 			MetaKeywords:    c.MetaKeywords,
 			UpdatedAt:       c.UpdatedAt,
 		}
-		if len(c.ShortDescription) > 0 {
-			var v any
-			_ = json.Unmarshal(c.ShortDescription, &v)
-			m.ShortDescription = v
-		}
-		if len(c.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(c.Description, &v)
-			m.Description = v
-			m.DescriptionRichText = v
-		}
+		m.ShortDescription = JSONValue(c.ShortDescription)
+		m.Description = JSONValue(c.Description)
+		m.DescriptionRichText = m.Description
 		out[i] = m
 	}
 	return out
@@ -573,4 +561,17 @@ func BoolOrFalse(p *bool) bool {
 		return false
 	}
 	return *p
+}
+
+// JSONValue is a stored jsonb value as the JSON scalar a resolver answers with, nil for an empty column.
+// There is no error to pass on: Postgres stores only well-formed JSON in a jsonb column, and any takes every JSON value. A column that has to fit a Go type is read with dbconn.DecodeJSON, which can fail and says so
+func JSONValue(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
+	}
+	return v
 }

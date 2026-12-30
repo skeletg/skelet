@@ -194,14 +194,14 @@ export function CompanyReviewsList() {
         }
       >
         {error && !shown ? (
-          <LoadError title="Couldn't load company reviews" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+          <LoadError title="Couldn't load company reviews" error={error} onRetry={() => void refetch()} retrying={loading} />
         ) : (
           <DataTable
             target="company-reviews"
             columns={columns}
             data={rows}
             loading={loading && rows.length === 0}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(row) => row.id}
             emptyState="No company reviews."
             filters={filters}

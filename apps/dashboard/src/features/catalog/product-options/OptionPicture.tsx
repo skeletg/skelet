@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { MediaAssetPicker } from '@/features/media/MediaAssetPicker'
 import { useImageUpload } from '@/features/media/useImageUpload'
 import type { OptionImageRef } from '../productOptionsStaging'
+import { errorText } from '@/shared/errors/errorText'
 
 // A picture on an option or a choice - a thumbnail that opens: pick from the library, upload one, or remove it
 export function OptionPicture({
@@ -85,7 +86,7 @@ export function OptionPicture({
           try {
             onChange(await upload(file))
           } catch (err) {
-            setError(err instanceof Error ? err.message : 'Upload failed.')
+            setError(errorText(err, 'Upload failed.'))
           } finally {
             setUploading(false)
           }

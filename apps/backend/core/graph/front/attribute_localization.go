@@ -8,12 +8,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Two batch queries over the full content tables, memoized per (request, locale) - attribute metadata is small and every rendered product on the page shares the result
 func (r *Resolver) getAttributeNameMaps(ctx context.Context, locale string) (map[string]string, map[string]string) {
 	c := getRenderCache(ctx)
-	m, _ := renderMemo(c, "attrnames:"+locale,
+	m, err := renderMemo(c, "attrnames:"+locale,
 		func() (attrNameMaps, bool) {
 			c.mu.RLock()
 			defer c.mu.RUnlock()
@@ -28,6 +29,7 @@ func (r *Resolver) getAttributeNameMaps(ctx context.Context, locale string) (map
 			c.attrNameMaps[locale] = m
 			c.mu.Unlock()
 		})
+	applog.Survived(ctx, err, "attribute names not read, the page shows what the products store", "locale", locale)
 	return m.attrNames, m.valueNames
 }
 

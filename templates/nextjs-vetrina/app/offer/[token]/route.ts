@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { OpenCartOfferDocument } from "@skelet/storefront-core/cart/offer.gql";
 import { encodeOfferSession, OFFER_CHECKOUT_COOKIE, OFFER_COOKIE, offerCookieOptions } from "@skelet/storefront-core/cart/offer-cookie";
-import { gqlFetch, GraphQLRequestError } from "@skelet/storefront-next/graphql";
+import { backendErrorCode } from "@skelet/storefront-core/errors/read";
+import { gqlFetch } from "@skelet/storefront-next/graphql";
 
 // Where an offer email's link lands. A followed link is kept in an httpOnly cookie and the shopper goes on to the
 // offer page - an offer made out to an account asks them to sign in first, then comes back here. The backend says
@@ -25,8 +26,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ token: stri
   try {
     opening = (await gqlFetch(OpenCartOfferDocument, { token })).data.openCartOffer;
   } catch (err) {
-    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-    return to(`/cart/offer?state=${code === "CART_OFFER_OTHER_ACCOUNT" ? "other-account" : "invalid"}`);
+    return to(`/cart/offer?state=${backendErrorCode(err) === "CART_OFFER_OTHER_ACCOUNT" ? "other-account" : "invalid"}`);
   }
   if (opening.state === "COMPLETED" || opening.state === "EXPIRED" || opening.state === "REVOKED") {
     return to(`/cart/offer?state=${opening.state.toLowerCase()}`);

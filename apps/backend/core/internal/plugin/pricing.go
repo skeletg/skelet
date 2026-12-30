@@ -24,7 +24,7 @@ var (
 
 func (h *Host) RegisterPriceResolver(pluginSlug string, r sdk.PriceResolver) error {
 	if r == nil {
-		return errors.New("plugin: RegisterPriceResolver called with nil resolver")
+		return errors.New("plugin: RegisterPriceResolver called with nil resolver") //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	priceMu.Lock()
 	defer priceMu.Unlock()
@@ -74,7 +74,7 @@ func callPriceResolver(ctx context.Context, reg priceResolverReg, req sdk.PriceR
 		return 0, false
 	}
 	if cents < 0 {
-		slog.Warn("plugin: price resolver returned a negative price, falling back to list pricing", "plugin", reg.slug, "cents", cents)
+		slog.WarnContext(ctx, "plugin: price resolver returned a negative price, falling back to list pricing", "plugin", reg.slug, "cents", cents)
 		return 0, false
 	}
 	return cents, true

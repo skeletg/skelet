@@ -51,6 +51,7 @@ import {
   IssueGiftCardDocument,
   type GiftCardsAdminListQuery,
 } from './GiftCards.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type GiftCardRow = GiftCardsAdminListQuery['giftCardsPaged']['items'][number]
 
@@ -200,7 +201,7 @@ export function GiftCardsList() {
             columns={columns}
             data={rows}
             loading={loading && rows.length === 0}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(row) => row.id}
             searchPlaceholder="Search code or recipient…"
             emptyState="No gift cards yet."
@@ -278,7 +279,7 @@ function IssueGiftCardDialog({
       reset()
       onOpenChange(false)
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Issue failed.')
+      setSubmitError(errorText(err, 'Issue failed.'))
     }
   }
 
@@ -424,7 +425,7 @@ export function AdjustGiftCardDialog({
       setNote('')
       onClose()
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Adjustment failed.')
+      setSubmitError(errorText(err, 'Adjustment failed.'))
     }
   }
 
@@ -548,7 +549,7 @@ function GiftCardDetailDialog({
         ) : error ? (
           <Alert variant="destructive">
             <AlertTitle>Couldn&apos;t load card</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         ) : !card ? (
           <p className="py-6 text-sm text-muted-foreground">Not found.</p>

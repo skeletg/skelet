@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"html"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // A marketing email's building blocks past words and pictures: discount code, footer, menu links, image beside text
@@ -197,18 +199,18 @@ func validateMarketingBlock(b Block) error {
 	switch b.Type {
 	case "coupon":
 		if strings.TrimSpace(b.Code) == "" {
-			return fmt.Errorf("discount code block: add the code")
+			return apperr.Invalid("discount code block: add the code")
 		}
 		return validateLink(b.URL)
 	case "store_footer":
 		return nil
 	case "menu":
 		if len(b.Links) == 0 || len(b.Links) > maxMenuLinks {
-			return fmt.Errorf("menu block: between 1 and %d links", maxMenuLinks)
+			return apperr.Invalidf("menu block: between 1 and %d links", maxMenuLinks)
 		}
 		for _, l := range b.Links {
 			if strings.TrimSpace(l.Label) == "" || strings.TrimSpace(l.URL) == "" {
-				return fmt.Errorf("menu block: every link needs a label and an address")
+				return apperr.Invalid("menu block: every link needs a label and an address")
 			}
 			if err := validateLink(l.URL); err != nil {
 				return fmt.Errorf("menu block: %w", err)
@@ -217,7 +219,7 @@ func validateMarketingBlock(b Block) error {
 		return nil
 	case "image_text":
 		if b.Side != "" && b.Side != "left" && b.Side != "right" {
-			return fmt.Errorf("image with text block: the image goes left or right")
+			return apperr.Invalid("image with text block: the image goes left or right")
 		}
 		if err := validateLink(b.Image); err != nil {
 			return err

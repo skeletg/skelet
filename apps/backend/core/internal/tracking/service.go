@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
@@ -64,7 +65,7 @@ var (
 // It only enqueues - delivery is the worker's - so a slow platform never holds up the shop
 func (s *Service) Track(ctx context.Context, ev Event) error {
 	if ev.ID == "" || ev.Name == "" || ev.ChannelID == uuid.Nil {
-		return fmt.Errorf("tracking event needs an id, a name and a channel")
+		return apperr.Invalid("tracking event needs an id, a name and a channel")
 	}
 	dests, err := s.store.ListEnabled(ctx, ev.ChannelID)
 	if err != nil {
@@ -249,7 +250,7 @@ func (s *Service) SendTest(ctx context.Context, client *http.Client, id uuid.UUI
 	}
 	if err := k.Send(ctx, client, d.config(), ev); err != nil {
 		// The platform's answer goes back to an admin screen - a transport error can quote the request URL, secret and all
-		return ev, errors.New(redact(err.Error(), &d))
+		return ev, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, redact(err.Error(), &d))
 	}
 	return ev, nil
 }

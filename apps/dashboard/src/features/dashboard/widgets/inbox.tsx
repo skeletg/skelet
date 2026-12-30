@@ -41,7 +41,7 @@ export function InboxWidget() {
 
   const open = async (id: string, read: boolean, actionUrl: string) => {
     if (!read) {
-      await markRead({ variables: { id } }).catch(() => {})
+      await markRead({ variables: { id } }).catch(() => {}) // opening it is what was asked - one that could not be marked stays unread, which says so
       void refetch()
       void countQuery.refetch()
     }

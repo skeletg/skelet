@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/agenttools"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
 	"github.com/skeletg/skelet/apps/backend/core/internal/aitrace"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -44,7 +44,7 @@ func (r *mutationResolver) SignalsChat(ctx context.Context, channelID string, si
 	}
 	toolset := r.AgentTools.ToolSet(ctx, cid, days)
 	if !toolset.Perms().Any() {
-		return nil, fmt.Errorf("you don't have access to any Signals data")
+		return nil, apperr.New("FORBIDDEN", apperr.ClassForbidden, "you don't have access to any Signals data")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second) // bound the whole exchange - the agentic loop can run many provider round-trips
@@ -65,7 +65,7 @@ func (r *mutationResolver) SignalsChat(ctx context.Context, channelID string, si
 		msgs = append(msgs, ai.ChatMessage{Role: m.Role, Text: m.Content})
 	}
 	if len(msgs) == 0 {
-		return nil, fmt.Errorf("no message provided")
+		return nil, apperr.Invalid("no message provided")
 	}
 
 	// The admin chat's tools read customer data, so its trace gets the timing and tokens, never what was asked or answered
@@ -77,14 +77,14 @@ func (r *mutationResolver) SignalsChat(ctx context.Context, channelID string, si
 	if !useTools { // no tool calling: one completion grounded in the digest - 4k tokens fits chart-heavy answers
 		reply, err := r.AISvc.Chat(ctx, system, msgs, adminChatMaxTokens)
 		if err != nil {
-			return nil, aiProviderError(ctx, err)
+			return nil, aiProviderError(err)
 		}
 		return &model.SignalsChatReply{Reply: reply}, nil
 	}
 
 	reply, _, err := r.AISvc.Run(ctx, msgs, ai.Loop{System: system, Tools: toolset.Tools(), Call: toolset.CallAll, MaxRounds: adminChatRounds, MaxTokens: adminChatMaxTokens})
 	if err != nil {
-		return nil, aiProviderError(ctx, err)
+		return nil, aiProviderError(err)
 	}
 	if reply == "" {
 		reply = "I gathered the data but couldn't compose a final answer - please ask again, more specifically."

@@ -3,10 +3,10 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // customerGroupIn matches when the customer's static group slug is in the configured list - Guest carts (no customer) never match Rules targeting "guests only" should set this condition with an empty list and combine with `core.not` - or use a dedicated `core.is_guest` once it ships
@@ -43,7 +43,7 @@ func (customerGroupIn) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.GroupSlugs) == 0 {
-		return fmt.Errorf("group_slugs is required and must have at least one entry")
+		return apperr.Invalid("group_slugs is required and must have at least one entry")
 	}
 	return nil
 }

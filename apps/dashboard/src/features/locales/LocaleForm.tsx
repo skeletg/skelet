@@ -53,7 +53,7 @@ export function LocaleEditPage() {
       <div className="px-6 py-6">
         <LoadError
           title="Couldn't load locale"
-          message={error.message}
+          error={error}
           onRetry={() => void refetch()}
           retrying={loading}
         />

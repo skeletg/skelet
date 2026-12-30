@@ -1,9 +1,8 @@
 package admin
 
 import (
-	"encoding/json"
-
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 )
 
@@ -12,10 +11,7 @@ func toAttributeModel(a catalog.Attribute) *model.Attribute {
 	for i, v := range a.Values {
 		values[i] = toAttributeValueModel(v)
 	}
-	var defaultValue any
-	if len(a.DefaultValue) > 0 {
-		_ = json.Unmarshal(a.DefaultValue, &defaultValue)
-	}
+	defaultValue := modelconv.JSONValue(a.DefaultValue)
 	return &model.Attribute{
 		ID:                 a.ID.String(),
 		Slug:               a.Slug,

@@ -280,7 +280,7 @@ func (s *Service) FinalizeCreditMemo(ctx context.Context, txnID uuid.UUID, ok bo
 		}
 		moved = m
 		if txn.CreditMemoID == nil {
-			return fmt.Errorf("transaction %s is not linked to a credit memo", txnID)
+			return apperr.Conflictf("transaction %s is not linked to a credit memo", txnID)
 		}
 		if memo, err = r.GetCreditMemo(ctx, *txn.CreditMemoID); err != nil {
 			return err

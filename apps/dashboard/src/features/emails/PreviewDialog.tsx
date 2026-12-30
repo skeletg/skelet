@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import type { EmailBlock, EmailStyles } from '@/features/email/blocks'
 import { emailFacts, formatBytes, GMAIL_CLIP_BYTES, previewDocument } from '@/features/email/previewDoc'
 import { PreviewCustomersDocument, RenderLibraryPreviewDocument } from './Emails.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Device = 'desktop' | 'mobile'
 type View = 'email' | 'text'
@@ -313,7 +314,7 @@ export function PreviewDialog({
           <div className={cn('min-w-0 flex-1 overflow-y-auto bg-muted/40 p-4 2xl:p-6', dark && view === 'email' && 'dark bg-background')} data-theme={dark ? theme : undefined}>
             {error ? (
               <Alert variant="destructive" className="mx-auto max-w-xl">
-                <AlertDescription>The preview didn't render: {error.message}</AlertDescription>
+                <AlertDescription>The preview didn't render: {errorText(error)}</AlertDescription>
               </Alert>
             ) : !r ? (
               <div className="grid h-full place-items-center text-sm text-muted-foreground">

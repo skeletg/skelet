@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -14,6 +13,8 @@ import (
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -45,7 +46,7 @@ func (r *postgresRepository) Create(ctx context.Context, input CreateAdminUserIn
 			}
 			return fmt.Errorf("create admin user: %w", err)
 		}
-		created = toAdminUser(row)
+		created = toAdminUser(ctx, row)
 		if len(input.RoleSlugs) > 0 {
 			if err := setRolesTx(ctx, q, created.ID, input.RoleSlugs); err != nil {
 				return err
@@ -73,7 +74,7 @@ func (r *postgresRepository) GetByEmail(ctx context.Context, email string) (Admi
 	if err != nil {
 		return AdminUser{}, notFound(err, ErrAdminNotFound, "get admin user by email")
 	}
-	return toAdminUser(row), nil
+	return toAdminUser(ctx, row), nil
 }
 
 func (r *postgresRepository) GetByID(ctx context.Context, id uuid.UUID) (AdminUser, error) {
@@ -81,7 +82,7 @@ func (r *postgresRepository) GetByID(ctx context.Context, id uuid.UUID) (AdminUs
 	if err != nil {
 		return AdminUser{}, notFound(err, ErrAdminNotFound, "get admin user by id")
 	}
-	return toAdminUser(row), nil
+	return toAdminUser(ctx, row), nil
 }
 
 func (r *postgresRepository) GetByIDWithRoles(ctx context.Context, id uuid.UUID) (AdminUser, error) {
@@ -107,7 +108,7 @@ func (r *postgresRepository) List(ctx context.Context) ([]AdminUser, error) {
 	}
 	users := make([]AdminUser, len(rows))
 	for i, row := range rows {
-		users[i] = toAdminUser(row)
+		users[i] = toAdminUser(ctx, row)
 		users[i].Roles, err = r.GetRoles(ctx, row.ID)
 		if err != nil {
 			return nil, err
@@ -133,7 +134,7 @@ func (r *postgresRepository) Update(ctx context.Context, id uuid.UUID, input Upd
 		if err != nil {
 			return notFound(err, ErrAdminNotFound, "update admin user")
 		}
-		updated = toAdminUser(row)
+		updated = toAdminUser(ctx, row)
 		if input.RoleSlugs != nil {
 			if err := setRolesTx(ctx, q, id, input.RoleSlugs); err != nil {
 				return err
@@ -597,7 +598,7 @@ func setRolePermissionScopesTx(ctx context.Context, q *db.Queries, roleID uuid.U
 		if !ok {
 			perm, err := q.GetPermissionBySlug(ctx, scope.PermissionSlug)
 			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("permission not found: %s", scope.PermissionSlug)
+				return apperr.New("NOT_FOUND", apperr.ClassNotFound, "permission not found: "+scope.PermissionSlug)
 			}
 			if err != nil {
 				return fmt.Errorf("get permission %s: %w", scope.PermissionSlug, err)
@@ -623,7 +624,7 @@ func setRolePermissionScopesTx(ctx context.Context, q *db.Queries, roleID uuid.U
 
 // --- mappers ---
 
-func toAdminUser(row db.AdminUser) AdminUser {
+func toAdminUser(ctx context.Context, row db.AdminUser) AdminUser {
 	u := AdminUser{
 		ID:           row.ID,
 		Email:        row.Email,
@@ -649,8 +650,8 @@ func toAdminUser(row db.AdminUser) AdminUser {
 		t := row.TotpLockedUntil.Time
 		u.TotpLockedUntil = &t
 	}
-	if len(row.TotpRecoveryCodes.RawMessage) > 0 && row.TotpRecoveryCodes.Valid {
-		_ = json.Unmarshal(row.TotpRecoveryCodes.RawMessage, &u.TotpRecoveryCodes)
+	if row.TotpRecoveryCodes.Valid {
+		dbconn.DecodeJSON(ctx, "admin_users.totp_recovery_codes", row.ID, row.TotpRecoveryCodes.RawMessage, &u.TotpRecoveryCodes)
 	}
 	return u
 }

@@ -15,6 +15,8 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 const (
@@ -31,7 +33,7 @@ const (
 )
 
 // The lease went to another runner, or the job was cancelled, before this one finished - its result is dropped rather than written over theirs
-var errLostLease = errors.New("data job is no longer held by this runner")
+var errLostLease = errors.New("data job is no longer held by this runner") //apperr:unclassified the runner's own signal that the job went to another runner or was cancelled - it drops its result, and nothing is answered with it
 
 // Run is the claim loop - one process or twenty, SKIP LOCKED keeps them off each other's rows
 func (s *Service) Run(ctx context.Context) {
@@ -43,7 +45,7 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			if err := s.tick(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				slog.Error("data job tick failed", "error", err)
+				slog.ErrorContext(ctx, "data job tick failed", "error", err)
 			}
 		}
 	}
@@ -60,15 +62,16 @@ func (s *Service) tick(ctx context.Context) error {
 	}
 	for _, row := range rows {
 		job := toJob(row)
+		ctx := applog.With(applog.NewRun(ctx, "datajob"), "job", job.ID, "resource", job.Resource, "direction", job.Direction)
 		if err := s.execute(ctx, job); err != nil {
 			if errors.Is(err, context.Canceled) {
 				return err // shutting down - the lease lapses and another process picks it up
 			}
 			if errors.Is(err, errLostLease) {
-				slog.Warn("data job finished after losing its lease, result dropped", "job", job.ID, "resource", job.Resource)
+				slog.WarnContext(ctx, "data job finished after losing its lease, result dropped", "job", job.ID, "resource", job.Resource)
 				continue
 			}
-			slog.Error("data job failed", "job", job.ID, "resource", job.Resource, "direction", job.Direction, "error", err)
+			slog.ErrorContext(ctx, "data job failed", "job", job.ID, "resource", job.Resource, "direction", job.Direction, "error", err)
 			s.fail(ctx, job, err)
 		}
 	}
@@ -80,7 +83,7 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 		return ErrNoStorage
 	}
 	if job.badOptions {
-		return errors.New("the job's stored options could not be read")
+		return apperr.Internal("the job's stored options could not be read")
 	}
 	// Its own cancel so a cancellation noticed mid-run unwinds the driver without touching the tick's ctx
 	runCtx, stop := context.WithCancel(ctx)
@@ -103,8 +106,8 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 		// a panic in a resource's setup or finish would otherwise take the whole process down, once per attempt
 		defer func() {
 			if rec := recover(); rec != nil {
-				err = fmt.Errorf("data job panicked: %v", rec)
-				slog.Error("datajob panicked", "job", job.ID, "resource", job.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+				err = apperr.Internalf("data job panicked: %v", rec)
+				slog.ErrorContext(ctx, "datajob panicked", "job", job.ID, "resource", job.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 			}
 		}()
 		if job.Direction == dataio.DirectionExport {
@@ -116,7 +119,7 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 	<-beatDone
 	// CancelDataJob already wrote the terminal row, so a run that stopped because of it is not a failure
 	if cancelled.Load() {
-		slog.Info("data job cancelled mid-run", "job", job.ID, "resource", job.Resource)
+		slog.InfoContext(ctx, "data job cancelled mid-run", "job", job.ID, "resource", job.Resource)
 		return nil
 	}
 	return err
@@ -155,7 +158,7 @@ func (s *Service) heartbeat(ctx context.Context, id uuid.UUID, processed, total 
 		})
 		if err != nil {
 			if ctx.Err() == nil {
-				slog.Warn("data job lease renewal failed", "job", id, "error", err)
+				slog.WarnContext(ctx, "data job lease renewal failed", "job", id, "error", err)
 			}
 			continue
 		}
@@ -189,8 +192,8 @@ func (s *Service) runExport(ctx context.Context, job Job, run dataio.Run) error 
 			// failed run and a poisoned pipe instead
 			defer func() {
 				if rec := recover(); rec != nil {
-					err = fmt.Errorf("export panicked: %v", rec)
-					slog.Error("datajob export panicked", "resource", run.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+					err = apperr.Internalf("export panicked: %v", rec)
+					slog.ErrorContext(ctx, "datajob export panicked", "resource", run.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 				}
 			}()
 			res, err = s.reg.Export(ctx, run, pw)
@@ -207,16 +210,16 @@ func (s *Service) runExport(ctx context.Context, job Job, run dataio.Run) error 
 	counted := &countingReader{r: pr}
 	uploadErr := s.blobs.UploadStream(ctx, key, codec.ContentType(), counted)
 	// Drain so the producer can never block in Write after the upload gave up
-	_, _ = io.Copy(io.Discard, pr)
+	_, _ = io.Copy(io.Discard, pr) //nolint:errcheck // only draining - the producer's own error arrives through done
 	pr.CloseWithError(uploadErr)
 	out := <-done
 
 	if out.err != nil {
-		_ = s.blobs.Delete(ctx, key)
+		applog.Survived(ctx, s.blobs.Delete(ctx, key), "failed export's file left in storage", "job_id", job.ID, "key", key)
 		return out.err
 	}
 	if uploadErr != nil {
-		_ = s.blobs.Delete(ctx, key)
+		applog.Survived(ctx, s.blobs.Delete(ctx, key), "failed export's file left in storage", "job_id", job.ID, "key", key)
 		return fmt.Errorf("store export: %w", uploadErr)
 	}
 
@@ -246,7 +249,7 @@ func (s *Service) dropUnrecorded(ctx context.Context, id uuid.UUID, key string) 
 		return
 	}
 	if err := s.blobs.Delete(ctx, key); err != nil {
-		slog.Warn("an export's file could not be removed after its result was not recorded", "job", id, "key", key, "error", err)
+		slog.WarnContext(ctx, "an export's file could not be removed after its result was not recorded", "job", id, "key", key, "error", err)
 	}
 }
 
@@ -285,7 +288,7 @@ func (s *Service) runImport(ctx context.Context, job Job, run dataio.Run) error 
 		return err
 	}
 	if err := s.saveErrors(ctx, job.ID, res.Errors); err != nil {
-		slog.Warn("data job error rows could not be stored", "job", job.ID, "error", err)
+		slog.WarnContext(ctx, "data job error rows could not be stored", "job", job.ID, "error", err)
 	}
 
 	// A file where every row failed is a failed job, not a successful one that happens to have done nothing
@@ -341,7 +344,7 @@ func (s *Service) fail(ctx context.Context, job Job, cause error) {
 		ByteSize:     job.ByteSize,
 	})
 	if err != nil && !errors.Is(err, errLostLease) {
-		slog.Error("could not mark data job failed", "job", job.ID, "error", err)
+		slog.ErrorContext(ctx, "could not mark data job failed", "job", job.ID, "error", err)
 	}
 }
 
@@ -361,9 +364,9 @@ func (s *Service) Sweep(ctx context.Context) error {
 	}
 	// A job whose runner died past its retry budget would otherwise read as running forever
 	if n, err := s.q.ReapStuckDataJobs(ctx, maxAttempts); err != nil {
-		slog.Warn("could not reap stuck data jobs", "error", err)
+		slog.WarnContext(ctx, "could not reap stuck data jobs", "error", err)
 	} else if n > 0 {
-		slog.Warn("marked stuck data jobs failed", "count", n)
+		slog.WarnContext(ctx, "marked stuck data jobs failed", "count", n)
 	}
 
 	// The rows outlive their files by design, but not forever - and never the other way round. A row leaving the history
@@ -389,7 +392,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 // of orphaning the file
 func (s *Service) dropArtifact(ctx context.Context, id uuid.UUID, key string) error {
 	if err := s.blobs.Delete(ctx, key); err != nil {
-		slog.Warn("could not delete a data job artifact", "job", id, "key", key, "error", err)
+		slog.WarnContext(ctx, "could not delete a data job artifact", "job", id, "key", key, "error", err)
 		return nil
 	}
 	return s.q.ClearDataJobArtifact(ctx, db.ClearDataJobArtifactParams{ID: id, ObjectKey: key})

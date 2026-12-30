@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import type { BarDatum, LineSeries } from './ChatCharts'
 import { cn } from '@/lib/utils'
+import { errorText } from '@/shared/errors/errorText'
 
 // The assistant can embed lightweight UI widgets by emitting a fenced ```skelet-widget``` block whose
 // body is one JSON object, a format taught to the model in the system prompt - Those blocks split
@@ -228,7 +229,7 @@ function ActionWidget({ action, label, args, onAction }: { action?: string; labe
             }
           } catch (e) {
             setStatus('error')
-            setMsg(e instanceof Error ? e.message : 'Action failed.')
+            setMsg(errorText(e, 'Action failed.'))
           }
         }}
         className="rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"

@@ -3,13 +3,13 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blog/preview"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -397,7 +397,7 @@ func (r *queryResolver) CmsPage(ctx context.Context, slug *string, id *string, u
 		}
 		return gate(p)
 	}
-	return nil, errInvalidInput("slug, id or urlPath", errors.New("one is required"))
+	return nil, apperr.Invalid("slug, id or urlPath is not valid: one is required")
 }
 
 func (r *queryResolver) CmsPages(ctx context.Context, filter *model.CMSPageFilter, limit *int32, offset *int32) ([]*model.CMSPage, error) {

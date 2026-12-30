@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@apollo/client/react'
 import { AlertTriangleIcon, DownloadIcon, ListXIcon, XIcon } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { LoadingState } from '@/components/ui/loading-state'
@@ -13,10 +14,15 @@ import { JobCounts, JobProgress, JobStatusBadge } from './JobStatus'
 import { formatTimestamp } from '@/lib/format'
 import { isRunning, type DataJob } from './jobs'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
+import { errorText } from '@/shared/errors/errorText'
 
 // While anything is in flight the list re-reads every second - a finished board stops polling entirely,
 // so an idle hub costs nothing
 const ACTIVE_POLL_MS = 1000
+
+// A download the server refuses - the run gone, its file expired from storage - is said in the server's own words
+const download = (job: DataJob) =>
+  void downloadJobArtifact(job.id, job.filename).catch((e: unknown) => toast.error(errorText(e, "The file couldn't be downloaded")))
 
 export function JobHistory({
   resourceSlug,
@@ -112,7 +118,7 @@ export function JobHistory({
                 </Button>
               ) : null}
               {job.hasArtifact && job.direction === 'export' && job.status === 'succeeded' ? (
-                <Button size="sm" onClick={() => downloadJobArtifact(job.id, job.filename)}>
+                <Button size="sm" onClick={() => download(job)}>
                   <DownloadIcon className="mr-2 size-4" />
                   Download
                 </Button>
@@ -121,7 +127,7 @@ export function JobHistory({
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => downloadJobArtifact(job.id, job.filename)}
+                  onClick={() => download(job)}
                 >
                   <DownloadIcon className="mr-2 size-4" />
                   Source file

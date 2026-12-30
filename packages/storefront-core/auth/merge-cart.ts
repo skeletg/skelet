@@ -1,7 +1,7 @@
 import { request } from "../request";
 import { MergeGuestCartDocument } from "../cart/mutations.gql";
 import { CART_COOKIE } from "../cart/read";
-import { gqlFetch } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
 
 // Returns false when the merge failed. The guest cart cookie is the customer's only handle on those lines, so it stays
 // put - dropping it on a backend hiccup throws the basket away for good
@@ -13,7 +13,7 @@ export async function mergeGuestCartIfNeeded(): Promise<boolean> {
     await gqlFetch(MergeGuestCartDocument, { guestCartId });
   } catch (err) {
      
-    console.error("guest cart merge failed:", err);
+    logUnlessBackend("guest cart merge failed", err);
     return false;
   }
   store.delete(CART_COOKIE);

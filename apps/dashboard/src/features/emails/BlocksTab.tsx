@@ -81,7 +81,7 @@ export function BlocksTab({ channelId, isChannel }: { channelId: string; isChann
         columns={columns}
         data={blocks}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(b) => b.slug}
         searchPlaceholder="Search name or slug…"
         emptyState={

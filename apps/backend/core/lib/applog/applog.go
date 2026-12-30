@@ -1,14 +1,12 @@
-// Package applog is the slog wiring - one logger built at boot by Setup(env) and stamped onto slog.Default, with per-request loggers living in context, attached by httpx.RequestID and read back through From(ctx)
+// Package applog is the slog wiring - one logger built at boot by Setup(env) and stamped onto slog.Default, and a scope kept on the context: what is known about the work in hand (the request's id, the operation, the caller, the channel, a job's run id) is added once with With and written on every line logged with that context
+// Log with the context - slog.InfoContext(ctx, ...) - and the line carries the scope. Nobody passes ids by hand (scope.go), and the linter refuses a line that has a context in reach and does not pass it
 package applog
 
 import (
-	"context"
 	"log/slog"
 	"os"
 	"strings"
 )
-
-type ctxKey struct{} // unexported so other packages can't smuggle their own logger in by accident - the only way in is Into(ctx, l)
 
 // Builds the root logger - JSON in production for log shippers, text in development for readability in the `skelet logs app` tail, with the level from LOG_LEVEL defaulting to info
 func Setup(env string) *slog.Logger {
@@ -23,26 +21,9 @@ func Setup(env string) *slog.Logger {
 	} else {
 		handler = slog.NewTextHandler(os.Stdout, opts)
 	}
-	logger := slog.New(handler)
+	logger := slog.New(Scoped(handler))
 	slog.SetDefault(logger)
 	return logger
-}
-
-func Into(ctx context.Context, l *slog.Logger) context.Context {
-	if l == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, ctxKey{}, l)
-}
-
-func From(ctx context.Context) *slog.Logger {
-	if ctx == nil {
-		return slog.Default()
-	}
-	if l, ok := ctx.Value(ctxKey{}).(*slog.Logger); ok && l != nil {
-		return l
-	}
-	return slog.Default()
 }
 
 func parseLevel(s string) slog.Level {

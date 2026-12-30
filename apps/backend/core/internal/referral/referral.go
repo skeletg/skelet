@@ -111,7 +111,7 @@ func (s *Service) CodeFor(ctx context.Context, customerID uuid.UUID) (string, er
 			return "", fmt.Errorf("insert referral code: %w", err)
 		}
 	}
-	return "", fmt.Errorf("referral: could not generate a unique code")
+	return "", apperr.Internal("referral: could not generate a unique code")
 }
 
 // Attach links a just-registered referee to the referrer who owns the presented code - Best-effort semantics for the register flow: invalid

@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -43,7 +43,7 @@ func Register(bus *events.Bus, q *db.Queries, client *signalsclient.Client, jobs
 			FirstName: row.FirstName, Phone: row.Phone, IsActive: row.IsActive, Locale: row.Locale,
 			GroupID:          uuid.NullUUID{UUID: row.CustomerGroupID, Valid: row.CustomerGroupID != uuid.Nil},
 			GroupSlug:        row.CustomerGroupSlug,
-			Consents:         signalsclient.ConsentsFromJSON(row.Consents),
+			Consents:         signalsclient.ConsentsFromJSON(ctx, row.CustomerID, row.Consents),
 			MarketingOptedIn: row.MarketingOptedIn, SMSOptedIn: row.SmsOptedIn, ReadAt: row.ReadAt,
 			OrderCount: row.OrderCount, MonetaryCents: row.MonetaryCents,
 			FirstOrderAt: signalsclient.TimeFromAny(row.FirstOrderAt), LastOrderAt: signalsclient.TimeFromAny(row.LastOrderAt),
@@ -53,7 +53,7 @@ func Register(bus *events.Bus, q *db.Queries, client *signalsclient.Client, jobs
 		}
 		if behind && jobs != nil {
 			if err := jobs.RunNowByName(ctx, "customer-roster-push"); err != nil {
-				log.Printf("[roster] full sync requested but could not be scheduled: %v", err)
+				slog.ErrorContext(ctx, "roster: full sync asked for and not scheduled", "err", err)
 			}
 		}
 		return nil
@@ -132,12 +132,12 @@ func PushChannels(ctx context.Context, chans *channel.Service, cfg *config.Servi
 		if cfg != nil {
 			// general/branding/store_name is the customer-facing name a mail prints; channels.name is the
 			// operator's internal label ("US Wholesale B2B"), which is what the setting exists to keep out of one
-			if name, _ := cfg.GetString(ctx, channel.ConfigStoreName, scope); strings.TrimSpace(name) != "" {
+			if name := config.String(ctx, cfg, channel.ConfigStoreName, scope); strings.TrimSpace(name) != "" {
 				entry.Name = strings.TrimSpace(name)
 			}
-			entry.FromAddress, _ = cfg.GetString(ctx, "general/contact/email_from_address", scope)
-			entry.FromName, _ = cfg.GetString(ctx, "general/contact/email_from_name", scope)
-			entry.LogoURL, _ = cfg.GetString(ctx, channel.ConfigLogoURL, scope)
+			entry.FromAddress = config.String(ctx, cfg, "general/contact/email_from_address", scope)
+			entry.FromName = config.String(ctx, cfg, "general/contact/email_from_name", scope)
+			entry.LogoURL = config.String(ctx, cfg, channel.ConfigLogoURL, scope)
 		}
 		entries = append(entries, entry)
 	}
@@ -153,13 +153,13 @@ func ResyncIfBehind(ctx context.Context, client *signalsclient.Client, jobs Resy
 	defer cancel()
 	behind, err := client.RosterNeedsFullSync(ctx)
 	if err != nil {
-		log.Printf("[roster] status: %v", err)
+		slog.ErrorContext(ctx, "roster: status not read", "err", err)
 		return
 	}
 	if !behind {
 		return
 	}
 	if err := jobs.RunNowByName(ctx, "customer-roster-push"); err != nil {
-		log.Printf("[roster] full sync requested but could not be scheduled: %v", err)
+		slog.ErrorContext(ctx, "roster: full sync asked for and not scheduled", "err", err)
 	}
 }

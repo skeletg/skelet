@@ -2,12 +2,13 @@ package webhook
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/leasequeue"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Delivers queued async webhooks - the dispatcher enqueues one webhook_queue row per matching webhook, and this worker claims due rows under a short lease with SKIP LOCKED so replicas partition the work, attempts one delivery each, reschedules failures on the retry ladder and parks exhausted rows as dead letters Rows are claimed by pushing next_attempt_at forward, so a crash mid-delivery replays the row after the lease - delivery is at-least-once and receivers must dedupe Unlike an in-memory retry chain this survives restarts between attempts, exposes a dead-letter queue, and makes redelivery possible
@@ -38,7 +39,7 @@ func NewQueueWorker(svc *Service, dispatcher *Dispatcher) *QueueWorker {
 		Prepare: w.prepare,
 		Hourly: func(ctx context.Context) {
 			if _, err := svc.repo.PruneEnqueueDedup(ctx, time.Now().Add(-enqueueDedupRetention)); err != nil {
-				log.Printf("[webhook] prune enqueue dedup: %v", err)
+				slog.ErrorContext(ctx, "webhook: enqueue dedup not pruned", "err", err)
 			}
 		},
 	}
@@ -70,11 +71,13 @@ func (w *QueueWorker) prepare(ctx context.Context, items []QueueItem) func(conte
 		}
 	}
 	return func(ctx context.Context, item QueueItem) {
+		// The attempt is logged, and recorded, under the request that raised the event
+		ctx = applog.With(applog.WithRequestID(ctx, item.RequestID), "item_id", item.ID, "webhook_id", item.WebhookID, "event_type", item.EventType, "attempt", item.Attempts)
 		wh, ok := webhooks[item.WebhookID]
 		if !ok {
 			// The webhook row is gone - the FK cascade should have removed the queue row, but be defensive and drop the item
-			log.Printf("[webhook] queue item %s: webhook %s missing, dropping", item.ID, item.WebhookID)
-			_ = w.svc.repo.DeleteQueueItem(ctx, item.ID)
+			slog.WarnContext(ctx, "webhook: queue item's webhook is gone, the item is dropped", "item_id", item.ID, "webhook_id", item.WebhookID)
+			applog.Survived(ctx, w.svc.repo.DeleteQueueItem(ctx, item.ID), "webhook queue item without a webhook not dropped", "item_id", item.ID, "webhook_id", item.WebhookID)
 			return
 		}
 		w.deliverItem(ctx, item, wh)
@@ -85,26 +88,26 @@ func (w *QueueWorker) deliverItem(ctx context.Context, item QueueItem, wh Webhoo
 	if !wh.IsActive {
 		// Don't spin on a paused webhook - park the row, and re-activating then retrying the dead letter delivers it
 		if err := w.svc.repo.MarkQueueItemDead(ctx, item.ID, "webhook inactive"); err != nil {
-			log.Printf("[webhook] park inactive queue item %s: %v", item.ID, err)
+			slog.ErrorContext(ctx, "webhook: inactive queue item not parked", "item_id", item.ID, "err", err)
 		}
 		return
 	}
 
 	secret, err := w.svc.GetSigningSecret(ctx, wh.ID)
 	if err != nil {
-		log.Printf("[webhook] get secret for %s: %v", wh.ID, err)
+		slog.ErrorContext(ctx, "webhook: secret not read", "webhook_id", wh.ID, "err", err)
 		w.failItem(ctx, item, "signing secret unavailable")
 		return
 	}
 
 	delivery, _ := w.dispatcher.attemptDelivery(ctx, wh, secret, []byte(item.Payload), item.EventType, item.Attempts, effectiveTimeout(wh, asyncHTTPTimeout))
 	if _, err := w.svc.RecordDelivery(ctx, delivery); err != nil {
-		log.Printf("[webhook] record delivery for %s: %v", wh.ID, err)
+		slog.ErrorContext(ctx, "webhook: delivery not recorded", "webhook_id", wh.ID, "err", err)
 	}
 
 	if delivery.Success {
 		if err := w.svc.repo.DeleteQueueItem(ctx, item.ID); err != nil {
-			log.Printf("[webhook] complete queue item %s: %v (will replay after lease)", item.ID, err)
+			slog.ErrorContext(ctx, "webhook: queue item not completed, it replays after its lease", "item_id", item.ID, "err", err)
 		}
 		return
 	}
@@ -121,12 +124,12 @@ func (w *QueueWorker) failItem(ctx context.Context, item QueueItem, reason strin
 	delay, retry := leasequeue.Retry(item.Attempts, retryDelays)
 	if !retry {
 		if err := w.svc.repo.MarkQueueItemDead(ctx, item.ID, reason); err != nil {
-			log.Printf("[webhook] mark queue item %s dead: %v", item.ID, err)
+			slog.ErrorContext(ctx, "webhook: queue item not marked dead", "item_id", item.ID, "err", err)
 		}
-		log.Printf("[webhook] queue item %s (%s) dead after %d attempts: %s", item.ID, item.EventType, item.Attempts, reason)
+		slog.ErrorContext(ctx, "webhook: queue item dead after its last attempt", "item_id", item.ID, "event_type", item.EventType, "attempts", item.Attempts, "reason", reason)
 		return
 	}
 	if err := w.svc.repo.RescheduleQueueItem(ctx, item.ID, time.Now().Add(delay), reason); err != nil {
-		log.Printf("[webhook] reschedule queue item %s: %v", item.ID, err)
+		slog.ErrorContext(ctx, "webhook: queue item not rescheduled", "item_id", item.ID, "err", err)
 	}
 }

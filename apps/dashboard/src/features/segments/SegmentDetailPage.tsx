@@ -45,6 +45,7 @@ import {
   toSegmentValues,
 } from './schemas/segment'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type Segment = {
   id: string
@@ -77,7 +78,7 @@ export function SegmentDetailPage() {
   if (error || !segment) {
     return (
       <DetailPageLayout>
-        <DetailPageHeader backTo="/segments" title="Segment" meta={error?.message ?? 'Not found'} />
+        <DetailPageHeader backTo="/segments" title="Segment" meta={errorText(error, 'Not found')} />
       </DetailPageLayout>
     )
   }
@@ -206,7 +207,7 @@ function MembersSection({ segment, refetch }: { segment: Segment; refetch: () =>
       toast.success(`Refreshed - ${data?.refreshSegment ?? 0} members match the rules`)
       refetch()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Refresh failed')
+      toast.error(errorText(err, 'Refresh failed'))
     }
   }
 
@@ -216,7 +217,7 @@ function MembersSection({ segment, refetch }: { segment: Segment; refetch: () =>
       toast.success(`Removed ${email}`)
       refetch()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Remove failed')
+      toast.error(errorText(err, 'Remove failed'))
     }
   }
 
@@ -224,7 +225,7 @@ function MembersSection({ segment, refetch }: { segment: Segment; refetch: () =>
     try {
       await clear({ variables: { segmentId: segment.id } })
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Clear failed', { cause: err })
+      throw new Error(errorText(err, 'Clear failed'), { cause: err })
     }
     toast.success('Membership cleared')
     refetch()
@@ -367,7 +368,7 @@ function AssignCustomersDialog({
       onAssigned()
       toast.success(`Assigned ${selected.size} customer${selected.size === 1 ? '' : 's'}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Assign failed')
+      setError(errorText(err, 'Assign failed'))
     }
   }
 

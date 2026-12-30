@@ -10,6 +10,7 @@ import (
 
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 type postgresRepository struct {
@@ -40,7 +41,7 @@ func (r *postgresRepository) Create(ctx context.Context, input CreateCountryInpu
 		}
 		return Country{}, fmt.Errorf("create country: %w", err)
 	}
-	return toCountry(row), nil
+	return toCountry(ctx, row), nil
 }
 
 func (r *postgresRepository) GetByCode(ctx context.Context, code string) (Country, error) {
@@ -51,7 +52,7 @@ func (r *postgresRepository) GetByCode(ctx context.Context, code string) (Countr
 		}
 		return Country{}, fmt.Errorf("get country: %w", err)
 	}
-	return toCountry(row), nil
+	return toCountry(ctx, row), nil
 }
 
 func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Country, error) {
@@ -62,7 +63,7 @@ func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Count
 		}
 		out := make([]Country, len(rows))
 		for i, row := range rows {
-			out[i] = toCountry(row)
+			out[i] = toCountry(ctx, row)
 		}
 		return out, nil
 	}
@@ -72,7 +73,7 @@ func (r *postgresRepository) List(ctx context.Context, activeOnly bool) ([]Count
 	}
 	out := make([]Country, len(rows))
 	for i, row := range rows {
-		out[i] = toCountry(row)
+		out[i] = toCountry(ctx, row)
 	}
 	return out, nil
 }
@@ -136,7 +137,7 @@ func (r *postgresRepository) Update(ctx context.Context, input UpdateCountryInpu
 	if err != nil {
 		return Country{}, fmt.Errorf("update country: %w", err)
 	}
-	return toCountry(row), nil
+	return toCountry(ctx, row), nil
 }
 
 func (r *postgresRepository) Delete(ctx context.Context, code string) error {
@@ -175,7 +176,7 @@ func (r *postgresRepository) ListRegions(ctx context.Context, countryCode string
 	return out, nil
 }
 
-func toCountry(row db.Country) Country {
+func toCountry(ctx context.Context, row db.Country) Country {
 	c := Country{
 		Code:             row.Code,
 		Name:             row.Name,
@@ -186,8 +187,8 @@ func toCountry(row db.Country) Country {
 		NumericCode:      row.NumericCode,
 		IsActive:         row.IsActive,
 		SortOrder:        row.SortOrder,
-		Metadata:         jsonToMap(row.Metadata),
-		BusinessIDFields: jsonToFields(row.BusinessIDFields),
+		Metadata:         jsonToMap(ctx, row.Code, row.Metadata),
+		BusinessIDFields: jsonToFields(ctx, row.Code, row.BusinessIDFields),
 		InvoiceNote:      row.InvoiceNote,
 		CreatedAt:        row.CreatedAt,
 		UpdatedAt:        row.UpdatedAt,
@@ -202,14 +203,14 @@ func fieldsToJSON(fields []BusinessIDField) json.RawMessage {
 	if fields == nil {
 		fields = []BusinessIDField{}
 	}
-	b, _ := json.Marshal(fields) // plain strings and bools - can't fail
+	b, _ := json.Marshal(fields) //nolint:errcheck // plain strings and bools always encode
 	return b
 }
 
 // Only the service writes the column, so an undecodable one reads as no fields rather than failing the country
-func jsonToFields(raw json.RawMessage) []BusinessIDField {
+func jsonToFields(ctx context.Context, code string, raw json.RawMessage) []BusinessIDField {
 	var fields []BusinessIDField
-	if json.Unmarshal(raw, &fields) != nil {
+	if !dbconn.DecodeJSON(ctx, "countries.business_id_fields", code, raw, &fields) {
 		return nil
 	}
 	return fields
@@ -226,12 +227,9 @@ func mapToJSON(m map[string]string) json.RawMessage {
 	return out
 }
 
-func jsonToMap(raw json.RawMessage) map[string]string {
-	if len(raw) == 0 {
-		return map[string]string{}
-	}
+func jsonToMap(ctx context.Context, code string, raw json.RawMessage) map[string]string {
 	out := map[string]string{}
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if !dbconn.DecodeJSON(ctx, "countries.metadata", code, raw, &out) || out == nil {
 		return map[string]string{}
 	}
 	return out

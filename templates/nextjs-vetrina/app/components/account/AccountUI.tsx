@@ -3,6 +3,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/app/components/LocaleLink";
 import { PasswordInput } from "@/app/components/account/PasswordInput";
 import { PhoneInput } from "@/app/components/account/PhoneInput";
+import { splitReference } from "@skelet/storefront-core/errors/reference";
 import type { PhoneFieldSetup } from "@skelet/storefront-core/forms/phone";
 
 export function AccountPageHeader({
@@ -240,11 +241,25 @@ export function useErrorText() {
   };
 }
 
+// What a shopper quotes to the store when a failure was the store's: the id the backend logged the request under
+export function ErrorReference({ id }: { id?: string | null }) {
+  const t = useTranslations("errors");
+  if (!id) return null;
+  return (
+    <span className="mt-1 block font-mono text-xs opacity-80" data-testid="error-reference">
+      {t("ref", { digest: id })}
+    </span>
+  );
+}
+
 export function FieldErrors({ id, errors }: { id?: string; errors: string[] }) {
   const text = useErrorText();
+  const { messages, ref } = splitReference(errors);
+  if (!messages.length) return null;
   return (
     <span id={id} className="text-xs text-red-700">
-      {text(errors[0])}
+      {text(messages[0])}
+      <ErrorReference id={ref} />
     </span>
   );
 }
@@ -260,11 +275,18 @@ export function FormError({ children }: { children: ReactNode }) {
   );
 }
 
-// A Conform form's form-level errors (backend failures), translated when they are keys
+// A Conform form's form-level errors (backend failures), translated when they are keys. A failure that was the
+// store's comes with its reference, "ref:<request id>", which is shown under the sentence and never as a message
 export function FormErrors({ errors }: { errors?: string[] }) {
   const text = useErrorText();
-  if (!errors?.length) return null;
-  return <FormError>{text(errors[0])}</FormError>;
+  const { messages, ref } = splitReference(errors);
+  if (!messages.length) return null;
+  return (
+    <FormError>
+      {text(messages[0])}
+      <ErrorReference id={ref} />
+    </FormError>
+  );
 }
 
 export function FormSuccess({ children }: { children: ReactNode }) {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
@@ -180,7 +181,7 @@ func (s *Service) CleanupPendingUploads(ctx context.Context, olderThan time.Dura
 		}
 	}
 	if failed > 0 {
-		return deleted, fmt.Errorf("webform: %d abandoned uploads could not be removed", failed)
+		return deleted, apperr.Internalf("webform: %d abandoned uploads could not be removed", failed)
 	}
 	return deleted, nil
 }
@@ -323,11 +324,11 @@ func (s *Service) PublicForm(ctx context.Context, id uuid.UUID) (PublicForm, err
 	}
 	out := PublicForm{Form: f}
 	if f.Settings.RequireCaptcha {
-		provider, _ := s.cfg.GetString(ctx, CfgCaptchaProvider, config.DefaultScope)
+		provider := config.String(ctx, s.cfg, CfgCaptchaProvider, config.DefaultScope)
 		provider = strings.TrimSpace(strings.ToLower(provider))
 		if provider != "" && provider != "none" {
 			out.CaptchaProvider = provider
-			out.CaptchaSiteKey, _ = s.cfg.GetString(ctx, CfgCaptchaSiteKey, config.DefaultScope)
+			out.CaptchaSiteKey = config.String(ctx, s.cfg, CfgCaptchaSiteKey, config.DefaultScope)
 		}
 	}
 	return out, nil

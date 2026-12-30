@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/blockkit"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 func (r *postgresRepository) ListPagesByType(ctx context.Context, pageTypeID uuid.UUID) ([]Page, error) {
@@ -483,11 +484,12 @@ func (r *postgresRepository) UpsertPageContent(ctx context.Context, pageID uuid.
 	}
 	// Repopulate the full-text search index for this (page, locale) - best-effort, since a content save must not fail because indexing did
 	// A stale vector is corrected on the next save or by the backfill datapatch
-	_ = r.queries.SetCMSPageContentSearchVector(ctx, db.SetCMSPageContentSearchVectorParams{
+	err = r.queries.SetCMSPageContentSearchVector(ctx, db.SetCMSPageContentSearchVectorParams{
 		PageID: pageID,
 		Locale: in.Locale,
 		Doc:    buildSearchText(in.Title, in.MetaTitle, in.MetaDescription, in.MetaKeywords, in.Body),
 	})
+	applog.Survived(ctx, err, "page content saved, its search text was not", "page_id", pageID, "locale", in.Locale)
 	return toPageContent(row), nil
 }
 

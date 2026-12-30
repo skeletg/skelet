@@ -9,6 +9,7 @@ import { optionStatus } from './labels'
 import { ReadinessList, type GoTo } from './ReadinessList'
 import type { CheckoutDraft } from './useCheckoutDraft'
 import type { Configuration, Option } from './types'
+import { errorText } from '@/shared/errors/errorText'
 
 const GUIDE = [
   { tab: 'delivery', title: 'Delivery', text: 'Delivery to the shopper’s address, store pickup and pickup points, and what each one asks for.' },
@@ -44,7 +45,7 @@ export function OverviewTab({
       await client.mutate({ mutation: AdoptCheckoutOptionsDocument, variables: { channelId } })
       await onAdopted()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start customising checkout')
+      setError(errorText(e, 'Could not start customising checkout'))
       setAdopting(false)
     }
   }

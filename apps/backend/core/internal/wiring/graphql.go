@@ -2,7 +2,6 @@ package wiring
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,8 +31,10 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/plugin"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shoptools"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	authpkg "github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/core/lib/observability"
 	"github.com/skeletg/skelet/apps/backend/core/lib/ratelimit"
 )
@@ -196,6 +197,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 		"setMyPreference": true,
 		"runAdminAction":  true, // the resolver writes its own row, keyed on the action slug and carrying the handler's real outcome
 	}
+	adminSrv.AroundOperations(graphqlx.LogScope()) // first, so the audit below and everything a resolver logs say which operation they belong to
 	adminSrv.AroundOperations(func(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
 		oc := graphql.GetOperationContext(ctx)
 		if oc == nil || oc.Operation == nil {
@@ -253,11 +255,11 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 		InitFunc: func(ctx context.Context, initPayload transport.InitPayload) (context.Context, *transport.InitPayload, error) {
 			tokenStr := strings.TrimPrefix(initPayload.Authorization(), "Bearer ")
 			if tokenStr == "" {
-				return ctx, nil, errors.New("missing authorization in connection_init")
+				return ctx, nil, apperr.New("UNAUTHENTICATED", apperr.ClassAuth, "missing authorization in connection_init")
 			}
 			claims, err := authpkg.ValidateToken(tokenStr, infra.Config.AdminKeys)
 			if err != nil {
-				return ctx, nil, errors.New("invalid token")
+				return ctx, nil, apperr.New("UNAUTHENTICATED", apperr.ClassAuth, "invalid token")
 			}
 			ctx = authpkg.WithAdmin(ctx, claims)
 			ctx = authpkg.WithRequestCache(ctx)
@@ -369,6 +371,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 	// DoS guard: same complexity cap as the admin surface, but the storefront is unauthenticated so this is the *primary* defense against query-bomb DoS - every public POST hits this gate before any resolver runs - 300 is the floor, just above the heaviest storefront fetch (the product page) and well below an exponential blow-up; general/security/storefront_query_complexity raises it for a storefront that asks for more
 	frontSrv.Use(frontComplexityLimit(s.Config))
 	// Query-DEPTH guard - the complexity limit counts 1 per field with no nesting multiplier, so a query that nests the recursive catalog edges (linkedProducts / alsoBought / partOf, which can cycle between products) ~300 levels deep passes the complexity gate yet fans out into thousands of un-batched DB reads at runtime - reject anything deeper than the deepest legitimate storefront fetch (well under 15)
+	frontSrv.AroundOperations(graphqlx.LogScope())
 	frontSrv.AroundOperations(func(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
 		oc := graphql.GetOperationContext(ctx)
 		if oc != nil && oc.Operation != nil && !isIntrospectionOnly(oc.Operation.SelectionSet) {
@@ -424,8 +427,9 @@ type originCheckedWebsocket struct { // coder/websocket checks origins off a sta
 
 func (u originCheckedWebsocket) Accept(w http.ResponseWriter, r *http.Request, options transport.WebsocketAcceptOptions) (transport.WebsocketConn, error) {
 	if !u.allow(r) {
-		http.Error(w, "websocket origin not allowed", http.StatusForbidden)
-		return nil, errors.New("websocket origin not allowed")
+		err := apperr.New("FORBIDDEN", apperr.ClassForbidden, "websocket origin not allowed")
+		httpx.WriteError(w, r, http.StatusForbidden, err)
+		return nil, err
 	}
 	inner := transport.CoderWebsocketImplementation{AcceptOptions: coderws.AcceptOptions{InsecureSkipVerify: true}} // allow() already ran - coder's own check would re-reject what we let through
 	return inner.Accept(w, r, options)

@@ -1,5 +1,4 @@
 import { request, type CookieJar } from "../request";
-import { formatCouponError } from "./coupon-errors";
 
 import {
   AddBundleToCartDocument,
@@ -29,8 +28,10 @@ import { getCart } from "./read";
 import { productHref } from "../entity-href";
 import { CartByIdDocument, CartEstimateDocument } from "./queries.gql";
 import type { Cart } from "./types";
-import { gqlFetch, GraphQLRequestError } from "../graphql";
-import { FILE_CODE_KEYS, uploadRequestCodeKey } from "../uploads/codes";
+import { gqlFetch } from "../graphql";
+import { backendErrorCode, readBackendError } from "../errors/read";
+import { errorList, errorWords } from "../forms/reply";
+import { UPLOAD_REQUEST_CODE_KEYS } from "../uploads/codes";
 
 // Own-cart edits: null when there is no cart to edit, or the session's cart can't be read - the store then
 // re-reads the cart instead of the edit landing anywhere else
@@ -88,37 +89,22 @@ async function getCartFull(cartId: string): Promise<Cart | null> {
 export type AddToCartResult = {
   ok: boolean;
   error?: string;
+  // The request id to quote, when the failure was the shop's and not the shopper's
+  ref?: string;
+  // The backend's own sentence for a refusal, whatever key error holds - for a template with no message file
+  backendText?: string;
   // Backend error code (e.g. PRODUCT_OPTIONS_REQUIRED) so clients can branch on the
   // typed failure instead of parsing the message
   code?: string;
   cart?: Cart | null;
 };
-// Backend codes said by the storefront instead - their messages carry option and selection ids a shopper can't act on
-const ADD_CODE_KEYS: Record<string, string> = {
-  BUNDLE_SELECTION_MISSING: "bundleSelectionMissing",
-  BUNDLE_VARIANT_MISSING: "bundleVariantMissing",
-  BUNDLE_SELECTION_CARDINALITY: "bundleSelectionCount",
-  BUNDLE_SELECTION_INVALID: "bundleOutdated",
-  BUNDLE_OPTION_UNKNOWN: "bundleOutdated",
-  PRODUCT_NOT_PUBLISHED: "productNotSold",
-  // A file option's upload is read when the item is added, so its refusal arrives with the add
-  ...FILE_CODE_KEYS,
-};
-function formatAddError(err: unknown): string {
-  const key = ADD_CODE_KEYS[addErrorCode(err) ?? ""];
-  if (key) return key;
-  if (err instanceof GraphQLRequestError) {
-    const msg = err.errors[0]?.message ?? err.message;
-    return msg.replace(/^add to cart(?: rejected)?:\s*/i, "");
-  }
-  return "addFailed";
-}
-function addErrorCode(err: unknown): string | undefined {
-  if (err instanceof GraphQLRequestError) {
-    const code = err.errors[0]?.extensions?.code;
-    return typeof code === "string" ? code : undefined;
-  }
-  return undefined;
+// Why an add or a change to the cart was refused: the key its code is said by - a bundle's choices, whose own text
+// carries option and selection ids, a file option's upload, read when the item is added - else the backend's sentence
+// without the prefix it puts on a refused add
+function addError(err: unknown): { error: string; ref?: string; backendText?: string } {
+  const { text, ref, backendText } = errorWords(err, "addFailed");
+  const bare = (sentence: string) => sentence.replace(/^add to cart(?: rejected)?:\s*/i, "");
+  return { error: bare(text), ref, backendText: backendText === undefined ? undefined : bare(backendText) };
 }
 
 export async function addSimpleToCart(
@@ -135,7 +121,7 @@ export async function addSimpleToCart(
     const promoCart = await consumePendingPromo(cartId);
     return { ok: true, cart: promoCart ?? res.data.addToCart };
   } catch (err) {
-    return { ok: false, error: formatAddError(err), code: addErrorCode(err) };
+    return { ok: false, ...addError(err), code: backendErrorCode(err) };
   }
 }
 
@@ -169,7 +155,7 @@ export async function addBundleToCart(
     const promoCart = await consumePendingPromo(cartId);
     return { ok: true, cart: promoCart ?? res.data.addBundleToCart };
   } catch (err) {
-    return { ok: false, error: formatAddError(err), code: addErrorCode(err) };
+    return { ok: false, ...addError(err), code: backendErrorCode(err) };
   }
 }
 
@@ -203,7 +189,7 @@ export async function addConfiguredToCart(
     const promoCart = await consumePendingPromo(cartId);
     return { ok: true, cart: promoCart ?? res.data.addConfiguredToCart };
   } catch (err) {
-    return { ok: false, error: formatAddError(err) };
+    return { ok: false, ...addError(err) };
   }
 }
 
@@ -215,7 +201,7 @@ export async function requestProductOptionFileUploadAction(input: {
   sizeBytes: number;
 }): Promise<
   | { ok: true; assetId: string; uploadUrl: string }
-  | { ok: false; error: string }
+  | { ok: false; error: string; ref?: string }
 > {
   try {
     const res = await gqlFetch(RequestProductOptionFileUploadDocument, {
@@ -231,16 +217,10 @@ export async function requestProductOptionFileUploadAction(input: {
       uploadUrl: res.data.requestProductOptionFileUpload.uploadUrl,
     };
   } catch (err) {
-    // A forms.errors key where the storefront has its own words for the refusal, else the backend's text
-    const key = uploadRequestCodeKey(addErrorCode(err));
-    if (key) return { ok: false, error: key };
-    if (err instanceof GraphQLRequestError) {
-      return { ok: false, error: err.errors[0]?.message ?? err.message };
-    }
-    return {
-      ok: false,
-      error: "uploadFailed",
-    };
+    // A forms.errors key where the storefront has its own words for the refusal, else the backend's text. Asking for
+    // an upload has a budget of its own, so here the rate limit is said as too many uploads
+    const { text, ref } = errorWords(err, "uploadFailed", UPLOAD_REQUEST_CODE_KEYS);
+    return { ok: false, error: text, ref };
   }
 }
 
@@ -313,12 +293,12 @@ export async function addGroupedToCart(
   } catch (err) {
     // The members that did land are an addition like any other, so the held code applies to them
     const promoCart = last ? await consumePendingPromo(cartId) : null;
-    return { ok: false, error: formatAddError(err), cart: promoCart ?? last };
+    return { ok: false, ...addError(err), cart: promoCart ?? last };
   }
 }
 // Line edits reconcile to server truth on failure but also carry the rejection
 // message - a bounds/forced-qty snap-back with zero feedback reads as a broken stepper
-export type CartLineEditResult = { cart: Cart | null; error?: string };
+export type CartLineEditResult = { cart: Cart | null; error?: string; ref?: string; backendText?: string };
 
 export async function setCartLineQuantity(
   lineId: string,
@@ -336,7 +316,7 @@ export async function setCartLineQuantity(
     const res = await gqlFetch(UpdateCartLineDocument, { cartId, lineId, quantity: qty });
     return { cart: res.data.updateCartLine };
   } catch (err) {
-    return { cart: await getCartFull(cartId), error: formatAddError(err) };
+    return { cart: await getCartFull(cartId), ...addError(err) };
   }
 }
 export async function removeCartLine(lineId: string): Promise<Cart | null> {
@@ -409,7 +389,7 @@ export async function restoreCartLineAction(
     const res = await gqlFetch(AddToCartDocument, { cartId, sku: payload.productSku, quantity: payload.quantity });
     return { cart: res.data.addToCart };
   } catch (err) {
-    return { cart: await getCartFull(cartId), error: formatAddError(err) };
+    return { cart: await getCartFull(cartId), ...addError(err) };
   }
 }
 // cart is set only on success - the form pushes it into the store
@@ -434,7 +414,7 @@ export async function applyCoupon(
       cart: res.data.applyCoupon,
     };
   } catch (err) {
-    return submission.reply({ fieldErrors: { code: [formatCouponError(err)] } });
+    return submission.reply({ fieldErrors: { code: errorList(err, "couponFailed") } });
   }
 }
 
@@ -458,7 +438,8 @@ export async function removeCouponAction(code: string): Promise<Cart | null> {
 export type QuickOrderResult = {
   ok: boolean;
   added: number;
-  errors: Array<{ sku: string; message: string }>;
+  // ref is the request id to quote, on a row the shop failed and the shopper did not cause
+  errors: Array<{ sku: string; message: string; ref?: string }>;
   cart?: Cart | null;
 };
 
@@ -482,18 +463,18 @@ export async function quickOrderAction(
     return { ok: false, added: 0, errors: [{ sku: "", message: "Could not reach your cart." }] };
   }
   let added = 0;
-  const errors: Array<{ sku: string; message: string }> = [];
+  const errors: QuickOrderResult["errors"] = [];
   for (const row of rows) {
     try {
       await gqlFetch(AddToCartDocument, { cartId, sku: row.sku, quantity: row.qty });
       added++;
     } catch (err) {
+      // This action answers in sentences, not keys: the backend's own for a refusal, and never its "internal error"
+      const failure = readBackendError(err);
       errors.push({
         sku: row.sku,
-        message:
-          err instanceof GraphQLRequestError
-            ? err.message
-            : "Could not add this item.",
+        message: (failure && !failure.fault && failure.message) || "Could not add this item.",
+        ref: failure?.fault ? failure.requestId : undefined,
       });
     }
   }

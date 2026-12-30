@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/shared/auth/auth'
 import { LogoutOtherDevicesDocument, MeDocument } from '@/shared/auth/Me.gql'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 export function ActiveSessionsCard() {
   const { auth } = useAuth()
@@ -48,7 +49,7 @@ export function ActiveSessionsCard() {
         <div className="text-sm">
           {loading && <p className="text-muted-foreground">Loading…</p>}
           {logoutState.error && (
-            <p className="mb-3 text-destructive">Error: {logoutState.error.message}</p>
+            <p className="mb-3 text-destructive">Error: {errorText(logoutState.error)}</p>
           )}
           {data && sessions.length === 0 && (
             <p className="text-muted-foreground">No active sessions found.</p>

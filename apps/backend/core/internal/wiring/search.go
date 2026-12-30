@@ -2,7 +2,7 @@ package wiring
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -73,7 +73,7 @@ func newSearchTier(d searchDeps) SearchTier {
 		if path := strings.TrimSpace(os.Getenv("OPENSEARCH_CA_CERT_FILE")); path != "" {
 			pem, rerr := os.ReadFile(path)
 			if rerr != nil {
-				log.Printf("[search] CA bundle %q unreadable, falling back to the system pool: %v", path, rerr)
+				slog.Warn("search: CA bundle unreadable, falling back to the system pool", "path", path, "err", rerr)
 			} else {
 				caPEM = pem
 			}
@@ -86,25 +86,25 @@ func newSearchTier(d searchDeps) SearchTier {
 		searchClient = client
 		if err != nil {
 			searchClient = nil
-			log.Printf("[search] disabled: client init: %v", err)
+			slog.Error("search: disabled, the client could not be built", "err", err)
 		} else {
 			productIndexer = search.NewProductIndexer(searchClient, d.Catalog, d.Channel, d.Inventory, d.Config)
 			productIndexer.SetSalesSource(NewSalesVelocitySource(d.Queries))
 			productIndexer.SetAttributeCache(attrCache)
 			productIndexer.SetRemoteSource(search.NewRemoteSearchSource(d.RemoteProvider, d.RemoteInvoker)) // a remote provider answers the search box via an external engine, failing open to this OpenSearch indexer
 			blogPostIndexer = search.NewBlogPostIndexer(searchClient, d.Blog, d.Channel, d.Config)
-			_ = registry.Register(search.RegisteredIndex{Slug: "products", Lifecycle: productIndexer}) // register errors are duplicate slugs, impossible for the two core entries
-			_ = registry.Register(search.RegisteredIndex{Slug: "blog", Lifecycle: blogPostIndexer})
-			ctxBoot, cancelBoot := context.WithTimeout(d.Root.Context, 10*time.Second) // root ctx, not Background - this runs inside fx.New, and a hung cluster would otherwise sit out its full timeout ignoring SIGTERM
+			_ = registry.Register(search.RegisteredIndex{Slug: "products", Lifecycle: productIndexer}) //nolint:errcheck // Register refuses only a slug taken twice, and these are two literals
+			_ = registry.Register(search.RegisteredIndex{Slug: "blog", Lifecycle: blogPostIndexer})    //nolint:errcheck // Register refuses only a slug taken twice, and these are two literals
+			ctxBoot, cancelBoot := context.WithTimeout(d.Root.Context, 10*time.Second)                 // root ctx, not Background - this runs inside fx.New, and a hung cluster would otherwise sit out its full timeout ignoring SIGTERM
 			for slug, err := range registry.EnsureAll(ctxBoot) {
-				log.Printf("[search] %s index ensure failed: %v", slug, err)
+				slog.Error("search: index not ensured", "index", slug, "err", err)
 			}
 			cancelBoot()
 			registerSearchSubscribers(d.Root.Context, d.Bus, productIndexer, blogPostIndexer)
 			d.Locale.SetStatusChangeHook(func(ctx context.Context, code string, isActive bool) { // a global locale activate/deactivate reindexes every channel that carries the code - deactivation must drop its per-locale docs, reactivation must rebuild them
 				stores, err := d.Channel.List(ctx)
 				if err != nil {
-					log.Printf("[search] locale %s status change: list channels: %v", code, err)
+					slog.ErrorContext(ctx, "search: locale status change: channels not listed", "locale", code, "err", err)
 					return
 				}
 				for _, sv := range stores {
@@ -119,13 +119,13 @@ func newSearchTier(d searchDeps) SearchTier {
 						continue
 					}
 					if n, err := productIndexer.ReindexChannel(ctx, sv.ID); err != nil {
-						log.Printf("[search] locale %s status change: channel %s reindex (after %d): %v", code, sv.ID, n, err)
+						slog.ErrorContext(ctx, "search: locale status change: channel reindex stopped", "locale", code, "channel_id", sv.ID, "reindexed", n, "err", err)
 					}
 				}
 			})
 		}
 	} else {
-		log.Printf("[search] no OPENSEARCH_URL - product discovery runs on the Postgres tier (ts_rank relevance, no stemming or merch boosts, facets on selectable attributes only)")
+		slog.Info("search: no OPENSEARCH_URL - product discovery runs on the Postgres tier (ts_rank relevance, no stemming or merch boosts, facets on selectable attributes only)")
 	}
 
 	// A TIER, not one engine - Postgres answers whenever OpenSearch can't (including never-configured, the default), and the degraded hook keeps that fallback out of the response cache
@@ -172,12 +172,12 @@ type postIndex interface {
 func registerSearchSubscribers(root context.Context, bus *events.Bus, products productIndex, posts postIndex) {
 	upsertProduct := func(ctx context.Context, productID uuid.UUID) {
 		if err := products.Upsert(ctx, productID); err != nil {
-			log.Printf("[search] product upsert %s: %v", productID, err)
+			slog.ErrorContext(ctx, "search: product not indexed", "product_id", productID, "err", err)
 		}
 	}
 	deleteProduct := func(ctx context.Context, productID uuid.UUID) {
 		if err := products.Delete(ctx, productID); err != nil {
-			log.Printf("[search] product delete %s: %v", productID, err)
+			slog.ErrorContext(ctx, "search: product not removed from the index", "product_id", productID, "err", err)
 		}
 	}
 	bus.Subscribe(catalog.EventProductCreated, func(ctx context.Context, e events.Event) error {
@@ -238,28 +238,28 @@ func registerSearchSubscribers(root context.Context, bus *events.Bus, products p
 		channelID := e.(*channel.LocalesChanged).ChannelID
 		n, err := products.ReindexChannel(ctx, channelID)
 		if err != nil {
-			log.Printf("[search] channel %s locale change reindex (after %d products): %v", channelID, n, err)
+			slog.ErrorContext(ctx, "search: channel locale change: reindex stopped", "channel_id", channelID, "reindexed", n, "err", err)
 			return nil
 		}
-		log.Printf("[search] channel %s locale change: reindexed %d products", channelID, n)
+		slog.InfoContext(ctx, "search: channel locale change: products reindexed", "channel_id", channelID, "count", n)
 		return nil
 	})
 	bus.Subscribe(channel.EventDeleted, func(ctx context.Context, e events.Event) error {
 		channelID := e.(*channel.Deleted).ChannelID
 		if err := products.DeleteChannel(ctx, channelID); err != nil {
-			log.Printf("[search] channel %s delete cleanup: %v", channelID, err)
+			slog.ErrorContext(ctx, "search: deleted channel's index not cleaned up", "channel_id", channelID, "err", err)
 		}
 		return nil
 	})
 
 	upsertPost := func(ctx context.Context, postID uuid.UUID) {
 		if err := posts.Upsert(ctx, postID); err != nil {
-			log.Printf("[search] blog post upsert %s: %v", postID, err)
+			slog.ErrorContext(ctx, "search: blog post not indexed", "post_id", postID, "err", err)
 		}
 	}
 	deletePost := func(ctx context.Context, postID uuid.UUID) {
 		if err := posts.Delete(ctx, postID); err != nil {
-			log.Printf("[search] blog post delete %s: %v", postID, err)
+			slog.ErrorContext(ctx, "search: blog post not removed from the index", "post_id", postID, "err", err)
 		}
 	}
 	bus.Subscribe(blog.EventPostCreated, func(ctx context.Context, e events.Event) error {

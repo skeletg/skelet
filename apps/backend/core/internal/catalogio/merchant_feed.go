@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -125,7 +125,7 @@ func (f *MerchantFeed) Render(ctx context.Context, opts MerchantFeedOptions) ([]
 // Streams items into the buffer page by page - keyset on product id, so no page re-scans the ones before it
 func (f *MerchantFeed) render(ctx context.Context, opts MerchantFeedOptions) ([]byte, error) {
 	if f.salable == nil {
-		return nil, errors.New("merchant feed: no salable reader wired")
+		return nil, apperr.Unavailable("merchant feed: no salable reader wired")
 	}
 	base := strings.TrimRight(opts.BaseURL, "/")
 	now := f.now()

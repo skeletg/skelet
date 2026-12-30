@@ -2,14 +2,14 @@ package sso
 
 import (
 	"context"
-	"errors"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -62,13 +62,13 @@ func checkIssuer(v string) error {
 	}
 	u, err := url.Parse(v)
 	if err != nil || u.Host == "" {
-		return errors.New("the issuer is a full URL, like https://accounts.google.com")
+		return apperr.Invalid("the issuer is a full URL, like https://accounts.google.com")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && isLocal(u.Hostname())) {
-		return errors.New("the issuer has to be an https address")
+		return apperr.Invalid("the issuer has to be an https address")
 	}
 	if tenant, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/"); strings.EqualFold(u.Hostname(), "login.microsoftonline.com") && slices.Contains(sharedTenants, strings.ToLower(tenant)) {
-		return errors.New("use your own tenant's issuer, https://login.microsoftonline.com/<tenant id>/v2.0 - a shared one lets in any Microsoft account")
+		return apperr.Invalid("use your own tenant's issuer, https://login.microsoftonline.com/<tenant id>/v2.0 - a shared one lets in any Microsoft account")
 	}
 	return nil
 }
@@ -104,7 +104,7 @@ func providerFor(ctx context.Context, s Settings, a Audience, channelID uuid.UUI
 		return provider{}, false
 	}
 	read := func(name string) string {
-		v, _ := s.GetString(ctx, g+name, scope)
+		v := config.String(ctx, s, g+name, scope)
 		return strings.TrimSpace(v)
 	}
 	issuer, err := s.Get(ctx, g+"oidc_issuer", scope)
@@ -117,12 +117,12 @@ func providerFor(ctx context.Context, s Settings, a Audience, channelID uuid.UUI
 	}
 	// A secret inherited from another level belongs to that level's issuer, never to one set here
 	if secret.Value != "" && config.FormatScope(secret.Scope) != config.FormatScope(issuer.Scope) {
-		applog.From(ctx).Warn("sso: the client secret is set at another level than the issuer, so the provider stays off", "group", g)
+		slog.WarnContext(ctx, "sso: the client secret is set at another level than the issuer, so the provider stays off", "group", g)
 		return provider{}, false
 	}
 	p := provider{Issuer: strings.TrimSpace(issuer.Value), ClientID: read("oidc_client_id"), ClientSecret: strings.TrimSpace(secret.Value), Label: read("oidc_button_label")}
 	if a == Admins {
-		p.EnforcesMFA, _ = s.GetBool(ctx, g+"oidc_enforces_mfa", scope)
+		p.EnforcesMFA = config.Bool(ctx, s, g+"oidc_enforces_mfa", scope)
 		for d := range strings.SplitSeq(read("oidc_email_domains"), ",") {
 			if d = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@")); d != "" {
 				p.Domains = append(p.Domains, d)

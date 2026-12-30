@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type channelLister interface {
@@ -22,7 +23,7 @@ func (s *Service) CountForChannels(ctx context.Context, status string, channelID
 	}
 	l, ok := s.repo.(channelLister)
 	if !ok {
-		return 0, fmt.Errorf("count subscriptions by channel: unsupported repository")
+		return 0, apperr.Internal("count subscriptions by channel: unsupported repository")
 	}
 	return l.CountForChannels(ctx, status, channelIDs)
 }
@@ -51,7 +52,7 @@ func (s *Service) ListForChannels(ctx context.Context, status string, channelIDs
 	}
 	l, ok := s.repo.(channelLister)
 	if !ok {
-		return nil, fmt.Errorf("list subscriptions by channel: unsupported repository")
+		return nil, apperr.Internal("list subscriptions by channel: unsupported repository")
 	}
 	return l.ListForChannels(ctx, status, channelIDs, limit, offset)
 }

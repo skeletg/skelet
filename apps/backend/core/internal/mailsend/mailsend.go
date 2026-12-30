@@ -3,7 +3,7 @@ package mailsend
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +74,7 @@ func (s *Sender) record(ctx context.Context, spec Spec) {
 	select {
 	case s.slots <- struct{}{}:
 	default:
-		log.Printf("[mailsend] record %s to %s: skipped, %d reports already waiting on the suite", spec.MessageKey, recipientDomain(spec.To), maxRecordsLive)
+		slog.WarnContext(ctx, "mailsend: send not reported to the suite, too many reports already waiting", "message", spec.MessageKey, "recipient_domain", recipientDomain(spec.To), "waiting", maxRecordsLive)
 		return
 	}
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
@@ -82,7 +82,7 @@ func (s *Sender) record(ctx context.Context, spec Spec) {
 		defer func() { <-s.slots }()
 		defer cancel()
 		if err := s.rec.RecordSent(rctx, uuid.New(), spec); err != nil {
-			log.Printf("[mailsend] record %s to %s: %v", spec.MessageKey, recipientDomain(spec.To), err)
+			slog.ErrorContext(ctx, "mailsend: send not reported to the suite", "message", spec.MessageKey, "recipient_domain", recipientDomain(spec.To), "err", err)
 		}
 	})
 }
@@ -99,8 +99,8 @@ func (s *Sender) from(ctx context.Context, spec Spec) string {
 	}
 	var addr, name string
 	if s.cfg != nil {
-		addr, _ = s.cfg.GetString(ctx, "general/contact/email_from_address", scope)
-		n, _ := s.cfg.GetString(ctx, "general/contact/email_from_name", scope)
+		addr = config.String(ctx, s.cfg, "general/contact/email_from_address", scope)
+		n := config.String(ctx, s.cfg, "general/contact/email_from_name", scope)
 		name = strings.TrimSpace(n)
 	}
 	if name == "" {

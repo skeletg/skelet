@@ -206,7 +206,7 @@ export function DeliveryLog({ webhookId }: { webhookId: string }) {
       columns={columns}
       data={rows}
       loading={loading}
-      error={error ? { message: error.message } : null}
+      error={error}
       getRowId={(row) => row.id}
       emptyState="No deliveries yet."
       searchPlaceholder="Filter events…"

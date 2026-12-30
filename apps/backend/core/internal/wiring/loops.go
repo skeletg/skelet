@@ -20,6 +20,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient/roster"
 	"github.com/skeletg/skelet/apps/backend/core/internal/tracking"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -30,7 +31,7 @@ func SuperviseLoop(ctx context.Context, run func(context.Context)) {
 			defer func() {
 				if rec := recover(); rec != nil {
 					panicked = true
-					slog.Error("background loop panicked - restarting",
+					slog.ErrorContext(ctx, "background loop panicked - restarting",
 						"panic", fmt.Sprint(rec),
 						"stack", string(debug.Stack()),
 					)
@@ -70,7 +71,7 @@ func parkLoops(lc fx.Lifecycle, rc RootContext, bg BackgroundWaitGroup, what str
 				go func() {
 					defer own.Done()
 					defer bg.Done()
-					SuperviseLoop(ctx, run) // the signal ctx's child, never the hook's - that one dies the moment Start returns
+					SuperviseLoop(applog.With(ctx, "loops", what), run) // the signal ctx's child, never the hook's - that one dies the moment Start returns
 				}()
 			}
 			slog.Info("background loops started in this process", "loops", what)
@@ -83,7 +84,7 @@ func parkLoops(lc fx.Lifecycle, rc RootContext, bg BackgroundWaitGroup, what str
 			select {
 			case <-done:
 			case <-stopCtx.Done():
-				slog.Warn("background loops did not stop before the shutdown deadline", "loops", what)
+				slog.WarnContext(stopCtx, "background loops did not stop before the shutdown deadline", "loops", what)
 			}
 			return nil
 		},
@@ -111,7 +112,7 @@ func startBackgroundLoops(
 	if bool(enabled) {
 		lc.Append(fx.Hook{OnStart: func(ctx context.Context) error {
 			if err := roster.PushChannels(ctx, chans, cfg, signals); err != nil {
-				slog.Warn("channel roster push at boot failed - the scheduled push retries", "err", err)
+				slog.WarnContext(ctx, "channel roster push at boot failed - the scheduled push retries", "err", err)
 			}
 			return nil
 		}})

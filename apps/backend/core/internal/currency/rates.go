@@ -11,6 +11,8 @@ import (
 	"math"
 	"net/http"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -26,7 +28,7 @@ var ratesEndpoint = defaultRatesEndpoint
 func (s *Service) RefreshRates(ctx context.Context, base string) error {
 	base = normalizeCode(base)
 	if base == "" {
-		return fmt.Errorf("refresh rates: empty base currency")
+		return apperr.Invalid("refresh rates: empty base currency")
 	}
 	list, err := s.repo.List(ctx, true)
 	if err != nil {
@@ -66,14 +68,14 @@ func (s *Service) RefreshRates(ctx context.Context, base string) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("refresh rates: provider status %d", resp.StatusCode)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("refresh rates: provider status %d", resp.StatusCode))
 	}
 	var payload struct {
 		Base  string             `json:"base"`
 		Rates map[string]float64 `json:"rates"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRatesResponseBytes)).Decode(&payload); err != nil {
-		return fmt.Errorf("refresh rates: decode: %w", err)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "refresh rates: the provider's answer is not JSON").Because(err)
 	}
 	if normalizeCode(payload.Base) != base {
 		return fmt.Errorf("refresh rates: %w: asked %s, got %q", ErrRateBaseMismatch, base, payload.Base)
@@ -93,7 +95,7 @@ func (s *Service) storeRates(ctx context.Context, list []Currency, base string, 
 		default:
 			rate, ok := rates[c.Code]
 			if !ok || rate <= 0 {
-				slog.Info("currency-rates: no rate for currency; skipping", "code", c.Code, "base", base)
+				slog.InfoContext(ctx, "currency-rates: no rate for currency; skipping", "code", c.Code, "base", base)
 				continue
 			}
 			if err := s.repo.SetRate(ctx, c.Code, rate); err != nil {

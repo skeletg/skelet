@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signupform"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // The public consent links mailed to shoppers - an unsubscribe and a signup confirmation
@@ -43,7 +44,7 @@ func writeConsentPage(w http.ResponseWriter, status int, title, body, button str
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = consentPage.Execute(w, struct{ Title, Body, Button string }{title, body, button})
+	_ = consentPage.Execute(w, struct{ Title, Body, Button string }{title, body, button}) //nolint:errcheck // the template is fixed and takes three strings, so only the write can fail, and then the reader has gone
 }
 
 func pageTooMany(w http.ResponseWriter) {
@@ -59,7 +60,7 @@ func unsubscribeHandler(verify func(string) (uuid.UUID, error), consents consent
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
 			w.Header().Set("Allow", "GET, HEAD, POST")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		if !allow(r) {
@@ -76,7 +77,7 @@ func unsubscribeHandler(verify func(string) (uuid.UUID, error), consents consent
 			return
 		}
 		if _, err := consents.SetConsent(r.Context(), customerID, consentkind.MarketingEmail, false, consent.SourceUnsubscribeLink); err != nil {
-			slog.Error("unsubscribe: record opt-out", "customer", customerID, "err", err)
+			slog.ErrorContext(r.Context(), "unsubscribe: record opt-out", "customer", customerID, "err", err)
 			pageFailed(w)
 			return
 		}
@@ -91,7 +92,7 @@ func signupConfirmHandler(forms signupConfirmer, allow requestAllower) http.Hand
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
 			w.Header().Set("Allow", "GET, HEAD, POST")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		if !allow(r) {
@@ -103,7 +104,7 @@ func signupConfirmHandler(forms signupConfirmer, allow requestAllower) http.Hand
 			ok, err := forms.ConfirmationPending(r.Context(), token)
 			switch {
 			case err != nil:
-				slog.Error("signup confirm: look up link", "err", err)
+				slog.ErrorContext(r.Context(), "signup confirm: look up link", "err", err)
 				pageFailed(w)
 			case !ok:
 				invalid(w)
@@ -117,7 +118,7 @@ func signupConfirmHandler(forms signupConfirmer, allow requestAllower) http.Hand
 				invalid(w)
 				return
 			}
-			slog.Error("signup confirm: subscribe", "err", err)
+			slog.ErrorContext(r.Context(), "signup confirm: subscribe", "err", err)
 			pageFailed(w)
 			return
 		}

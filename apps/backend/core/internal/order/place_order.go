@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -181,7 +181,7 @@ func (s *Service) checkStrictAddress(ctx context.Context, channelID uuid.UUID, w
 		return fmt.Errorf("%s address: %w", which, err) // ErrUnavailable is a registered sentinel, so the storefront gets its code
 	}
 	if err != nil {
-		log.Printf("[order] address validator failed on channel %s, not blocking: %v", channelID, err)
+		slog.WarnContext(ctx, "order: address validator failed, placement not blocked", "channel_id", channelID, "err", err)
 		return nil
 	}
 	if res.Valid {
@@ -578,7 +578,7 @@ func (s *Service) localizeLines(ctx context.Context, lines []cart.CartLine, loc 
 	if len(optionIDs) > 0 {
 		var err error
 		if titles, labels, err = s.texts.OptionTextsByIDs(ctx, optionIDs, valueIDs, loc); err != nil {
-			log.Printf("[order] option wording in %q not resolved, the lines keep the cart's: %v", loc, err)
+			slog.WarnContext(ctx, "order: option wording not resolved, the lines keep the cart's", "locale", loc, "err", err)
 		}
 	}
 	out := slices.Clone(lines) // the cart's own slices stay as they were read
@@ -622,7 +622,7 @@ func (s *Service) productNames(ctx context.Context, skus []string, loc string) m
 	}
 	names, err := s.texts.ProductNamesBySKUs(ctx, skus, loc)
 	if err != nil {
-		log.Printf("[order] product names in %q not resolved, the lines keep the names they had: %v", loc, err)
+		slog.WarnContext(ctx, "order: product names not resolved, the lines keep the names they had", "locale", loc, "err", err)
 		return nil
 	}
 	return names
@@ -761,12 +761,12 @@ func (s *Service) appendFreeGiftLines(ctx context.Context, c cart.Cart, channelI
 		// so a promo offering a sold-out gift would lock every matching shopper out of checkout
 		pricing, err := s.grantableGift(ctx, channelID, g.ProductSKU, g.Quantity)
 		if err != nil {
-			log.Printf("[promotion] free gift %q skipped: %v", g.ProductSKU, err)
+			slog.WarnContext(ctx, "promotion: free gift skipped", "sku", g.ProductSKU, "err", err)
 			continue
 		}
 		lineID, err := uuid.NewV7()
 		if err != nil {
-			log.Printf("[promotion] free gift %q: allocate line id: %v", g.ProductSKU, err)
+			slog.ErrorContext(ctx, "promotion: free gift skipped, no line id could be allocated", "sku", g.ProductSKU, "err", err)
 			continue
 		}
 		present[g.ProductSKU] = struct{}{}
@@ -783,13 +783,13 @@ func (s *Service) appendFreeGiftLines(ctx context.Context, c cart.Cart, channelI
 	return c
 }
 
-var errGiftNotSalable = errors.New("not salable")
+var errGiftNotSalable = errors.New("not salable") //apperr:unclassified why a free gift was left out - placement logs it and goes on without the gift, the cart reads it as "not offered"
 
 // What a gift needs before an order can carry it: the product is listed and purchasable on the channel, and there is stock for the
 // quantity. One answer for placement, which adds the line, and for the cart, which offers the gift - so the two can't disagree
 func (s *Service) grantableGift(ctx context.Context, channelID uuid.UUID, sku string, qty float64) (SimplePricing, error) {
 	if s.pricer == nil {
-		return SimplePricing{}, errors.New("no product pricer")
+		return SimplePricing{}, apperr.Unavailable("no product pricer")
 	}
 	pricing, err := s.pricer.ResolveSimplePricing(ctx, channelID, sku)
 	if err != nil {
@@ -871,20 +871,20 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 		VaultedToken: in.VaultedPaymentToken,
 	})
 	if err != nil {
-		log.Printf("[order] authorize payment for order %s (%s): %v", placed.ID, placed.PaymentProvider, err)
+		slog.ErrorContext(ctx, "order: payment not authorized", "order_id", placed.ID, "provider", placed.PaymentProvider, "err", err)
 		if _, evErr := s.repo.AddOrderEvent(ctx, OrderEvent{
 			OrderID: placed.ID,
 			Type:    "payment_authorization_failed",
 			Message: fmt.Sprintf("Payment authorization failed (%s): %v", placed.PaymentProvider, err),
 		}); evErr != nil {
-			log.Printf("[order] record authorization-failure event for order %s: %v", placed.ID, evErr)
+			slog.ErrorContext(ctx, "order event not recorded: authorization failure", "order_id", placed.ID, "err", evErr)
 		}
 		return PaymentAuthorizeOutcome{}, true
 	}
 	// The hold is real once the gateway confirms it - record it, or every later capture is rejected against a zero authorized total. Offline providers return a zero outcome and correctly record nothing
 	if outcome.Authorized {
 		if _, aerr := s.RecordAuthorization(ctx, placed.ID, amountDue, placed.PaymentProvider, outcome.ProviderReference); aerr != nil {
-			log.Printf("[order] record authorization ledger row for order %s: %v", placed.ID, aerr)
+			slog.ErrorContext(ctx, "order: authorization ledger row not recorded", "order_id", placed.ID, "err", aerr)
 			// The gateway is holding the money and the ledger doesn't know - every later capture is rejected
 			// against a zero authorized total, so this has to be visible on the order an operator actually opens
 			if _, evErr := s.repo.AddOrderEvent(ctx, OrderEvent{
@@ -892,7 +892,7 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 				Type:    "payment_ledger_desync",
 				Message: fmt.Sprintf("Payment (%s) was authorized at the gateway but the ledger row failed to write - capture will be refused until this is reconciled.", placed.PaymentProvider),
 			}); evErr != nil {
-				log.Printf("[order] record ledger-desync event for order %s: %v", placed.ID, evErr)
+				slog.ErrorContext(ctx, "order event not recorded: ledger desync", "order_id", placed.ID, "err", evErr)
 			}
 		}
 	}
@@ -901,7 +901,7 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 		// nothing the payment-sync sweep or finalizeOrderPayment could ask the gateway about
 		if outcome.ProviderReference != "" {
 			if _, perr := s.repo.SetPaymentReference(ctx, placed.ID, outcome.ProviderReference); perr != nil {
-				log.Printf("[order] park provider reference for order %s: %v", placed.ID, perr)
+				slog.ErrorContext(ctx, "order: provider reference not parked", "order_id", placed.ID, "err", perr)
 				// Without the parked reference the sync sweep has nothing to ask the gateway about, so a
 				// customer who completes 3DS is never settled - surface it on the timeline
 				if _, evErr := s.repo.AddOrderEvent(ctx, OrderEvent{
@@ -909,7 +909,7 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 					Type:    "payment_reference_lost",
 					Message: fmt.Sprintf("Payment (%s) needs customer authentication but its gateway reference could not be stored - this order will not settle automatically.", placed.PaymentProvider),
 				}); evErr != nil {
-					log.Printf("[order] record reference-lost event for order %s: %v", placed.ID, evErr)
+					slog.ErrorContext(ctx, "order event not recorded: reference lost", "order_id", placed.ID, "err", evErr)
 				}
 			}
 		}
@@ -918,7 +918,7 @@ func (s *Service) authorizePostPlacement(ctx context.Context, in PlaceOrderInput
 			Type:    "payment_action_required",
 			Message: fmt.Sprintf("Payment (%s) awaiting customer authentication (3DS).", placed.PaymentProvider),
 		}); evErr != nil {
-			log.Printf("[order] record payment-action event for order %s: %v", placed.ID, evErr)
+			slog.ErrorContext(ctx, "order event not recorded: payment action", "order_id", placed.ID, "err", evErr)
 		}
 	}
 	return outcome, false

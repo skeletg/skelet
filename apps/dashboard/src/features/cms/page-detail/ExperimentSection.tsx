@@ -20,6 +20,7 @@ import {
 import { ExperimentsDocument } from '@/features/prism/Prism.gql'
 import { PageBlockCanvas } from '../PageBlockCanvas'
 import { parseDocument, serializeDocument, type CmsBlock } from '../page-blocks'
+import { errorText } from '@/shared/errors/errorText'
 
 // CmsPageExperimentSection binds the page to a Prism experiment and authors a block layout per variation (control = the
 // page's main content) - Visitors are server-assigned at render; conversions ride the experiment's goal event
@@ -175,7 +176,7 @@ function VariantBodyEditor({
       await upsert({ variables: { pageId, locale, variantKey: variationKey, body } })
       setOk(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Save failed.')
+      setError(errorText(e, 'Save failed.'))
     }
   }
 

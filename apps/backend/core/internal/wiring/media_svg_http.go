@@ -1,16 +1,16 @@
 package wiring
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/medialibrary"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // SVG skips the GraphQL presign every other format uses, because the bytes must pass THROUGH the
@@ -22,43 +22,43 @@ const maxSVGUpload = 2 << 20 // generous for a logo, and the storage cap still a
 func mediaSVGHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		// the same grant the GraphQL upload mutation wants - this is another door to one action
 		if err := auth.RequirePermission(r.Context(), adminSvc, "media.manage"); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxSVGUpload)
 		if err := r.ParseMultipartForm(64 << 10); err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				http.Error(w, "that SVG is over the 2 MB limit", http.StatusRequestEntityTooLarge)
+				httpx.Refuse(w, r, http.StatusRequestEntityTooLarge, "MEDIA_FILE_TOO_LARGE", apperr.ClassValidation, "that SVG is over the 2 MB limit")
 				return
 			}
-			http.Error(w, "expected a multipart upload", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("expected a multipart upload"))
 			return
 		}
 		defer removeUploadTempFiles(r)
 		file, header, err := r.FormFile("file")
 		if err != nil {
-			http.Error(w, "no file in the upload", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.InvalidField("file", "no file in the upload"))
 			return
 		}
 		defer file.Close()
 		raw, err := io.ReadAll(file)
 		if err != nil {
-			http.Error(w, "could not read the upload", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("could not read the upload").Because(err))
 			return
 		}
 
 		in, known := map[string]medialibrary.Visibility{"": medialibrary.Public, "public": medialibrary.Public, "private": medialibrary.Private}[r.FormValue("visibility")]
 		if !known {
-			http.Error(w, "visibility must be public or private", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.InvalidField("visibility", "visibility must be public or private"))
 			return
 		}
 		if err := medialibrary.RequireHalf(r.Context(), adminSvc, medialibrary.PermPrivateManage, in); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		asset, err := lib.UploadSVG(r.Context(), medialibrary.UploadSVGInput{
@@ -73,14 +73,15 @@ func mediaSVGHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker)
 			// a rejected SVG describes the uploader's own file, so the reason is safe to echo back
 			if errors.Is(err, medialibrary.ErrInvalidMimeType) || errors.Is(err, media.ErrNotSVG) ||
 				errors.Is(err, media.ErrSVGUnsanitized) || errors.Is(err, medialibrary.ErrFileTooLarge) {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": svgRejectionMessage(err)})
+				// The sentinel's code, with the sentence written for the person holding the file
+				code, sentence := apperr.CodeOf(err), svgRejectionMessage(err)
+				httpx.WriteError(w, r, http.StatusBadRequest, apperr.New(code, apperr.ClassValidation, sentence).Because(err)) //apperr:codes MEDIA_INVALID_MIME_TYPE MEDIA_NOT_SVG MEDIA_SVG_UNSAFE MEDIA_FILE_TOO_LARGE
 				return
 			}
-			slog.Error("svg upload", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not store the file"})
+			httpx.WriteError(w, r, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		httpx.WriteJSON(w, r, http.StatusOK, map[string]any{
 			"id":  asset.ID.String(),
 			"url": asset.URL,
 		})
@@ -96,10 +97,4 @@ func svgRejectionMessage(err error) string {
 	default:
 		return "that SVG could not be read - re-export it as plain SVG and try again"
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

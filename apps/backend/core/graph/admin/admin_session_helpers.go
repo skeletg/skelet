@@ -13,10 +13,10 @@ import (
 )
 
 func (r *Resolver) adminSession(ctx context.Context, user admin.AdminUser) (*model.AdminAuthPayload, error) {
-	if enabled, _ := r.ConfigSvc.GetBool(ctx, "general/security/admin_single_session", config.DefaultScope); enabled {
+	if enabled := config.Bool(ctx, r.ConfigSvc, "general/security/admin_single_session", config.DefaultScope); enabled {
 		if err := r.RefreshStore.RevokeAll(ctx, user.ID); err != nil {
 			// Not fatal to the login, but not swallowed either - a failed revoke leaves the admin believing old sessions are dead when they aren't
-			slog.Error("admin single-session: revoke existing sessions failed", "admin_id", user.ID, "err", err)
+			slog.ErrorContext(ctx, "admin single-session: revoke existing sessions failed", "admin_id", user.ID, "err", err)
 		}
 	}
 
@@ -36,7 +36,7 @@ func (r *Resolver) adminSession(ctx context.Context, user admin.AdminUser) (*mod
 	firstLogin := false
 	adminModel := toAdminUserModel(user)
 	if prev, stamped, err := r.AdminSvc.RecordLogin(ctx, user.ID); err != nil {
-		slog.Error("record admin login failed", "admin_id", user.ID, "err", err)
+		slog.ErrorContext(ctx, "record admin login failed", "admin_id", user.ID, "err", err)
 	} else {
 		firstLogin = prev == nil
 		adminModel.LastLoginAt = &stamped // the user row was read before the stamp, so carry it over

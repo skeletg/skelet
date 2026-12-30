@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/skeletg/skelet/apps/backend/core/internal/graphqlx"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 
 	"github.com/google/uuid"
 
@@ -469,17 +469,9 @@ func toProductBaseModel(p catalog.Product) *model.Product {
 	}
 	if p.Content != nil { // inline locale-resolved content fields, nil when that locale has none
 		m.Name = &p.Content.Name
-		if len(p.Content.ShortDescription) > 0 {
-			var v any
-			_ = json.Unmarshal(p.Content.ShortDescription, &v)
-			m.ShortDescription = v
-		}
-		if len(p.Content.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(p.Content.Description, &v)
-			m.Description = v
-			m.DescriptionRichText = v
-		}
+		m.ShortDescription = modelconv.JSONValue(p.Content.ShortDescription)
+		m.Description = modelconv.JSONValue(p.Content.Description)
+		m.DescriptionRichText = m.Description
 		m.MetaTitle = p.Content.MetaTitle
 		m.MetaDescription = p.Content.MetaDescription
 		m.MetaKeywords = p.Content.MetaKeywords
@@ -879,7 +871,7 @@ func keepPublicAttributeValues(values []*model.ProductAttributeValue, axisAttrs 
 func (r *Resolver) privateAttributeSlugs(ctx context.Context) (map[string]bool, bool) {
 	attrs, err := r.getAttributesCached(ctx)
 	if err != nil {
-		log.Printf("[browse] attribute visibility unavailable, stripping attribute filters and facets: %v", err)
+		slog.ErrorContext(ctx, "browse: attribute visibility unavailable, attribute filters and facets are stripped", "err", err)
 		return nil, false
 	}
 	out := map[string]bool{}
@@ -1025,11 +1017,7 @@ func toCollectionModel(c catalog.Collection) *model.Collection {
 	}
 	if c.Content != nil {
 		m.Name = &c.Content.Name
-		if len(c.Content.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(c.Content.Description, &v)
-			m.Description = v
-		}
+		m.Description = modelconv.JSONValue(c.Content.Description)
 		m.MetaTitle = c.Content.MetaTitle
 		m.MetaDescription = c.Content.MetaDescription
 		m.MetaKeywords = c.Content.MetaKeywords
@@ -1396,11 +1384,13 @@ func (r *Resolver) browseFacetValues(ctx context.Context, slug string, query *st
 	indexerFilter := r.browseFilterFromInput(ctx, *storeID, filter)
 
 	var overrides []catalog.FacetOverride
+	var overridesErr error
 	if indexerFilter.CategoryID != nil {
-		overrides, _ = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
+		overrides, overridesErr = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
 	} else if indexerFilter.CollectionID != nil {
-		overrides, _ = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
+		overrides, overridesErr = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
 	}
+	applog.Survived(ctx, overridesErr, "filter values answered without the page's own settings, a filter hidden there is not held back", "attribute", slug, "category_id", indexerFilter.CategoryID, "collection_id", indexerFilter.CollectionID)
 	for _, o := range overrides {
 		if o.Hidden && o.AttributeSlug == slug {
 			return empty, nil
@@ -1418,7 +1408,7 @@ func (r *Resolver) browseFacetValues(ctx context.Context, slug string, query *st
 	})
 	if err != nil {
 		if !errors.Is(err, search.ErrFallbackSaturated) {
-			log.Printf("[search:error] facet values failed on every tier for store %s: %v", *storeID, err)
+			slog.ErrorContext(ctx, "search: facet values failed on every tier", "channel_id", *storeID, "err", err)
 		}
 		graphqlx.MarkUncacheable(ctx)
 		return empty, nil

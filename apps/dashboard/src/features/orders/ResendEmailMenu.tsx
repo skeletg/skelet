@@ -13,6 +13,7 @@ import {
 import { ResendOrderEmailDocument } from './Orders.gql'
 import type { OrderEmailMessage } from '@/graphql/schema.types'
 import { resendableMessages } from './resendable-messages'
+import { errorText } from '@/shared/errors/errorText'
 
 type Props = {
   orderId: string
@@ -42,7 +43,7 @@ export function ResendEmailMenu({ orderId, disabled, hasFulfillments, isCancelle
       await resend({ variables: { orderId, message, fulfillmentId: null } })
       toast.success(`${LABELS[message]} resent`)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Resend failed')
+      toast.error(errorText(e, 'Resend failed'))
     } finally {
       setSending(null)
     }

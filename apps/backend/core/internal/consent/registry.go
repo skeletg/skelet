@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Labels the legal regime a consent falls under
@@ -99,5 +101,5 @@ func Validate() error {
 	if len(problems) == 0 {
 		return nil
 	}
-	return fmt.Errorf("consent registry invalid: %s", strings.Join(problems, "; "))
+	return apperr.Internalf("consent registry invalid: %s", strings.Join(problems, "; "))
 }

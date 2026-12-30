@@ -89,7 +89,7 @@ var hookInstruments = stdsync.OnceValue(func() *instruments {
 	if err != nil {
 		// no-op meter never errors; a real one only on a bad name - log + fallback, don't crash boot
 		slog.Error("plugin: failed to create hook calls counter", "err", err)
-		calls, _ = m.Int64Counter("plugin.hook.calls.fallback")
+		calls, _ = m.Int64Counter("plugin.hook.calls.fallback") //nolint:errcheck // a meter refuses only a malformed name, and this one is a literal
 	}
 	errs, err := m.Int64Counter(
 		"plugin.hook.errors",
@@ -97,7 +97,7 @@ var hookInstruments = stdsync.OnceValue(func() *instruments {
 	)
 	if err != nil {
 		slog.Error("plugin: failed to create hook errors counter", "err", err)
-		errs, _ = m.Int64Counter("plugin.hook.errors.fallback")
+		errs, _ = m.Int64Counter("plugin.hook.errors.fallback") //nolint:errcheck // a meter refuses only a malformed name, and this one is a literal
 	}
 	durs, err := m.Float64Histogram(
 		"plugin.hook.duration",
@@ -106,7 +106,7 @@ var hookInstruments = stdsync.OnceValue(func() *instruments {
 	)
 	if err != nil {
 		slog.Error("plugin: failed to create hook duration histogram", "err", err)
-		durs, _ = m.Float64Histogram("plugin.hook.duration.fallback")
+		durs, _ = m.Float64Histogram("plugin.hook.duration.fallback") //nolint:errcheck // a meter refuses only a malformed name, and this one is a literal
 	}
 	return &instruments{calls: calls, errs: errs, durs: durs}
 })
@@ -148,12 +148,8 @@ func Instrument(ctx context.Context, slug, hook string, channelID uuid.UUID, opt
 		ctx, cancel = context.WithTimeout(ctx, hookTimeoutFromContext(ctx, slug))
 	}
 
-	// tag the logger so log lines inside the hook carry slug+hook
-	tagged := applog.From(ctx).With(
-		slog.String("plugin", slug),
-		slog.String("hook", hook),
-	)
-	ctx = applog.Into(ctx, tagged)
+	// every line logged inside the hook carries slug+hook
+	ctx = applog.With(ctx, "plugin", slug, "hook", hook)
 
 	// span for tracing; attrs carry slug+hook for filtering
 	tracer := otel.Tracer("github.com/skeletg/skelet/apps/backend/core/internal/plugin")
@@ -202,7 +198,7 @@ func Instrument(ctx context.Context, slug, hook string, channelID uuid.UUID, opt
 				attribute.String("hook", hook),
 				attribute.String("kind", "panic"),
 			))
-			applog.From(ctx).Error("plugin hook panicked",
+			slog.ErrorContext(ctx, "plugin hook panicked",
 				"err", recErr.Error(),
 				"stack", string(debug.Stack()),
 			)
@@ -286,9 +282,9 @@ func errFromPanic(rec any) error {
 	case error:
 		return v
 	case string:
-		return errors.New(v)
+		return apperr.Internal(v)
 	default:
-		return fmt.Errorf("%v", v)
+		return apperr.Internalf("%v", v)
 	}
 }
 

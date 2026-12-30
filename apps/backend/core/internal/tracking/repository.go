@@ -11,6 +11,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 )
 
@@ -52,7 +53,7 @@ func (r *repository) open(stored string) (string, error) {
 		return stored, nil
 	}
 	if r.sealer == nil {
-		return "", fmt.Errorf("destination secret is encrypted but no key is configured")
+		return "", apperr.Unavailable("destination secret is encrypted but no key is configured")
 	}
 	return r.sealer.Decrypt(stored)
 }
@@ -123,7 +124,7 @@ func (r *repository) Get(ctx context.Context, id uuid.UUID) (Destination, error)
 }
 
 func (r *repository) Create(ctx context.Context, d Destination) (Destination, error) {
-	cfg, _ := json.Marshal(d.Config) // map[string]string - can't fail
+	cfg, _ := json.Marshal(d.Config) //nolint:errcheck // a map of strings always encodes
 	secret, err := r.seal(d.Secret)
 	if err != nil {
 		return Destination{}, fmt.Errorf("seal destination secret: %w", err)
@@ -140,7 +141,7 @@ func (r *repository) Create(ctx context.Context, d Destination) (Destination, er
 
 // An empty Secret keeps the stored one
 func (r *repository) Update(ctx context.Context, d Destination) (Destination, error) {
-	cfg, _ := json.Marshal(d.Config)
+	cfg, _ := json.Marshal(d.Config) //nolint:errcheck // a map of strings always encodes
 	secret, err := r.seal(d.Secret)
 	if err != nil {
 		return Destination{}, fmt.Errorf("seal destination secret: %w", err)

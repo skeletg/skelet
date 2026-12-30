@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
 
@@ -132,7 +133,27 @@ func TestUpdateChangesOnlyWhatItCarries(t *testing.T) {
 
 func TestCreatingATakenCodeIsAConflict(t *testing.T) {
 	svc, _, code := newDBService(t)
-	if _, err := svc.Create(context.Background(), CreateLocaleInput{Code: code, Name: "Again"}); !errors.Is(err, ErrLocaleCodeTaken) {
+	_, err := svc.Create(context.Background(), CreateLocaleInput{Code: code, Name: "Again"})
+	if !errors.Is(err, ErrLocaleCodeTaken) {
 		t.Fatalf("duplicate create = %v, want ErrLocaleCodeTaken", err)
+	}
+	if got := extension(err, "field"); got != "code" || apperr.CodeOf(err) != "LOCALE_CODE_TAKEN" {
+		t.Errorf("answered %s with extensions.field = %v, want LOCALE_CODE_TAKEN on code", apperr.CodeOf(err), got)
+	}
+}
+
+// A reference the count does not see, or one that lands after it, hits the key. That read as a server fault with the constraint's name in it - the "FOREIGN KEY" the dashboard looked for in the message - where currency and country already answered in-use
+func TestAnFKClashOnDeleteReadsAsInUse(t *testing.T) {
+	_, conn, code := newDBService(t)
+	// A channel whose default language this is: channels_default_locale_fkey is ON DELETE RESTRICT
+	slug := "fk-" + uuid.NewString()[:8]
+	if _, err := conn.Exec(`INSERT INTO channels (slug, name, currency_code, default_locale) VALUES ($1, 'key clash', 'USD', $2)`, slug, code); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM channels WHERE slug = $1`, slug) })
+
+	err := NewRepository(db.New(conn)).Delete(context.Background(), code)
+	if !errors.Is(err, ErrLocaleInUse) || apperr.ClassOf(err) != apperr.ClassConflict {
+		t.Fatalf("repo delete under a live key: %s/%v (%v), want ErrLocaleInUse", apperr.CodeOf(err), apperr.ClassOf(err), err)
 	}
 }

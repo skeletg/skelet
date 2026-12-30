@@ -26,7 +26,7 @@ func (s *synapseServer) ListBehavioralSegments(ctx context.Context, req *signals
 	}
 	segs, err := s.behavioral.List(ctx, cid.String())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	limit, offset, err := page(req.GetPageSize(), req.GetPageToken(), 50)
 	if err != nil {
@@ -54,7 +54,7 @@ func (s *synapseServer) GetBehavioralSegment(ctx context.Context, req *signalsv1
 	const memberCap = 200
 	d, err := s.behavioral.Detail(ctx, seg.ID, memberCap, 90, 12)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	members := make([]*signalsv1.BehavioralSegmentMember, 0, len(d.Members))
 	for _, m := range d.Members {
@@ -107,7 +107,7 @@ func (s *synapseServer) PreviewBehavioralSegment(ctx context.Context, req *signa
 	}
 	ids, err := s.behavioral.Evaluate(ctx, definitionFromProto(cid.String(), req.GetDefinition()), time.Now())
 	if err != nil {
-		return nil, definitionError(err)
+		return nil, definitionError(ctx, err)
 	}
 	return &signalsv1.PreviewBehavioralSegmentResponse{Matched: int32(len(ids))}, nil
 }
@@ -134,7 +134,7 @@ func (s *synapseServer) SaveBehavioralSegment(ctx context.Context, req *signalsv
 	}
 	seg, err := s.behavioral.Save(ctx, in, time.Now())
 	if err != nil {
-		return nil, definitionError(err)
+		return nil, definitionError(ctx, err)
 	}
 	return &signalsv1.SaveBehavioralSegmentResponse{Segment: behavioralSegmentProto(seg)}, nil
 }
@@ -146,7 +146,7 @@ func (s *synapseServer) RefreshBehavioralSegment(ctx context.Context, req *signa
 	}
 	refreshed, err := s.behavioral.Refresh(ctx, seg.ID, time.Now())
 	if err != nil {
-		return nil, definitionError(err)
+		return nil, definitionError(ctx, err)
 	}
 	return &signalsv1.RefreshBehavioralSegmentResponse{Segment: behavioralSegmentProto(refreshed)}, nil
 }
@@ -163,7 +163,7 @@ func (s *synapseServer) SetSegmentLifecycleWindows(ctx context.Context, req *sig
 	}
 	updated, err := s.behavioral.SetLifecycleWindows(ctx, seg.ID, newDays, activeDays, atRiskDays)
 	if err != nil {
-		return nil, definitionError(err)
+		return nil, definitionError(ctx, err)
 	}
 	return &signalsv1.SetSegmentLifecycleWindowsResponse{Segment: behavioralSegmentProto(updated)}, nil
 }
@@ -197,8 +197,9 @@ func (s *synapseServer) scopedSegment(ctx context.Context, raw, perm string) (be
 	return seg, nil
 }
 
-// A malformed definition is the caller's fault, not the server's
-func definitionError(err error) error {
+// A malformed definition is the caller's fault, not the server's - said without the package's prefix, which a status built from the class alone would carry.
+// Everything else, a status included, is grpcErr's to answer
+func definitionError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, behavioralsegment.ErrEmptyDefinition),
 		errors.Is(err, behavioralsegment.ErrInvalidChannel),
@@ -213,7 +214,7 @@ func definitionError(err error) error {
 	case errors.Is(err, behavioralsegment.ErrNotBehavioral):
 		return status.Error(codes.FailedPrecondition, wireMessage(err))
 	}
-	return err
+	return grpcErr(ctx, err)
 }
 
 // The package prefix is for a Go reader, not for a caller on the other side of the wire

@@ -3,9 +3,9 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // cartSubtotalRange matches when the cart's subtotal is within [min_cents, max_cents] - Either bound is optional; with neither set the
@@ -40,13 +40,13 @@ func (c cartSubtotalRange) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.MinCents != nil && *p.MinCents < 0 {
-		return fmt.Errorf("min_cents must be >= 0")
+		return apperr.Invalid("min_cents must be >= 0")
 	}
 	if p.MaxCents != nil && *p.MaxCents < 0 {
-		return fmt.Errorf("max_cents must be >= 0")
+		return apperr.Invalid("max_cents must be >= 0")
 	}
 	if p.MinCents != nil && p.MaxCents != nil && *p.MinCents > *p.MaxCents {
-		return fmt.Errorf("min_cents must be <= max_cents")
+		return apperr.Invalid("min_cents must be <= max_cents")
 	}
 	return nil
 }

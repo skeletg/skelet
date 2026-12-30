@@ -7,12 +7,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
-func parseID(id, entity string) (uuid.UUID, error) { // the wrapped cause is safe to surface - uuid format only
+// The id came from the request, so one that does not parse is the caller's: INVALID_ID, with the resolver's line as its origin. It used to wrap the parser's error with no class, and every one of the 440 resolvers that call this answered a mistyped id as a server fault.
+// The parser's sentence is safe to quote - it describes the format of what was sent and nothing else
+func parseID(id, entity string) (uuid.UUID, error) {
 	u, err := uuid.Parse(id)
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("invalid %s id: %w", entity, err)
+		return uuid.UUID{}, apperr.New("INVALID_ID", apperr.ClassValidation, fmt.Sprintf("invalid %s id: %s", entity, apperr.Quote(err))).At(1)
 	}
 	return u, nil
 }

@@ -5,6 +5,7 @@ import { ADMIN_MEDIA_SVG_ENDPOINT } from '@/lib/api-endpoint'
 import { readImageDimensions } from '@/lib/image'
 import { putToSignedUrlWithProgress } from '@/lib/upload'
 import { fetchWithSession } from '@/lib/authed-download'
+import { httpError } from '@/shared/errors/httpError'
 import { ConfirmMediaAssetUploadDocument, RequestMediaAssetUploadDocument, type MediaAssetFieldsFragment } from './MediaLibrary.gql'
 
 export type UploadedImage = { assetId: string; url: string }
@@ -21,10 +22,11 @@ export function useMediaUpload(path: string, visibility?: MediaVisibility) {
         body.append('path', path)
         if (visibility === 'PRIVATE') body.append('visibility', 'private')
         const res = await fetchWithSession(ADMIN_MEDIA_SVG_ENDPOINT, { method: 'POST', body })
-        const payload = (await res.json().catch(() => null)) as { id?: string; url?: string; error?: string } | null
+        if (!res.ok) throw await httpError(res, `Upload failed (HTTP ${res.status}).`)
+        const payload = (await res.json().catch(() => null)) as { id?: string; url?: string } | null // a body that is not JSON has no id, which the check below reports
         // a private file comes back with no address, and that isn't a failure
         const url = payload?.url ?? ''
-        if (!res.ok || !payload?.id || (!url && visibility !== 'PRIVATE')) throw new Error(payload?.error ?? `Upload failed (HTTP ${res.status}).`)
+        if (!payload?.id || (!url && visibility !== 'PRIVATE')) throw new Error(`Upload failed (HTTP ${res.status}).`)
         onProgress(1)
         return { id: payload.id, url }
       }

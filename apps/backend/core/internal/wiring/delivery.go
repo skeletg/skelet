@@ -3,7 +3,6 @@ package wiring
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"sync"
 
@@ -17,6 +16,8 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 type deliveryDeps struct {
@@ -79,7 +80,7 @@ type inventoryPointSource struct{ svc *inventory.Service }
 
 func (s *inventoryPointSource) points(ctx context.Context, channelID uuid.UUID) ([]delivery.Point, error) {
 	if s.svc == nil {
-		return nil, errors.New("inventory not wired")
+		return nil, apperr.Unavailable("inventory not wired")
 	}
 	locs, err := s.svc.PickupLocations(ctx, channelID)
 	if err != nil {
@@ -89,7 +90,7 @@ func (s *inventoryPointSource) points(ctx context.Context, channelID uuid.UUID) 
 	for _, l := range locs {
 		out = append(out, delivery.Point{
 			ID: l.Slug, Source: delivery.InventoryPointSource, Name: l.Name, Lat: l.Latitude, Lng: l.Longitude,
-			Instructions: l.PickupInstructions, Phone: l.Phone, Hours: pickupHoursSummary(l.Hours, l.Timezone),
+			Instructions: l.PickupInstructions, Phone: l.Phone, Hours: pickupHoursSummary(ctx, l.ID, l.Hours, l.Timezone),
 			Details: map[string]string{"locationId": l.ID.String(), "timezone": l.Timezone},
 			Address: delivery.Address{Name: l.Name, Street1: l.Line1, Street2: l.Line2, City: l.City, Region: l.Region, PostalCode: l.PostalCode, CountryCode: l.CountryCode},
 		})
@@ -159,9 +160,9 @@ type dayHours struct {
 	Closed bool   `json:"closed"`
 }
 
-func pickupHoursSummary(raw json.RawMessage, timezone string) string {
+func pickupHoursSummary(ctx context.Context, locationID uuid.UUID, raw json.RawMessage, timezone string) string {
 	var hours map[string]dayHours
-	if json.Unmarshal(raw, &hours) != nil {
+	if !dbconn.DecodeJSON(ctx, "inventory_locations.hours", locationID, raw, &hours) {
 		return ""
 	}
 	rows := []string{}

@@ -215,6 +215,22 @@ convention is the one most code comments point at.
   without declaring them, which is how the product page silently lost
   edits for a while. Genuine exceptions go in its `NO_STAGED_EDITS` map
   with a reason.
+- **A failure is read in one place.** `readError(err)`
+  (`src/shared/errors/readError.ts`) turns whatever was thrown - Apollo's
+  errors, a refused upload, a request that never left the browser - into
+  one shape: a `kind` (`refusal`, `fault`, `unreachable`, `client`), the
+  sentence to show, and the `code`, `class`, `field`, `references` and
+  `requestId` the server sent. Show it with `errorText(err, 'Save failed.')`
+  where there is one line (a toast, an inline message) or
+  `<ErrorNotice error={err} />` where there is room for a block. A refusal
+  reads in the server's words; a fault reads your fallback and the
+  reference to quote, never what the server said. Decide on `code`, `class`,
+  `field` or `references` - never on the text. A plain endpoint's refusal is
+  read with `httpError`: `if (!res.ok) throw await httpError(res, 'Upload failed.')`.
+  `error-reading-coverage.test.ts` holds this the way the unsaved-work test
+  holds staged saves: it fails on a `.message` read off a caught error, on a
+  match against an error's text, and on `.catch(() => {})` with no reason on
+  the line. What the server sends is in [errors.md](errors.md).
 
 ## Storefront hygiene
 
@@ -255,6 +271,24 @@ convention is the one most code comments point at.
   read on a cached route must tell "nothing here" from "the backend didn't
   answer" and throw on the second - a 404 rendered from an outage is cached
   with the page.
+- **A refusal is said by its code, a fault by its reference.** `gqlFetch`
+  throws a `GraphQLRequestError` or a `BackendUnavailableError`, logs the
+  failed call once with its code, class and request id, and an action
+  never reads the error's message itself. A form action answers
+  `replyError(submission, err, "profileFailed")`; any other action takes
+  `errorWords(err, "addFailed")`, which gives `{ text, ref }`
+  (`storefront-core/forms/reply.ts`). Both look the code up in
+  `storefront-core/errors/codes.ts` and answer a key under the template's
+  `forms.errors`, so the sentence is in the page's language. A fault, or a
+  backend that did not answer, reads one general sentence and carries the
+  request id as `ref`, which `FormErrors`, `FieldErrors` and
+  `ErrorReference` show as the reference to quote. An action that has to
+  branch reads `backendErrorCode(err)` (`errors/read.ts`) - never the
+  text. A new shopper-facing code gets a row in the table and a sentence in
+  every language the template ships: `app/test/messages.test.ts` fails
+  until it has both. `forms.errors` sentences take no placeholders. An
+  error that is not the backend's is logged with `logUnlessBackend`, since
+  nothing else has written it down.
 - **Operations are colocated.** `*.graphql` files live next to their
   consumers in the core; codegen produces `*.gql.ts` siblings. The
   shared baseline is the core's `graphql/schema.types.ts` (DO NOT EDIT).

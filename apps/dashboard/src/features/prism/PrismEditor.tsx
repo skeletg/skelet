@@ -37,6 +37,7 @@ import { LoadError } from '@/shared/errors/LoadError'
 import { NotFound } from '@/shared/errors/NotFound'
 import { useSaveReview } from '@/shared/saving/useSaveReview'
 import { structuralDiff } from '@/shared/saving/structuralDiff'
+import { errorText } from '@/shared/errors/errorText'
 
 type Variation = { key: string; name: string; weight: number; value: string }
 type Draft = {
@@ -75,7 +76,7 @@ export function PrismEditor() {
   }
   // A failed load or a missing record used to leave the editor's header over an empty body
   if (!isNew && !data?.experiment && error) {
-    return <LoadError title="Couldn't load this experiment" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load this experiment" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!isNew && !data?.experiment && !loading) return <NotFound />
   if (!isNew && !data?.experiment) {
@@ -177,7 +178,7 @@ function EditorInner({ initial, onSaved }: { initial: Draft; onSaved: (id: strin
       }
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed')
+      setError(errorText(err, 'Save failed'))
       return false
     } finally {
       setSaving(false)

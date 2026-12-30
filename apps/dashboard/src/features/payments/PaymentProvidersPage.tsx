@@ -29,7 +29,7 @@ export function PaymentProvidersPage() {
   const settings = useQuery(ConfigSectionsDocument, { variables: { scope: scopeInput }, skip: !canViewConfig })
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   const installed = (providers.data?.paymentProviders ?? []).filter((p) => p.pluginSlug || !p.isOffline)
   const selected = installed.find((p) => p.slug === params.get('provider')) ?? installed[0]
 
@@ -40,7 +40,7 @@ export function PaymentProvidersPage() {
           actions={<Button disabled={!registry.isDirty || saving} onClick={() => setConfirm(true)}>Save</Button>} />
         <DetailPageBody>
           <fieldset disabled={saving} className="min-w-0">
-            {providers.error ? <LoadError title="Could not load payment providers" message={providers.error.message} onRetry={() => void providers.refetch()} retrying={providers.loading} />
+            {providers.error ? <LoadError title="Could not load payment providers" error={providers.error} onRetry={() => void providers.refetch()} retrying={providers.loading} />
               : providers.loading && !providers.data ? <p className="p-6 text-sm text-muted-foreground">Loading payment providers…</p>
               : <>
                 <DetailPageSection title="Installed providers" description="Installation adds a plugin to the backend build. Its provider and setup fields appear here after the backend restarts."
@@ -75,7 +75,7 @@ export function PaymentProvidersPage() {
         onCancel={() => setConfirm(false)} onConfirm={async () => {
           setSaving(true); setError(null)
           try { await registry.saveAll(); await providers.refetch(); setConfirm(false) }
-          catch (e) { setError(e instanceof Error ? e.message : 'Could not save provider setup') }
+          catch (e) { setError(e ?? new Error('')) }
           finally { setSaving(false) }
         }} />
     </SaveRegistryContext.Provider>

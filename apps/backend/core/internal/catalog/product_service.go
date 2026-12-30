@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/recordsave"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 const (
@@ -616,7 +616,7 @@ func (s *core) publishProductsUpdated(ctx context.Context, ids []uuid.UUID, chan
 	for chunk := range slices.Chunk(ids, announceBatch) {
 		rows, err := s.repo.ListProductRowsByIDs(ctx, chunk)
 		if err != nil {
-			applog.From(ctx).Warn("load products to announce", "count", len(chunk), "err", err) // announced bare - subscribers key on the id
+			slog.WarnContext(ctx, "load products to announce", "count", len(chunk), "err", err) // announced bare - subscribers key on the id
 		}
 		for _, id := range chunk {
 			p, ok := rows[id]
@@ -863,7 +863,7 @@ func (s *productService) DeleteProduct(ctx context.Context, id uuid.UUID) error 
 	// Best-effort - a leftover rewrite is an SEO problem, not a reason to fail a delete the operator just confirmed
 	if s.urlRewrites != nil {
 		if err := s.urlRewrites.DeleteAllForEntity(ctx, string(urlrewrite.EntityTypeProduct), id); err != nil {
-			applog.From(ctx).Error("delete url rewrites",
+			slog.ErrorContext(ctx, "delete url rewrites",
 				"op", "catalog.Service.DeleteProduct",
 				"product_id", id,
 				"err", err)
@@ -1742,7 +1742,7 @@ func decodeSelectableDefaultIDs(inputType InputType, raw json.RawMessage) ([]uui
 		}
 		return out, nil
 	default:
-		return nil, fmt.Errorf("input type %q does not accept selectable defaults", inputType)
+		return nil, apperr.Invalidf("input type %q does not accept selectable defaults", inputType)
 	}
 }
 
@@ -2008,9 +2008,9 @@ func (s *core) logURLFallback(ctx context.Context, product Product, stage string
 		"err", cause,
 	}
 	if strict {
-		applog.From(ctx).Warn("product url template fell back to a safe slug", args...)
+		slog.WarnContext(ctx, "product url template fell back to a safe slug", args...)
 	} else {
-		applog.From(ctx).Debug("product url template fell back to a safe slug", args...)
+		slog.DebugContext(ctx, "product url template fell back to a safe slug", args...)
 	}
 }
 

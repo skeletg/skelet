@@ -72,7 +72,7 @@ func toDataResourceModel(ctx context.Context, reg *dataio.Registry, res dataio.R
 		// refuses on the missing required option, so nothing silently proceeds
 		resolved, err := reg.Choices(ctx, o)
 		if err != nil {
-			slog.Warn("data option choices could not be loaded", "resource", res.Slug, "option", o.Name, "error", err)
+			slog.WarnContext(ctx, "data option choices could not be loaded", "resource", res.Slug, "option", o.Name, "error", err)
 		}
 		choices := make([]*model.DataOptionChoice, len(resolved))
 		for j, c := range resolved {
@@ -101,7 +101,7 @@ func toDataJobModel(job datajob.Job, label string) *model.DataJob {
 	for k, v := range job.Options {
 		opts[k] = v
 	}
-	raw, _ := json.Marshal(opts)
+	raw, _ := json.Marshal(opts) //nolint:errcheck // a map of strings always encodes
 	warnings := job.Warnings
 	if warnings == nil {
 		warnings = []string{}
@@ -278,16 +278,16 @@ func dataJobError(err error) error {
 	case errors.Is(err, datajob.ErrJobNotFound):
 		return apperr.New("DATA_JOB_NOT_FOUND", apperr.ClassNotFound, "that transfer no longer exists")
 	case errors.Is(err, datajob.ErrNotCancelable):
-		return apperr.New("DATA_JOB_RUNNING", apperr.ClassValidation, "this run has already started")
+		return apperr.New("DATA_JOB_RUNNING", apperr.ClassConflict, "this run has already started")
 	case errors.Is(err, datajob.ErrNoArtifact):
 		return apperr.New("DATA_JOB_NO_FILE", apperr.ClassNotFound, "that file has passed its retention window")
 	case errors.Is(err, datajob.ErrNoStorage):
-		return apperr.New("DATA_STORAGE_MISSING", apperr.ClassValidation, err.Error())
+		return apperr.New("DATA_STORAGE_MISSING", apperr.ClassUnavailable, datajob.ErrNoStorage.Error())
 	case errors.Is(err, dataio.ErrUnknownResource), errors.Is(err, dataio.ErrUnknownFormat),
 		errors.Is(err, dataio.ErrNotImportable), errors.Is(err, dataio.ErrNotExportable):
-		return apperr.New("DATA_UNSUPPORTED", apperr.ClassValidation, err.Error())
+		return apperr.New("DATA_UNSUPPORTED", apperr.ClassValidation, apperr.Quote(err)) // the resource or format that was asked for
 	case errors.Is(err, dataio.ErrInvalidOption):
-		return apperr.New("DATA_INVALID_OPTION", apperr.ClassValidation, err.Error())
+		return apperr.New("DATA_INVALID_OPTION", apperr.ClassValidation, apperr.Quote(err)) // the option and what is wrong with its value
 	}
 	return err
 }

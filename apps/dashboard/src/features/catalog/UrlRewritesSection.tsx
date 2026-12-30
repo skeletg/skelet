@@ -28,6 +28,7 @@ import {
   type UrlRewritesQuery,
 } from './Catalog.gql'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type UrlRewrite = UrlRewritesQuery['urlRewrites']['items'][number]
 
@@ -111,7 +112,7 @@ export function UrlRewritesSection({
       }
       setFormOpen(false)
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : 'Save failed.')
+      setMutationError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -127,7 +128,7 @@ export function UrlRewritesSection({
   if (error) return (
     <Alert variant="destructive">
       <AlertTitle>Couldn't load URL rewrites</AlertTitle>
-      <AlertDescription>{error.message}</AlertDescription>
+      <AlertDescription>{errorText(error)}</AlertDescription>
     </Alert>
   )
 

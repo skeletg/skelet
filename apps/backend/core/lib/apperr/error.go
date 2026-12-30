@@ -1,5 +1,6 @@
 // Package apperr is the structured error layer, complementing rather than replacing each domain's typed sentinels - an *Error carries a public Code, a Class, the service-method origin, the file:line of its construction and the wrapped cause, which the GraphQL presenter turns into extensions.code / class / op / origin so the dashboard branches on stable codes and operators trace a 500 back to a line of Go
 // At a service boundary: return the bare sentinel when you have one (the presenter looks up its code), else apperr.WrapClass(err, ClassInternal, "domain.Service.Foo")
+// An error built in a function body states its class where it is built - Invalid, NotFound, Conflict, Unavailable, Internal, or New for a code a client tells from its neighbours (construct.go)
 package apperr
 
 import (
@@ -15,6 +16,9 @@ type Error struct {
 	Message string
 	Cause   error
 	pc      uintptr
+	quiet   bool           // Because set the cause: it is for the log, and Error() leaves it out so no boundary can answer a caller with it
+	ext     map[string]any // what With added, answered as GraphQL extensions on both surfaces
+	base    *Error         // the error Because or With copied this one from, so errors.Is still finds a package-level *Error
 }
 
 func (e *Error) Error() string { // "op: message: cause" for CLI tools and logs - the presenter reads the structured fields instead of parsing this
@@ -25,13 +29,25 @@ func (e *Error) Error() string { // "op: message: cause" for CLI tools and logs 
 	if e.Message != "" {
 		parts = append(parts, e.Message)
 	}
-	if e.Cause != nil {
+	if e.Cause != nil && !e.quiet {
 		parts = append(parts, e.Cause.Error())
+	}
+	if len(parts) == 0 && e.quiet { // nothing to say but the cause, which stays out: the code, or failing that the class, is the message
+		if e.Code != "" {
+			return e.Code
+		}
+		return e.Class.String()
 	}
 	return join(parts, ": ")
 }
 
 func (e *Error) Unwrap() error { return e.Cause }
+
+// A copy made by Because or With is still the error it was copied from - which is what lets a package-level *Error be matched after a call site added a cause or a detail to it
+func (e *Error) Is(target error) bool {
+	t, ok := target.(*Error)
+	return ok && e.base != nil && t == e.base
+}
 
 func (e *Error) Source() (file string, line int) {
 	if e.pc == 0 {

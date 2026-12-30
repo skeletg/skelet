@@ -3,10 +3,11 @@ package order
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Order tax computed by a merchant HTTP endpoint (remoteprovider kind=tax_provider) instead of the core zone engine - the escape hatch for AvaTax or TaxJar without a Go plugin With one on a channel, placement writes its result through the OrderPlacing.TaxCents seam, and core's per-line calc only runs when no provider claims the order fail_open falls back to core and fail_closed aborts - Wire contract: request {channelId, currency, taxInclusive, subtotalCents, discountCents, shippingCents, customerGroup, taxExempt, address, lines, fees}, response {taxCents}
@@ -137,13 +138,13 @@ func (r *remoteTaxSource) Tax(ctx context.Context, in RemoteTaxInput) (int64, bo
 	if resp.TaxCents == nil {
 		// Decoded but shapeless - treat as a provider failure rather than free tax
 		if p.FailurePolicy == remoteprovider.FailClosed {
-			return 0, false, fmt.Errorf("tax provider %q response has no taxCents field", p.Slug)
+			return 0, false, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("tax provider %q response has no taxCents field", p.Slug))
 		}
-		log.Printf("[tax] provider %q returned no taxCents field - falling back to core tax", p.Slug)
+		slog.WarnContext(ctx, "tax: provider returned no taxCents field, falling back to core tax", "provider", p.Slug)
 		return 0, false, nil
 	}
 	if *resp.TaxCents < 0 {
-		return 0, false, fmt.Errorf("tax provider %q returned negative tax", p.Slug)
+		return 0, false, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("tax provider %q returned negative tax", p.Slug))
 	}
 	return *resp.TaxCents, true, nil
 }

@@ -21,6 +21,7 @@ import { OverviewPreview } from './searchOverview'
 import { EmbeddingCoverageDocument, SearchPreviewDocument, StorefrontSearchPreviewDocument, type StorefrontSearchPreviewQuery } from './HybridSearch.gql'
 import { useConfigGroupFields } from './useConfigGroupFields'
 import { useTyping } from './useAssistant'
+import { errorText } from '@/shared/errors/errorText'
 
 const SECTION = 'search'
 const GROUP = 'products'
@@ -118,7 +119,7 @@ function HybridBody({ isDirty, saving, onSave }: { isDirty: boolean; saving: boo
           <DetailPageSection>
             <Alert variant="destructive">
               <AlertTitle>Couldn't load the search settings</AlertTitle>
-              <AlertDescription>{s.error.message}</AlertDescription>
+              <AlertDescription>{errorText(s.error)}</AlertDescription>
             </Alert>
           </DetailPageSection>
         ) : s.noStore ? (
@@ -283,8 +284,8 @@ function TryIt({ channelId, mode, strictness, overview }: { channelId: string; m
       setAsked(next)
       return
     }
-    if (opened.page) page.refetch().catch(() => {})
-    if (opened.assistant) assistant.refetch().catch(() => {})
+    if (opened.page) page.refetch().catch(() => {}) // the panel shows its own failed load
+    if (opened.assistant) assistant.refetch().catch(() => {}) // the panel shows its own failed load
   }
 
   return (
@@ -307,7 +308,7 @@ function TryIt({ channelId, mode, strictness, overview }: { channelId: string; m
         </QueryForm>
         <div className="mt-3 text-sm">
           {coverage.error ? (
-            <span className="text-destructive">Couldn't load how much is embedded: {coverage.error.message}</span>
+            <span className="text-destructive">Couldn't load how much is embedded: {errorText(coverage.error)}</span>
           ) : coverage.data ? (
             <CoverageLine c={coverage.data.embeddingCoverage} />
           ) : null}
@@ -320,14 +321,14 @@ function TryIt({ channelId, mode, strictness, overview }: { channelId: string; m
       </DetailPageSection>
       <TabsContent value="page" className="mt-0 divide-y empty:hidden">
         {page.error ? (
-          <Failed message={page.error.message} />
+          <Failed message={errorText(page.error)} />
         ) : pageShown ? (
           <Outcome r={pageShown.storefrontSearchPreview} overview={<OverviewPreview variables={variables} setting={overview} />} />
         ) : null}
       </TabsContent>
       <TabsContent value="assistant" className="mt-0 divide-y empty:hidden">
         {assistant.error ? (
-          <Failed message={assistant.error.message} />
+          <Failed message={errorText(assistant.error)} />
         ) : assistantShown ? (
           <AssistantOutcome
             r={assistantShown.searchPreview}

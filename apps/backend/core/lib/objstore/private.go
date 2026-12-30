@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // The private store is the media store's sibling for files that are never linked to: same driver, endpoint and credentials, its own bucket or directory, no public address
@@ -25,8 +27,8 @@ const (
 )
 
 var (
-	ErrPrivateIsPublic = errors.New("the private store is the media store, or inside it")
-	ErrPrivateReadable = errors.New("a file in the private store can be read without credentials")
+	ErrPrivateIsPublic = errors.New("the private store is the media store, or inside it")          //apperr:unclassified read at boot - the process refuses to start, no request sees it
+	ErrPrivateReadable = errors.New("a file in the private store can be read without credentials") //apperr:unclassified read at boot - the process refuses to start outside development, no request sees it
 )
 
 const (
@@ -97,7 +99,9 @@ func ProbePrivate(ctx context.Context, private Storage, cfg, media Config, clien
 	if err := private.PutBytes(ctx, key, []byte(marker), "text/plain"); err != nil {
 		return nil, fmt.Errorf("the private store can't be written to: %w", err)
 	}
-	defer func() { _ = private.Delete(context.WithoutCancel(ctx), key) }()
+	defer func() {
+		applog.Survived(ctx, private.Delete(context.WithoutCancel(ctx), key), "probe object left in the private store", "key", key)
+	}()
 
 	if client == nil {
 		client = &http.Client{Timeout: probeTimeout}
@@ -164,7 +168,7 @@ func fetchAnonymously(ctx context.Context, client *http.Client, address string) 
 	if res.StatusCode != http.StatusOK {
 		return "", true
 	}
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, probeBody))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, probeBody)) //nolint:errcheck // the 200 already says the address answers a stranger - the body only tells the caller whose object it was
 	return string(bytes.TrimSpace(raw)), true
 }
 

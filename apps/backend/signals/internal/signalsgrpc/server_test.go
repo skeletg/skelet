@@ -701,14 +701,14 @@ func TestARevokedSessionIsRefusedOnTheContract(t *testing.T) {
 }
 
 func TestAPartlyTakenMomentAnswersItsCount(t *testing.T) {
-	res, err := enrollAnswer("order_shipped", 1, errors.New("flow b: db down"))
+	res, err := enrollAnswer(context.Background(), "order_shipped", 1, errors.New("flow b: db down"))
 	if err != nil || res.GetEnrolled() != 1 || !res.GetIncomplete() {
 		t.Fatalf("partial enroll = %v, %v, want 1 taken and marked incomplete - core would mail again what flow a sent", res, err)
 	}
-	if _, err := enrollAnswer("order_shipped", 0, errors.New("db down")); status.Code(err) != codes.Internal {
+	if _, err := enrollAnswer(context.Background(), "order_shipped", 0, errors.New("db down")); status.Code(err) != codes.Internal {
 		t.Fatalf("nothing taken answered %v, want Internal so core sends its own mail", err)
 	}
-	if res, err := enrollAnswer("order_shipped", 2, nil); err != nil || res.GetEnrolled() != 2 || res.GetIncomplete() {
+	if res, err := enrollAnswer(context.Background(), "order_shipped", 2, nil); err != nil || res.GetEnrolled() != 2 || res.GetIncomplete() {
 		t.Fatalf("clean enroll = %v, %v", res, err)
 	}
 }

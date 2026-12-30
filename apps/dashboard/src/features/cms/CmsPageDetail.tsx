@@ -62,6 +62,7 @@ import { PublishMenu, PublishStatus } from './page-detail/PublishMenu'
 import { PluginSections } from '@/plugins/detail-sections'
 import { pageContentDiff, pageContentSchema, toPageContentValues } from './schemas/page'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 const parseBlocks = (body: unknown) => parseDocument(body)?.blocks ?? []
 
@@ -78,7 +79,7 @@ export function CmsPageDetail() {
   const page = data?.cmsPage
 
   if (loading && !page) return <LoadingState label="Loading page…" />
-  if (error) return <LoadError title="Couldn't load page" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+  if (error) return <LoadError title="Couldn't load page" error={error} onRetry={() => void refetch()} retrying={loading} />
   if (!page) return <p className="text-sm text-muted-foreground">Page not found.</p>
 
   // The header's locale; in GLOBAL mode (no effective locale) the first existing translation, shown
@@ -212,7 +213,7 @@ function CmsPageEditor({
       const newId = res.data?.cloneCMSPage?.id
       if (newId) navigate(`/cms/pages/${newId}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Duplicate failed.')
+      toast.error(errorText(err, 'Duplicate failed.'))
     }
   }
 

@@ -46,7 +46,7 @@ func (s *SMTPSender) Send(ctx context.Context, msg Message) error {
 	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
 		deadline = dl
 	}
-	_ = conn.SetDeadline(deadline)
+	_ = conn.SetDeadline(deadline) //nolint:errcheck // refused only by a connection that has already closed, and reading the greeting reports that next
 
 	c, err := smtp.NewClient(conn, s.Host)
 	if err != nil {

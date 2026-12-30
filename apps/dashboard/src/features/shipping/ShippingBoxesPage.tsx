@@ -180,7 +180,7 @@ export function ShippingBoxesPage() {
             columns={columns}
             data={rows}
             loading={loading}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(row) => row.id}
             emptyState="No boxes yet - cartonization is off and carriers quote without parcel dimensions."
             searchPlaceholder="Search code or name…"

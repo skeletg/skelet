@@ -6,13 +6,14 @@ package plugin
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -34,16 +35,16 @@ type pendingSearchIndex struct {
 
 func (h *Host) RegisterSearchIndex(pluginSlug string, reg sdk.SearchIndexRegistration) error {
 	if !searchIndexName.MatchString(reg.Name) {
-		return fmt.Errorf("search index name %q: lowercase letters, digits and hyphens only", reg.Name)
+		return fmt.Errorf("search index name %q: lowercase letters, digits and hyphens only", reg.Name) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	if reg.MappingJSON == "" {
-		return fmt.Errorf("search index %s/%s: MappingJSON is required", pluginSlug, reg.Name)
+		return fmt.Errorf("search index %s/%s: MappingJSON is required", pluginSlug, reg.Name) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	h.searchMu.Lock()
 	defer h.searchMu.Unlock()
 	key := searchIndexKey(pluginSlug, reg.Name)
 	if _, dup := h.searchIndexes[key]; dup {
-		return fmt.Errorf("search index %s already registered", key)
+		return fmt.Errorf("search index %s already registered", key) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	if h.searchIndexes == nil {
 		h.searchIndexes = map[string]sdk.SearchIndexRegistration{}
@@ -77,7 +78,7 @@ func (h *Host) setSearchTier(registry *search.IndexRegistry, client *search.Clie
 	}
 	if client == nil {
 		for _, p := range h.pendingSearch {
-			log.Printf("[plugin] search index %s/%s dropped: OPENSEARCH_URL is not set", p.slug, p.reg.Name)
+			slog.Warn("plugin: search index dropped, OPENSEARCH_URL is not set", "plugin", p.slug, "index", p.reg.Name)
 		}
 		h.pendingSearch = nil
 		h.searchDisabled = true
@@ -87,7 +88,7 @@ func (h *Host) setSearchTier(registry *search.IndexRegistry, client *search.Clie
 	h.searchClient = client
 	for _, p := range h.pendingSearch {
 		if err := h.wireSearchIndex(p.slug, p.reg); err != nil {
-			log.Printf("[plugin] search index %s/%s: %v", p.slug, p.reg.Name, err)
+			slog.Error("plugin: search index not registered", "plugin", p.slug, "index", p.reg.Name, "err", err)
 		}
 	}
 	h.pendingSearch = nil
@@ -114,7 +115,7 @@ func (h *Host) wireSearchIndex(pluginSlug string, reg sdk.SearchIndexRegistratio
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := life.EnsureIndex(ctx); err != nil {
-		log.Printf("[plugin] search index %s ensure failed: %v", life.index, err)
+		slog.ErrorContext(ctx, "plugin: search index not ensured", "index", life.index, "err", err)
 	}
 	return nil
 }
@@ -184,7 +185,7 @@ func (h *Host) searchWriter(ctx context.Context, pluginSlug, name string) (strin
 	disabled := h.searchDisabled
 	h.searchMu.Unlock()
 	if !known {
-		return "", fmt.Errorf("search index %s/%s is not registered", pluginSlug, name)
+		return "", apperr.Internalf("search index %s/%s is not registered", pluginSlug, name)
 	}
 	if disabled || client == nil {
 		return "", sdk.Unavailable("search is not configured (OPENSEARCH_URL unset)")

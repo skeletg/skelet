@@ -24,7 +24,7 @@ func (s *prismServer) ListExperiments(ctx context.Context, req *signalsv1.ListEx
 	}
 	exps, err := s.svc.List(ctx, cid)
 	if err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	out := make([]*signalsv1.Experiment, 0, len(exps))
 	for _, e := range exps {
@@ -49,7 +49,7 @@ func (s *prismServer) GetExperimentResults(ctx context.Context, req *signalsv1.G
 	days := windowDays(req.GetSinceDays(), 30)
 	_, analysis, err := s.svc.Results(ctx, exp.ID, time.Now().AddDate(0, 0, -int(days)))
 	if err != nil {
-		return nil, experimentErr(err)
+		return nil, experimentErr(ctx, err)
 	}
 	vars := make([]*signalsv1.ExperimentVariationResult, 0, len(analysis.Variations))
 	for _, v := range analysis.Variations {
@@ -76,7 +76,7 @@ func (s *prismServer) GetExperimentsOverview(ctx context.Context, req *signalsv1
 	days := windowDays(req.GetSinceDays(), 30)
 	ov, err := s.svc.Overview(ctx, cid, time.Now().AddDate(0, 0, -int(days)))
 	if err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	sums := make([]*signalsv1.ExperimentSummary, 0, len(ov.Experiments))
 	for _, sm := range ov.Experiments {
@@ -103,7 +103,7 @@ func (s *prismServer) ListGoalEvents(ctx context.Context, req *signalsv1.ListGoa
 	// The suggestion window is the server's to pick - it feeds a picker, not a report
 	events, err := s.svc.GoalEvents(ctx, cid, time.Now().AddDate(0, 0, -90))
 	if err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	return &signalsv1.ListGoalEventsResponse{Events: events}, nil
 }
@@ -121,7 +121,7 @@ func (s *prismServer) CreateExperiment(ctx context.Context, req *signalsv1.Creat
 	}
 	exp, err := s.svc.Create(ctx, in)
 	if err != nil {
-		return nil, experimentErr(err)
+		return nil, experimentErr(ctx, err)
 	}
 	return &signalsv1.CreateExperimentResponse{Experiment: experimentProto(exp)}, nil
 }
@@ -138,7 +138,7 @@ func (s *prismServer) UpdateExperiment(ctx context.Context, req *signalsv1.Updat
 	in.ChannelID = existing.ChannelID
 	exp, err := s.svc.Update(ctx, existing.ID, in)
 	if err != nil {
-		return nil, experimentErr(err)
+		return nil, experimentErr(ctx, err)
 	}
 	return &signalsv1.UpdateExperimentResponse{Experiment: experimentProto(exp)}, nil
 }
@@ -149,7 +149,7 @@ func (s *prismServer) DeleteExperiment(ctx context.Context, req *signalsv1.Delet
 		return nil, err
 	}
 	if err := s.svc.Delete(ctx, exp.ChannelID, exp.ID); err != nil {
-		return nil, err
+		return nil, experimentErr(ctx, err)
 	}
 	return &signalsv1.DeleteExperimentResponse{Deleted: true}, nil
 }
@@ -164,7 +164,7 @@ func (s *prismServer) load(ctx context.Context, perm, rawID string) (experiment.
 	}
 	exp, found, err := s.svc.Get(ctx, id)
 	if err != nil {
-		return experiment.Experiment{}, err
+		return experiment.Experiment{}, experimentErr(ctx, err)
 	}
 	if !found {
 		return experiment.Experiment{}, status.Error(codes.NotFound, "experiment not found")
@@ -206,17 +206,13 @@ func experimentInput(in *signalsv1.ExperimentInput) (experiment.Input, error) {
 	}, nil
 }
 
-// The experiment service's sentinels as the codes core's resolvers render - anything else is the suite's own failure
-func experimentErr(err error) error {
+// The two experiment sentinels with a finer code than their class has - everything else, a status included, is grpcErr's to answer
+func experimentErr(ctx context.Context, err error) error {
 	switch {
-	case errors.Is(err, experiment.ErrNotFound):
-		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, experiment.ErrInvalid):
-		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, experiment.ErrKeyTaken):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, experiment.ErrLocked):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
-	return err
+	return grpcErr(ctx, err)
 }

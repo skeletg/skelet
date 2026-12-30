@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
-
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // GetProductOption returns the raw option row (no resolved content, no values) - Callers that need the full view should go through GetProductOptions instead
@@ -1184,7 +1183,7 @@ func (s *optionService) announced(ctx context.Context, owner OptionOwner, err er
 	}
 	ids, lerr := s.repo.ListAllProductIDsUsingOptionTemplate(ctx, owner.TemplateID)
 	if lerr != nil {
-		applog.From(ctx).Warn("list products using option template", "template_id", owner.TemplateID, "err", lerr) // the write stands - only the cache purge is lost
+		slog.WarnContext(ctx, "list products using option template", "template_id", owner.TemplateID, "err", lerr) // the write stands - only the cache purge is lost
 		return nil
 	}
 	s.publishProductsUpdated(ctx, ids, ProductFieldOptions)
@@ -1197,7 +1196,7 @@ func (s *optionService) announcedForOption(ctx context.Context, optionID uuid.UU
 	}
 	opt, oerr := s.repo.GetProductOptionByID(ctx, optionID)
 	if oerr != nil {
-		applog.From(ctx).Warn("announce option change", "option_id", optionID, "err", oerr) // the write stands - only the cache purge is lost
+		slog.WarnContext(ctx, "announce option change", "option_id", optionID, "err", oerr) // the write stands - only the cache purge is lost
 		return nil
 	}
 	return s.announced(ctx, opt.Owner(), nil)

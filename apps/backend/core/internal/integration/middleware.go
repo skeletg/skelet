@@ -2,10 +2,10 @@ package integration
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -25,7 +25,7 @@ func Middleware(svc *Service) func(http.Handler) http.Handler {
 			i, err := svc.Validate(r.Context(), raw)
 			if err != nil && !errors.Is(err, errTokenRefused) {
 				// Still anonymous, but a database blip would otherwise surface only as unexplained 403s on the machine API
-				applog.From(r.Context()).Error("integration token lookup failed", "err", err.Error())
+				slog.ErrorContext(r.Context(), "integration token lookup failed", "err", err.Error())
 			}
 			if err == nil {
 				perms := make(map[string]struct{}, len(i.Permissions))

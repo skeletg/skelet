@@ -68,7 +68,7 @@ export async function timedFetch(
       .clone()
       .text()
       .then((text) => onDetails(describeResponse(response, text, performance.now() - started)))
-      .catch(() => {})
+      .catch(() => {}) // the timing panel is an extra - GraphiQL reads the response itself and shows what went wrong with it
   }
   return response
 }

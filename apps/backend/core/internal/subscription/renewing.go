@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/syncveto"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -42,12 +41,12 @@ func parseRetryDays(v string) ([]time.Duration, error) {
 	for part := range strings.SplitSeq(v, ",") {
 		days, err := strconv.Atoi(strings.TrimSpace(part))
 		if err != nil || days < 1 || days > maxRetryDays {
-			return nil, fmt.Errorf("%q: each retry waits a whole number of days from 1 to %d", strings.TrimSpace(part), maxRetryDays)
+			return nil, apperr.Invalidf("%q: each retry waits a whole number of days from 1 to %d", strings.TrimSpace(part), maxRetryDays)
 		}
 		out = append(out, time.Duration(days)*24*time.Hour)
 	}
 	if len(out) > maxRetries {
-		return nil, fmt.Errorf("at most %d retries", maxRetries)
+		return nil, apperr.Invalidf("at most %d retries", maxRetries)
 	}
 	return out, nil
 }
@@ -149,9 +148,9 @@ func (r *Renewing) SkipRenewal()                     { r.Skip = true }
 func (r *Renewing) SetRenewalAmount(cents int64) error {
 	switch {
 	case cents < 0:
-		return errors.New("a renewal can't cost less than nothing")
+		return apperr.Internal("a renewal can't cost less than nothing")
 	case cents > MaxRenewalCents:
-		return fmt.Errorf("a renewal costs at most %d in minor units", MaxRenewalCents)
+		return apperr.Internalf("a renewal costs at most %d in minor units", MaxRenewalCents)
 	}
 	r.AmountCents = cents
 	return nil
@@ -159,7 +158,7 @@ func (r *Renewing) SetRenewalAmount(cents int64) error {
 
 func (r *Renewing) DelayRenewal(until time.Time) error {
 	if !until.After(r.now) {
-		return errors.New("a renewal can only move later than now")
+		return apperr.Internal("a renewal can only move later than now")
 	}
 	until = until.UTC()
 	r.DelayUntil = &until

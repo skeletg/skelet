@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strconv"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -93,7 +94,7 @@ func (d *Dispatcher) SyncHandler() events.SyncHandler {
 func (d *Dispatcher) dispatchAsync(ctx context.Context, e events.Event) error {
 	webhooks, err := d.svc.ListActiveByEvent(ctx, e.Type(), KindAsync, eventStoreID(e))
 	if err != nil {
-		log.Printf("[webhook] list active async webhooks for %s: %v", e.Type(), err)
+		slog.ErrorContext(ctx, "webhook: active async webhooks not listed", "event_type", e.Type(), "err", err)
 		return err
 	}
 	if len(webhooks) == 0 {
@@ -107,11 +108,11 @@ func (d *Dispatcher) dispatchAsync(ctx context.Context, e events.Event) error {
 	for _, wh := range webhooks {
 		body, err := bodies.forVersion(wh.PayloadVersion)
 		if err != nil {
-			log.Printf("[webhook] marshal payload for %s: %v", e.Type(), err) // this version can't serialize, but the other webhooks' versions still might
+			slog.ErrorContext(ctx, "webhook: payload not encoded", "event_type", e.Type(), "err", err) // this version can't serialize, but the other webhooks' versions still might
 			continue
 		}
 		if _, err := d.svc.EnqueueDelivery(ctx, wh.ID, e.Type(), string(body), dedupeKey); err != nil {
-			log.Printf("[webhook] enqueue %s for %s: %v", e.Type(), wh.ID, err)
+			slog.ErrorContext(ctx, "webhook: delivery not queued", "event_type", e.Type(), "webhook_id", wh.ID, "err", err)
 			errs = append(errs, err)
 		}
 	}
@@ -162,7 +163,7 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 	secret, err := d.svc.GetSigningSecret(ctx, wh.ID)
 	if err != nil {
 		if failOpen {
-			log.Printf("[webhook] get secret for %s: %v (fail_open, skipping)", wh.ID, err)
+			slog.ErrorContext(ctx, "webhook: secret not read, the sync webhook is skipped (fail open)", "webhook_id", wh.ID, "err", err)
 			return nil
 		}
 		return fmt.Errorf("get secret for webhook %s: %w", wh.Name, err)
@@ -172,16 +173,16 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 	ticket, ok := circuits.Allow(wh.ID)
 	if !ok {
 		if failOpen {
-			log.Printf("[webhook] circuit open, skipping sync webhook %q for %s", wh.Name, e.Type())
+			slog.WarnContext(ctx, "webhook: circuit open, sync webhook skipped", "webhook", wh.Name, "event_type", e.Type())
 			return nil
 		}
-		return fmt.Errorf("webhook %q rejected: endpoint circuit is open after repeated failures - fix the endpoint or switch the webhook to fail_open", wh.Name)
+		return apperr.New("WEBHOOK_UNAVAILABLE", apperr.ClassUnavailable, fmt.Sprintf("webhook %q rejected: endpoint circuit is open after repeated failures - fix the endpoint or switch the webhook to fail_open", wh.Name))
 	}
 
 	delivery, respBody := d.attemptDelivery(ctx, wh, secret, body, e.Type(), 1, effectiveTimeout(wh, syncHTTPTimeout))
 	// Record the delivery regardless of outcome so admins can debug
 	if _, err := d.svc.RecordDelivery(ctx, delivery); err != nil {
-		log.Printf("[webhook] record sync delivery for %s: %v", wh.ID, err)
+		slog.ErrorContext(ctx, "webhook: sync delivery not recorded", "webhook_id", wh.ID, "err", err)
 	}
 	ticket.Done(ctx, delivery.Success) // a caller walking away isn't the endpoint failing
 
@@ -191,10 +192,10 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 			reason = *delivery.ErrorMessage
 		}
 		if failOpen {
-			log.Printf("[webhook] sync webhook %q failed for %s: %s (fail_open, continuing)", wh.Name, e.Type(), reason)
+			slog.WarnContext(ctx, "webhook: sync webhook failed, continuing (fail open)", "webhook", wh.Name, "event_type", e.Type(), "reason", reason)
 			return nil
 		}
-		return fmt.Errorf("webhook %q rejected: %s", wh.Name, reason)
+		return apperr.New("WEBHOOK_UNAVAILABLE", apperr.ClassUnavailable, fmt.Sprintf("webhook %q rejected: %s", wh.Name, reason))
 	}
 
 	// 2xx - hand the body to the event - Only events implementing the interface can be mutated or rejected; the rest treat sync delivery as a blocking notification
@@ -207,16 +208,17 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 		reject, reason, err := applier.ApplyWebhookResponse(respBody)
 		if err != nil {
 			if failOpen {
-				log.Printf("[webhook] sync webhook %q invalid response for %s: %v (fail_open, ignoring)", wh.Name, e.Type(), err)
+				slog.WarnContext(ctx, "webhook: sync webhook answered an invalid response, ignored (fail open)", "webhook", wh.Name, "event_type", e.Type(), "err", err)
 				return nil
 			}
-			return fmt.Errorf("webhook %q invalid response: %w", wh.Name, err)
+			// Whatever the applier found wrong - a body that is not JSON, a price no line can have, a status that is not one - is the endpoint misbehaving, and is named so here, once for every event
+			return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook %q invalid response", wh.Name)).Because(err)
 		}
 		if reject {
 			if reason == "" {
 				reason = "no reason given"
 			}
-			return fmt.Errorf("webhook %q rejected: %s", wh.Name, reason)
+			return fmt.Errorf("webhook %q rejected: %s", wh.Name, reason) //apperr:unclassified an integrator's veto - whether its reason is the shopper's to read is an open decision, so it still answers as a fault
 		}
 	}
 	return nil

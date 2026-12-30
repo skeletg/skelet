@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // VIES VAT-id validation against the EU Commission's REST API - advisory, so a network or service failure yields "unavailable" and the id is stored anyway for a later re-check, never a save-blocking error
@@ -38,14 +40,14 @@ var vatBodyRe = regexp.MustCompile(`^[0-9A-Za-z+*.]{2,12}$`)
 func NormalizeVATID(raw string) (country, number string, err error) {
 	cleaned := strings.ToUpper(strings.NewReplacer(" ", "", ".", "", "-", "").Replace(strings.TrimSpace(raw)))
 	if len(cleaned) < 4 {
-		return "", "", fmt.Errorf("tax: VAT id too short")
+		return "", "", apperr.Invalid("tax: VAT id too short")
 	}
 	country, number = cleaned[:2], cleaned[2:]
 	if !euVatCountries[country] {
-		return "", "", fmt.Errorf("tax: %q is not an EU VAT country prefix", country)
+		return "", "", apperr.Invalidf("tax: %q is not an EU VAT country prefix", country)
 	}
 	if !vatBodyRe.MatchString(number) {
-		return "", "", fmt.Errorf("tax: VAT number %q has invalid format", number)
+		return "", "", apperr.Invalidf("tax: VAT number %q has invalid format", number)
 	}
 	return country, number, nil
 }

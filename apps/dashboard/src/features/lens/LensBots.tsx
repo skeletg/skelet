@@ -83,7 +83,7 @@ export function LensBots() {
   const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1])
 
   if (error && !data) {
-    return <LoadError title="Couldn't load bot traffic" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load bot traffic" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
 
   return (

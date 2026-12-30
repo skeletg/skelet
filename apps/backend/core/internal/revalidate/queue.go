@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Tuning for the rebuild worker - conservative by default, so a big backlog drains steadily instead of stampeding the renderer
@@ -65,11 +66,12 @@ func (qu *Queue) EnqueuePaths(ctx context.Context, surface string, paths, tags [
 	}
 	if n > 0 && qu.client != nil && qu.client.store != nil {
 		// Log a SUMMARY only - the per-task table holds the individual paths, so recording the whole slice here would bloat one row at bulk scale
-		_ = qu.client.store.Record(ctx, LogEntry{
+		err := qu.client.store.Record(ctx, LogEntry{
 			Surface: surface,
 			Reason:  fmt.Sprintf("queued %d path(s) for rebuild: %s", n, reason),
 			ActorID: actor,
 		})
+		applog.Survived(ctx, err, "cache rebuild queued, its line in the activity log was not written", "surface", surface, "paths", n)
 	}
 	return n, nil
 }
@@ -89,6 +91,10 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 	if err != nil || len(tasks) == 0 {
 		return 0, err
 	}
+	// The queue is drained by the cache-rebuild job, whose run id the context already carries; drained by anything else, the pass gets one of its own
+	if applog.Value(ctx, "run_id") == "" && applog.RequestID(ctx) == "" {
+		ctx = applog.NewRun(ctx, "revalidate")
+	}
 	warmCtx, cancel := context.WithTimeout(ctx, rebuildWarmBudget)
 	defer cancel()
 	sem := make(chan struct{}, concurrency)
@@ -104,9 +110,10 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 		go func(t db.CacheRebuildTask) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			ctx, warmCtx := taskScope(ctx, t), taskScope(warmCtx, t)
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Printf("[revalidate] warm task %s panicked: %v", t.ID, rec)
+					slog.ErrorContext(ctx, "revalidate: warm task panicked", "task_id", t.ID, "panic", rec)
 				}
 			}()
 			record := func(err error, what string) {
@@ -136,6 +143,11 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 	}
 	wg.Wait()
 	return len(tasks), errors.Join(bookErrs...)
+}
+
+// taskScope says which task a line is about
+func taskScope(ctx context.Context, t db.CacheRebuildTask) context.Context {
+	return applog.With(ctx, "task_id", t.ID, "surface", t.Surface, "path", t.Path, "attempt", t.Attempts)
 }
 
 // status to number of tasks, for the admin queue panel

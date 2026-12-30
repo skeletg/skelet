@@ -88,18 +88,25 @@ type PreviewContacts = previewContacts
 // PreviewContact is what it answers
 type PreviewContact = previewContact
 
-// NewServer wires the interceptors, the health service and every suite handler onto one gRPC server
-func NewServer(d Deps) *grpc.Server {
-	// Recovery outermost, so a panic in auth is caught too - the stats handler continues the trace core started
+// serverOptions is the chain every call passes through, apart from the handlers so a test can put a method of its own under it
+func serverOptions(d Deps) []grpc.ServerOption {
+	// Recovery outermost, so a panic in auth is caught too, and it opens the call's log scope so that panic is logged under the request's id.
+	// The status net sits under it and over auth: whatever a handler or the gate returns leaves as a gRPC status.
+	// The stats handler continues the trace core started
 	opts := []grpc.ServerOption{
 		otelx.GRPCServer(),
-		grpc.ChainUnaryInterceptor(recoverUnary(), auth.ServiceUnaryInterceptor(signalsapi.Audience, d.ServiceKeys, d.Revocations)),
-		grpc.ChainStreamInterceptor(recoverStream(), auth.ServiceStreamInterceptor(signalsapi.Audience, d.ServiceKeys, d.Revocations)),
+		grpc.ChainUnaryInterceptor(recoverUnary(), statusUnary(), auth.ServiceUnaryInterceptor(signalsapi.Audience, d.ServiceKeys, d.Revocations)),
+		grpc.ChainStreamInterceptor(recoverStream(), statusStream(), auth.ServiceStreamInterceptor(signalsapi.Audience, d.ServiceKeys, d.Revocations)),
 	}
 	if d.Creds != nil {
 		opts = append(opts, grpc.Creds(d.Creds))
 	}
-	srv := grpc.NewServer(opts...)
+	return opts
+}
+
+// NewServer wires the interceptors, the health service and every suite handler onto one gRPC server
+func NewServer(d Deps) *grpc.Server {
+	srv := grpc.NewServer(serverOptions(d)...)
 	signalsv1.RegisterPrismServiceServer(srv, &prismServer{svc: d.Experiment})
 	signalsv1.RegisterBoardServiceServer(srv, &boardServer{svc: d.Boards})
 	signalsv1.RegisterLensServiceServer(srv, &lensServer{svc: d.Lens})

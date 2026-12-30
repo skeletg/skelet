@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Composite conditions (all_of, any_of, not) combine other conditions into boolean trees without spawning separate promotion_conditions rows, stored as nested JSON on the parent's Params
@@ -48,7 +49,7 @@ func (allOf) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.Conditions) == 0 {
-		return fmt.Errorf("conditions must have at least one entry")
+		return apperr.Invalid("conditions must have at least one entry")
 	}
 	return validateChildren(p.Conditions)
 }
@@ -104,7 +105,7 @@ func (anyOf) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.Conditions) == 0 {
-		return fmt.Errorf("conditions must have at least one entry")
+		return apperr.Invalid("conditions must have at least one entry")
 	}
 	return validateChildren(p.Conditions)
 }
@@ -155,7 +156,7 @@ func (notCondition) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.Condition.Type == "" {
-		return fmt.Errorf("condition.type is required")
+		return apperr.Invalid("condition.type is required")
 	}
 	return validateChildren([]compositeChild{p.Condition})
 }
@@ -177,11 +178,11 @@ func (notCondition) Evaluate(ctx context.Context, env promotion.Environment, raw
 func validateChildren(children []compositeChild) error {
 	for i, child := range children {
 		if child.Type == "" {
-			return fmt.Errorf("conditions[%d].type is required", i)
+			return apperr.Invalidf("conditions[%d].type is required", i)
 		}
 		impl, ok := promotion.DefaultRegistry.LookupCondition(child.Type)
 		if !ok {
-			return fmt.Errorf("conditions[%d]: unknown type %q", i, child.Type)
+			return apperr.Invalidf("conditions[%d]: unknown type %q", i, child.Type)
 		}
 		if err := impl.ValidateParams(child.Params); err != nil {
 			return fmt.Errorf("conditions[%d]: %w", i, err)

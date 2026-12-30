@@ -3,13 +3,13 @@ package shipping
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // Rate sources implemented as merchant HTTP endpoints (remoteprovider kind=shipping_carrier) rather than registry entries, so a merchant can plug in a 3PL or negotiated-rate service without a Go plugin QuoteAll consults them alongside registered carriers and PriceSelected re-quotes at placement Wire contract: request {channelId, currency, subtotalCents, destination, items, parcels}, response {rates: [{code, name, amountCents, currency, etaDays}]} - etaDays counts weekdays unless the provider's config sets "deliversOnWeekends" A provider that errors, times out or trips its circuit is skipped, so a flaky rate API never blanks checkout
@@ -116,7 +116,7 @@ func (r *remoteRateSource) providers(ctx context.Context, channelID uuid.UUID) [
 	ch := channelID
 	providers, err := r.svc.ListActiveByKind(ctx, remoteprovider.KindShippingCarrier, &ch)
 	if err != nil {
-		log.Printf("[shipping] list remote carriers: %v", err)
+		slog.ErrorContext(ctx, "shipping: remote carriers not listed", "err", err)
 		return nil
 	}
 	return providers
@@ -148,25 +148,25 @@ func (r *remoteRateSource) Quotes(ctx context.Context, req RateRequest) ([]Rated
 			// not crash checkout
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Printf("[shipping] remote carrier %q quote panicked (skipped): %v", p.Slug, rec)
+					slog.ErrorContext(ctx, "shipping: remote carrier quote panicked, the carrier is skipped", "provider", p.Slug, "panic", rec)
 					fail(p.Slug)
 				}
 			}()
 			var cfg struct {
 				DeliversOnWeekends bool `json:"deliversOnWeekends"`
 			}
-			_ = json.Unmarshal(p.Config, &cfg)
+			dbconn.DecodeJSON(ctx, "remote_providers.config", p.ID, p.Config, &cfg)
 			var resp remoteRateResponse
 			if err := r.invoker.Invoke(ctx, p, payload, &resp); err != nil {
 				// Fail-open - a broken rate endpoint never blanks checkout
-				log.Printf("[shipping] remote carrier %q quote failed (skipped): %v", p.Slug, err)
+				slog.ErrorContext(ctx, "shipping: remote carrier quote failed, the carrier is skipped", "provider", p.Slug, "err", err)
 				fail(p.Slug)
 				return
 			}
 			mu.Lock()
 			for _, rate := range resp.Rates {
 				if !usableRate(rate, req.CurrencyCode) {
-					log.Printf("[shipping] remote carrier %q rate %q is negative or in another currency (skipped)", p.Slug, rate.Code)
+					slog.WarnContext(ctx, "shipping: remote carrier rate is negative or in another currency, the rate is skipped", "provider", p.Slug, "rate", rate.Code)
 					continue
 				}
 				out = append(out, RatedQuote{
@@ -194,7 +194,7 @@ func (r *remoteRateSource) Kinds(ctx context.Context, channelID uuid.UUID) map[s
 		var cfg struct {
 			DeliveryKinds []string `json:"deliveryKinds"`
 		}
-		_ = json.Unmarshal(p.Config, &cfg)
+		dbconn.DecodeJSON(ctx, "remote_providers.config", p.ID, p.Config, &cfg)
 		if len(cfg.DeliveryKinds) == 0 {
 			cfg.DeliveryKinds = []string{DefaultKind}
 		}

@@ -77,7 +77,7 @@ func companyReviewAspects(ctx context.Context, aspects []companyreview.Aspect, l
 func (s companyReviewAspectSet) ratings(rated map[uuid.UUID]int) []*model1.CompanyReviewAspectRating {
 	out := make([]*model1.CompanyReviewAspectRating, 0, len(rated))
 	for _, aspect := range s.ordered {
-		id, _ := uuid.Parse(aspect.ID)
+		id, _ := uuid.Parse(aspect.ID) //nolint:errcheck // written from a uuid when the aspect set was built
 		if rating, ok := rated[id]; ok {
 			out = append(out, &model1.CompanyReviewAspectRating{Aspect: aspect, Rating: int32(rating)}) //nolint:gosec // 1 to 5
 		}

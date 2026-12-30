@@ -21,6 +21,7 @@ import type { HealthStatus } from '@/graphql/schema.types'
 import { SystemHealthDocument } from './SystemHealth.gql'
 import { type Check, meaningful, useJustChanged } from './refreshCue'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
+import { errorText } from '@/shared/errors/errorText'
 
 // Groups and rows are whatever the backend registered, so nothing here is keyed to a specific subsystem - a new one appears with no change
 // to this file Semantic colours are spelled out rather than taken from primary/accent, which are theme tokens an operator can recolour
@@ -109,7 +110,7 @@ export function SystemHealthPage() {
             <Alert variant="destructive">
               <AlertTriangleIcon />
               <AlertTitle>Couldn't read system health</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           </div>
         ) : null}

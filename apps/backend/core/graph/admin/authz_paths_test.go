@@ -418,6 +418,13 @@ func errorish(e ast.Expr) bool {
 		case *ast.Ident:
 			return strings.Contains(strings.ToLower(fn.Name), "err")
 		case *ast.SelectorExpr:
+			// Everything lib/apperr exports for a return's last place builds an error - apperr.Invalid(...), apperr.Conflictf(...) - and so does a method chained onto one, as in apperr.New(...).Because(err)
+			if pkg, ok := fn.X.(*ast.Ident); ok && pkg.Name == "apperr" {
+				return true
+			}
+			if inner, ok := fn.X.(*ast.CallExpr); ok && errorish(inner) {
+				return true
+			}
 			n := strings.ToLower(fn.Sel.Name)
 			return strings.Contains(n, "err") || n == "new" || n == "join" || n == "wrap"
 		}

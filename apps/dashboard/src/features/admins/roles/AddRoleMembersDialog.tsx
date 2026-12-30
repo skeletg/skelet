@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { AdminsDocument, UpdateAdminDocument } from '@/features/admins/Admins.gql'
 import { RoleDocument } from '@/features/admins/roles/Roles.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Admin = {
   id: string
@@ -100,7 +101,7 @@ export function AddRoleMembersDialog({
       reset()
       onOpenChange(false)
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Assignment failed.')
+      setSubmitError(errorText(err, 'Assignment failed.'))
     } finally {
       setSubmitting(false)
     }
@@ -131,7 +132,7 @@ export function AddRoleMembersDialog({
           />
 
           {loading && <p className="text-sm text-muted-foreground">Loading admins…</p>}
-          {error && <p className="text-sm text-destructive">{error.message}</p>}
+          {error && <p className="text-sm text-destructive">{errorText(error)}</p>}
 
           {data && (
             <div className="max-h-80 overflow-y-auto rounded border">

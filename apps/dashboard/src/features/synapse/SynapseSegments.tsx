@@ -28,6 +28,7 @@ import {
 import { SegmentTreeBuilder } from './SegmentTreeBuilder'
 import { newGroup, nodeComplete, nodeToInput, segmentEvents, summarizeNode, type SegNode, type SummaryNode } from './segment-tree'
 import { formatNumber } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 type SegRow = SynapseSegmentsQuery['synapseSegments'][number]
 
@@ -65,7 +66,7 @@ export function SynapseSegments() {
       setName('')
       setRoot(newGroup('AND'))
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e))
+      setSaveError(errorText(e, 'The segment could not be saved.'))
     }
   }
 
@@ -110,7 +111,7 @@ export function SynapseSegments() {
         cell: ({ row }) => (
           <button
             type="button"
-            onClick={() => void refresh({ variables: { segmentId: row.original.id } }).catch(() => {})}
+            onClick={() => void refresh({ variables: { segmentId: row.original.id } }).catch(() => {}) /* shown above the table, as refreshError */}
             disabled={refreshing}
             className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
           >
@@ -139,7 +140,7 @@ export function SynapseSegments() {
         {error && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't load segments</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         )}
         {!isChannel ? (
@@ -246,7 +247,7 @@ function CadenceCell({ segmentId, windows }: { segmentId: string; windows?: Wind
       await setWindows({ variables: { segmentId, windows: { newDays: n, activeDays: a, atRiskDays: r } } })
       setEditing(false)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
+      setErr(errorText(e))
     }
   }
   const onClear = async () => {
@@ -254,7 +255,7 @@ function CadenceCell({ segmentId, windows }: { segmentId: string; windows?: Wind
       await setWindows({ variables: { segmentId, windows: null } })
       setEditing(false)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
+      setErr(errorText(e))
     }
   }
   return (

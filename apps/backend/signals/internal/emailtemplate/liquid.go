@@ -3,7 +3,7 @@ package emailtemplate
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/osteele/liquid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 )
 
@@ -95,10 +96,10 @@ var reLiquidRange = regexp.MustCompile(`\(\s*(-?\d+)\s*\.\.\s*(-?\d+)\s*\)`)
 func checkScripted(sn Snippet) error {
 	for _, src := range []string{sn.HTMLTemplate, sn.TextTemplate} {
 		for _, m := range reLiquidRange.FindAllStringSubmatch(src, -1) {
-			lo, _ := strconv.Atoi(m[1])
-			hi, _ := strconv.Atoi(m[2])
+			lo, _ := strconv.Atoi(m[1]) //nolint:errcheck // the pattern lets digits through and nothing else, and a number past an int comes back as the largest one
+			hi, _ := strconv.Atoi(m[2]) //nolint:errcheck // the pattern lets digits through and nothing else, and a number past an int comes back as the largest one, which the cap refuses
 			if hi-lo >= maxScriptedRange {
-				return fmt.Errorf("scripted block loops over %s, the most one loop may run is %d", m[0], maxScriptedRange)
+				return apperr.Invalidf("scripted block loops over %s, the most one loop may run is %d", m[0], maxScriptedRange)
 			}
 		}
 	}
@@ -111,10 +112,13 @@ func checkScripted(sn Snippet) error {
 	go func() {
 		for _, src := range []string{sn.HTMLTemplate, sn.TextTemplate} {
 			if _, over, err := renderLiquid(src, bindings); over {
-				done <- fmt.Errorf("scripted block renders more than %d KB", maxScriptedOutput>>10)
+				done <- apperr.Invalidf("scripted block renders more than %d KB", maxScriptedOutput>>10)
 				return
-			} else if err != nil {
+			} else if errors.Is(err, errNoCapture) {
 				done <- fmt.Errorf("scripted block: %w", err)
+				return
+			} else if err != nil { // Liquid's verdict on the template the admin wrote, which is what they need to read to fix it
+				done <- apperr.Invalidf("scripted block: %s", apperr.Quote(err))
 				return
 			}
 		}
@@ -124,7 +128,7 @@ func checkScripted(sn Snippet) error {
 	case err := <-done:
 		return err
 	case <-time.After(scriptedTrialBudget):
-		return fmt.Errorf("scripted block takes longer than %s to render", scriptedTrialBudget)
+		return apperr.Invalidf("scripted block takes longer than %s to render", scriptedTrialBudget)
 	}
 }
 
@@ -135,7 +139,7 @@ func (s *Service) renderScriptedHTML(snip Snippet, vars map[string]string, rc re
 	if err != nil {
 		// A template error must never break the email - it falls back to the plainly interpolated body, and the reason goes to the
 		// log, never into the customer's mail
-		log.Printf("[emailtemplate] scripted block %s: %v", snip.Slug, err)
+		slog.Error("emailtemplate: scripted block did not render, sent as plain interpolation", "slug", snip.Slug, "err", err)
 		out = interpolateEscaped(snip.HTMLTemplate, vars)
 	}
 	htmlOut = sanitizeHTML(out)

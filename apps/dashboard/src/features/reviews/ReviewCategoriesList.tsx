@@ -74,7 +74,7 @@ export function ReviewCategoriesContent() {
         <DetailPageSection>
           <LoadError
             title="Couldn't load review categories"
-            message={error.message}
+            error={error}
             onRetry={() => void refetch()}
             retrying={loading}
           />

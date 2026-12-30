@@ -2,7 +2,7 @@ package flow
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"sync"
 
 	"github.com/google/uuid"
@@ -56,7 +56,7 @@ func (s *Service) runSideEffect(ctx context.Context, node Node, run FlowRun) boo
 		return true
 	}
 	if knownNodeTypes[node.Type] {
-		log.Printf("[flow] node %s (%s) has no executor registered, skipping", node.ID, node.Type)
+		slog.WarnContext(ctx, "flow: node has no executor registered, skipped", "node_id", node.ID, "node_type", node.Type)
 		return true
 	}
 	return false
@@ -82,7 +82,7 @@ func (n addSegmentNode) Execute(ctx context.Context, node Node, run FlowRun) {
 		return
 	}
 	if err := n.segments.AssignCustomers(ctx, sid, []uuid.UUID{run.CustomerID}); err != nil {
-		log.Printf("[flow] add_segment %s: %v", sid, err)
+		slog.ErrorContext(ctx, "flow: customer not added to the segment", "segment_id", sid, "err", err)
 	}
 }
 
@@ -97,6 +97,6 @@ func (s *Service) recordSent(ctx context.Context, send sendlog.Spec) {
 		return
 	}
 	if err := s.sends.Sent(ctx, send); err != nil {
-		log.Printf("[flow] record send %s: %v", send.ID, err)
+		slog.ErrorContext(ctx, "flow: send not recorded", "send_id", send.ID, "err", err)
 	}
 }

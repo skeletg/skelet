@@ -9,6 +9,7 @@ import { changed } from '@/shared/saving/diff'
 import { useSaveSection } from '@/shared/saving/saveRegistry'
 import { CheckoutTextTranslations } from '@/features/checkout/CheckoutTextTranslations'
 import { PaymentMethodsDocument, UpdatePaymentMethodPresentationDocument } from './Payments.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 export function PaymentMethodPresentation({ disabled }: { disabled?: boolean }) {
   const { effectiveChannelId } = useConfigScope()
@@ -31,7 +32,7 @@ export function PaymentMethodPresentation({ disabled }: { disabled?: boolean }) 
     setDrafts({})
   } })
   return <DetailPageSection title="Labels and display order" description="Names shoppers see at checkout. Lower display-order numbers appear first.">
-    {error ? <p role="alert" className="text-sm text-destructive">{error.message}</p> : <div className="divide-y rounded-md border">{methods.map((method) => {
+    {error ? <p role="alert" className="text-sm text-destructive">{errorText(error)}</p> : <div className="divide-y rounded-md border">{methods.map((method) => {
       const value = drafts[method.providerSlug] ?? method
       const patch = (next: Partial<{ displayName: string; sortOrder: number }>) => setDrafts((prev) => ({ ...prev, [method.providerSlug]: { displayName: value.displayName, sortOrder: value.sortOrder, ...next } }))
       return <fieldset disabled={disabled || !canManage} key={method.providerSlug} className="grid gap-3 p-4 sm:grid-cols-[1fr_10rem_auto] sm:items-end">

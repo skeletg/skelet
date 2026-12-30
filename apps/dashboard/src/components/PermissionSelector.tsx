@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { PermissionGroupsDocument } from '@/features/admins/permissions/Permissions.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Permission picker as a TREE (shadcn Collapsible + tri-state Checkbox): groups are collapsible
 // nodes, permissions the indented leaves - groups holding a selection open by default so an
@@ -38,7 +39,7 @@ export function PermissionSelector({
   }
 
   if (loading) return <p className="text-sm text-muted-foreground">Loading permissions…</p>
-  if (error) return <p className="text-sm text-destructive">Error: {error.message}</p>
+  if (error) return <p className="text-sm text-destructive">Error: {errorText(error)}</p>
 
   const groups = data?.permissionGroups ?? []
   const total = groups.reduce((n, g) => n + g.permissions.length, 0)

@@ -2,12 +2,12 @@ package ai
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/aitrace"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const finalRoundNudge = "You have gathered enough data. Answer the user's question now using the information above - do not request any more tools."
@@ -29,7 +29,7 @@ const privateOutput = "(withheld from traces)"
 // Run's usage covers every round that answered, a failed one's included
 func (s *Service) Run(ctx context.Context, msgs []ChatMessage, l Loop) (string, Usage, error) {
 	if len(msgs) == 0 {
-		return "", Usage{}, errors.New("ai: a tool loop needs a message to answer")
+		return "", Usage{}, apperr.Invalid("ai: a tool loop needs a message to answer")
 	}
 	msgs = slices.Clone(msgs)
 	var used Usage

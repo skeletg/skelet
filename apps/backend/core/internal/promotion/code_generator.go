@@ -2,8 +2,9 @@ package promotion
 
 import (
 	"crypto/rand"
-	"fmt"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Turns a pattern string into a batch of unique-ish codes, square-bracket placeholders are replaced with random characters and everything else is literal [A] is an uppercase letter, [N] a digit, [*] alphanumeric - so "WELCOME-[N][N][N]" yields "WELCOME-481" and "SPRING-[A][A][N][N]" yields "SPRING-XQ47" Prefix and suffix wrap the whole pattern, and Validate() catches malformed patterns at the admin write path
@@ -20,7 +21,7 @@ func NewCodeGenerator(pattern, prefix, suffix string) *CodeGenerator {
 // Ensures the pattern is parseable and produces non-empty output - the admin mutation calls it before Batch so a typo doesn't burn a generation slot
 func (g *CodeGenerator) Validate() error {
 	if g.pattern == "" {
-		return fmt.Errorf("pattern is required")
+		return apperr.Invalid("pattern is required")
 	}
 	// Walk the pattern counting placeholders - with zero, every generated code would be identical and the bulk insert would dedupe to one row, so reject up front
 	placeholders := 0
@@ -30,18 +31,18 @@ func (g *CodeGenerator) Validate() error {
 			continue
 		}
 		if i+2 >= len(runes) || runes[i+2] != ']' {
-			return fmt.Errorf("malformed placeholder at position %d", i)
+			return apperr.Invalidf("malformed placeholder at position %d", i)
 		}
 		switch runes[i+1] {
 		case 'A', 'N', '*':
 			placeholders++
 		default:
-			return fmt.Errorf("unknown placeholder [%c] at position %d", runes[i+1], i)
+			return apperr.Invalidf("unknown placeholder [%c] at position %d", runes[i+1], i)
 		}
 		i += 2
 	}
 	if placeholders == 0 {
-		return fmt.Errorf("pattern must contain at least one [A], [N], or [*] placeholder")
+		return apperr.Invalid("pattern must contain at least one [A], [N], or [*] placeholder")
 	}
 	return nil
 }
@@ -81,7 +82,7 @@ func (g *CodeGenerator) One() (string, error) {
 			continue
 		}
 		if i+2 >= len(runes) || runes[i+2] != ']' {
-			return "", fmt.Errorf("malformed placeholder at position %d", i)
+			return "", apperr.Invalidf("malformed placeholder at position %d", i)
 		}
 		ch, err := randChar(runes[i+1])
 		if err != nil {
@@ -128,7 +129,7 @@ func randChar(kind rune) (rune, error) {
 	case '*':
 		alphabet = alnum
 	default:
-		return 0, fmt.Errorf("unknown placeholder kind %c", kind)
+		return 0, apperr.Internalf("unknown placeholder kind %c", kind)
 	}
 	// crypto/rand for unguessable codes - these are tied to money, and math/rand's predictable seed would be a coupon-mining vector
 	buf := make([]byte, 1)

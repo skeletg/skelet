@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -12,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -127,8 +127,7 @@ func writeProbeResults(w http.ResponseWriter, r *http.Request, probes []probe) {
 		}
 	}
 	// Always 200, even when a probe fails - these endpoints REPORT plugin state, they don't gate on it, and monitoring should alert on ok in the body
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(healthResponse{OK: allOK, Checks: results})
+	httpx.WriteJSON(w, r, http.StatusOK, healthResponse{OK: allOK, Checks: results})
 }
 
 // A disabled plugin is not part of the health picture - leaving its probe in means a plugin an operator turned off can still 503 /readyz
@@ -165,7 +164,7 @@ func runProbes(ctx context.Context, probes []probe) []probeResult {
 			}
 			if err != nil {
 				// These endpoints are unauthenticated - a gateway probe error carries hostnames, key prefixes and upstream messages, so the detail goes to the log and the body says which probe failed, nothing more
-				slog.Warn("plugin health probe failed", "probe", name, "plugin", p.pluginSlug, "err", err)
+				slog.WarnContext(ctx, "plugin health probe failed", "probe", name, "plugin", p.pluginSlug, "err", err)
 				results[i].Error = "probe failed - see server logs"
 			}
 		}()

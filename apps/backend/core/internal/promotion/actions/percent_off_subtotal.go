@@ -3,9 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // percentOffSubtotal applies a flat percent discount to the cart subtotal. bps is the discount in basis points (1000 =
@@ -41,10 +41,10 @@ func (percentOffSubtotal) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.BPS <= 0 || p.BPS > 10000 {
-		return fmt.Errorf("bps must be in 1..10000")
+		return apperr.Invalid("bps must be in 1..10000")
 	}
 	if p.MaxCents != nil && *p.MaxCents < 0 {
-		return fmt.Errorf("max_cents must be >= 0")
+		return apperr.Invalid("max_cents must be >= 0")
 	}
 	return nil
 }

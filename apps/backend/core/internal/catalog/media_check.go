@@ -2,10 +2,10 @@ package catalog
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // How long removing a refused upload may take, on a context of its own - the request that found it may be gone by then
@@ -35,7 +35,7 @@ func (s *core) removeRefused(ctx context.Context, key string) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refusedDeleteTimeout)
 	defer cancel()
 	if err := s.media.Delete(ctx, key); err != nil {
-		applog.From(ctx).Warn("media: an upload that is not its declared type could not be deleted", "key", key, "err", err)
+		slog.WarnContext(ctx, "media: an upload that is not its declared type could not be deleted", "key", key, "err", err)
 		return false
 	}
 	return true

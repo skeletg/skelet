@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -48,7 +48,7 @@ func (r *Resolver) attachOptionImages(ctx context.Context, models []*model.Produ
 	}
 	assets, err := r.MediaLibrarySvc.GetAssetsByIDs(ctx, ids)
 	if err != nil {
-		applog.From(ctx).Warn("load option pictures", "err", err)
+		slog.WarnContext(ctx, "load option pictures", "err", err)
 		return
 	}
 	image := func(id *uuid.UUID) *model.OptionImage {

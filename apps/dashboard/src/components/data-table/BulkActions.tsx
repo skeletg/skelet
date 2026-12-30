@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { errorText } from '@/shared/errors/errorText'
 
 type ButtonVariant = 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost'
 
@@ -84,7 +85,7 @@ export function BulkActionsBar<TData extends RowData>({
       action.onSuccess?.()
       onAfterRun?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed.')
+      setError(errorText(e, 'Action failed.'))
     } finally {
       setRunning(null)
     }

@@ -73,7 +73,7 @@ export function ReviewQuestionDetail({ questionId }: { questionId?: string } = {
     return (
       <LoadError
         title="Couldn't load question"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

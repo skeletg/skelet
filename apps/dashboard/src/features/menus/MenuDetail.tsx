@@ -55,6 +55,7 @@ import {
   toMenuValues,
   translationChanges,
 } from './schemas/menu'
+import { errorText } from '@/shared/errors/errorText'
 
 type Translation = { locale: string; label: string }
 
@@ -96,7 +97,7 @@ export function MenuDetail({ menuId }: { menuId?: string } = {}) {
       <DetailPageLayout>
         <DetailPageHeader backTo="/menus" backLabel="Menus" title="Menu" />
         <div className="px-6 py-6">
-          <LoadError title="Couldn't load menu" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+          <LoadError title="Couldn't load menu" error={error} onRetry={() => void refetch()} retrying={loading} />
         </div>
       </DetailPageLayout>
     )
@@ -190,7 +191,7 @@ function MenuForm({ menu }: { menu: Menu }) {
       await deleteMenu({ variables: { id: menu.id } })
       navigate('/menus', { replace: true })
     } catch (err) {
-      setDeleteMenuError(err instanceof Error ? err.message : 'Delete failed.')
+      setDeleteMenuError(errorText(err, 'Delete failed.'))
     }
   }
 

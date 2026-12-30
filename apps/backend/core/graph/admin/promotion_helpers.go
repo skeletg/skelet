@@ -12,6 +12,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -183,7 +184,7 @@ func updateInputToRule(existing promotion.Rule, in model.UpdatePromotionRuleInpu
 		} else {
 			id, err := uuid.Parse(*in.ChannelID)
 			if err != nil {
-				return promotion.Rule{}, fmt.Errorf("channelId: %w", err)
+				return promotion.Rule{}, apperr.New("INVALID_ID", apperr.ClassValidation, "channelId: "+apperr.Quote(err))
 			}
 			r.ChannelID = &id
 		}
@@ -342,7 +343,7 @@ func optionalUUID(s *string) (*uuid.UUID, error) {
 	}
 	id, err := uuid.Parse(*s)
 	if err != nil {
-		return nil, err
+		return nil, apperr.New("INVALID_ID", apperr.ClassValidation, apperr.Quote(err)).At(1)
 	}
 	return &id, nil
 }
@@ -421,7 +422,7 @@ func simulationInputToEnv(in model.PromotionSimulationInput, ch *channel.Channel
 		for _, raw := range l.CategoryIds {
 			id, err := uuid.Parse(raw)
 			if err != nil {
-				return nil, fmt.Errorf("lines[%d].categoryIds: %w", i, err)
+				return nil, apperr.New("INVALID_ID", apperr.ClassValidation, fmt.Sprintf("lines[%d].categoryIds: %s", i, apperr.Quote(err)))
 			}
 			categoryIDs = append(categoryIDs, id)
 		}

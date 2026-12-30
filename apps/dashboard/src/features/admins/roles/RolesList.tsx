@@ -114,7 +114,7 @@ export function RolesList() {
       columns={columns}
       data={rows}
       loading={loading}
-      error={error ? { message: error.message } : null}
+      error={error}
       getRowId={(row) => row.id}
       emptyState="No roles defined yet."
       searchPlaceholder="Search name, slug or description…"

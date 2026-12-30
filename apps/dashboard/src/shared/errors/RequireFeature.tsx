@@ -15,7 +15,7 @@ export function RequireFeature({ feature, children }: { feature: string; childre
   const { enabled, loading, known, error, refetch } = useFeatures()
   if (loading) return null
   if (!known) {
-    return <LoadError title="Couldn't load the server's feature switches" message={error?.message} onRetry={() => void refetch()} />
+    return <LoadError title="Couldn't load the server's feature switches" error={error} onRetry={() => void refetch()} />
   }
   const inverted = feature.startsWith('!')
   const flag = inverted ? feature.slice(1) : feature

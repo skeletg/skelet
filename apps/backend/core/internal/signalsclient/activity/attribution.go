@@ -33,7 +33,7 @@ func RegisterConversionAttribution(bus *events.Bus, rec conversionRecorder) {
 			return fmt.Errorf("record conversion for order %s: %w", evt.OrderID, err)
 		}
 		if err != nil {
-			slog.Warn("signals refused a conversion write (dropped)", "order", evt.OrderID, "err", err)
+			slog.WarnContext(ctx, "signals refused a conversion write (dropped)", "order", evt.OrderID, "err", err)
 		}
 		return nil
 	})

@@ -26,7 +26,7 @@ func (s *lensServer) GetOverview(ctx context.Context, req *signalsv1.GetOverview
 	}
 	ov, err := s.svc.Overview(ctx, cid, since(req.GetSinceDays(), 30))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	daily := make([]*signalsv1.LensTimePoint, 0, len(ov.Daily))
 	for _, d := range ov.Daily {
@@ -57,7 +57,7 @@ func (s *lensServer) GetBotTraffic(ctx context.Context, req *signalsv1.GetBotTra
 	}
 	bt, err := s.svc.BotTraffic(ctx, cid, since(req.GetSinceDays(), 30), req.GetBot())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	bots := make([]*signalsv1.BotAgent, 0, len(bt.Bots))
 	for _, b := range bt.Bots {
@@ -85,7 +85,7 @@ func (s *lensServer) ListPages(ctx context.Context, req *signalsv1.ListPagesRequ
 	}
 	rows, err := s.svc.ListPages(ctx, cid)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	size, offset, err := page(req.GetPageSize(), req.GetPageToken(), 100)
 	if err != nil {
@@ -106,7 +106,7 @@ func (s *lensServer) ListStates(ctx context.Context, req *signalsv1.ListStatesRe
 	}
 	states, err := s.svc.States(ctx, cid, req.GetPageKey(), req.GetViewport())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.ListStatesResponse{States: states}, nil
 }
@@ -118,7 +118,7 @@ func (s *lensServer) GetPageStats(ctx context.Context, req *signalsv1.GetPageSta
 	}
 	ps, err := s.svc.PageStats(ctx, cid, req.GetPageKey())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	timeline := make([]*signalsv1.LensTimePoint, 0, len(ps.Timeline))
 	for _, t := range ps.Timeline {
@@ -137,7 +137,7 @@ func (s *lensServer) GetHeatmap(ctx context.Context, req *signalsv1.GetHeatmapRe
 	}
 	hm, found, err := s.svc.Heatmap(ctx, cid, req.GetPageKey(), req.GetViewport(), req.GetState())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	if !found {
 		return nil, status.Error(codes.NotFound, "no snapshot captured for that page, viewport and state")
@@ -164,7 +164,7 @@ func (s *lensServer) ListSessions(ctx context.Context, req *signalsv1.ListSessio
 	}
 	rows, err := s.svc.SessionsForChannel(ctx, cid, offset+size)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	sessions, next := sessionPage(rows, offset, size)
 	return &signalsv1.ListSessionsResponse{Sessions: sessions, NextPageToken: next}, nil
@@ -188,7 +188,7 @@ func (s *lensServer) ListCustomerSessions(ctx context.Context, req *signalsv1.Li
 	}
 	rows, err := s.svc.SessionsForCustomer(ctx, id, channels, offset+size)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	sessions, next := sessionPage(rows, offset, size)
 	return &signalsv1.ListCustomerSessionsResponse{Sessions: sessions, NextPageToken: next}, nil
@@ -211,7 +211,7 @@ func (s *lensServer) ListVisitorSessions(ctx context.Context, req *signalsv1.Lis
 	}
 	rows, err := s.svc.SessionsForAnon(ctx, req.GetAnonId(), channels, offset+size)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	sessions, next := sessionPage(rows, offset, size)
 	return &signalsv1.ListVisitorSessionsResponse{Sessions: sessions, NextPageToken: next}, nil
@@ -224,7 +224,7 @@ func lensChannels(ctx context.Context) ([]uuid.UUID, error) {
 	}
 	perm, err := auth.LoadPermittedChannels(ctx, auth.GrantCheckerFrom(ctx), "lens.view")
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	if perm.Bypass() {
 		return nil, nil
@@ -252,13 +252,13 @@ func (s *lensServer) GetSessionEvents(req *signalsv1.GetSessionEventsRequest, st
 	}
 	body, err := s.svc.SessionEvents(ctx, id)
 	if err != nil {
-		return err
+		return grpcErr(stream.Context(), err)
 	}
 	const chunkSize = 256 << 10 // comfortably under the 4MB default message cap, with room for framing
 	for start := 0; start < len(body); start += chunkSize {
 		end := min(start+chunkSize, len(body))
 		if err := stream.Send(&signalsv1.GetSessionEventsResponse{Chunk: body[start:end]}); err != nil {
-			return err
+			return grpcErr(stream.Context(), err)
 		}
 	}
 	return nil
@@ -281,7 +281,7 @@ func (s *lensServer) GetSessionSignals(ctx context.Context, req *signalsv1.GetSe
 	}
 	sig, err := s.svc.SessionSignals(ctx, info.ChannelID, id.String(), info.StartedAt, info.EndedAt)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	errs := make([]*signalsv1.SessionError, 0, len(sig.Errors))
 	for _, e := range sig.Errors {
@@ -301,7 +301,7 @@ func (s *lensServer) GetFrustration(ctx context.Context, req *signalsv1.GetFrust
 	}
 	fr, err := s.svc.Frustration(ctx, cid, since(req.GetSinceDays(), 30), 10)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	elements := make([]*signalsv1.LensRageElement, 0, len(fr.RageElements))
 	for _, e := range fr.RageElements {
@@ -319,7 +319,7 @@ func (s *lensServer) ListErrors(ctx context.Context, req *signalsv1.ListErrorsRe
 	}
 	rows, err := s.svc.TopErrors(ctx, cid, since(req.GetSinceDays(), 30), topN(req.GetLimit(), 10, 50))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.LensErrorStat, 0, len(rows))
 	for _, e := range rows {
@@ -335,7 +335,7 @@ func (s *lensServer) GetPerformance(ctx context.Context, req *signalsv1.GetPerfo
 	}
 	rows, err := s.svc.Performance(ctx, cid, since(req.GetSinceDays(), 30))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.LensPageVitals, 0, len(rows))
 	for _, p := range rows {
@@ -353,7 +353,7 @@ func (s *lensServer) GetVitalsSummary(ctx context.Context, req *signalsv1.GetVit
 	}
 	rows, err := s.svc.VitalsOverall(ctx, cid, since(req.GetSinceDays(), 30))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.LensVital, 0, len(rows))
 	for _, v := range rows {
@@ -369,7 +369,7 @@ func (s *lensServer) GetSearchAnalytics(ctx context.Context, req *signalsv1.GetS
 	}
 	sa, err := s.svc.SearchAnalytics(ctx, cid, since(req.GetSinceDays(), 30))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	daily := make([]*signalsv1.LensSearchDay, 0, len(sa.Daily))
 	for _, d := range sa.Daily {

@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { STOREFRONT_ORIGIN } from '@/lib/app-origins'
 import { MintBlogPostPreviewTokenDocument } from './Blog.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // The iframe renders at this CSS-pixel width then scales to fit - 1024 is Tailwind's `lg:`
 // inflection, wide enough that desktop-only styles fire but still legible panel-side
@@ -107,7 +108,7 @@ export function BlogPreviewPanel({ onClose, postId, locale, state }: Props) {
           setExpiresAt(out.expiresAt)
         })
         .catch((err: unknown) => {
-          setMintError(err instanceof Error ? err.message : 'Failed to mint token')
+          setMintError(errorText(err, 'Failed to mint token'))
         }),
     [mintMutation, postId, locale],
   )

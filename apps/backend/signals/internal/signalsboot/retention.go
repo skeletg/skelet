@@ -38,7 +38,7 @@ func SpinePruneJob(cfgSvc Settings, rec *analytics.Recorder) func(context.Contex
 				return err
 			}
 			if n > 0 {
-				slog.Info("spine retention", "rows", n, "archived", archive)
+				slog.InfoContext(ctx, "spine retention", "rows", n, "archived", archive)
 			}
 		}
 		return nil
@@ -82,7 +82,7 @@ func SendLogRetentionJob(cfgSvc Settings, m SendLogMaintainer) func(context.Cont
 			return err
 		}
 		if n > 0 {
-			slog.Info("send-log retention", "rows", n, "archived", archive)
+			slog.InfoContext(ctx, "send-log retention", "rows", n, "archived", archive)
 		}
 		return nil
 	}
@@ -161,7 +161,7 @@ func AssistantPruneJob(cfgSvc Settings, store AssistantPruner) func(context.Cont
 		}
 		conversations, turns, err := store.Prune(ctx, time.Now().AddDate(0, 0, -int(days)))
 		if conversations > 0 || turns > 0 {
-			slog.Info("assistant conversation retention", "conversations", conversations, "turns", turns)
+			slog.InfoContext(ctx, "assistant conversation retention", "conversations", conversations, "turns", turns)
 		}
 		return conversations, turns, err
 	}

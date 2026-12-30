@@ -2,7 +2,7 @@
 package wiring
 
 import (
-	"log"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -44,7 +44,7 @@ func EnvInt64(name string, def int64) int64 { // logs bad input instead of swall
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
-		log.Printf("env %s=%q not a valid int64; using default %d", name, raw, def)
+		slog.Warn("env value is not a valid int64, the default stands in", "name", name, "value", raw, "default", def)
 		return def
 	}
 	return n

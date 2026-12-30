@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -51,14 +52,14 @@ func (bogo) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.BuyQty <= 0 || p.GetQty <= 0 {
-		return fmt.Errorf("buy_qty and get_qty must be > 0")
+		return apperr.Invalid("buy_qty and get_qty must be > 0")
 	}
 	if p.TargetCondition.Type == "" {
-		return fmt.Errorf("target_condition.type is required")
+		return apperr.Invalid("target_condition.type is required")
 	}
 	impl, ok := promotion.DefaultRegistry.LookupCondition(p.TargetCondition.Type)
 	if !ok {
-		return fmt.Errorf("target_condition: unknown type %q", p.TargetCondition.Type)
+		return apperr.Invalidf("target_condition: unknown type %q", p.TargetCondition.Type)
 	}
 	if err := impl.ValidateParams(p.TargetCondition.Params); err != nil {
 		return fmt.Errorf("target_condition: %w", err)
@@ -67,14 +68,14 @@ func (bogo) ValidateParams(raw json.RawMessage) error {
 	case "free":
 	case "percent":
 		if p.Value <= 0 || p.Value > 10000 {
-			return fmt.Errorf("value must be in 1..10000 for percent")
+			return apperr.Invalid("value must be in 1..10000 for percent")
 		}
 	case "fixed":
 		if p.Value <= 0 {
-			return fmt.Errorf("value must be > 0 for fixed")
+			return apperr.Invalid("value must be > 0 for fixed")
 		}
 	default:
-		return fmt.Errorf("get_kind must be one of: free, percent, fixed")
+		return apperr.Invalid("get_kind must be one of: free, percent, fixed")
 	}
 	return nil
 }

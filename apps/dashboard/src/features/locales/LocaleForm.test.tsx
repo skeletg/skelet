@@ -53,7 +53,8 @@ function renderPage(update: { ok: boolean }, onWrite = vi.fn()) {
       },
       result: update.ok
         ? { data: { updateLocale: { ...stored } } }
-        : { errors: [new GraphQLError('hreflang_value "xx_YY" is not a valid BCP 47 tag')] },
+        : // As the backend answers it: the code and the input it is about - the sentence is not read for either
+          { errors: [new GraphQLError('hreflang_value "xx_YY" is not a valid BCP 47 tag', { extensions: { code: 'LOCALE_INVALID_CODE', class: 'VALIDATION', field: 'hreflangValue' } })] },
     },
     { request: { query: LocalesAdminListDocument }, result: { data: { locales: [] } }, maxUsageCount: 5 },
   ]

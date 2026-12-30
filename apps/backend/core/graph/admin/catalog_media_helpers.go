@@ -1,10 +1,9 @@
 package admin
 
 import (
-	"fmt"
-
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func mediaRoleFromGQL(r model.ProductMediaRole) (catalog.MediaRole, error) {
@@ -16,7 +15,7 @@ func mediaRoleFromGQL(r model.ProductMediaRole) (catalog.MediaRole, error) {
 	case model.ProductMediaRoleOgImage:
 		return catalog.MediaRoleOGImage, nil
 	}
-	return "", fmt.Errorf("unknown media role: %s", r)
+	return "", apperr.Invalidf("unknown media role: %s", r)
 }
 
 func mediaUploadTargetFromGQL(t model.ProductMediaUploadTarget) (catalog.MediaUploadTarget, error) {
@@ -28,5 +27,5 @@ func mediaUploadTargetFromGQL(t model.ProductMediaUploadTarget) (catalog.MediaUp
 	case model.ProductMediaUploadTargetShortDescription:
 		return catalog.MediaUploadTargetShortDescription, nil
 	}
-	return "", fmt.Errorf("unknown media upload target: %s", t)
+	return "", apperr.Invalidf("unknown media upload target: %s", t)
 }

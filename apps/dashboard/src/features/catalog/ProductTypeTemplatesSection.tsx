@@ -10,6 +10,7 @@ import { OptionTemplatesDocument, ProductTypeDocument, SetProductTypeOptionTempl
 import { AddTemplateMenu } from './product-options/TemplateGroup'
 import { TemplatesDialog } from './product-options/TemplatesDialog'
 import { templatePath } from './product-options/template-path'
+import { errorText } from '@/shared/errors/errorText'
 
 type TemplateRef = { id: string; name: string; description: string; optionCount: number; ruleCount: number }
 
@@ -37,14 +38,14 @@ export function ProductTypeTemplatesSection({
     try {
       await setTemplates({ variables: { productTypeId: productType.id, templateIds: next } })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change the templates.')
+      setError(errorText(e, 'Could not change the templates.'))
       throw e
     }
   }
   const swap = (i: number, j: number) => {
     const next = [...ids]
     ;[next[i], next[j]] = [next[j], next[i]]
-    void save(next).catch(() => {})
+    void save(next).catch(() => {}) // save has already put the reason in the section
   }
 
   return (
@@ -53,7 +54,7 @@ export function ProductTypeTemplatesSection({
       description="Every simple and configurable product of this type shows these templates' options first, before the templates and options it has itself, and follows their rules. Changes apply right away."
       trailing={
         canManage ? (
-          <AddTemplateMenu usedIds={new Set(ids)} onAdd={(id) => void save([...ids, id]).catch(() => {})} onManage={() => setManaging(true)} />
+          <AddTemplateMenu usedIds={new Set(ids)} onAdd={(id) => void save([...ids, id]).catch(() => {}) /* save has already put the reason in the section */} onManage={() => setManaging(true)} />
         ) : null
       }
     >
@@ -132,7 +133,7 @@ export function ProductTypeTemplatesSection({
         destructive
         onConfirm={async () => {
           if (!removing) return
-          await save(ids.filter((id) => id !== removing.id)).catch(() => {})
+          await save(ids.filter((id) => id !== removing.id)).catch(() => {}) // save has already put the reason in the section, under this dialog
           setRemoving(null)
         }}
       />

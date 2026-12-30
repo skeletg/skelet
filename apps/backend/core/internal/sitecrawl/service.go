@@ -19,6 +19,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 var ErrAlreadyRunning = errors.New("a crawl is already running for this channel")
@@ -62,7 +63,7 @@ type StartInput struct {
 }
 
 func (s *Service) Start(ctx context.Context, in StartInput) (db.SeoCrawl, error) {
-	_ = s.queries.CancelStaleSeoCrawls(ctx, staleMinutes)
+	applog.Survived(ctx, s.queries.CancelStaleSeoCrawls(ctx, staleMinutes), "stale crawls not cancelled", "channel_id", in.ChannelID)
 	if existing, err := s.queries.RunningSeoCrawl(ctx, in.ChannelID); err == nil {
 		return existing, ErrAlreadyRunning
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -145,11 +146,11 @@ func (s *Service) Start(ctx context.Context, in StartInput) (db.SeoCrawl, error)
 		// take the server down
 		defer func() {
 			if rec := recover(); rec != nil {
-				s.log.Error("site crawl panicked", "channel", in.ChannelID, "crawl", row.ID, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+				s.log.ErrorContext(ctx, "site crawl panicked", "channel", in.ChannelID, "crawl", row.ID, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 				if err := s.queries.FinishSeoCrawl(context.WithoutCancel(ctx), db.FinishSeoCrawlParams{
 					ID: row.ID, Status: "failed", Error: "crawl panicked - see server logs",
 				}); err != nil {
-					s.log.Error("site crawl finish after panic failed", "crawl", row.ID, "err", err)
+					s.log.ErrorContext(ctx, "site crawl finish after panic failed", "crawl", row.ID, "err", err)
 				}
 			}
 		}()
@@ -202,9 +203,10 @@ func (s *Service) run(ctx context.Context, row db.SeoCrawl, crawler *Crawler, lo
 			return err
 		}
 		lastProgress = time.Now()
-		_ = s.queries.UpdateSeoCrawlProgress(ctx, db.UpdateSeoCrawlProgressParams{
+		perr := s.queries.UpdateSeoCrawlProgress(ctx, db.UpdateSeoCrawlProgressParams{
 			ID: row.ID, PagesCrawled: int32(buf.pages), LinksFound: int32(buf.links),
 		})
+		applog.Survived(ctx, perr, "crawl progress not written", "crawl_id", row.ID)
 		return nil
 	})
 
@@ -237,7 +239,7 @@ func (s *Service) run(ctx context.Context, row db.SeoCrawl, crawler *Crawler, lo
 		ID: row.ID, Status: status, Error: message, HitBudget: run.HitBudget,
 		PagesCrawled: int32(run.Pages), LinksFound: int32(buf.links),
 	}); err != nil {
-		s.log.Error("site crawl finish failed", "crawl", row.ID, "err", err)
+		s.log.ErrorContext(ctx, "site crawl finish failed", "crawl", row.ID, "err", err)
 		return
 	}
 	if status == "completed" && s.onComplete != nil {
@@ -265,7 +267,7 @@ func (s *Service) OptedInChannels(ctx context.Context, wants func(channelID uuid
 		case errors.Is(err, ErrAlreadyRunning):
 			continue
 		case err != nil:
-			s.log.Error("nightly site crawl failed to start", "channel", ch.ID, "err", err)
+			s.log.ErrorContext(ctx, "nightly site crawl failed to start", "channel", ch.ID, "err", err)
 			continue
 		}
 		started++

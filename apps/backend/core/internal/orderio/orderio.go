@@ -3,7 +3,6 @@ package orderio
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -74,10 +74,10 @@ var orderFields = []dataio.Field{
 }
 
 var (
-	errBadDate   = errors.New("want a date (2006-01-02) or an RFC 3339 timestamp")
-	errBadStatus = errors.New("not an order status")
+	errBadDate   = apperr.Invalid("want a date (2006-01-02) or an RFC 3339 timestamp")
+	errBadStatus = apperr.Invalid("not an order status")
 	// A From after the To exported an empty file with nothing to say why
-	errBadRange = errors.New("the From date is after the To date")
+	errBadRange = apperr.Invalid("the From date is after the To date")
 )
 
 // OrderLineResource is one row per order line, shaped for an accounting hand-off - export only

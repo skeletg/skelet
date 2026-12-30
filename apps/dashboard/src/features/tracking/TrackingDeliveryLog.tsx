@@ -9,6 +9,7 @@ import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
 import type { TrackingDeliveryStatus } from '@/graphql/schema.types'
 import { eventLabel } from './platformGuides'
 import { RedeliverTrackingDeliveryDocument, TrackingDeliveriesDocument, type TrackingDeliveriesQuery } from './Tracking.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Delivery = TrackingDeliveriesQuery['trackingDeliveries'][number]
 
@@ -72,7 +73,7 @@ export function TrackingDeliveryLog({ destinationId, canManage }: { destinationI
                   await redeliver({ variables: { id: row.original.id } })
                   await refetch()
                 } catch (err) {
-                  setRetryError(err instanceof Error ? err.message : 'Could not retry')
+                  setRetryError(errorText(err, 'Could not retry'))
                 } finally {
                   setRetrying(null)
                 }
@@ -101,7 +102,7 @@ export function TrackingDeliveryLog({ destinationId, canManage }: { destinationI
         columns={columns}
         data={data?.trackingDeliveries ?? []}
         loading={loading && !data}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState={status === 'DEAD' ? 'Nothing has failed.' : 'Nothing waiting or failed.'}
       />

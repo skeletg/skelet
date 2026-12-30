@@ -11,6 +11,7 @@ import { markFirstLogin } from '@/features/onboarding/first-login'
 import { AuthHeader } from './AuthShell'
 import { AdminSsoCompleteDocument, AdminSsoLinkCompleteDocument, AdminSsoLinksDocument, AdminSsoTotpDocument, type AdminSessionFragment } from './Login.gql'
 import { takePendingSso } from './sso'
+import { errorText } from '@/shared/errors/errorText'
 
 // Where the provider sends the browser back - the code is single-use, so it's completed exactly once
 export function SsoReturn() {
@@ -53,7 +54,7 @@ export function SsoReturn() {
       return
     }
     const variables = { state, code: providerCode, binding: pending.binding }
-    const failed = (e: unknown) => setFailure(e instanceof Error ? e.message : t`Sign-in failed.`)
+    const failed = (e: unknown) => setFailure(errorText(e, t`Sign-in failed.`))
     if (pending.mode === 'link') {
       link({ variables })
         .then(({ data }) => data && setLanded(target.current))
@@ -101,7 +102,7 @@ export function SsoReturn() {
           {finishing.error && (
             <Alert variant="destructive">
               <AlertTitle><Trans>Sign-in failed</Trans></AlertTitle>
-              <AlertDescription>{finishing.error.message}</AlertDescription>
+              <AlertDescription>{errorText(finishing.error)}</AlertDescription>
             </Alert>
           )}
           <Button type="submit" disabled={finishing.loading} className="h-11 bg-neutral-900 text-white hover:bg-neutral-800">

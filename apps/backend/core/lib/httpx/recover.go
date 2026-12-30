@@ -1,8 +1,7 @@
 package httpx
 
 import (
-	"encoding/json"
-	"fmt"
+	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -23,13 +22,14 @@ func Recover(next http.Handler) http.Handler {
 				return
 			}
 			err := panicAsError(rec)
-			// ctx first: the header is only populated once RequestID (which runs inside this
-			// middleware) has executed - a panic in an earlier middleware left it empty
-			requestID := RequestIDFromContext(r.Context())
-			if requestID == "" {
-				requestID = w.Header().Get(HeaderRequestID)
+			// RequestID runs inside this middleware, so the id it chose is on the response and not on this context - put
+			// it there, and the line below and the answer carry the id the caller was given. A panic in a middleware
+			// before RequestID leaves both empty
+			ctx := r.Context()
+			if RequestIDFromContext(ctx) == "" {
+				ctx = applog.WithRequestID(ctx, w.Header().Get(HeaderRequestID))
 			}
-			applog.From(r.Context()).Error(
+			slog.ErrorContext(ctx,
 				"http panic recovered",
 				"err", err.Error(),
 				"path", r.URL.Path,
@@ -37,7 +37,9 @@ func Recover(next http.Handler) http.Handler {
 				"stack", string(debug.Stack()),
 			)
 			if !ww.wrote {
-				writeInternalErrorJSON(w, requestID)
+				// The body every endpoint answers an error with; the line above has said what happened, stack included
+				e, _ := errorFieldsOf(err)
+				writeErrorBody(w, r.WithContext(ctx), http.StatusInternalServerError, e)
 			}
 		}()
 		// A websocket upgrade needs the raw writer hijacked - writeTracker doesn't implement http.Hijacker, same reasoning as devDebugWriter in devdebug.go - the defer above still catches a panic on this path since it closes over w, not ww
@@ -78,25 +80,9 @@ func panicAsError(rec any) error {
 		return apperr.WrapClass(v, apperr.ClassInternal, "httpx.Recover")
 	default:
 		return apperr.WrapClass(
-			fmt.Errorf("panic: %v", v),
+			apperr.Internalf("panic: %v", v),
 			apperr.ClassInternal,
 			"httpx.Recover",
 		)
 	}
-}
-
-// Writes the panic response body, ignoring the original handler's status, since recover always overrides because the downstream code never finished
-// The body matches the GraphQL error extension shape, so a dashboard handling a 500 versus a 200-with-errors needs only one parser
-func writeInternalErrorJSON(w http.ResponseWriter, requestID string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusInternalServerError)
-	body := map[string]any{
-		"error": map[string]any{
-			"code":       "INTERNAL",
-			"class":      apperr.ClassInternal.String(),
-			"message":    "internal error",
-			"request_id": requestID,
-		},
-	}
-	_ = json.NewEncoder(w).Encode(body)
 }

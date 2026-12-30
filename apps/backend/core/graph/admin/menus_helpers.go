@@ -9,6 +9,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/menu"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Full hydration so the mutations returning a freshly modified menu need no follow-up refetch
@@ -156,7 +157,7 @@ func parseOptionalUUIDStrict(s *string) (*uuid.UUID, error) {
 	}
 	u, err := uuid.Parse(*s)
 	if err != nil {
-		return nil, err
+		return nil, apperr.New("INVALID_ID", apperr.ClassValidation, apperr.Quote(err)).At(1)
 	}
 	return &u, nil
 }

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Export streams the resource straight into w - nothing buffers the whole file, so an all-time
@@ -115,14 +117,14 @@ func (reg *Registry) Import(ctx context.Context, run Run, src io.Reader) (Import
 		}
 		rows = append(rows, row)
 		if len(rows) > limit {
-			return ImportResult{}, fmt.Errorf("more than %d rows - split the file", limit)
+			return ImportResult{}, apperr.Invalidf("more than %d rows - split the file", limit)
 		}
 		if cells += row.filled(); cells > importCellLimit {
-			return ImportResult{}, fmt.Errorf("more than %d filled cells - split the file", importCellLimit)
+			return ImportResult{}, apperr.Invalidf("more than %d filled cells - split the file", importCellLimit)
 		}
 	}
 	if len(rows) == 0 {
-		return ImportResult{}, fmt.Errorf("no data rows")
+		return ImportResult{}, apperr.Invalid("no data rows")
 	}
 
 	out := ImportResult{Total: len(rows)}
@@ -136,7 +138,7 @@ func (reg *Registry) Import(ctx context.Context, run Run, src io.Reader) (Import
 	}
 	for _, id := range res.identifiers() {
 		if !slices.Contains(header, id) {
-			return ImportResult{}, fmt.Errorf("missing required column %q", id)
+			return ImportResult{}, apperr.Invalidf("missing required column %q", id)
 		}
 	}
 	unknown := 0
@@ -209,7 +211,7 @@ func (reg *Registry) Import(ctx context.Context, run Run, src io.Reader) (Import
 		}
 		if len(still) == len(waiting) {
 			for _, row := range still {
-				_ = applyRow(ctx, imp, row, &out, false)
+				_ = applyRow(ctx, imp, row, &out, false) //nolint:errcheck // with nothing left to defer to, applyRow books the failure on the row and answers nil
 			}
 			break
 		}
@@ -263,7 +265,7 @@ func applyRow(ctx context.Context, imp Importer, row *Row, out *ImportResult, ca
 		defer func() {
 			if rec := recover(); rec != nil {
 				// No stack dump - a bad file would print 250k of them, and the row number is what actually locates it
-				err = fmt.Errorf("panic: %v", rec)
+				err = apperr.Internalf("panic: %v", rec)
 			}
 		}()
 		outcome, err = imp.Row(ctx, row)

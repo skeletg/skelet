@@ -11,6 +11,7 @@ import {
   WebhookDeadLettersDocument,
 } from './Webhooks.gql'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
+import { errorText } from '@/shared/errors/errorText'
 
 // DeadLetters lists async deliveries that exhausted the retry ladder Each row can be re-queued for a fresh delivery
 // cycle; Clear drops the parked rows for good - Flat divide-y list per dashboard idiom
@@ -35,7 +36,7 @@ export function DeadLetters({ webhookId }: { webhookId: string }) {
       await retryItem({ variables: { id } })
       refetch()
     } catch (err) {
-      setOpError(err instanceof Error ? err.message : 'Retry failed.')
+      setOpError(errorText(err, 'Retry failed.'))
     }
   }
 
@@ -45,7 +46,7 @@ export function DeadLetters({ webhookId }: { webhookId: string }) {
       await clearAll({ variables: { webhookId } })
       refetch()
     } catch (err) {
-      setOpError(err instanceof Error ? err.message : 'Clear failed.')
+      setOpError(errorText(err, 'Clear failed.'))
     }
   }
 
@@ -53,7 +54,7 @@ export function DeadLetters({ webhookId }: { webhookId: string }) {
     return <p className="text-sm text-muted-foreground">Loading dead letters…</p>
   }
   if (error) {
-    return <p className="text-sm text-destructive">Couldn't load dead letters: {error.message}</p>
+    return <p className="text-sm text-destructive">Couldn't load dead letters: {errorText(error)}</p>
   }
   if (items.length === 0) {
     return (

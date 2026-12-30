@@ -3,7 +3,7 @@ import { revalidateAccount } from "../revalidate";
 import { withLocalePrefix } from "../locale/path";
 import { getCurrentLocale } from "../locale/read";
 
-import { gqlFetch } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
 import {
   CancelSubscriptionDocument,
   SetSubscriptionPaymentMethodDocument,
@@ -20,7 +20,7 @@ export async function cancelSubscriptionAction(formData: FormData): Promise<void
   } catch (err) {
     // Silence here left the customer looking at a still-active subscription with no clue
      
-    console.error("subscription cancel failed:", err);
+    logUnlessBackend("subscription cancel failed", err);
     ok = false;
   }
   revalidateAccount();
@@ -41,7 +41,7 @@ export async function setSubscriptionPaymentMethodAction(
     });
   } catch (err) {
      
-    console.error("subscription card change failed:", err);
+    logUnlessBackend("subscription card change failed", err);
     ok = false;
   }
   revalidateAccount();

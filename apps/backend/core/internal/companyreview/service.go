@@ -3,13 +3,13 @@ package companyreview
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -99,7 +99,7 @@ func (s *Service) SaveAspects(ctx context.Context, channelID uuid.UUID, set []As
 		return nil, err
 	}
 	if len(locales) == 0 {
-		return nil, fmt.Errorf("company review aspects: channel %s has no default locale", channelID)
+		return nil, apperr.Conflictf("company review aspects: channel %s has no default locale", channelID)
 	}
 	defaultLocale := normalizeLocale(locales[0])
 

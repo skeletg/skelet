@@ -12,6 +12,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // An offer's terms for the shopper - nil on a shopper cart
@@ -47,7 +48,9 @@ func (r *Resolver) OfferNeedsShipping(ctx context.Context, c cart.Cart) bool {
 	}
 	var profiles map[string]delivery.LineProfile
 	if r.DeliverySvc != nil {
-		profiles, _ = r.DeliverySvc.LineProfiles(ctx, skus)
+		var perr error
+		profiles, perr = r.DeliverySvc.LineProfiles(ctx, skus)
+		applog.Survived(ctx, perr, "offer planned without its lines' delivery profiles", "cart_id", c.ID)
 	}
 	plan := delivery.PlanGroups(cart.DeliveryLines(c.Lines), cart.DeliveryProfiles(c.Lines, profiles), delivery.OfferedKinds(r.offeredOptions(ctx, c.ChannelID)), false)
 	return plan.Need != delivery.NeedNone

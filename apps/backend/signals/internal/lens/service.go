@@ -148,7 +148,7 @@ func (s *Service) read() *signalsdb.Queries {
 func gzipBytes(b []byte) []byte {
 	var buf bytes.Buffer
 	w := gzip.NewWriter(&buf)
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) //nolint:errcheck // writing to a bytes.Buffer cannot fail
 	_ = w.Close()
 	return buf.Bytes()
 }

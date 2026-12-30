@@ -37,6 +37,7 @@ import {
   type SectionDiffEntry,
 } from './productSaveRegistry'
 import { useSaveSection } from '@/shared/saving/saveRegistry'
+import { errorText } from '@/shared/errors/errorText'
 
 export type AttrValue = { id: string; slug: string; name: string; value: string }
 
@@ -327,7 +328,7 @@ export function AttributesEditor({
     try {
       await flushChanges()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -342,7 +343,7 @@ export function AttributesEditor({
       await onClear(attributeId)
       setState((prev) => ({ ...prev, [attributeId]: clearedAttrState() }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Clear failed.')
+      setError(errorText(err, 'Clear failed.'))
     }
   }
 

@@ -32,7 +32,7 @@ func (r *Revocations) Revoke(ctx context.Context, sessionID uuid.UUID) {
 	}
 	if err := r.client.Set(ctx, r.key(sessionID), "1", r.ttl).Err(); err != nil && !errors.Is(err, context.Canceled) {
 		// Logged rather than returned: the session row is already gone, so core has revoked it either way
-		slog.Warn("revocation publish failed", "session", sessionID, "err", err)
+		slog.WarnContext(ctx, "revocation publish failed", "session", sessionID, "err", err)
 	}
 }
 
@@ -44,7 +44,7 @@ func (r *Revocations) Revoked(ctx context.Context, sessionID uuid.UUID) bool {
 	n, err := r.client.Exists(ctx, r.key(sessionID)).Result()
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
-			slog.Warn("revocation lookup failed", "session", sessionID, "err", err)
+			slog.WarnContext(ctx, "revocation lookup failed", "session", sessionID, "err", err)
 		}
 		return false
 	}

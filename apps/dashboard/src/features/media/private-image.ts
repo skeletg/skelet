@@ -2,6 +2,7 @@ import { useEffect, useState, type RefCallback } from 'react'
 import { fetchWithSession } from '@/lib/authed-download'
 import { mediaFileUrl } from '@/lib/api-endpoint'
 import { onAdminChange } from '@/shared/auth/auth'
+import { httpError } from '@/shared/errors/httpError'
 import type { MediaAssetFieldsFragment as MediaAsset } from './MediaLibrary.gql'
 
 // A private file has no address, so its picture comes through the API and is held in memory, within BUDGET bytes, until the admin changes
@@ -21,7 +22,7 @@ function drop(key: string) {
   if (!kept) return
   held.delete(key)
   total -= kept.bytes
-  void kept.url.then((url) => URL.revokeObjectURL(url)).catch(() => {})
+  void kept.url.then((url) => URL.revokeObjectURL(url)).catch(() => {}) // a picture that never loaded has no address to release
 }
 
 onAdminChange(() => {
@@ -49,7 +50,10 @@ function fetched(key: string): Promise<string> {
   }
   const kept: Kept = { url: Promise.resolve(''), bytes: 0 }
   kept.url = fetchWithSession(key)
-    .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(`HTTP ${res.status}`))))
+    .then(async (res) => {
+      if (!res.ok) throw await httpError(res, `HTTP ${res.status}`)
+      return res.blob()
+    })
     .then((blob) => {
       if (held.get(key) === kept) {
         kept.bytes = blob.size

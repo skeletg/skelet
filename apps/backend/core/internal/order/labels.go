@@ -2,7 +2,7 @@ package order
 
 import (
 	"context"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -74,7 +74,7 @@ func (s *Service) GenerateLabel(ctx context.Context, fulfillmentID uuid.UUID, fo
 	// A label call often books the shipment + assigns tracking - stamp it on the order when it has none (non-fatal)
 	if res.TrackingNumber != "" && o.TrackingNumber == "" {
 		if _, err := s.repo.UpdateOrderTracking(ctx, o.ID, o.Carrier, res.TrackingNumber); err != nil {
-			log.Printf("[order] stamp tracking from label for order %s: %v", o.ID, err)
+			slog.ErrorContext(ctx, "order: tracking not stamped from the label", "order_id", o.ID, "err", err)
 		}
 	}
 	return label, nil

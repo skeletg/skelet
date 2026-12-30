@@ -2,13 +2,13 @@ package admin
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/circuit"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -123,13 +123,13 @@ func webhookHeadersFromGQL(v any) (map[string]string, error) {
 	}
 	raw, ok := v.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("customHeaders must be an object of string values")
+		return nil, apperr.Invalid("customHeaders must be an object of string values")
 	}
 	out := make(map[string]string, len(raw))
 	for k, val := range raw {
 		s, ok := val.(string)
 		if !ok {
-			return nil, fmt.Errorf("customHeaders[%q] must be a string", k)
+			return nil, apperr.Invalidf("customHeaders[%q] must be a string", k)
 		}
 		out[k] = s
 	}

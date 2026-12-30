@@ -3,7 +3,7 @@ package analytics
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	signalsdb "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
@@ -374,7 +374,7 @@ func (r *Recorder) sweepIdentityErasures(ctx context.Context) error {
 			}
 		}
 		if err := r.spine.DeleteCustomerIdentities(ctx, ids); errors.Is(err, ErrErasureInFlight) {
-			log.Printf("[analytics] identity erasure: the last sweep's detach is still running, %d stay queued for the next", len(ids))
+			slog.InfoContext(ctx, "analytics: identity erasure waits, the last sweep's detach is still running", "queued", len(ids))
 			break
 		} else if err != nil {
 			return err

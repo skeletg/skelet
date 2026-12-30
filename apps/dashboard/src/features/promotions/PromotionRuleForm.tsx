@@ -2,6 +2,7 @@ import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } fr
 import { useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '@tanstack/react-form'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { ErrorNotice } from '@/shared/errors/ErrorNotice'
 import { fieldErrorText } from '@/components/form/field-errors'
 import { RestoredDraftBanner } from '@/shared/saving/RestoredDraftBanner'
 import { SaveConfirmDialog } from '@/shared/saving/SaveConfirmDialog'
@@ -86,6 +87,7 @@ import { PluginSections } from '@/plugins/detail-sections'
 import { FORM_WIDGETS } from './widgets/registry'
 import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
 import { slugify } from '@/lib/slug'
+import { errorText } from '@/shared/errors/errorText'
 
 // ---- Types ----
 
@@ -124,7 +126,7 @@ export function PromotionRuleEditPage({
       </div>
     )
   }
-  if (error) return <p className="px-6 py-6 text-sm text-destructive">{error.message}</p>
+  if (error) return <p className="px-6 py-6 text-sm text-destructive">{errorText(error)}</p>
   if (!data?.promotionRule) return <p className="px-6 py-6 text-sm text-muted-foreground">Promotion not found.</p>
   return (
     <PromotionRuleEditor
@@ -216,7 +218,7 @@ function RuleEditor({
     schema,
     diff: (original, draft) => ruleDiff(original, draft, channelName),
     // What the backend says when it is the one to refuse
-    fieldErrorsFrom: (message) => (/money amount/i.test(message) ? { channelId: AMOUNT_NEEDS_CHANNEL } : {}),
+    fieldErrorsFrom: (error) => (error.code === 'PROMOTION_AMOUNT_NEEDS_CHANNEL' && error.field === 'channelId' ? { channelId: AMOUNT_NEEDS_CHANNEL } : {}),
     persist: { routeKey: `promotion:${rule?.id ?? 'new'}:${contentLocale}` },
     submit: async (v) => {
       if (!rule) {
@@ -291,10 +293,7 @@ function RuleEditor({
         )}
         {submitError ? (
           <div className="px-6 py-4">
-            <Alert variant="destructive">
-              <AlertTitle>Create failed</AlertTitle>
-              <AlertDescription>{submitError}</AlertDescription>
-            </Alert>
+            <ErrorNotice error={submitError} fallback="Create failed." />
           </div>
         ) : null}
 
@@ -1053,7 +1052,7 @@ function CodesSection({ ruleId }: { ruleId: string }) {
         columns={columns}
         data={codes}
         loading={loading && codes.length === 0}
-        error={error ? { message: error.message } : null}
+        error={error}
         manual={{
           rowCount: data?.promotionRule?.codes.totalCount ?? 0,
           pagination,

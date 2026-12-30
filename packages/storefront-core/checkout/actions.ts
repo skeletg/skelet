@@ -42,15 +42,15 @@ import { FIELDS_ASKED, fieldAnswer } from "./fields";
 import { getCheckoutSettings } from "../config/read";
 import { getCountries } from "../countries/read";
 import { getCustomerOrNull } from "../customer/read";
-import { errorMessage } from "../forms/reply";
+import { errorList } from "../forms/reply";
+import { backendErrorCode, backendErrorExtension } from "../errors/read";
 import { parseForm, replyReset, type FormResult } from "../forms/schema";
 import { SetConsentDocument } from "../auth/operations.gql";
 import { ConsentDefinitionsDocument } from "../customer/operations.gql";
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
 import { withLocalePrefix } from "../locale/path";
-import { formatCouponError } from "../cart/coupon-errors";
 import { couponSchema } from "../cart/schemas";
-import { checkoutCodeKey } from "./codes";
+import { CHECKOUT_CODE_KEYS } from "./codes";
 import { checkoutHref } from "./path";
 import { getCurrentLocale } from "../locale/read";
 
@@ -70,10 +70,9 @@ function unrenderedFieldError(formData: FormData, errors: Record<string, unknown
   );
 }
 
+// The checkout says a code its own way first - an unpublished product is "an item in your cart" here
 function checkoutError(submission: AnySubmission, err: unknown, fallbackKey: string): FormResult {
-  const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-  const key = typeof code === "string" ? checkoutCodeKey(code) : undefined;
-  return submission.reply({ formErrors: [key ?? errorMessage(err, fallbackKey)] });
+  return submission.reply({ formErrors: errorList(err, fallbackKey, CHECKOUT_CODE_KEYS) });
 }
 
 // The offer while the shopper is completing one, else their own cart
@@ -363,9 +362,9 @@ export async function placeOrderAction(
     failed = res.data.placeOrder.paymentFailed === true;
   } catch (err) {
     request().refresh(); // a step the backend says is missing reopens once the page re-reads the cart
-    const ext = err instanceof GraphQLRequestError ? err.errors[0]?.extensions : undefined;
-    if (ext?.code === "CHECKOUT_TOTAL_CHANGED" && typeof ext.totalCents === "number") {
-      const totalChanged = { totalCents: ext.totalCents, quotedCents: checkout.totals.totalCents };
+    const newTotal = backendErrorExtension(err, "totalCents");
+    if (backendErrorCode(err) === "CHECKOUT_TOTAL_CHANGED" && typeof newTotal === "number") {
+      const totalChanged = { totalCents: newTotal, quotedCents: checkout.totals.totalCents };
       return { ...submission.reply({ formErrors: ["checkoutTotalChanged"] }), totalChanged };
     }
     return checkoutError(submission, err, "placeOrderFailed");
@@ -443,7 +442,7 @@ export async function applyCheckoutCouponAction(_prev: FormResult | undefined, f
   try {
     await gqlFetch(ApplyCouponDocument, { cartId: cart.id, code: submission.value.code });
   } catch (err) {
-    return submission.reply({ fieldErrors: { code: [formatCouponError(err)] } });
+    return submission.reply({ fieldErrors: { code: errorList(err, "couponFailed") } });
   }
   request().refresh();
   return replyReset(submission);
@@ -459,6 +458,6 @@ async function optInToMarketing() {
         .map((d) => gqlFetch(SetConsentDocument, { kind: d.slug, optedIn: true })),
     );
   } catch (err) {
-    console.error("checkout marketing opt-in failed", err);
+    logUnlessBackend("checkout marketing opt-in failed", err);
   }
 }

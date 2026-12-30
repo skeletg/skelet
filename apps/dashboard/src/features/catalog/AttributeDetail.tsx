@@ -72,7 +72,7 @@ export function AttributeDetail() {
     return (
       <LoadError
         title="Couldn't load attribute"
-        message={attributeQuery.error.message}
+        error={attributeQuery.error}
         onRetry={() => void attributeQuery.refetch()}
         retrying={attributeQuery.loading}
       />

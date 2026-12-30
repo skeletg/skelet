@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { WebhookDeliveryStatsDocument } from './Webhooks.gql'
 import { timeAgo } from '@/lib/format'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
+import { errorText } from '@/shared/errors/errorText'
 
 // Traffic-light class for the success-rate figure - Only meaningful once at
 // least one delivery has been recorded (callers gate on total > 0)
@@ -34,7 +35,7 @@ export function WebhookHealth({ webhookId }: { webhookId: string }) {
   }
   if (error) {
     return (
-      <p className="text-sm text-destructive">Couldn't load delivery health: {error.message}</p>
+      <p className="text-sm text-destructive">Couldn't load delivery health: {errorText(error)}</p>
     )
   }
   if (!stats) return null

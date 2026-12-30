@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 var (
@@ -52,34 +54,34 @@ func Validate() error {
 
 func validateDefinition(d Definition) error {
 	if d.Slug == "" {
-		return fmt.Errorf("slug is required")
+		return apperr.Internal("slug is required")
 	}
 	if d.Slug != strings.ToLower(d.Slug) {
-		return fmt.Errorf("slug %q must be lowercase", d.Slug)
+		return apperr.Internalf("slug %q must be lowercase", d.Slug)
 	}
 	if strings.ContainsAny(d.Slug, " \t\n") {
-		return fmt.Errorf("slug %q contains whitespace", d.Slug)
+		return apperr.Internalf("slug %q contains whitespace", d.Slug)
 	}
 	if strings.TrimSpace(d.Name) == "" {
-		return fmt.Errorf("name is required")
+		return apperr.Internal("name is required")
 	}
 	if strings.TrimSpace(d.Permission) == "" {
-		return fmt.Errorf("permission is required")
+		return apperr.Internal("permission is required")
 	}
 	if d.Handler == nil {
-		return fmt.Errorf("handler is required")
+		return apperr.Internal("handler is required")
 	}
 	seen := make(map[string]bool, len(d.Arguments))
 	for _, a := range d.Arguments {
 		if a.Name == "" {
-			return fmt.Errorf("argument name is required")
+			return apperr.Internal("argument name is required")
 		}
 		if seen[a.Name] {
-			return fmt.Errorf("duplicate argument %q", a.Name)
+			return apperr.Internalf("duplicate argument %q", a.Name)
 		}
 		seen[a.Name] = true
 		if a.Type == ArgSelect && len(a.Options) == 0 {
-			return fmt.Errorf("argument %q: select type requires at least one option", a.Name)
+			return apperr.Internalf("argument %q: select type requires at least one option", a.Name)
 		}
 	}
 	return nil

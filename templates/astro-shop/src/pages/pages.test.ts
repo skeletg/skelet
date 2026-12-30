@@ -13,6 +13,7 @@ vi.mock("../lib/cart", async (orig) => {
   return { ...real, forgetCart: vi.fn(real.forgetCart), setFlash: vi.fn(real.setFlash) };
 });
 const cartCookies = await import("../lib/cart");
+const { GqlError } = await import("../lib/gql");
 // The core's reads the pages make outside the shop's own operations
 const core = vi.hoisted(() => ({ getChannel: vi.fn(), getCart: vi.fn(), readCart: vi.fn(), getOwnCartId: vi.fn() }));
 vi.mock("@skelet/storefront-core/channel/read", () => ({
@@ -159,6 +160,20 @@ describe("product page", () => {
     expect(res.status).toBe(404);
     expect(html).toContain('content="noindex, follow"');
     expect(dom(html).querySelector("h1")?.textContent).toBe("We couldn't find that page");
+  });
+
+  // Astro hands 500.astro the error that was thrown. A failed call to the backend carries the id it was logged under
+  it("shows the request id on the error page as the reference to quote, and nothing else of the error", async () => {
+    const page = (await import("./500.astro")).default;
+    const failed = new GqlError("GraphQL transport failure calling http://app:8080/api/front/graphql (Cart): ECONNREFUSED", "UNAVAILABLE", {}, { requestId: "01JH30C5V2W9K7D4" });
+    const withId = await container.renderToString(page, { props: { error: failed }, partial: false });
+    expect(dom(withId).querySelector('[data-testid="error-reference"]')?.textContent).toBe("ref: 01JH30C5V2W9K7D4");
+    expect(withId).not.toContain("ECONNREFUSED");
+    expect(withId).not.toContain("app:8080");
+
+    const bug = await container.renderToString(page, { props: { error: new TypeError("x is undefined") }, partial: false });
+    expect(dom(bug).querySelector('[data-testid="error-reference"]')).toBeNull();
+    expect(dom(bug).querySelector("h1")?.textContent).toBe("Something went wrong on our side");
   });
 
   it("follows the backend's redirects", async () => {

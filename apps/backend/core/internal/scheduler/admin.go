@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -13,6 +12,8 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // Job is the admin-facing view of a scheduled job - Webhook secrets are never
@@ -57,7 +58,7 @@ type WebhookView struct {
 	HasSecret bool
 }
 
-func toJob(row db.ScheduledJob) Job {
+func toJob(ctx context.Context, row db.ScheduledJob) Job {
 	j := Job{
 		ID:                  row.ID,
 		Name:                row.Name,
@@ -91,7 +92,7 @@ func toJob(row db.ScheduledJob) Job {
 	}
 	if row.Kind == "webhook" {
 		var cfg WebhookConfig
-		_ = json.Unmarshal(row.Payload, &cfg)
+		dbconn.DecodeJSON(ctx, "scheduled_jobs.payload", row.ID, row.Payload, &cfg)
 		host := ""
 		if u, err := url.Parse(cfg.URL); err == nil {
 			host = u.Host
@@ -108,7 +109,7 @@ func (s *Service) List(ctx context.Context) ([]Job, error) {
 	}
 	out := make([]Job, len(rows))
 	for i, r := range rows {
-		out[i] = toJob(r)
+		out[i] = toJob(ctx, r)
 	}
 	return out, nil
 }
@@ -118,7 +119,7 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	return toJob(row), nil
+	return toJob(ctx, row), nil
 }
 
 // UpdateScheduleInput is the admin edit of a job's cadence + execution config (applies to both code and webhook jobs) -
@@ -161,7 +162,7 @@ func (s *Service) UpdateSchedule(ctx context.Context, in UpdateScheduleInput, by
 	if err != nil {
 		return Job{}, err
 	}
-	return toJob(row), nil
+	return toJob(ctx, row), nil
 }
 
 // CreateWebhookInput defines an admin-created webhook job
@@ -233,7 +234,7 @@ func (s *Service) CreateWebhook(ctx context.Context, in CreateWebhookInput, by *
 	if err != nil {
 		return Job{}, err
 	}
-	return toJob(row), nil
+	return toJob(ctx, row), nil
 }
 
 // UpdateWebhookInput edits a webhook job's request config - A blank Secret
@@ -262,10 +263,10 @@ func (s *Service) UpdateWebhook(ctx context.Context, in UpdateWebhookInput, by *
 		return Job{}, err
 	}
 	if cur.Kind != "webhook" {
-		return Job{}, fmt.Errorf("job %q is not a webhook job", cur.Name)
+		return Job{}, apperr.Conflictf("job %q is not a webhook job", cur.Name)
 	}
 	var prev WebhookConfig
-	_ = json.Unmarshal(cur.Payload, &prev)
+	dbconn.DecodeJSON(ctx, "scheduled_jobs.payload", cur.ID, cur.Payload, &prev)
 	sealed, err := s.webhook.seal(WebhookConfig{
 		URL: strings.TrimSpace(in.URL), Method: normalizeMethod(in.Method),
 		Headers: in.Headers, Body: in.Body, Secret: in.Secret,
@@ -289,7 +290,7 @@ func (s *Service) UpdateWebhook(ctx context.Context, in UpdateWebhookInput, by *
 	if err != nil {
 		return Job{}, err
 	}
-	return toJob(row), nil
+	return toJob(ctx, row), nil
 }
 
 // WebhookDetail is the full editable webhook config (no secret - only whether
@@ -310,10 +311,10 @@ func (s *Service) WebhookDetail(ctx context.Context, id uuid.UUID) (WebhookDetai
 		return WebhookDetail{}, err
 	}
 	if row.Kind != "webhook" {
-		return WebhookDetail{}, fmt.Errorf("job %q is not a webhook job", row.Name)
+		return WebhookDetail{}, apperr.Conflictf("job %q is not a webhook job", row.Name)
 	}
 	var stored WebhookConfig
-	_ = json.Unmarshal(row.Payload, &stored)
+	dbconn.DecodeJSON(ctx, "scheduled_jobs.payload", row.ID, row.Payload, &stored)
 	// Opened for the manage-gated edit dialog only - a save round-trips the headers instead of wiping them
 	cfg, err := s.webhook.open(stored)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
 )
 
@@ -172,7 +173,7 @@ func validateSettings(policy FailurePolicy, timeoutMs, cacheTTLs int32, config [
 		return fmt.Errorf("%w: %d s (0 = no cache, max %d)", ErrInvalidCacheTTL, cacheTTLs, MaxCacheTTLs)
 	}
 	if len(config) > 0 && !json.Valid(config) {
-		return fmt.Errorf("config must be valid JSON")
+		return apperr.Invalid("config must be valid JSON")
 	}
 	return nil
 }

@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The prefix consumers key on, and the middleware's cheap filter before any lookup - part of the wire contract
@@ -20,7 +22,7 @@ const tokenPrefix = "sk_"
 const maxNameRunes = 100
 
 // Refused for a reason the caller caused - an unknown, disabled or expired token - as opposed to a lookup that failed
-var errTokenRefused = errors.New("integration token refused")
+var errTokenRefused = apperr.New("INVALID_TOKEN", apperr.ClassAuth, "integration token refused")
 
 type Service struct {
 	repo Repository

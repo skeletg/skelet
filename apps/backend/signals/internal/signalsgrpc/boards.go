@@ -53,7 +53,7 @@ func (s *boardServer) ListBoards(ctx context.Context, req *signalsv1.ListBoardsR
 	}
 	bs, err := s.svc.List(ctx, cid, a, req.GetAll())
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.ListBoardsResponse{Boards: summariesProto(bs)}, nil
 }
@@ -65,7 +65,7 @@ func (s *boardServer) GetBoard(ctx context.Context, req *signalsv1.GetBoardReque
 	}
 	b, err := s.svc.Get(ctx, cid, a, id)
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.GetBoardResponse{Board: boardProto(b)}, nil
 }
@@ -78,7 +78,7 @@ func (s *boardServer) CreateBoard(ctx context.Context, req *signalsv1.CreateBoar
 	reports := reportsFrom(req.GetReports())
 	b, err := s.svc.Create(ctx, cid, a, req.GetName(), reports)
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.CreateBoardResponse{Board: boardProto(b)}, nil
 }
@@ -95,7 +95,7 @@ func (s *boardServer) SaveBoard(ctx context.Context, req *signalsv1.SaveBoardReq
 	reports := reportsFrom(req.GetReports())
 	b, err := s.svc.Save(ctx, cid, a, id, req.GetName(), reports, req.GetReadAt().AsTime())
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.SaveBoardResponse{Board: boardProto(b)}, nil
 }
@@ -106,7 +106,7 @@ func (s *boardServer) DeleteBoard(ctx context.Context, req *signalsv1.DeleteBoar
 		return nil, err
 	}
 	if err := s.svc.Delete(ctx, cid, a, id); err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.DeleteBoardResponse{}, nil
 }
@@ -118,7 +118,7 @@ func (s *boardServer) CreateStarterBoards(ctx context.Context, req *signalsv1.Cr
 	}
 	bs, err := s.svc.CreateStarters(ctx, cid, a)
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.CreateStarterBoardsResponse{Boards: summariesProto(bs)}, nil
 }
@@ -134,7 +134,7 @@ func (s *boardServer) SetBoardShares(ctx context.Context, req *signalsv1.SetBoar
 	}
 	b, err := s.svc.SetShares(ctx, cid, a, id, shares)
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.SetBoardSharesResponse{Board: boardProto(b)}, nil
 }
@@ -151,7 +151,7 @@ func (s *boardServer) TransferBoard(ctx context.Context, req *signalsv1.Transfer
 		}
 	}
 	if err := s.svc.Transfer(ctx, cid, a, id, to); err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.TransferBoardResponse{}, nil
 }
@@ -162,7 +162,7 @@ func (s *boardServer) SetBoardFavourite(ctx context.Context, req *signalsv1.SetB
 		return nil, err
 	}
 	if err := s.svc.SetFavourite(ctx, cid, a, id, req.GetFavourite()); err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.SetBoardFavouriteResponse{}, nil
 }
@@ -186,7 +186,7 @@ func (s *boardServer) SaveBoardDraft(ctx context.Context, req *signalsv1.SaveBoa
 	}
 	at, err := s.svc.SaveDraft(ctx, cid, a, id, d, req.GetBaseUpdatedAt().AsTime())
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.SaveBoardDraftResponse{UpdatedAt: timestamppb.New(at)}, nil
 }
@@ -197,7 +197,7 @@ func (s *boardServer) DiscardBoardDraft(ctx context.Context, req *signalsv1.Disc
 		return nil, err
 	}
 	if err := s.svc.DiscardDraft(ctx, cid, a, id); err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.DiscardBoardDraftResponse{}, nil
 }
@@ -209,7 +209,7 @@ func (s *boardServer) RequestBoardAccess(ctx context.Context, req *signalsv1.Req
 	}
 	b, err := s.svc.RequestAccess(ctx, cid, a, id, req.GetLevel())
 	if err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	if b == nil {
 		return &signalsv1.RequestBoardAccessResponse{}, nil
@@ -227,7 +227,7 @@ func (s *boardServer) DismissBoardAccessRequest(ctx context.Context, req *signal
 		return nil, err
 	}
 	if err := s.svc.DismissRequest(ctx, cid, a, id, who); err != nil {
-		return nil, boardErr(err)
+		return nil, boardErr(ctx, err)
 	}
 	return &signalsv1.DismissBoardAccessRequestResponse{}, nil
 }
@@ -325,16 +325,10 @@ func reportProto(r board.Report) *signalsv1.BoardReport {
 	}}
 }
 
-func boardErr(err error) error {
-	switch {
-	case errors.Is(err, board.ErrNotFound):
-		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, board.ErrInvalid):
-		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, board.ErrStale):
+// A board saved by someone else in the meantime is FAILED_PRECONDITION, finer than its class - everything else, a status included, is grpcErr's to answer
+func boardErr(ctx context.Context, err error) error {
+	if errors.Is(err, board.ErrStale) {
 		return status.Error(codes.FailedPrecondition, err.Error())
-	case errors.Is(err, board.ErrForbidden):
-		return status.Error(codes.PermissionDenied, err.Error())
 	}
-	return err
+	return grpcErr(ctx, err)
 }

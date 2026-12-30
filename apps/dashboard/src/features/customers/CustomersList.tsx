@@ -323,7 +323,7 @@ export function CustomersList() {
         initialColumnVisibility={pluginFilters.hidden}
         data={rows}
         loading={loading && rows.length === 0}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No customers yet."
         searchPlaceholder="Search name or email…"

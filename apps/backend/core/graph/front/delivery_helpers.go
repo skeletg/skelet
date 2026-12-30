@@ -5,7 +5,7 @@ package front
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +19,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
@@ -186,7 +187,9 @@ func (r *Resolver) checkoutView(ctx context.Context, c cart.Cart) *checkoutView 
 	}
 	var origins map[uuid.UUID]delivery.Origin
 	if r.OriginPlanner != nil {
-		origins, _ = r.OriginPlanner.PlanOrigins(ctx, c.ChannelID, physical, v.profiles)
+		var oerr error
+		origins, oerr = r.OriginPlanner.PlanOrigins(ctx, c.ChannelID, physical, v.profiles)
+		applog.Survived(ctx, oerr, "checkout quoted without planned origins", "cart_id", c.ID)
 	}
 	sv, ok := channel.FromContext(ctx)
 	if ok && sv != nil && !co.QuoteDestination().IsZero() {
@@ -262,7 +265,7 @@ func (r *Resolver) groupChoices(ctx context.Context, cartID uuid.UUID, sv *chann
 		}
 		res, err := cachedShippingQuotes(ctx, req, func() (shipping.QuoteResult, error) { return r.ShippingSvc.QuoteCarriers(ctx, req) })
 		if err != nil {
-			log.Printf("[checkout] quoting shipping for cart %s failed: %v", cartID, err)
+			slog.ErrorContext(ctx, "checkout: shipping not quoted", "cart_id", cartID, "err", err)
 			gv.quoteErr = true
 			return nil
 		}
@@ -380,8 +383,7 @@ func (r *Resolver) checkoutSnapshot(ctx context.Context, v *checkoutView) delive
 		Billing:           billing != nil,
 		BillingMirrorable: v.shipsToShopper(),
 	}
-	// One that couldn't be checked reads as missing here - placement re-checks and refuses on the outage itself
-	s.Payment, _ = r.paymentMethodOffered(ctx, c, co, co.PaymentProviderSlug)
+	s.Payment, _ = r.paymentMethodOffered(ctx, c, co, co.PaymentProviderSlug) //nolint:errcheck // one that couldn't be checked reads as missing here - placement checks again and refuses on the outage itself
 	if co.PickupContact != nil && co.PickupContact.SomeoneElse {
 		s.BillingFloor = delivery.ModeRequired
 	}
@@ -434,7 +436,7 @@ func (r *Resolver) placementShipments(ctx context.Context, v *checkoutView) ([]o
 		var point []byte
 		if g.kind.ShipTo == delivery.ShipToPoint && g.sel.Point != nil {
 			shipTo = r.pointOrderAddress(co, *g.sel.Point)
-			point, _ = json.Marshal(g.sel.Point)
+			point, _ = json.Marshal(g.sel.Point) //nolint:errcheck // a pickup point is strings and numbers
 		}
 		if primary == nil && shipTo != nil && shipTo != customer {
 			primary = shipTo

@@ -13,6 +13,7 @@ import (
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -55,7 +56,7 @@ func (r *postgresRepository) Create(ctx context.Context, input CreateCustomerInp
 		}
 		return Customer{}, fmt.Errorf("create customer: %w", err)
 	}
-	return toCustomer(row), nil
+	return toCustomer(ctx, row), nil
 }
 
 // SetLocale keeps the language a customer last signed in with - the one their marketing email goes out in
@@ -75,7 +76,7 @@ func (r *postgresRepository) GetByStoreAndEmail(ctx context.Context, channelID u
 	if err != nil {
 		return Customer{}, fmt.Errorf("get customer by store and email: %w", err)
 	}
-	return toCustomer(row), nil
+	return toCustomer(ctx, row), nil
 }
 
 // IsActive is the narrow read behind the session guard - one boolean rather than the whole row, since this runs per authenticated request
@@ -91,22 +92,24 @@ func (r *postgresRepository) IsActive(ctx context.Context, id uuid.UUID) (bool, 
 }
 
 func (r *postgresRepository) GetByID(ctx context.Context, id uuid.UUID) (Customer, error) {
-	return customerRow(r.queries.GetCustomerByID(ctx, id))
+	row, err := r.queries.GetCustomerByID(ctx, id)
+	return customerRow(ctx, row, err)
 }
 
 // Locks the row until the surrounding transaction ends
 func (r *postgresRepository) GetByIDForUpdate(ctx context.Context, id uuid.UUID) (Customer, error) {
-	return customerRow(r.queries.GetCustomerByIDForUpdate(ctx, id))
+	row, err := r.queries.GetCustomerByIDForUpdate(ctx, id)
+	return customerRow(ctx, row, err)
 }
 
-func customerRow(row db.Customer, err error) (Customer, error) {
+func customerRow(ctx context.Context, row db.Customer, err error) (Customer, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Customer{}, ErrCustomerNotFound
 	}
 	if err != nil {
 		return Customer{}, fmt.Errorf("get customer by id: %w", err)
 	}
-	return toCustomer(row), nil
+	return toCustomer(ctx, row), nil
 }
 
 // GetByIDs is the batched form - Returns rows keyed by id; missing ids are simply absent from the map (no error) - The customer group is not hydrated here - the storefront DataLoader path (CustomerDisplay Name) only needs first / last name; group hydration would force a second query per call
@@ -120,7 +123,7 @@ func (r *postgresRepository) GetByIDs(ctx context.Context, ids []uuid.UUID) (map
 	}
 	out := make(map[uuid.UUID]Customer, len(rows))
 	for _, row := range rows {
-		out[row.ID] = toCustomer(row)
+		out[row.ID] = toCustomer(ctx, row)
 	}
 	return out, nil
 }
@@ -149,13 +152,13 @@ func (r *postgresRepository) ListInChannels(ctx context.Context, channelIDs []uu
 	}
 	out := make([]Customer, len(rows))
 	for i, row := range rows {
-		out[i] = withGroup(row.Customer, row.CustomerGroup)
+		out[i] = withGroup(ctx, row.Customer, row.CustomerGroup)
 	}
 	return out, nil
 }
 
-func withGroup(row db.Customer, g db.CustomerGroup) Customer {
-	c := toCustomer(row)
+func withGroup(ctx context.Context, row db.Customer, g db.CustomerGroup) Customer {
+	c := toCustomer(ctx, row)
 	group := toCustomerGroup(g)
 	c.Group = &group
 	return c
@@ -200,7 +203,7 @@ func (r *postgresRepository) ListPage(ctx context.Context, f ListPageFilter) ([]
 	out := make([]Customer, len(rows))
 	var total int64
 	for i, row := range rows {
-		out[i] = withGroup(row.Customer, row.CustomerGroup)
+		out[i] = withGroup(ctx, row.Customer, row.CustomerGroup)
 		total = row.TotalCount
 	}
 	return out, total, nil
@@ -339,7 +342,7 @@ func (r *postgresRepository) AdminUpdate(ctx context.Context, id uuid.UUID, inpu
 		return Customer{}, Customer{}, fmt.Errorf("admin update customer: %w", err)
 	}
 	after, err := r.GetByIDWithAddresses(ctx, id)
-	return toCustomer(current), after, err
+	return toCustomer(ctx, current), after, err
 }
 
 func (r *postgresRepository) SetActive(ctx context.Context, id uuid.UUID, active bool) error {
@@ -391,11 +394,9 @@ func (r *postgresRepository) SetVatID(ctx context.Context, id uuid.UUID, vatID, 
 
 func isUniqueViolation(err error) bool { return pgdb.IsUniqueViolation(err) } // shared SQLSTATE-based check - the per-package copies drifted into fragile message matching
 
-func toCustomer(row db.Customer) Customer {
+func toCustomer(ctx context.Context, row db.Customer) Customer {
 	var meta Metadata
-	if len(row.Metadata) > 0 && string(row.Metadata) != "null" {
-		_ = json.Unmarshal(row.Metadata, &meta)
-	}
+	dbconn.DecodeJSON(ctx, "customers.metadata", row.ID, row.Metadata, &meta)
 	c := Customer{
 		ID:               row.ID,
 		ChannelID:        row.ChannelID,

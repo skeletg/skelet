@@ -18,6 +18,7 @@ import {
   type PickRunner,
   type ValueSlot,
 } from './valueTargets'
+import { errorText } from '@/shared/errors/errorText'
 
 const CHANNEL_HEADER = 'X-Channel-Id'
 const CHANNELS_QUERY = 'query PlaygroundChannels { channels { id name slug } }'
@@ -32,7 +33,7 @@ function useChannels(run: PickRunner) {
         const rows = ((res.data as { channels?: { id: string; name: string; slug: string }[] } | undefined)?.channels ?? [])
         setState({ options: rows.map((c) => ({ id: c.id, value: c.id, label: c.name, detail: c.slug })), error: res.errors?.[0]?.message ?? null, loading: false })
       })
-      .catch((e: unknown) => live && setState({ options: [], error: e instanceof Error ? e.message : 'Could not load channels', loading: false }))
+      .catch((e: unknown) => live && setState({ options: [], error: errorText(e, 'Could not load channels'), loading: false }))
     return () => {
       live = false
     }
@@ -267,7 +268,7 @@ function RecordList({
     const { query, variables } = buildListQuery(lister, { search: serverSearch, channelId, valueField: slot.valueField })
     run({ query, variables, channelId })
       .then((res) => live && setState({ options: readListResult(lister, res.data, slot.valueField), error: res.errors?.[0]?.message ?? null, loading: false }))
-      .catch((e: unknown) => live && setState({ options: [], error: e instanceof Error ? e.message : 'Request failed', loading: false }))
+      .catch((e: unknown) => live && setState({ options: [], error: errorText(e, 'Request failed'), loading: false }))
     return () => {
       live = false
     }
@@ -375,7 +376,7 @@ function CreateRecord({
       setOpen(false)
       onCreated({ id: made.id, value: made.id, label: made.label ?? `New ${typeName}`, detail: null })
     } catch (e: unknown) {
-      setStatus({ busy: false, error: e instanceof Error ? e.message : 'Request failed' })
+      setStatus({ busy: false, error: errorText(e, 'Request failed') })
     }
   }
 

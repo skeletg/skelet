@@ -3,9 +3,9 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // cartQtyRange matches when the cart's total line quantity falls within [min, max] - Bundle child quantities are
@@ -40,13 +40,13 @@ func (cartQtyRange) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.Min != nil && *p.Min < 0 {
-		return fmt.Errorf("min must be >= 0")
+		return apperr.Invalid("min must be >= 0")
 	}
 	if p.Max != nil && *p.Max < 0 {
-		return fmt.Errorf("max must be >= 0")
+		return apperr.Invalid("max must be >= 0")
 	}
 	if p.Min != nil && p.Max != nil && *p.Min > *p.Max {
-		return fmt.Errorf("min must be <= max")
+		return apperr.Invalid("min must be <= max")
 	}
 	return nil
 }

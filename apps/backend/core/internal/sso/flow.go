@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -23,7 +24,6 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
 )
@@ -99,7 +99,7 @@ func (f *flow) discover(ctx context.Context, issuer string) (*oidc.Provider, err
 		err = checkEndpoints(p.Endpoint())
 	}
 	if err != nil {
-		applog.From(ctx).Warn("sso: provider discovery failed", "issuer", issuer, "err", err)
+		slog.WarnContext(ctx, "sso: provider discovery failed", "issuer", issuer, "err", err)
 		return nil, ErrUnavailable
 	}
 	f.mu.Lock()
@@ -131,7 +131,7 @@ func (c capped) RoundTrip(r *http.Request) (*http.Response, error) {
 func checkEndpoints(ep oauth2.Endpoint) error {
 	for _, raw := range []string{ep.AuthURL, ep.TokenURL} {
 		if err := checkIssuer(raw); err != nil || raw == "" {
-			return fmt.Errorf("discovered endpoint %q: %w", raw, cmp.Or(err, errors.New("missing")))
+			return fmt.Errorf("discovered endpoint %q: %w", raw, cmp.Or(err, error(apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "missing"))))
 		}
 	}
 	return nil
@@ -207,7 +207,7 @@ func (f *flow) complete(ctx context.Context, a Audience, channelID uuid.UUID, st
 	rawID, _ := t.Extra("id_token").(string)
 	idt, err := op.Verifier(&oidc.Config{ClientID: p.ClientID}).Verify(cctx, rawID)
 	if err == nil && subtle.ConstantTimeCompare([]byte(idt.Nonce), []byte(pend.Nonce)) != 1 {
-		err = errors.New("nonce mismatch")
+		err = apperr.New("SSO_REFUSED", apperr.ClassAuth, "nonce mismatch")
 	}
 	if err != nil {
 		return Identity{}, provider{}, refused(ctx, "id token", err)
@@ -235,13 +235,13 @@ func (f *flow) complete(ctx context.Context, a Audience, channelID uuid.UUID, st
 
 // A fault on this side goes to the log - whoever is signing in isn't signed in yet, so they see none of it
 func unavailable(ctx context.Context, step string, err error) error {
-	applog.From(ctx).Error("sso: sign-in failed", "step", step, "err", err)
+	slog.ErrorContext(ctx, "sso: sign-in failed", "step", step, "err", err)
 	return ErrUnavailable
 }
 
 // The provider's own words go to the log, never to the person signing in
 func refused(ctx context.Context, step string, err error) error {
-	applog.From(ctx).Warn("sso: sign-in refused", "step", step, "err", err)
+	slog.WarnContext(ctx, "sso: sign-in refused", "step", step, "err", err)
 	return ErrRefused
 }
 

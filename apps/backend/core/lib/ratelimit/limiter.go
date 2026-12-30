@@ -94,7 +94,7 @@ func (l *RedisLimiter) Take(ctx context.Context, key string) (int64, bool) {
 		if errors.Is(err, context.Canceled) {
 			return 0, false
 		}
-		slog.Warn("ratelimit valkey error; enforcing via in-process fallback", "err", err, "key", key)
+		slog.WarnContext(ctx, "ratelimit valkey error; enforcing via in-process fallback", "err", err, "key", key)
 		if l.fallback != nil {
 			return l.fallback.Take(ctx, key)
 		}

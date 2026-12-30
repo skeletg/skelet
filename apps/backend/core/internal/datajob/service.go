@@ -18,6 +18,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -155,7 +156,7 @@ func (s *Service) QueueImport(ctx context.Context, in ImportRequest, src io.Read
 	})
 	if err != nil {
 		// The row is what the sweeper walks, so an orphaned upload has to go now or it leaks forever
-		_ = s.blobs.Delete(ctx, key)
+		applog.Survived(ctx, s.blobs.Delete(ctx, key), "upload of an import that was never queued left in storage, nothing sweeps it", "key", key)
 		return Job{}, apperr.WrapClass(err, apperr.ClassInternal, "datajob.QueueImport")
 	}
 	return toJob(row), nil

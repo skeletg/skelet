@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/circuit"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider/contract"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -156,14 +157,14 @@ func (i *Invoker) roundTrip(ctx context.Context, p Provider, body []byte) ([]byt
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("remote provider %s/%s: HTTP %d", p.Kind, p.Slug, resp.StatusCode)
+		return nil, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("remote provider %s/%s: HTTP %d", p.Kind, p.Slug, resp.StatusCode))
 	}
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("remote provider %s/%s: read response: %w", p.Kind, p.Slug, err)
 	}
 	if len(respBody) > maxResponseBodyBytes {
-		return nil, fmt.Errorf("remote provider %s/%s: response over %d bytes", p.Kind, p.Slug, maxResponseBodyBytes)
+		return nil, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("remote provider %s/%s: response over %d bytes", p.Kind, p.Slug, maxResponseBodyBytes))
 	}
 	return respBody, nil
 }

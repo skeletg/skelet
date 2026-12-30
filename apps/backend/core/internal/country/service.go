@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/phone"
 )
@@ -146,7 +147,7 @@ func (s *Service) Delete(ctx context.Context, code string) error {
 		return err
 	}
 	if count > 0 {
-		return fmt.Errorf("%w: %d reference(s)", ErrCountryInUse, count)
+		return fmt.Errorf("%w: %d reference(s)", apperr.Detail(ErrCountryInUse, "references", count), count) // the count is answered in extensions.references too, so no client reads it out of the sentence
 	}
 	if err := s.repo.Delete(ctx, code); err != nil {
 		return err
@@ -253,7 +254,8 @@ func (s *Service) AllowOptionalState(ctx context.Context, scope config.Scope) bo
 
 // For display - a settings read failure shows the unrestricted list, while ValidateAddress reads through strictCodeSet and refuses instead
 func (s *Service) codeList(ctx context.Context, scope config.Scope, path string) []string {
-	codes, _ := s.readCodes(ctx, scope, path)
+	codes, err := s.readCodes(ctx, scope, path)
+	applog.Survived(ctx, err, "country list shown unrestricted", "path", path)
 	return codes
 }
 
@@ -269,7 +271,8 @@ func (s *Service) readCodes(ctx context.Context, scope config.Scope, path string
 }
 
 func (s *Service) codeSet(ctx context.Context, scope config.Scope, path string) map[string]bool {
-	set, _ := s.strictCodeSet(ctx, scope, path)
+	set, err := s.strictCodeSet(ctx, scope, path)
+	applog.Survived(ctx, err, "country list shown unrestricted", "path", path)
 	return set
 }
 

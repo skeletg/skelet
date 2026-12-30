@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	emailpkg "github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/emailtrack"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
@@ -274,7 +275,7 @@ func (s *Service) RunsForCustomer(ctx context.Context, customerID uuid.UUID) ([]
 func (s *Service) Enroll(ctx context.Context, trigger string, channelID, customerID uuid.UUID, email string, payload json.RawMessage, key string) int {
 	n, err := s.EnrollMoment(ctx, trigger, channelID, customerID, email, payload, key)
 	if err != nil {
-		log.Printf("[flow] enroll %s: %v", trigger, err)
+		slog.ErrorContext(ctx, "flow: enroll failed", "trigger", trigger, "err", err)
 	}
 	return n
 }
@@ -295,7 +296,7 @@ func (s *Service) EnrollMoment(ctx context.Context, trigger string, channelID, c
 	sync := signalsapi.IsAuthTrigger(trigger)
 	sending, err := s.channelSending(ctx, channelID)
 	if err != nil {
-		log.Printf("[flow] enroll %s: %v", trigger, err)
+		slog.ErrorContext(ctx, "flow: enroll skipped, the channel's sending state could not be read", "trigger", trigger, "err", err)
 		return 0, nil // nothing can send under a channel off the roster, so the caller's own mail goes out
 	}
 	n := 0
@@ -317,7 +318,7 @@ func (s *Service) EnrollMoment(ctx context.Context, trigger string, channelID, c
 		// A sync run is created under its lease, so the engine can't claim it while this advance runs
 		if sync && run != nil {
 			if err := s.advance(context.WithoutCancel(ctx), *run); err != nil {
-				log.Printf("[flow] sync advance %s: %v", run.ID, err)
+				slog.ErrorContext(ctx, "flow: sync advance failed", "flow_run_id", run.ID, "err", err)
 			}
 		}
 	}
@@ -451,7 +452,7 @@ func (s *Service) processBatch(ctx context.Context) (int, error) {
 		}
 		f, ok, gerr := s.repo.Get(ctx, run.FlowID)
 		if gerr != nil {
-			log.Printf("[flow] preload flow %s: %v", run.FlowID, gerr)
+			slog.ErrorContext(ctx, "flow: flow not preloaded for a run", "flow_id", run.FlowID, "err", gerr)
 			continue // leave unset → advance() retries the fetch per-run
 		}
 		flowCache[run.FlowID] = cachedFlow{f: f, ok: ok}
@@ -464,7 +465,7 @@ func (s *Service) processBatch(ctx context.Context) (int, error) {
 	var errs []error
 	for i, run := range runs {
 		if time.Since(started) > batchBudget {
-			log.Printf("[flow] batch ran past half its lease, leaving %d runs to the next claim", len(runs)-i)
+			slog.WarnContext(ctx, "flow: batch ran past half its lease, the rest wait for the next claim", "left", len(runs)-i)
 			return i, errors.Join(errs...)
 		}
 		var aerr error
@@ -474,7 +475,7 @@ func (s *Service) processBatch(ctx context.Context) (int, error) {
 			aerr = s.advance(ctx, run)
 		}
 		if aerr != nil {
-			log.Printf("[flow] advance run %s: %v", run.ID, aerr)
+			slog.ErrorContext(ctx, "flow: run not advanced", "flow_run_id", run.ID, "err", aerr)
 			errs = append(errs, fmt.Errorf("advance run %s: %w", run.ID, aerr))
 		}
 	}
@@ -566,7 +567,7 @@ func (s *Service) retrySend(ctx context.Context, run FlowRun, sendErr error) err
 	}
 	at := time.Now().Add(sendBackoff[min(run.SendAttempts, len(sendBackoff))-1])
 	run.Status, run.ResumeAt = RunActive, &at
-	log.Printf("[flow] run %s: %v - retrying at %s", run.ID, sendErr, at.Format(time.RFC3339))
+	slog.WarnContext(ctx, "flow: send failed, retrying", "flow_run_id", run.ID, "err", sendErr, "retry_at", at.Format(time.RFC3339))
 	return s.repo.UpdateRun(ctx, run)
 }
 
@@ -603,7 +604,7 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 			if flowTransactional(f) {
 				return fmt.Errorf("email node %s: load customer %s: %w", node.ID, run.CustomerID, err)
 			}
-			log.Printf("[flow] email node: load customer %s: %v", run.CustomerID, err)
+			slog.ErrorContext(ctx, "flow: email node skipped, customer not loaded", "customer_id", run.CustomerID, "err", err)
 			return nil
 		}
 		cust = c
@@ -647,9 +648,9 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 		e, ok := s.ownEmail(ctx, f.ChannelID, node.Data.EmailID)
 		if !ok {
 			if transactional {
-				return fmt.Errorf("email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
+				return apperr.NotFoundf("email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
 			}
-			log.Printf("[flow] email node %s: library email %q is not one of the flow's channel", node.ID, node.Data.EmailID)
+			slog.ErrorContext(ctx, "flow: email node skipped, its library email is not one of the flow's channel", "node_id", node.ID, "email_id", node.Data.EmailID)
 			return nil
 		}
 		e, _ = s.tmpl.Localize(ctx, e, locale)
@@ -661,7 +662,7 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 		if transactional {
 			return fmt.Errorf("email node %s render: %w", node.ID, err)
 		}
-		log.Printf("[flow] email node render: %v", err)
+		slog.ErrorContext(ctx, "flow: email node skipped, render failed", "err", err)
 		return nil
 	}
 	// Track the send on the analytics spine, where opens and clicks resolve via /e/o and /e/c
@@ -697,13 +698,13 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 		return fmt.Errorf("email node %s: claim the send: %w", node.ID, err)
 	}
 	if !mine {
-		log.Printf("[flow] run %s already sent email node %s, not sending again", run.ID, node.ID)
+		slog.InfoContext(ctx, "flow: email node already sent for this run, not sending again", "flow_run_id", run.ID, "node_id", node.ID)
 		return nil
 	}
 	if err := s.sender.Send(ctx, msg); err != nil {
 		// Released so the retry can send. Under the caller's cancelled context it would stay held, and the retry would skip the mail
 		if rerr := s.repo.ReleaseSend(context.WithoutCancel(ctx), run.ID, node.ID); rerr != nil {
-			log.Printf("[flow] run %s: release the claim on email node %s: %v", run.ID, node.ID, rerr)
+			slog.ErrorContext(ctx, "flow: claim on an email node not released", "flow_run_id", run.ID, "node_id", node.ID, "err", rerr)
 		}
 		if s.bounces != nil {
 			s.bounces.Capture(ctx, recipient, err)
@@ -711,7 +712,7 @@ func (s *Service) execEmail(ctx context.Context, f Flow, node Node, run FlowRun)
 		if retryable(transactional, err) {
 			return fmt.Errorf("email node %s send to %s: %w", node.ID, recipient, err)
 		}
-		log.Printf("[flow] email node send to %s: %v", recipient, err)
+		slog.ErrorContext(ctx, "flow: email node send failed, not retried", "recipient", recipient, "err", err)
 		return nil
 	}
 	// Logged once the relay took it, so a retried send leaves one entry - the token in the mail names this id either way
@@ -732,7 +733,7 @@ func (s *Service) execSMS(ctx context.Context, f Flow, node Node, run FlowRun) {
 		return
 	}
 	if err != nil {
-		log.Printf("[flow] sms node: load customer %s: %v", run.CustomerID, err)
+		slog.ErrorContext(ctx, "flow: sms node skipped, customer not loaded", "customer_id", run.CustomerID, "err", err)
 		return
 	}
 	phone := strings.TrimSpace(cust.Phone)
@@ -751,7 +752,7 @@ func (s *Service) execSMS(ctx context.Context, f Flow, node Node, run FlowRun) {
 		return
 	}
 	if err := s.sms.Send(ctx, phone, body); err != nil {
-		log.Printf("[flow] sms node send to %s: %v", phone, err)
+		slog.ErrorContext(ctx, "flow: sms node send failed", "phone", phone, "err", err)
 	}
 }
 
@@ -798,27 +799,28 @@ func (s *Service) execWebhook(ctx context.Context, node Node, run FlowRun) {
 		return
 	}
 	if err := urlguard.ValidateTargetURL(url, s.allowPriv); err != nil {
-		log.Printf("[flow] webhook node blocked %s: %v", url, err)
+		slog.WarnContext(ctx, "flow: webhook node blocked", "url", url, "err", err)
 		return
 	}
-	body, _ := json.Marshal(map[string]any{
+	body, _ := json.Marshal(map[string]any{ //nolint:errcheck // two strings and a context that was decoded from JSON, so it encodes back
 		"flowId":     run.FlowID.String(),
 		"customerId": run.CustomerID.String(),
 		"context":    webhookContext(run.Context),
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
+		slog.ErrorContext(ctx, "flow: webhook node request not built", "url", url, "err", err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.http.Do(req)
 	if err != nil {
-		log.Printf("[flow] webhook node POST %s: %v", url, err)
+		slog.ErrorContext(ctx, "flow: webhook node request failed", "url", url, "err", err)
 		return
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		log.Printf("[flow] webhook node POST %s: HTTP %d", url, resp.StatusCode)
+		slog.ErrorContext(ctx, "flow: webhook node answered an error status", "url", url, "status", resp.StatusCode)
 	}
 }
 
@@ -831,7 +833,7 @@ func webhookContext(raw json.RawMessage) json.RawMessage {
 	for _, k := range linkPayloadKeys {
 		delete(m, k)
 	}
-	out, _ := json.Marshal(m)
+	out, _ := json.Marshal(m) //nolint:errcheck // every value here was decoded from JSON, so it encodes back
 	return out
 }
 

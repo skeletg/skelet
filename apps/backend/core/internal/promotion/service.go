@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -117,7 +117,7 @@ func (s *Service) CreateRule(ctx context.Context, in CreateRuleInput) (Rule, err
 	}
 	// "10 off" on a rule every channel runs is 10 of whatever each one sells in
 	if in.Rule.ChannelID == nil && HoldsMoney(s.engine.registry, in.Conditions, in.Actions) {
-		return Rule{}, ErrAmountNeedsChannel
+		return Rule{}, needsChannel()
 	}
 	normalizeRule(&in.Rule)
 	var created Rule
@@ -214,7 +214,12 @@ func (s *Service) refuseAmountWithoutChannel(ctx context.Context, in UpdateRuleI
 	if stored.ChannelID == nil && sameConditions(stored.Conditions, conds) && sameActions(stored.Actions, acts) {
 		return nil
 	}
-	return ErrAmountNeedsChannel
+	return needsChannel()
+}
+
+// ErrAmountNeedsChannel with the input it is about, so the form marks the channel picker instead of reading the sentence for "money amount"
+func needsChannel() error {
+	return apperr.Detail(ErrAmountNeedsChannel, "field", "channelId").At(1)
 }
 
 // The same types with the same parameters in the same order - ids and sort positions are the store's, not the rule's meaning
@@ -316,7 +321,7 @@ func (s *Service) validateRuleInputs(conds []Condition, actions []Action) error 
 	for _, c := range conds {
 		impl, ok := s.engine.registry.LookupCondition(c.Type)
 		if !ok {
-			return fmt.Errorf("unknown condition type %q", c.Type)
+			return apperr.Invalidf("unknown condition type %q", c.Type)
 		}
 		if err := impl.ValidateParams(c.Params); err != nil {
 			return fmt.Errorf("condition %s: %w", c.Type, err)
@@ -325,7 +330,7 @@ func (s *Service) validateRuleInputs(conds []Condition, actions []Action) error 
 	for _, a := range actions {
 		impl, ok := s.engine.registry.LookupAction(a.Type)
 		if !ok {
-			return fmt.Errorf("unknown action type %q", a.Type)
+			return apperr.Invalidf("unknown action type %q", a.Type)
 		}
 		if err := impl.ValidateParams(a.Params); err != nil {
 			return fmt.Errorf("action %s: %w", a.Type, err)
@@ -372,7 +377,7 @@ func (s *Service) insertCodes(ctx context.Context, ruleID uuid.UUID, codes []str
 
 func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern string, count int, prefix, suffix string) ([]string, error) {
 	if count <= 0 || count > 100000 {
-		return nil, fmt.Errorf("count must be 1..100000")
+		return nil, apperr.Invalid("count must be 1..100000")
 	}
 	if _, err := s.repo.GetRule(ctx, ruleID); err != nil {
 		return nil, err
@@ -395,7 +400,7 @@ func (s *Service) GenerateCodes(ctx context.Context, ruleID uuid.UUID, pattern s
 		all = append(all, inserted...)
 	}
 	if len(all) == 0 {
-		return nil, fmt.Errorf("generate codes: 0 inserted after retries; check pattern uniqueness")
+		return nil, apperr.Conflict("generate codes: 0 inserted after retries; check pattern uniqueness")
 	}
 	return all, nil
 }
@@ -667,7 +672,7 @@ func NormalizeLocale(code string) string { return strings.ToLower(strings.TrimSp
 func (s *Service) UpsertRuleContent(ctx context.Context, in RuleContentInput) (RuleContent, error) {
 	in.Locale = NormalizeLocale(in.Locale)
 	if in.Locale == "" {
-		return RuleContent{}, fmt.Errorf("locale is required")
+		return RuleContent{}, apperr.Invalid("locale is required")
 	}
 	// A row for a locale the install doesn't have is never read by anything
 	if s.locales != nil {
@@ -1061,7 +1066,7 @@ func (s *Service) freeGiftOffersForRules(ctx context.Context, ruleIDs []uuid.UUI
 			ProductSKU string  `json:"product_sku"`
 			Qty        float64 `json:"qty"`
 		}
-		if err := json.Unmarshal(a.Params, &p); err != nil {
+		if !dbconn.DecodeJSON(ctx, "promotion_rules.actions", a.RuleID.String()+" "+a.Type, a.Params, &p) {
 			continue
 		}
 		if p.ProductSKU == "" || p.Qty <= 0 {

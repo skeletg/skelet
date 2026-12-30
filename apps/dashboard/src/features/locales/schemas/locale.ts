@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { countryCode, wholeNumber } from '@/shared/schemas/fields'
 import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
 import { fieldDiff } from '@/shared/saving/diff'
+import type { AppError } from '@/shared/errors/readError'
 import {
   cleanMetadata,
   metadataDiff,
@@ -149,23 +150,21 @@ export function toLocaleInput(v: LocaleValues) {
   }
 }
 
-// The service's rejection messages, routed back to the field they're about - anything unrecognised
-// stays a general message in the dialog
-export function localeFieldErrors(message: string): Partial<Record<keyof LocaleValues, string>> {
-  const out: Partial<Record<keyof LocaleValues, string>> = {}
-  if (/first[_ ]?day[_ ]?of[_ ]?week/i.test(message) && /must be 0\.\.6/i.test(message)) {
-    out.firstDayOfWeek = 'First day of week must be 0..6.'
-  }
-  if (/default[_ ]?country[_ ]?code/i.test(message) && /ISO 3166-1 alpha-2/i.test(message)) {
-    out.defaultCountryCode = 'Must be empty or a 2-letter ISO 3166-1 country code.'
-  }
-  if (/locale code already exists/i.test(message)) {
-    out.code = 'A language with this code already exists.'
-  }
-  if (/hreflang[_ ]?value/i.test(message) && /BCP[_ ]?47/i.test(message)) {
-    out.hreflangValue = "Doesn't look like a BCP 47 code."
-  }
-  return out
+// What the form says under a field for each code the locale service refuses with. A code that is not here is shown
+// in the service's own words
+const REFUSALS: Record<string, string> = {
+  LOCALE_CODE_TAKEN: 'A language with this code already exists.',
+  LOCALE_INVALID_CODE: "Doesn't look like a BCP 47 code.",
+  LOCALE_INVALID_FIRST_DAY: 'First day of week must be 0..6.',
+  LOCALE_INVALID_COUNTRY: 'Must be empty or a 2-letter ISO 3166-1 country code.',
+}
+
+// The service's refusals, routed back to the field they are about: the service names the input in extensions.field
+// (the one code is refused for is always `code`). Anything it names no field for stays a general message
+export function localeFieldErrors(error: AppError): Partial<Record<keyof LocaleValues, string>> {
+  const field = error.code === 'LOCALE_CODE_TAKEN' ? 'code' : error.field
+  if (!field || !(field in LOCALE_LABELS)) return {}
+  return { [field]: (error.code && REFUSALS[error.code]) || error.message }
 }
 
 // Code is immutable after create, so it never appears

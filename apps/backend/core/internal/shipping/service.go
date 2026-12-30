@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -198,7 +197,7 @@ func normCountries(in []string) ([]string, error) {
 func (s *Service) ComputeForOrder(ctx context.Context, methodCode string, in QuoteInput) (int64, Method, error) {
 	in.CountryCode = normCountry(in.CountryCode)
 	if in.ChannelID == uuid.Nil || in.CountryCode == "" {
-		return 0, Method{}, fmt.Errorf("shipping: channel and country required")
+		return 0, Method{}, apperr.Invalid("shipping: channel and country required")
 	}
 	zone, err := s.repo.FindZoneForCountry(ctx, in.ChannelID, in.CountryCode)
 	if err != nil {
@@ -225,7 +224,7 @@ func (s *Service) ComputeForOrder(ctx context.Context, methodCode string, in Quo
 func (s *Service) ComputeForOrderByID(ctx context.Context, methodID uuid.UUID, in QuoteInput) (int64, Method, error) {
 	in.CountryCode = normCountry(in.CountryCode)
 	if in.ChannelID == uuid.Nil || in.CountryCode == "" {
-		return 0, Method{}, fmt.Errorf("shipping: channel and country required")
+		return 0, Method{}, apperr.Invalid("shipping: channel and country required")
 	}
 	zone, err := s.repo.FindZoneForCountry(ctx, in.ChannelID, in.CountryCode)
 	if err != nil {

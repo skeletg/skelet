@@ -16,6 +16,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -138,7 +139,7 @@ func (s *Service) CompleteAdmin(ctx context.Context, state, code, binding string
 	if len(p.Domains) > 0 && !p.trusted(id) {
 		return AdminSignIn{}, ErrNoAdmin
 	}
-	_ = s.links.TouchIdentityLink(ctx, db.TouchIdentityLinkParams{ID: link.ID, Email: id.Email})
+	applog.Survived(ctx, s.links.TouchIdentityLink(ctx, db.TouchIdentityLinkParams{ID: link.ID, Email: id.Email}), "identity link not touched, its last sign-in is stale", "link_id", link.ID)
 	u, err := s.admins.SignInVouched(ctx, link.UserID, "", p.EnforcesMFA && id.MFA)
 	if !errors.Is(err, admin.ErrTotpRequired) {
 		return AdminSignIn{User: u}, err
@@ -228,7 +229,7 @@ func (s *Service) CompleteAdminTotp(ctx context.Context, ticket, code string) (a
 	}
 	u, err := s.admins.SignInVouched(ctx, tok.Subject, code, false)
 	if err == nil || errors.Is(err, admin.ErrTotpLocked) {
-		_ = s.flow.tokens.Delete(ctx, key)
+		applog.Survived(ctx, s.flow.tokens.Delete(ctx, key), "used sign-in ticket not deleted, it stays until it expires", "admin_id", tok.Subject)
 	}
 	return u, err
 }
@@ -278,7 +279,7 @@ func (s *Service) linked(ctx context.Context, a Audience, channelID uuid.UUID, i
 	link, err := s.links.GetIdentityLink(ctx, db.GetIdentityLinkParams{Issuer: id.Issuer, Subject: id.Subject, Kind: string(a), ChannelID: ch})
 	switch {
 	case err == nil && live(link.UserID):
-		_ = s.links.TouchIdentityLink(ctx, db.TouchIdentityLinkParams{ID: link.ID, Email: id.Email})
+		applog.Survived(ctx, s.links.TouchIdentityLink(ctx, db.TouchIdentityLinkParams{ID: link.ID, Email: id.Email}), "identity link not touched, its last sign-in is stale", "link_id", link.ID)
 		return link.UserID, nil
 	case err == nil:
 		if err := s.links.DeleteIdentityLink(ctx, link.ID); err != nil {

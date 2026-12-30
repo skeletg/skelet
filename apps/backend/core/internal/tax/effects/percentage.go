@@ -3,9 +3,9 @@ package effects
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/tax"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // percentage applies a basis-point rate to the taxable base - Tax-inclusive takes it out of the gross together with every other rate in that
@@ -39,7 +39,7 @@ func (percentage) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.BPS < 0 || p.BPS > 100000 {
-		return fmt.Errorf("bps must be in 0..100000")
+		return apperr.Invalid("bps must be in 0..100000")
 	}
 	return nil
 }

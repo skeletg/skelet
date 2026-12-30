@@ -3,7 +3,6 @@ package config
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -112,7 +111,7 @@ func (s *Service) Get(ctx context.Context, path string, scope Scope) (Entry, err
 	if err != nil {
 		if repo == s.signals {
 			// Same reason as rowsInScope: a suite that cannot answer reads as the registered default, not as a failed request
-			slog.Warn("signals settings unavailable, using the registered default", "path", path, "err", err)
+			slog.WarnContext(ctx, "signals settings unavailable, using the registered default", "path", path, "err", err)
 			return Entry{Definition: def, Value: def.Default, IsDefault: true, Scope: DefaultScope}, nil
 		}
 		return Entry{}, err
@@ -227,7 +226,7 @@ func (s *Service) Set(ctx context.Context, path, value string, scope Scope) (Ent
 	}
 	if def.Check != nil {
 		if err := def.Check(normalized); err != nil {
-			return Entry{}, apperr.New("CONFIG_VALUE_INVALID", apperr.ClassValidation, fmt.Sprintf("%s: %s", def.Label, err))
+			return Entry{}, apperr.New("CONFIG_VALUE_INVALID", apperr.ClassValidation, def.Label+": "+apperr.Quote(err))
 		}
 	}
 	// Encrypt secret values at rest, storing plaintext when no cipher is configured (dev) - the returned Entry always carries the plaintext, so callers like the admin resolver computing "is set" never see ciphertext
@@ -419,7 +418,7 @@ func (s *Service) rowsInScope(ctx context.Context, scope Scope) ([]StoredValue, 
 	sigRows, err := s.signals.ListInScopes(ctx, scope)
 	if err != nil {
 		// The suite being unreachable must not blank the commerce half - its settings read as their defaults until it is back
-		slog.Warn("signals settings unavailable, showing registry defaults for them", "err", err)
+		slog.WarnContext(ctx, "signals settings unavailable, showing registry defaults for them", "err", err)
 		return rows, nil
 	}
 	return append(rows, sigRows...), nil
@@ -586,7 +585,7 @@ func parseAndValidate(t Type, raw string) (string, error) {
 		}
 		return string(out), nil
 	}
-	return "", errors.New("unknown config type")
+	return "", apperr.Internal("unknown config type")
 }
 
 // A 7-char #rrggbb hex color, case-insensitive - callers lowercase before storing

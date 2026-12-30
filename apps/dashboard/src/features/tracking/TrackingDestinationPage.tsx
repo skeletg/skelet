@@ -30,6 +30,7 @@ import {
   trackingDestinationDiff,
   trackingDestinationSchema,
 } from './schemas/trackingDestination'
+import { errorText } from '@/shared/errors/errorText'
 
 export function TrackingDestinationPage() {
   const { id = '' } = useParams()
@@ -54,7 +55,7 @@ export function TrackingDestinationPage() {
         <DetailPageHeader
           backTo="/tracking"
           title="Tracking destination"
-          meta={dest.error?.message ?? platforms.error?.message ?? (destination ? `The ${destination.kind} plugin isn't in this build` : 'Not found')}
+          meta={dest.error || platforms.error ? errorText(dest.error ?? platforms.error) : (destination ? `The ${destination.kind} plugin isn't in this build` : 'Not found')}
         />
       </DetailPageLayout>
     )
@@ -102,7 +103,7 @@ function DestinationForm({ destination, platform, refetch }: { destination: Dest
       await fn()
       refetch()
     } catch (e) {
-      setOpError(e instanceof Error ? e.message : 'Something went wrong')
+      setOpError(errorText(e, 'Something went wrong'))
     }
   }
   const runTest = () =>

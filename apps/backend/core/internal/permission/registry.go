@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -87,7 +88,7 @@ func Validate() error {
 	if len(problems) == 0 {
 		return nil
 	}
-	return fmt.Errorf("permission registry invalid: %s", strings.Join(problems, "; "))
+	return apperr.Internalf("permission registry invalid: %s", strings.Join(problems, "; "))
 }
 
 func AllGroups() []Group {
@@ -151,7 +152,7 @@ func Sync(ctx context.Context, queries *db.Queries, txMgr *txrunner.Manager) err
 		for _, p := range perms {
 			groupID, ok := groupIDBySlug[p.Group]
 			if !ok {
-				return fmt.Errorf("permission %q references unknown group %q (Validate should have caught this)", p.Slug, p.Group)
+				return apperr.Internalf("permission %q references unknown group %q (Validate should have caught this)", p.Slug, p.Group)
 			}
 			if _, err := q.UpsertPermission(ctx, db.UpsertPermissionParams{
 				GroupID:   groupID,

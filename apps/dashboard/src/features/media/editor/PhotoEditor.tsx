@@ -12,6 +12,7 @@ import { useMediaUpload } from '../useImageUpload'
 import { ADJUST_MAX, NEUTRAL, cssFilter, isNeutral, type Adjust } from './adjust'
 import { editedName, renderEdited } from './output'
 import { useOriginal } from './useOriginal'
+import { errorText } from '@/shared/errors/errorText'
 
 type Ratio = { id: string; label: string; value?: number }
 const RATIOS: Ratio[] = [
@@ -101,11 +102,11 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: MediaA
       const blob = await renderEdited(canvas, adjust, asset.mimeType)
       const copy = await upload(new File([blob], editedName(asset.filename), { type: blob.type }))
       if (asset.title || asset.altText || asset.caption) {
-        await updateAsset({ variables: { input: { id: copy.id, title: asset.title, altText: asset.altText, caption: asset.caption } } }).catch(() => {})
+        await updateAsset({ variables: { input: { id: copy.id, title: asset.title, altText: asset.altText, caption: asset.caption } } }).catch(() => {}) // the copy is saved either way - texts that did not carry over are typed on it like any other's
       }
       onSaved(copy.id)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The copy couldn't be saved.")
+      setError(errorText(e, "The copy couldn't be saved."))
       setSaving(false)
     }
   }

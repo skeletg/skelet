@@ -20,6 +20,7 @@ A new doc gets a row here rather than a link buried in a section, or nobody find
 | [env.md](env.md) | Every environment variable, which file it belongs in, and the tradeoffs behind the optional ones |
 | [database.md](database.md) | The three migration streams, what the generated baselines are, and how to add to or regenerate one |
 | [permissions-enforcement.md](permissions-enforcement.md) | The permission model - the contract for resolver authors |
+| [errors.md](errors.md) | How an error is returned, logged, discarded and read, what a caller receives, and the generated list of every code with its class |
 | [releasing.md](releasing.md) | The branch model, what each version number means, and how a release is cut |
 
 ## Running a store

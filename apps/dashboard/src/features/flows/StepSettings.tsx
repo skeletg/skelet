@@ -17,6 +17,7 @@ import { ConditionEditor } from './ConditionEditor'
 import { StepIcon } from './FlowNodes'
 import type { Check } from './flowGraph'
 import { NODE_HINTS, NODE_LABELS, TRIGGER_HELP, TRIGGER_LABELS, defaultCondition, type FlowCondition, type FlowNodeData } from './flowTypes'
+import { errorText } from '@/shared/errors/errorText'
 
 export function CheckMark({ level }: { level: 'error' | 'warning' }) {
   return level === 'error' ? <CircleAlertIcon className="mt-px size-3.5 shrink-0 text-destructive" /> : <TriangleAlertIcon className="mt-px size-3.5 shrink-0 text-warning" />
@@ -184,7 +185,7 @@ export function StepSettings({
               </Link>
             )}
           </div>
-          {previewOpen && openError ? <p className="text-xs text-destructive">The email couldn't be opened: {openError.message}</p> : null}
+          {previewOpen && openError ? <p className="text-xs text-destructive">The email couldn't be opened: {errorText(openError)}</p> : null}
           <p className="text-xs text-muted-foreground">Build emails in Marketing → Emails, then pick one here.</p>
           {opened?.libraryEmail ? (
             <PreviewDialog

@@ -13,7 +13,6 @@ package refs
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync/atomic"
 
@@ -41,7 +40,7 @@ type Loaders struct {
 
 var loaders atomic.Pointer[Loaders]
 
-var ErrNotInstalled = errors.New("refs: the graph hasn't installed its loaders")
+var ErrNotInstalled = apperr.Internal("refs: the graph hasn't installed its loaders")
 
 // Install is the admin graph's to call, once, at boot
 func Install(l Loaders) { loaders.Store(&l) }

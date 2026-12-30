@@ -1,9 +1,9 @@
 package inventory
 
 import (
-	"fmt"
-
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Accessors for sdk.InventoryAllocating, pinned in internal/plugin - routing follows the webhook's rules: a line id
@@ -45,7 +45,7 @@ func (e *Allocating) AllocatingRoute(lineID uuid.UUID) (uuid.UUID, bool) {
 
 func (e *Allocating) RouteAllocatingLine(lineID, locationID uuid.UUID) error {
 	if _, ok := e.line(lineID); !ok {
-		return fmt.Errorf("routing line id %s is not part of this allocation", lineID)
+		return apperr.Internalf("routing line id %s is not part of this allocation", lineID)
 	}
 	if e.Routing == nil {
 		e.Routing = new(map[uuid.UUID]uuid.UUID)

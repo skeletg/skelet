@@ -35,7 +35,7 @@ func (s *pulseServer) GetEngagement(ctx context.Context, req *signalsv1.GetEngag
 	days := windowDays(req.GetSinceDays(), 30)
 	e, err := s.rec.Engagement(ctx, cid, time.Now().AddDate(0, 0, -int(days)))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	links := make([]*signalsv1.LinkClicks, 0, len(e.TopLinks))
 	for _, l := range e.TopLinks {
@@ -71,7 +71,7 @@ func (s *pulseServer) GetCustomerEngagement(ctx context.Context, req *signalsv1.
 	}
 	e, err := s.rec.CustomerEmailEngagement(ctx, cid)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := &signalsv1.GetCustomerEngagementResponse{
 		Sent: int32(e.Sent), Opened: int32(e.Opened), Clicked: int32(e.Clicked),
@@ -110,7 +110,7 @@ func (s *pulseServer) GetCampaignVariantStats(ctx context.Context, req *signalsv
 		}
 		c, ok, err := s.campaigns.Get(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		if !ok {
 			return nil, notFound("campaign")
@@ -124,7 +124,7 @@ func (s *pulseServer) GetCampaignVariantStats(ctx context.Context, req *signalsv
 	}
 	stats, err := s.sends.VariantStats(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.VariantStat, 0, len(stats))
 	for _, st := range stats {

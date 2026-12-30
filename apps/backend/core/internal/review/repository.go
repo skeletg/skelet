@@ -15,6 +15,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -410,7 +411,7 @@ func (r *postgresRepository) CreateReview(ctx context.Context, in Review) (Revie
 		}
 		return Review{}, fmt.Errorf("create review: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 // Rewrites what a customer resubmits of their own review - in carries the new words, language, purchase flag and the status moderation restarts from
@@ -429,7 +430,7 @@ func (r *postgresRepository) UpdateReviewHeader(ctx context.Context, id uuid.UUI
 		}
 		return Review{}, fmt.Errorf("update review: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 func (r *postgresRepository) GetReview(ctx context.Context, id uuid.UUID) (Review, error) {
@@ -440,7 +441,7 @@ func (r *postgresRepository) GetReview(ctx context.Context, id uuid.UUID) (Revie
 		}
 		return Review{}, fmt.Errorf("get review: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 // A customer's own review of a product - ErrNotFound when they wrote none
@@ -455,7 +456,7 @@ func (r *postgresRepository) GetReviewByCustomerAndProduct(ctx context.Context, 
 		}
 		return Review{}, fmt.Errorf("get review by (customer, product): %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 func sortArg(s Sort) string {
@@ -485,7 +486,7 @@ func (r *postgresRepository) ListApproved(ctx context.Context, productID uuid.UU
 	}
 	out := make([]Review, len(rows))
 	for i, row := range rows {
-		out[i] = toReview(row)
+		out[i] = toReview(ctx, row)
 	}
 	return out, count, nil
 }
@@ -508,7 +509,7 @@ func (r *postgresRepository) ListApprovedForProductIDs(ctx context.Context, prod
 		return nil, fmt.Errorf("list approved reviews by product ids: %w", err)
 	}
 	for _, row := range rows {
-		out[row.ProductID] = append(out[row.ProductID], toReview(db.Review{
+		out[row.ProductID] = append(out[row.ProductID], toReview(ctx, db.Review{
 			ID:                  row.ID,
 			ProductID:           row.ProductID,
 			CustomerID:          row.CustomerID,
@@ -573,7 +574,7 @@ func (r *postgresRepository) ListForModeration(ctx context.Context, filter ListR
 	}
 	out := make([]Review, len(rows))
 	for i, row := range rows {
-		out[i] = toReview(row)
+		out[i] = toReview(ctx, row)
 	}
 	return out, count, nil
 }
@@ -613,7 +614,7 @@ func (r *postgresRepository) SetReviewStatus(ctx context.Context, id uuid.UUID, 
 		}
 		return Review{}, fmt.Errorf("set review status: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 // --- AI: moderation verdict, merchant reply, product summary ---
@@ -629,7 +630,7 @@ func (r *postgresRepository) SetReviewModeration(ctx context.Context, id uuid.UU
 		}
 		return Review{}, fmt.Errorf("set review moderation: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 // SetReviewModerationTags is a moderator's manual override of the tag set (a
@@ -644,7 +645,7 @@ func (r *postgresRepository) SetReviewModerationTags(ctx context.Context, id uui
 		}
 		return Review{}, fmt.Errorf("set review moderation tags: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 func (r *postgresRepository) SetReviewCategories(ctx context.Context, id uuid.UUID, slugs []string) (Review, error) {
@@ -655,7 +656,7 @@ func (r *postgresRepository) SetReviewCategories(ctx context.Context, id uuid.UU
 		}
 		return Review{}, fmt.Errorf("set review categories: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 // by is whoever wrote the reply - an integration token has no admin row, so its reply is kept with no author rather than refused by the admin foreign key
@@ -677,7 +678,7 @@ func (r *postgresRepository) SetMerchantReply(ctx context.Context, id uuid.UUID,
 		}
 		return Review{}, fmt.Errorf("set merchant reply: %w", err)
 	}
-	return toReview(row), nil
+	return toReview(ctx, row), nil
 }
 
 // The summary in the first of locales that has one - the caller lists the locale and then what it falls back to
@@ -1153,7 +1154,7 @@ func toQuestionContent(row db.ReviewQuestionContent) QuestionContent {
 	}
 }
 
-func toReview(row db.Review) Review {
+func toReview(ctx context.Context, row db.Review) Review {
 	var moderatedAt *time.Time
 	if row.ModeratedAt.Valid {
 		t := row.ModeratedAt.Time
@@ -1189,8 +1190,8 @@ func toReview(row db.Review) Review {
 		ModerationLabel:        row.ModerationLabel,
 		ModerationReason:       row.ModerationReason,
 		ModerationCheckedAt:    sqlnull.TimePtr(row.ModerationCheckedAt),
-		CategorySlugs:          parseTagsJSON(row.CategorySlugs),
-		ModerationTags:         parseTagsJSON(row.ModerationTags),
+		CategorySlugs:          parseTagsJSON(ctx, "reviews.category_slugs", row.ID, row.CategorySlugs),
+		ModerationTags:         parseTagsJSON(ctx, "reviews.moderation_tags", row.ID, row.ModerationTags),
 		MerchantReply:          row.MerchantReply,
 		MerchantReplyAt:        sqlnull.TimePtr(row.MerchantReplyAt),
 		MerchantReplyBy:        sqlnull.UUIDPtr(row.MerchantReplyBy),
@@ -1212,12 +1213,9 @@ func tagsJSON(tags []string) json.RawMessage {
 
 // parseTagsJSON decodes the jsonb moderation_tags array into a slice - a missing
 // or malformed value yields nil (treated as "no tags" everywhere)
-func parseTagsJSON(raw json.RawMessage) []string {
-	if len(raw) == 0 {
-		return nil
-	}
+func parseTagsJSON(ctx context.Context, column string, reviewID uuid.UUID, raw json.RawMessage) []string {
 	var tags []string
-	if err := json.Unmarshal(raw, &tags); err != nil {
+	if !dbconn.DecodeJSON(ctx, column, reviewID, raw, &tags) {
 		return nil
 	}
 	return tags

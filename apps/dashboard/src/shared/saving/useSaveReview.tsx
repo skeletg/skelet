@@ -27,7 +27,7 @@ export function useSaveReview({
   /** Resolves true when the save went through - anything else keeps the dialog open over the editor's error */
   save: () => Promise<boolean>
   saving: boolean
-  error: string | null
+  error: unknown
 }): { request: () => void; reviewing: boolean; dialog: ReactNode } {
   const [entries, setEntries] = useState<SectionDiffEntry[] | null>(null)
   const { channels } = useConfigScope()

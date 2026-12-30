@@ -56,7 +56,7 @@ export function CmsAttributeDetail() {
     return (
       <LoadError
         title="Couldn't load attribute"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

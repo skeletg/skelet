@@ -90,7 +90,7 @@ export function RecommendationsSection({ productId, canManage }: { productId: st
     const failed = !!(related.error || upsell.error || crossSell.error)
     return (
       <Section title="Recommendations" description="Curated related products, higher-value alternatives, and cart companions.">
-        {failed ? <p role="alert" className="text-sm text-destructive">Could not load recommendations. <Button type="button" variant="link" onClick={() => { void related.refetch().catch(() => {}); void upsell.refetch().catch(() => {}); void crossSell.refetch().catch(() => {}) }}>Retry</Button></p> : <p role="status" className="text-sm text-muted-foreground">Loading recommendations…</p>}
+        {failed ? <p role="alert" className="text-sm text-destructive">Could not load recommendations. <Button type="button" variant="link" onClick={() => { void related.refetch().catch(() => {}); void upsell.refetch().catch(() => {}); void crossSell.refetch().catch(() => {}) /* a retry that fails again leaves this same line up, which is the answer */ }}>Retry</Button></p> : <p role="status" className="text-sm text-muted-foreground">Loading recommendations…</p>}
       </Section>
     )
   }

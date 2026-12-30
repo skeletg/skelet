@@ -52,6 +52,7 @@ import { cn } from '@/lib/utils'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { SaveConfirmDialog } from '@/shared/saving/SaveConfirmDialog'
 import { SaveRegistryContext, useSaveRegistry } from '@/shared/saving/saveRegistry'
+import { errorText } from '@/shared/errors/errorText'
 
 // A shopper's cart is edited live - its lines apply as inline CRUD rows. An offer adds staged
 // settings (expiry, locks, the prefilled checkout) behind the header Save, and lifecycle actions
@@ -63,7 +64,7 @@ export function CartDetail() {
   const registry = useSaveRegistry('Cart')
   const [confirmSave, setConfirmSave] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   const [customOpen, setCustomOpen] = useState(false)
   // The line of a shopper's own cart whose price is being set
   const [pricing, setPricing] = useState<string | null>(null)
@@ -87,14 +88,14 @@ export function CartDetail() {
     try {
       await fn()
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Action failed.')
+      setActionError(errorText(e, 'Action failed.'))
     }
   }
 
   if (loading && !cart) return <p className="text-sm text-muted-foreground">Loading cart…</p>
   if (error) {
     return (
-      <LoadError title="Couldn't load cart" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+      <LoadError title="Couldn't load cart" error={error} onRetry={() => void refetch()} retrying={loading} />
     )
   }
   if (!cart) return <p className="text-sm text-muted-foreground">Cart not found.</p>
@@ -437,7 +438,7 @@ export function CartDetail() {
             await registry.saveAll()
             setConfirmSave(false)
           } catch (e) {
-            setSaveError(e instanceof Error ? e.message : 'Could not save the offer')
+            setSaveError(e ?? new Error(''))
           } finally {
             setSaving(false)
           }

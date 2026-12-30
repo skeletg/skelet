@@ -27,6 +27,7 @@ import {
   ReviewQuestionsDocument,
   UnassignReviewQuestionDocument,
 } from '@/features/reviews/Reviews.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // "Review questions" card on the ProductType detail page - Mirrors the
 // attribute-assignment pattern: list of currently-assigned questions,
@@ -73,7 +74,7 @@ export function ProductTypeReviewsCard({
     try {
       await unassign({ variables: { productTypeId, questionId } })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unassign failed.')
+      setError(errorText(err, 'Unassign failed.'))
     }
   }
 
@@ -172,7 +173,7 @@ export function ProductTypeReviewsCard({
             })
             setAssignOpen(false)
           } catch (err) {
-            setError(err instanceof Error ? err.message : 'Assign failed.')
+            setError(errorText(err, 'Assign failed.'))
           }
         }}
       />

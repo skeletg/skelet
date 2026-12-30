@@ -2,9 +2,14 @@ package order
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 )
 
 // memoRepo implements only the handful of Repository methods creditMemoForReturn
@@ -170,5 +175,31 @@ func TestReturnStatusConstants(t *testing.T) {
 		if tt.got != tt.want {
 			t.Errorf("constant = %q, want %q", tt.got, tt.want)
 		}
+	}
+}
+
+// eventlessRepo cannot write an order event
+type eventlessRepo struct{ Repository }
+
+func (eventlessRepo) AddOrderEvent(context.Context, OrderEvent) (OrderEvent, error) {
+	return OrderEvent{}, errors.New("connection refused")
+}
+
+// The exchange draft's two timeline notes are written after the return is received and cannot undo it.
+// One that is lost used to be lost in silence
+func TestAnOrderEventThatCannotBeWrittenIsLoggedWithItsOrderAndType(t *testing.T) {
+	log := applogtest.Capture(t)
+	s := &Service{repo: eventlessRepo{}}
+	orderID := uuid.New()
+
+	s.noteOnTimeline(applog.WithRequestID(t.Context(), "req-3"), OrderEvent{OrderID: orderID, Type: "exchange_draft_failed", Message: "Exchange draft for return RMA-1 could not be created"})
+
+	recs := log.Named("order event not recorded")
+	if len(recs) != 1 {
+		t.Fatalf("want one line, got:\n%s", log)
+	}
+	r := recs[0]
+	if r.Level != slog.LevelError || r.Text("order_id") != orderID.String() || r.Text("event_type") != "exchange_draft_failed" || r.Text("err") != "connection refused" || r.Text("request_id") != "req-3" {
+		t.Fatalf("the line does not say which event of which order was lost, and why: %+v", r)
 	}
 }

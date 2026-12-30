@@ -192,17 +192,17 @@ func TestValidateAttributeRulesBoundsNumbers(t *testing.T) { // the rules are wh
 	a := numberAttr(t, &lo, &hi)
 
 	for _, ok := range []any{1.0, 5.0, 10.0, 7, int64(3)} {
-		if err := validateAttributeRules(a, ok); err != nil {
-			t.Errorf("validateAttributeRules(%v) = %v, want nil", ok, err)
+		if err := validateAttributeRules(t.Context(), a, ok); err != nil {
+			t.Errorf("validateAttributeRules(t.Context(), %v) = %v, want nil", ok, err)
 		}
 	}
 	for _, bad := range []any{0.0, 0.99, 10.01, 100.0} {
-		if err := validateAttributeRules(a, bad); err == nil {
-			t.Errorf("validateAttributeRules(%v) = nil, want it refused", bad)
+		if err := validateAttributeRules(t.Context(), a, bad); err == nil {
+			t.Errorf("validateAttributeRules(t.Context(), %v) = nil, want it refused", bad)
 		}
 	}
 	// a value of the wrong Go type is not the rules' business - coerceFieldValue already gated it
-	if err := validateAttributeRules(a, "not a number"); err != nil {
+	if err := validateAttributeRules(t.Context(), a, "not a number"); err != nil {
 		t.Errorf("a non-numeric value = %v, want nil rather than a bounds error", err)
 	}
 }
@@ -213,7 +213,7 @@ func TestValidateAttributeRulesBoundsStringLengthAndPattern(t *testing.T) {
 		"minLength": minLen, "maxLength": maxLen, "regex": "^[a-z]+$",
 	})}
 
-	if err := validateAttributeRules(a, "abcd"); err != nil {
+	if err := validateAttributeRules(t.Context(), a, "abcd"); err != nil {
 		t.Errorf("a conforming value = %v, want nil", err)
 	}
 	for name, bad := range map[string]string{
@@ -222,7 +222,7 @@ func TestValidateAttributeRulesBoundsStringLengthAndPattern(t *testing.T) {
 		"pattern":       "ABCD",
 		"mixed pattern": "abc1",
 	} {
-		if err := validateAttributeRules(a, bad); err == nil {
+		if err := validateAttributeRules(t.Context(), a, bad); err == nil {
 			t.Errorf("%s (%q) was accepted, want it refused", name, bad)
 		}
 	}
@@ -231,10 +231,10 @@ func TestValidateAttributeRulesBoundsStringLengthAndPattern(t *testing.T) {
 func TestValidateAttributeRulesAppliesToEveryTextFamilyType(t *testing.T) { // a rule set on a textarea or rich text has to bind the same as on a plain text field
 	for _, it := range []InputType{InputText, InputTextarea, InputURL, InputRichText} {
 		a := Attribute{Slug: "s", InputType: it, Validation: rawJSON(t, map[string]any{"maxLength": 3})}
-		if err := validateAttributeRules(a, "abcd"); err == nil {
+		if err := validateAttributeRules(t.Context(), a, "abcd"); err == nil {
 			t.Errorf("%s did not enforce maxLength", it)
 		}
-		if err := validateAttributeRules(a, "abc"); err != nil {
+		if err := validateAttributeRules(t.Context(), a, "abc"); err != nil {
 			t.Errorf("%s refused a conforming value: %v", it, err)
 		}
 	}
@@ -246,20 +246,20 @@ func TestValidateAttributeRulesIgnoresMalformedOrAbsentRules(t *testing.T) { // 
 		"empty rules":     {Slug: "s", InputType: InputText, Validation: json.RawMessage("")},
 		"malformed rules": {Slug: "s", InputType: InputText, Validation: json.RawMessage("{not json")},
 	} {
-		if err := validateAttributeRules(a, "anything at all"); err != nil {
+		if err := validateAttributeRules(t.Context(), a, "anything at all"); err != nil {
 			t.Errorf("%s: validateAttributeRules = %v, want nil", name, err)
 		}
 	}
 	// a nil value is nothing to validate, whatever the rules say
 	strict := Attribute{Slug: "s", InputType: InputText, Validation: rawJSON(t, map[string]any{"minLength": 5})}
-	if err := validateAttributeRules(strict, nil); err != nil {
+	if err := validateAttributeRules(t.Context(), strict, nil); err != nil {
 		t.Errorf("a nil value = %v, want nil - the required gate handles absence", err)
 	}
 }
 
 func TestValidateAttributeRulesIgnoresARegexThatCannotCompile(t *testing.T) { // a bad pattern is an admin typo, and refusing every save would lock the field
 	a := Attribute{Slug: "s", InputType: InputText, Validation: rawJSON(t, map[string]any{"regex": "([unclosed"})}
-	if err := validateAttributeRules(a, "anything"); err != nil {
+	if err := validateAttributeRules(t.Context(), a, "anything"); err != nil {
 		t.Errorf("an uncompilable regex = %v, want it ignored", err)
 	}
 }
@@ -267,7 +267,7 @@ func TestValidateAttributeRulesIgnoresARegexThatCannotCompile(t *testing.T) { //
 func TestValidateAttributeRulesSkipsTypesWithNoRuleFamily(t *testing.T) { // a length rule on a boolean is meaningless, and applying it would refuse every value
 	for _, it := range []InputType{InputBoolean, InputJSON, InputSelect, InputRelationship} {
 		a := Attribute{Slug: "x", InputType: it, Validation: rawJSON(t, map[string]any{"minLength": 100, "min": 999})}
-		if err := validateAttributeRules(a, true); err != nil {
+		if err := validateAttributeRules(t.Context(), a, true); err != nil {
 			t.Errorf("%s: validateAttributeRules = %v, want nil", it, err)
 		}
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/ai"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/health"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -319,7 +320,7 @@ func (x *Indexer) products(ctx context.Context, ids []uuid.UUID) ([]doc, error) 
 	if err != nil {
 		return nil, fmt.Errorf("embedding: read localized values: %w", err)
 	}
-	return productDocs(rows, cats, attrs, values, localValues), nil
+	return productDocs(ctx, rows, cats, attrs, values, localValues), nil
 }
 
 type attribute struct {
@@ -341,7 +342,7 @@ func (l localized) in(locale string) string {
 	return l.base
 }
 
-func productDocs(rows []db.EmbeddingProductContentRow, cats []db.EmbeddingProductCategoriesRow, attrRows []db.EmbeddingPublicAttributesRow,
+func productDocs(ctx context.Context, rows []db.EmbeddingProductContentRow, cats []db.EmbeddingProductCategoriesRow, attrRows []db.EmbeddingPublicAttributesRow,
 	valueRows []db.EmbeddingProductAttributeValuesRow, localRows []db.EmbeddingProductLocaleValuesRow) []doc {
 	var attrs []*attribute
 	byID, bySlug := map[uuid.UUID]*attribute{}, map[string]*attribute{}
@@ -410,7 +411,7 @@ func productDocs(rows []db.EmbeddingProductContentRow, cats []db.EmbeddingProduc
 				facts = append(facts, a.name.in(r.Locale)+": "+strings.Join(names, ", "))
 			}
 		}
-		facts = append(facts, scalarFacts(r.Attributes, attrs, bySlug, local, r.ProductID.String(), r.Locale)...)
+		facts = append(facts, scalarFacts(ctx, r.Attributes, attrs, bySlug, local, r.ProductID.String(), r.Locale)...)
 		text := productText{
 			name: r.Name, kind: r.ProductType, short: richText(r.ShortDescription.RawMessage), long: richText(r.Description.RawMessage),
 			categories: categories[r.ProductID.String()+"|"+r.Locale], facts: facts,
@@ -421,9 +422,9 @@ func productDocs(rows []db.EmbeddingProductContentRow, cats []db.EmbeddingProduc
 }
 
 // The values kept on the product itself - numbers, yes/no, free text - for the public attributes only, in the attributes' order
-func scalarFacts(raw json.RawMessage, attrs []*attribute, bySlug map[string]*attribute, local map[string]string, productID, locale string) []string {
+func scalarFacts(ctx context.Context, raw json.RawMessage, attrs []*attribute, bySlug map[string]*attribute, local map[string]string, productID, locale string) []string {
 	var values map[string]any
-	if json.Unmarshal(raw, &values) != nil {
+	if !dbconn.DecodeJSON(ctx, "catalog_products.attributes", productID, raw, &values) {
 		return nil
 	}
 	var out []string

@@ -20,6 +20,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/menu"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -204,7 +205,7 @@ func Register(bus *events.Bus, purger Purger, queue Rebuilder, paths PathResolve
 		// which setting and not which channel it was for, so this one reaches every channel's
 		if strings.HasPrefix(def.Path, companyReviewSettings) {
 			if err := r.companyReviews(ctx, nil, "setting changed: "+def.Path); err != nil {
-				slog.Warn("cacheinvalidate: company review pages", "setting", def.Path, "err", err)
+				slog.WarnContext(ctx, "cacheinvalidate: company review pages", "setting", def.Path, "err", err)
 			}
 		}
 	})
@@ -297,7 +298,7 @@ func (inv Invalidator) Invalidate(ctx context.Context, kind string, id uuid.UUID
 	case "cms-page":
 		r.cmsPage(ctx, id, reason)
 	default:
-		return fmt.Errorf("cacheinvalidate: no storefront pages of kind %q", kind)
+		return apperr.Internalf("cacheinvalidate: no storefront pages of kind %q", kind) // the caller is a plugin's code, not a request
 	}
 	return nil
 }
@@ -335,7 +336,7 @@ func (r reactor) productEvict(ctx context.Context, productID uuid.UUID, reason s
 
 // The configured product mode, "" when off
 func (r reactor) productMode(ctx context.Context) string {
-	mode, _ := r.cfg.GetString(ctx, catalog.CacheProductMode, config.DefaultScope)
+	mode := config.String(ctx, r.cfg, catalog.CacheProductMode, config.DefaultScope)
 	if mode == "off" {
 		return ""
 	}
@@ -343,6 +344,6 @@ func (r reactor) productMode(ctx context.Context) string {
 }
 
 func (r reactor) toggle(ctx context.Context, path string) bool {
-	enabled, _ := r.cfg.GetBool(ctx, path, config.DefaultScope)
+	enabled := config.Bool(ctx, r.cfg, path, config.DefaultScope)
 	return enabled
 }

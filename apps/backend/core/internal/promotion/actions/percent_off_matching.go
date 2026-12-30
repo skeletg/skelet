@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -48,20 +49,20 @@ func (percentOffMatching) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.BPS <= 0 || p.BPS > 10000 {
-		return fmt.Errorf("bps must be in 1..10000")
+		return apperr.Invalid("bps must be in 1..10000")
 	}
 	if p.Condition.Type == "" {
-		return fmt.Errorf("condition.type is required")
+		return apperr.Invalid("condition.type is required")
 	}
 	impl, ok := promotion.DefaultRegistry.LookupCondition(p.Condition.Type)
 	if !ok {
-		return fmt.Errorf("condition: unknown type %q", p.Condition.Type)
+		return apperr.Invalidf("condition: unknown type %q", p.Condition.Type)
 	}
 	if err := impl.ValidateParams(p.Condition.Params); err != nil {
 		return fmt.Errorf("condition: %w", err)
 	}
 	if p.MaxQty != nil && *p.MaxQty <= 0 {
-		return fmt.Errorf("max_qty must be > 0 when set")
+		return apperr.Invalid("max_qty must be > 0 when set")
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/aitrace"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -101,11 +102,11 @@ func (e *Embedder) Embed(ctx context.Context, purpose Purpose, texts []string) (
 	c := e.cfg(ctx)
 	switch {
 	case !e.svc.envEnabled || c.model == "":
-		return nil, 0, errors.New("ai: embeddings are off")
+		return nil, 0, apperr.New("AI_DISABLED", apperr.ClassUnavailable, "ai: embeddings are off")
 	case len(texts) == 0:
 		return nil, 0, nil
 	case len(texts) > MaxEmbedBatch:
-		return nil, 0, fmt.Errorf("ai: %d texts in one embedding request, the most is %d", len(texts), MaxEmbedBatch)
+		return nil, 0, apperr.Internalf("ai: %d texts in one embedding request, the most is %d", len(texts), MaxEmbedBatch)
 	}
 	input := make([]string, len(texts))
 	for i, t := range texts {
@@ -184,7 +185,7 @@ func (e *Embedder) post(ctx context.Context, c embedCfg, purpose Purpose, input 
 		return nil, 0, res.StatusCode, err
 	}
 	if res.StatusCode != http.StatusOK {
-		err := fmt.Errorf("ai: embeddings %d from %s: %s", res.StatusCode, hostOf(c.base), truncateRunes(strings.TrimSpace(string(payload)), 300))
+		var err error = apperr.New("AI_PROVIDER_ERROR", apperr.ClassUnavailable, fmt.Sprintf("ai: embeddings %d from %s: %s", res.StatusCode, hostOf(c.base), truncateRunes(strings.TrimSpace(string(payload)), 300)))
 		if refusedText(res.StatusCode) {
 			err = refused{err}
 		}
@@ -201,15 +202,15 @@ func (e *Embedder) post(ctx context.Context, c embedCfg, purpose Purpose, input 
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(payload, &out); err != nil {
-		return nil, 0, res.StatusCode, fmt.Errorf("ai: embeddings answer from %s isn't JSON: %w", hostOf(c.base), err)
+		return nil, 0, res.StatusCode, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("ai: embeddings answer from %s isn't JSON", hostOf(c.base))).Because(err)
 	}
 	if len(out.Data) != len(input) {
-		return nil, 0, res.StatusCode, fmt.Errorf("ai: asked for %d embeddings, got %d", len(input), len(out.Data))
+		return nil, 0, res.StatusCode, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("ai: asked for %d embeddings, got %d", len(input), len(out.Data)))
 	}
 	vecs := make([][]float32, len(input))
 	for _, d := range out.Data {
 		if d.Index < 0 || d.Index >= len(vecs) || vecs[d.Index] != nil {
-			return nil, 0, res.StatusCode, errors.New("ai: embeddings answer with a missing or repeated index")
+			return nil, 0, res.StatusCode, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: embeddings answer with a missing or repeated index")
 		}
 		if len(d.Embedding) != EmbeddingDimensions {
 			return nil, 0, res.StatusCode, fmt.Errorf("%w: %d numbers, the store keeps %d - pick a model that gives %d", ErrEmbeddingSize, len(d.Embedding), EmbeddingDimensions, EmbeddingDimensions)

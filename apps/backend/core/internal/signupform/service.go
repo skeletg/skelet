@@ -12,7 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,8 +26,10 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 const EventSubmitted = "signupform.submitted"
@@ -160,9 +162,9 @@ type SaveInput struct {
 	Display         DisplayConfig
 }
 
-func toForm(r db.SignupForm) Form {
+func toForm(ctx context.Context, r db.SignupForm) Form {
 	var dc DisplayConfig
-	_ = json.Unmarshal(r.DisplayConfig, &dc)
+	dbconn.DecodeJSON(ctx, "signup_forms.display_config", r.ID, r.DisplayConfig, &dc)
 	f := Form{
 		ID: r.ID, ChannelID: r.ChannelID, Slug: r.Slug, Name: r.Name, Status: r.Status, Type: r.FormType,
 		Heading: r.Heading, Body: r.Body, ButtonLabel: r.ButtonLabel, SuccessMessage: r.SuccessMessage,
@@ -206,7 +208,7 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	dc, _ := json.Marshal(in.Display.sanitized())
+	dc, _ := json.Marshal(in.Display.sanitized()) //nolint:errcheck // a string and three integers always encode
 	row, err := s.q.CreateSignupForm(ctx, db.CreateSignupFormParams{
 		ChannelID: in.ChannelID, Slug: slugify(in.Slug), Name: in.Name, Status: normStatus(in.Status),
 		FormType: normType(in.Type), Heading: in.Heading, Body: in.Body, ButtonLabel: orDefault(in.ButtonLabel, defaultButtonLabel),
@@ -220,7 +222,7 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
 // The slug stays as created - the storefront and saved embeds address the form by it
@@ -232,7 +234,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in SaveInput) (Form,
 	if err != nil {
 		return Form{}, err
 	}
-	dc, _ := json.Marshal(in.Display.sanitized())
+	dc, _ := json.Marshal(in.Display.sanitized()) //nolint:errcheck // a string and three integers always encode
 	row, err := s.q.UpdateSignupForm(ctx, db.UpdateSignupFormParams{
 		ID: id, Name: in.Name, Status: normStatus(in.Status), FormType: normType(in.Type),
 		Heading: in.Heading, Body: in.Body, ButtonLabel: orDefault(in.ButtonLabel, defaultButtonLabel),
@@ -246,7 +248,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in SaveInput) (Form,
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Form, error) {
@@ -257,7 +259,7 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
@@ -269,7 +271,7 @@ func (s *Service) List(ctx context.Context, channelID uuid.UUID) ([]Form, error)
 	if err != nil {
 		return nil, err
 	}
-	return mapForms(rows), nil
+	return mapForms(ctx, rows), nil
 }
 
 // Active returns the channel's active forms - the storefront widget's feed
@@ -278,7 +280,7 @@ func (s *Service) Active(ctx context.Context, channelID uuid.UUID) ([]Form, erro
 	if err != nil {
 		return nil, err
 	}
-	return mapForms(rows), nil
+	return mapForms(ctx, rows), nil
 }
 
 // SubmissionCount / recent submissions back the dashboard reporting
@@ -315,12 +317,12 @@ func (s *Service) Submit(ctx context.Context, channelID uuid.UUID, formSlugOrID,
 		return "", err
 	}
 	if s.mailer == nil {
-		return "", errors.New("signup confirmation mail is not wired")
+		return "", apperr.Unavailable("signup confirmation mail is not wired")
 	}
 	if err := s.q.RecordSignupSubmission(ctx, db.RecordSignupSubmissionParams{
 		FormID: f.ID, ChannelID: channelID, Email: em,
 	}); err != nil {
-		log.Printf("[form] record signup submission for %s: %v", f.Slug, err)
+		slog.ErrorContext(ctx, "signup form: submission not recorded", "form", f.Slug, "err", err)
 	}
 	if s.bus != nil {
 		key := sha256.Sum256([]byte(f.ID.String() + ":" + em))
@@ -358,7 +360,7 @@ func (s *Service) ConfirmationPending(ctx context.Context, token string) (bool, 
 // The claim is handed back when the contact or consent write fails, so the subscriber can press confirm again
 func (s *Service) Confirm(ctx context.Context, token string) error {
 	if s.contact == nil || s.consent == nil {
-		return errors.New("signup confirmation hooks are not wired")
+		return apperr.Unavailable("signup confirmation hooks are not wired")
 	}
 	row, err := s.q.ClaimSignupConfirmation(ctx, hashToken(token))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -370,26 +372,26 @@ func (s *Service) Confirm(ctx context.Context, token string) error {
 	custID, err := s.subscribe(ctx, row)
 	if err != nil {
 		if rerr := s.q.ReleaseSignupConfirmation(context.WithoutCancel(ctx), row.ID); rerr != nil {
-			log.Printf("[form] release signup confirmation %s: %v", row.ID, rerr)
+			slog.ErrorContext(ctx, "signup form: confirmation not released for another try", "confirmation_id", row.ID, "err", rerr)
 		}
 		return err
 	}
 	if err := s.q.SetSignupConfirmationCustomer(ctx, db.SetSignupConfirmationCustomerParams{CustomerID: sqlnull.UUIDValueNonZero(custID), ID: row.ID}); err != nil {
-		log.Printf("[form] link signup confirmation %s to customer %s: %v", row.ID, custID, err)
+		slog.ErrorContext(ctx, "signup form: confirmation not linked to its customer", "confirmation_id", row.ID, "customer_id", custID, "err", err)
 	}
 	if err := s.q.RecordSignupSubmission(ctx, db.RecordSignupSubmissionParams{
 		FormID: row.FormID, ChannelID: row.ChannelID, Email: row.Email, CustomerID: sqlnull.UUIDValueNonZero(custID),
 	}); err != nil {
-		log.Printf("[form] link signup submission to customer %s: %v", custID, err)
+		slog.ErrorContext(ctx, "signup form: submission not linked to its customer", "customer_id", custID, "err", err)
 	}
 	f, err := s.Get(ctx, row.FormID)
 	if err != nil {
-		log.Printf("[form] load form %s after confirmation: %v", row.FormID, err)
+		slog.ErrorContext(ctx, "signup form: form not loaded after confirmation", "form_id", row.FormID, "err", err)
 		return nil
 	}
 	if s.segment != nil && f.TargetSegmentID != nil {
 		if err := s.segment.AssignCustomers(ctx, *f.TargetSegmentID, []uuid.UUID{custID}); err != nil {
-			log.Printf("[form] assign customer %s to segment %s: %v", custID, *f.TargetSegmentID, err)
+			slog.ErrorContext(ctx, "signup form: customer not added to the form's segment", "customer_id", custID, "segment_id", *f.TargetSegmentID, "err", err)
 		}
 	}
 	if s.flows != nil && f.TriggerFlow {
@@ -447,13 +449,13 @@ func (s *Service) resolveActive(ctx context.Context, channelID uuid.UUID, slugOr
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
-func mapForms(rows []db.SignupForm) []Form {
+func mapForms(ctx context.Context, rows []db.SignupForm) []Form {
 	out := make([]Form, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toForm(r))
+		out = append(out, toForm(ctx, r))
 	}
 	return out
 }

@@ -18,6 +18,7 @@ import {
   SetSubscriptionTermsDocument,
   type SubscriptionTermsFieldsFragment,
 } from './Catalog.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type WithTerms = {
   id: string
@@ -66,7 +67,7 @@ export function SubscriptionTermsSection({
         },
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -78,7 +79,7 @@ export function SubscriptionTermsSection({
       setIntervalCount('1')
       setTrialDays('0')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Clear failed.')
+      setError(errorText(err, 'Clear failed.'))
     }
   }
 

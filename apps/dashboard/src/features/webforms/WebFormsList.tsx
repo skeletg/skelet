@@ -174,7 +174,7 @@ export function WebFormsList() {
               columns={columns}
               data={forms}
               loading={loading}
-              error={error ? { message: error.message } : null}
+              error={error}
               getRowId={(r) => r.id}
               emptyState="No forms yet."
               searchPlaceholder="Search forms…"

@@ -141,7 +141,7 @@ export function ProductDetail() {
 
   const [confirmingSave, setConfirmingSave] = useState(false)
   const [savingAll, setSavingAll] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
 
   async function onConfirmSave() {
     setSaveError(null)
@@ -150,7 +150,7 @@ export function ProductDetail() {
       await saveAll()
       setConfirmingSave(false)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Save failed.')
+      setSaveError(err ?? new Error(''))
     } finally {
       setSavingAll(false)
     }
@@ -166,7 +166,7 @@ export function ProductDetail() {
     return (
       <LoadError
         title="Couldn't load product"
-        message={productQuery.error.message}
+        error={productQuery.error}
         onRetry={() => void productQuery.refetch()}
         retrying={productQuery.loading}
       />

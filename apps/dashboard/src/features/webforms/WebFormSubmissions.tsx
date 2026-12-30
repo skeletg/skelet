@@ -17,6 +17,7 @@ import { useDownload } from '@/lib/authed-download'
 import { formatBytes } from '@/lib/format'
 import { WebFormDocument, WebFormSubmissionsDocument } from './WebForms.gql'
 import type { Field } from './types'
+import { errorText } from '@/shared/errors/errorText'
 
 type SubmissionFile = { fieldKey: string; name: string; size: number }
 type SubmissionRow = {
@@ -75,7 +76,7 @@ export function WebFormSubmissions() {
   )
 
   const [fileError, setFileError] = useState<string | null>(null)
-  const download = useDownload((e, name) => setFileError(`${name}: ${e instanceof Error ? e.message : "couldn't be downloaded"}`))
+  const download = useDownload((e, name) => setFileError(`${name}: ${errorText(e, "couldn't be downloaded")}`))
   const hasFiles = rows.some((r) => r.files.length > 0)
 
   const columns = useMemo<ColumnDef<SubmissionRow>[]>(() => {
@@ -163,7 +164,7 @@ export function WebFormSubmissions() {
           <DetailPageSection>
             <Alert variant="destructive">
               <AlertTitle>Couldn't load submissions</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           </DetailPageSection>
         ) : (

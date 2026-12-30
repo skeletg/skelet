@@ -25,7 +25,7 @@ import {
   DeleteLocaleDocument,
   LocalesAdminListDocument,
 } from './Locales.gql'
-import { parseReferenceCount } from '@/shared/errors/parseReferenceCount'
+import { readError } from '@/shared/errors/readError'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 
 type LocaleRow = {
@@ -40,14 +40,15 @@ type LocaleRow = {
   updatedAt: string
 }
 
-function friendlyDeleteError(message: string): string {
-  if (message.includes('LOCALE_IN_USE')) {
-    const count = parseReferenceCount(message)
-    return count != null
-      ? `${count} reference${count === 1 ? '' : 's'}; delete blocked. Resolve them first (translations, channels, role scopes, or config values).`
-      : 'This locale is still referenced. Resolve those references first, then retry.'
-  }
-  return message
+// What to say when the delete was refused because the locale is still used - the backend answers LOCALE_IN_USE, with the
+// count in extensions.references when it counted. Anything else is not this function's to word
+function deleteBlocked(err: unknown): string | null {
+  const e = readError(err)
+  if (e.code !== 'LOCALE_IN_USE') return null
+  const count = e.references
+  return count != null
+    ? `${count} reference${count === 1 ? '' : 's'}; delete blocked. Resolve them first (translations, channels, role scopes, or config values).`
+    : 'This locale is still referenced. Resolve those references first, then retry.'
 }
 
 export function LocalesList() {
@@ -71,8 +72,9 @@ export function LocalesList() {
     try {
       await deleteLocale({ variables: { code: confirmingDelete.code } })
     } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Delete failed.'
-      throw new Error(friendlyDeleteError(raw), { cause: err })
+      const blocked = deleteBlocked(err)
+      // Any other failure goes on as it was thrown, so whoever shows it still has its code and its reference
+      throw blocked ? new Error(blocked, { cause: err }) : err
     }
   }
 
@@ -196,7 +198,7 @@ export function LocalesList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.code}
         emptyState="No languages yet."
         searchPlaceholder="Search name or code…"

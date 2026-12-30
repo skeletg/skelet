@@ -1,6 +1,7 @@
 package signalsgrpc
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -16,13 +17,13 @@ func TestExperimentErrorsTravelAsTheirCodes(t *testing.T) {
 		experiment.ErrNotFound:           codes.NotFound,
 		experiment.ErrKeyTaken:           codes.AlreadyExists,
 		experiment.ErrLocked:             codes.FailedPrecondition,
-		errors.New("connection refused"): codes.Unknown,
+		errors.New("connection refused"): codes.Internal,
 	} {
-		if got := status.Code(experimentErr(err)); got != want {
+		if got := status.Code(experimentErr(context.Background(), err)); got != want {
 			t.Errorf("%v -> %v, want %v", err, got, want)
 		}
 	}
-	if got := status.Code(experimentErr(errors.Join(experiment.ErrInvalid))); got != codes.InvalidArgument {
+	if got := status.Code(experimentErr(context.Background(), errors.Join(experiment.ErrInvalid))); got != codes.InvalidArgument {
 		t.Errorf("invalid -> %v", got)
 	}
 }

@@ -102,7 +102,9 @@ func run() error {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(sctx)
+		if err := srv.Shutdown(sctx); err != nil {
+			slog.Warn("ingest tier did not shut down inside its grace period", "err", err)
+		}
 	}()
 
 	slog.Info("ingest tier started", "addr", srv.Addr)

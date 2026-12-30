@@ -125,7 +125,7 @@ export function LensSearch() {
   )
 
   if (error && !data) {
-    return <LoadError title="Couldn't load search analytics" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load search analytics" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
 
   return (

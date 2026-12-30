@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 )
@@ -39,16 +40,7 @@ func intDeref(n *int32, def int32) int32 {
 	return *n
 }
 
-func unmarshalJSON(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil
-	}
-	return v
-}
+func unmarshalJSON(raw json.RawMessage) any { return modelconv.JSONValue(raw) }
 
 // The storefront shares the admin's models and services, which return unpublished categories and tags too - these prune them wherever they reach a shopper, down to a post's own lists and a category's parent and children
 

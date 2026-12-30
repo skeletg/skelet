@@ -7,14 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/url"
 	"sort"
 	"strings"
 	"time"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 
 	"github.com/google/uuid"
@@ -59,8 +59,8 @@ func (l CustomerStoreLookup) GetByID(ctx context.Context, id uuid.UUID) (custome
 	}
 	// EmailFromAddress / EmailFromName live in the config registry (general/contact/*), so read them scoped to this channel - best-effort: missing values fall back to the registry default (empty string) and the customer service applies its own no-reply@skelet.local fallback when rendering email headers
 	scope := config.Scope{Kind: config.ScopeChannel, ChannelID: &sv.ID}
-	fromAddr, _ := l.cfg.GetString(ctx, "general/contact/email_from_address", scope)
-	fromName, _ := l.cfg.GetString(ctx, "general/contact/email_from_name", scope)
+	fromAddr := config.String(ctx, l.cfg, "general/contact/email_from_address", scope)
+	fromName := config.String(ctx, l.cfg, "general/contact/email_from_name", scope)
 	return customer.StoreSnapshot{
 		ID:               sv.ID,
 		PublicURL:        sv.PublicURL,
@@ -241,7 +241,7 @@ func (a WebformFileStore) Head(ctx context.Context, key string) (int64, string, 
 		return 0, "", err
 	}
 	if !exists {
-		return 0, "", fmt.Errorf("uploaded file not received")
+		return 0, "", apperr.Conflict("uploaded file not received")
 	}
 	return size, mime, nil
 }
@@ -367,7 +367,7 @@ func (a CartCatalogAdapter) resolveSimple(ctx context.Context, channelID uuid.UU
 	tiers, terr := a.svc.ApplicableGroupPrices(ctx, p.ID, &channelID, groupID)
 	if terr != nil {
 		// list price still sells the line, but a buyer losing their quantity break has to be visible
-		applog.From(ctx).Warn("cart: tier price lookup failed, pricing at list", "sku", sku, "err", terr)
+		slog.WarnContext(ctx, "cart: tier price lookup failed, pricing at list", "sku", sku, "err", terr)
 	}
 	for _, t := range tiers {
 		out.Tiers = append(out.Tiers, pricing.Tier{MinQty: t.MinQty, Price: t.Price})
@@ -379,7 +379,7 @@ func (a CartCatalogAdapter) resolveSimple(ctx context.Context, channelID uuid.UU
 func (a CartCatalogAdapter) productName(ctx context.Context, p catalog.Product) string {
 	content, err := a.svc.LoadProductsContent(ctx, []uuid.UUID{p.ID}, locale.Active(ctx, nil))
 	if err != nil {
-		applog.From(ctx).Warn("cart: product name lookup failed, the line is named by its SKU", "sku", p.SKU, "err", err)
+		slog.WarnContext(ctx, "cart: product name lookup failed, the line is named by its SKU", "sku", p.SKU, "err", err)
 		return p.SKU
 	}
 	return cmp.Or(content[p.ID].Name, p.SKU)
@@ -400,7 +400,7 @@ func (a CartCatalogAdapter) ResolveProductOptions(ctx context.Context, channelID
 		return cart.ProductOptionsResolution{}, err
 	}
 	if a.channels == nil {
-		return cart.ProductOptionsResolution{}, errors.New("resolve product options: no channel lookup wired")
+		return cart.ProductOptionsResolution{}, apperr.Unavailable("resolve product options: no channel lookup wired")
 	}
 	ch, err := a.channels.GetByID(ctx, channelID)
 	if err != nil {
@@ -574,7 +574,7 @@ func (a CartCatalogAdapter) ResolveBundleBySKU(ctx context.Context, channelID uu
 		return cart.BundleSnapshot{}, err
 	}
 	if p.Kind != catalog.KindBundle {
-		return cart.BundleSnapshot{}, fmt.Errorf("product %q is kind %q, not bundle", p.SKU, string(p.Kind))
+		return cart.BundleSnapshot{}, apperr.Invalidf("product %q is kind %q, not bundle", p.SKU, string(p.Kind))
 	}
 	listings, err := a.svc.ListProductChannelListings(ctx, p.ID)
 	if err != nil {
@@ -778,7 +778,7 @@ func (l OrderLineLookup) GetOrderLines(ctx context.Context, orderID uuid.UUID) (
 			p, err = l.catalogSvc.GetProductBySKU(ctx, line.ProductSku)
 			if err != nil {
 				// Best-effort: log and skip so a stale SKU doesn't strand a cancellation - same posture as the Reserve-time linesFromCart
-				log.Printf("[inventory] resolve sku %q for order %s release: %v", line.ProductSku, orderID, err)
+				slog.ErrorContext(ctx, "inventory: sku not resolved for an order's stock release", "sku", line.ProductSku, "order_id", orderID, "err", err)
 				continue
 			}
 			// Orders placed before kit lines were snapshotted took today's recipe, the best record there is
@@ -807,7 +807,7 @@ func (l OrderLineLookup) GetOrderLines(ctx context.Context, orderID uuid.UUID) (
 		}
 		if p.ID == uuid.Nil {
 			if p, err = l.catalogSvc.GetProductBySKU(ctx, line.ProductSku); err != nil {
-				log.Printf("[inventory] resolve sku %q for order %s release: %v", line.ProductSku, orderID, err)
+				slog.ErrorContext(ctx, "inventory: sku not resolved for an order's stock release", "sku", line.ProductSku, "order_id", orderID, "err", err)
 				continue
 			}
 		}
@@ -1048,13 +1048,13 @@ type SubscriptionRenewalCharger struct {
 
 func (c SubscriptionRenewalCharger) ChargeInvoice(ctx context.Context, sub subscription.Subscription, inv subscription.Invoice) (string, error) {
 	if sub.CustomerID == nil {
-		return "", fmt.Errorf("subscription has no customer")
+		return "", apperr.Conflict("subscription has no customer")
 	}
 	if sub.PaymentMethodID == nil {
-		return "", fmt.Errorf("no saved payment method selected")
+		return "", apperr.Conflict("no saved payment method selected")
 	}
 	if sub.ChannelID == nil {
-		return "", fmt.Errorf("subscription has no channel")
+		return "", apperr.Conflict("subscription has no channel")
 	}
 	m, err := c.vault.Get(ctx, *sub.CustomerID, *sub.PaymentMethodID)
 	if err != nil {
@@ -1098,7 +1098,7 @@ func (l SubscriptionOrderLookup) SubscriptionsForOrder(ctx context.Context, orde
 		}
 		terms, err := l.catalogSvc.GetSubscriptionTerms(ctx, p.ID)
 		if errors.Is(err, catalog.ErrSubscriptionTermsNotFound) {
-			log.Printf("[subscription] no terms for product %s (order %s) - can't start a subscription, skipping", p.ID, orderID)
+			slog.WarnContext(ctx, "subscription not started: the product has no terms", "product_id", p.ID, "order_id", orderID)
 			continue
 		}
 		if err != nil {
@@ -1346,7 +1346,7 @@ func NewInventoryDefaultLocation(cfg *config.Service) InventoryDefaultLocation {
 func NewRiskHoldThreshold(cfg *config.Service) func(context.Context, uuid.UUID) int {
 	return func(ctx context.Context, channelID uuid.UUID) int {
 		scope := config.Scope{Kind: config.ScopeChannel, ChannelID: &channelID}
-		v, _ := cfg.GetInt(ctx, "sales/checkout/risk_hold_threshold", scope)
+		v := config.Int(ctx, cfg, "sales/checkout/risk_hold_threshold", scope)
 		return int(v)
 	}
 }
@@ -1372,7 +1372,7 @@ func NewShippingTax(cfg *config.Service) func(context.Context, uuid.UUID) (strin
 		if err != nil {
 			taxable = true
 		}
-		class, _ := cfg.GetString(ctx, "sales/checkout/shipping_tax_class", scope)
+		class := config.String(ctx, cfg, "sales/checkout/shipping_tax_class", scope)
 		return strings.TrimSpace(class), taxable
 	}
 }
@@ -1448,7 +1448,7 @@ type storedDownloads struct {
 
 func (d storedDownloads) OpenAsset(ctx context.Context, assetID uuid.UUID) (io.ReadCloser, string, string, error) {
 	if d.lib == nil {
-		return nil, "", "", errors.New("the media library isn't available to downloads")
+		return nil, "", "", apperr.Unavailable("the media library isn't available to downloads")
 	}
 	body, asset, err := d.lib.Open(ctx, assetID)
 	if err != nil {
@@ -1476,7 +1476,7 @@ func (d storedDownloads) Open(ctx context.Context, key string) (io.ReadCloser, i
 		return nil, 0, "", err
 	}
 	if !found {
-		return nil, 0, "", fmt.Errorf("download file %s is missing from storage", key)
+		return nil, 0, "", apperr.Internalf("download file %s is missing from storage", key)
 	}
 	body, err := d.st.GetStream(ctx, key)
 	if err != nil {

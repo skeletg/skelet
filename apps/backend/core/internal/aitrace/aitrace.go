@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
 )
@@ -110,7 +111,7 @@ func (s *Sink) read(ctx context.Context) (endpoint, auth string, ok bool) {
 		return "", "", false
 	}
 	get := func(path string) string {
-		v, _ := s.cfg.GetString(ctx, path, config.DefaultScope)
+		v := config.String(ctx, s.cfg, path, config.DefaultScope)
 		return strings.TrimSpace(v)
 	}
 	host, public, secret := strings.TrimRight(get(HostPath), "/"), get(PublicKeyPath), s.secret(ctx)
@@ -136,7 +137,7 @@ type entryReader interface {
 func (s *Sink) secret(ctx context.Context) string {
 	er, ok := s.cfg.(entryReader)
 	if !ok {
-		v, _ := s.cfg.GetString(ctx, SecretKeyPath, config.DefaultScope)
+		v := config.String(ctx, s.cfg, SecretKeyPath, config.DefaultScope)
 		return strings.TrimSpace(v)
 	}
 	key, err := er.Get(ctx, SecretKeyPath, config.DefaultScope)
@@ -155,7 +156,7 @@ func (s *Sink) swap(tp *sdktrace.TracerProvider, sig string) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			_ = old.Shutdown(ctx)
+			applog.Survived(ctx, old.Shutdown(ctx), "ai trace: the replaced exporter did not flush, spans it still held are lost")
 		}()
 	}
 	s.tp, s.built = tp, sig
@@ -327,7 +328,7 @@ func (o *Obs) Usage(input, output, cacheRead, cacheWrite int64) {
 	if !o.on() {
 		return
 	}
-	details, _ := json.Marshal(map[string]int64{"input": input, "output": output, "cache_read_input_tokens": cacheRead, "cache_creation_input_tokens": cacheWrite})
+	details, _ := json.Marshal(map[string]int64{"input": input, "output": output, "cache_read_input_tokens": cacheRead, "cache_creation_input_tokens": cacheWrite}) //nolint:errcheck // a map of integers always encodes
 	o.span.SetAttributes(
 		attribute.Int64("gen_ai.usage.input_tokens", input+cacheRead+cacheWrite),
 		attribute.Int64("gen_ai.usage.output_tokens", output),
@@ -437,7 +438,7 @@ func (s *Sink) score(ctx context.Context, traceID string, outcomes []Outcome) {
 			}
 		}
 		if status >= 300 {
-			slog.Warn("aitrace: Langfuse refused a score", "trace", traceID, "status", status)
+			slog.WarnContext(ctx, "aitrace: Langfuse refused a score", "trace", traceID, "status", status)
 		}
 	}()
 }
@@ -455,7 +456,7 @@ func (s *Sink) post(ctx context.Context, url, auth string, body any) int {
 	req.Header.Set("Authorization", "Basic "+auth)
 	res, err := s.http.Do(req)
 	if err != nil {
-		slog.Warn("aitrace: a score didn't reach Langfuse", "err", err)
+		slog.WarnContext(ctx, "aitrace: a score didn't reach Langfuse", "err", err)
 		return 0
 	}
 	_ = res.Body.Close()

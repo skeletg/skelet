@@ -1,7 +1,8 @@
 // What the browser asks for after the page has rendered: saving a review, the next page of the list, and the form
 // for a visitor who pressed "write a review" on a cached page. Each takes the page's locale as an argument
 
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { readBackendError } from "../errors/read";
+import { gqlFetch } from "../graphql";
 import { rethrowControlFlow } from "../request";
 import { COMPANY_REVIEW_FAILED } from "./codes";
 import { SubmitCompanyReviewDocument } from "./operations.gql";
@@ -15,8 +16,9 @@ import {
 } from "./read";
 import { companyReviewSchema } from "./schemas";
 
-// A refusal is a code and never a sentence: the form words it in the page's language
-export type SubmitCompanyReviewResult = { ok: true; review: MyCompanyReview } | { ok: false; code: string };
+// A refusal is a code and never a sentence: the form words it in the page's language. ref is the request id to quote,
+// when the review could not be saved and the shopper did nothing wrong
+export type SubmitCompanyReviewResult = { ok: true; review: MyCompanyReview } | { ok: false; code: string; ref?: string };
 
 // Writes the caller's review, or replaces it. It is stored as pending. The aspects are the backend's to check - only
 // it knows what the channel asks right now
@@ -42,8 +44,10 @@ export async function submitCompanyReview(input: unknown): Promise<SubmitCompany
     return { ok: true, review: res.data.submitCompanyReview };
   } catch (err) {
     rethrowControlFlow(err);
-    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-    return { ok: false, code: typeof code === "string" && code !== "" ? code : COMPANY_REVIEW_FAILED };
+    const failure = readBackendError(err);
+    // A fault's code is INTERNAL, which the form has no words for: it reads as the plain failure, with its reference
+    if (!failure || failure.fault) return { ok: false, code: COMPANY_REVIEW_FAILED, ref: failure?.requestId };
+    return { ok: false, code: failure.code ?? COMPANY_REVIEW_FAILED };
   }
 }
 

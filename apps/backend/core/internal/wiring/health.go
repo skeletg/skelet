@@ -257,7 +257,7 @@ func trackingHealth(p tracking.Pipeline) health.Result {
 
 // Each probe asks the suite for the same snapshot - the registry memoises it, so the repeats cost one in-cluster round trip each
 // A suite switched off is a deployment shape, so the probes below say so rather than reporting a fault
-var errSignalsOff = errors.New("signals is switched off")
+var errSignalsOff = errors.New("signals is switched off") //apperr:unclassified a health probe's own signal, read by the probe and shown as Off
 
 func registerSignalsChecks(r *health.Registry, d healthDeps) {
 	r.RegisterGroup(health.Group{Key: "signals", Label: "Signals pipeline", Order: 5})

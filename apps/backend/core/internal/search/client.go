@@ -19,6 +19,7 @@ import (
 	opensearchapi "github.com/opensearch-project/opensearch-go/v5/opensearchapi"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type Client struct {
@@ -55,7 +56,7 @@ func NewClientWithOptions(addresses []string, opts ClientOptions) (*Client, erro
 	if len(opts.CACertPEM) > 0 {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(opts.CACertPEM) {
-			return nil, fmt.Errorf("opensearch client: CA bundle contains no usable certificate")
+			return nil, apperr.Internal("opensearch client: CA bundle contains no usable certificate")
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
@@ -80,7 +81,7 @@ func (c *Client) Ping(ctx context.Context) error {
 		return fmt.Errorf("opensearch ping: %w", err)
 	}
 	if resp.Status != "green" && resp.Status != "yellow" {
-		return fmt.Errorf("opensearch unhealthy: status=%s", resp.Status)
+		return apperr.New("SEARCH_UNAVAILABLE", apperr.ClassUnavailable, fmt.Sprintf("opensearch unhealthy: status=%s", resp.Status))
 	}
 	return nil
 }
@@ -103,7 +104,7 @@ func (c *Client) EnsureIndex(ctx context.Context, name, mappingJSON string) erro
 
 // For the reindex CLI when the mapping shape changes - never called from server boot
 func (c *Client) RecreateIndex(ctx context.Context, name, mappingJSON string) error {
-	_, _ = c.api.Indices.Delete(ctx, &opensearchapi.IndicesDeleteReq{Indices: []string{name}})
+	_, _ = c.api.Indices.Delete(ctx, &opensearchapi.IndicesDeleteReq{Indices: []string{name}}) //nolint:errcheck // the index may not be there yet, and Create answers for anything real
 	_, err := c.api.Indices.Create(ctx, opensearchapi.IndicesCreateReq{
 		Index:      name,
 		BodyReader: strings.NewReader(mappingJSON),
@@ -191,7 +192,7 @@ func (c *Client) Bulk(ctx context.Context, index string, docs []BulkDoc) error {
 	if failed == 0 {
 		return nil
 	}
-	return fmt.Errorf("bulk index %s: %d/%d docs failed - first %s: %s", index, failed, len(docs)*len(targets), firstID, firstReason)
+	return apperr.Internalf("bulk index %s: %d/%d docs failed - first %s: %s", index, failed, len(docs)*len(targets), firstID, firstReason)
 }
 
 func encodeBulkOp(enc *json.Encoder, index string, d BulkDoc) error {

@@ -18,6 +18,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -242,6 +243,19 @@ func TestUpdateCartSetsEachSkuToAnExactQuantity(t *testing.T) {
 	}
 	if strings.Join(gql.ops(), ",") != "AgentCartRead" || carts.created != 0 {
 		t.Errorf("line edits went through GraphQL (%v) or a new cart was started (%d)", gql.ops(), carts.created)
+	}
+}
+
+// A line the store refuses is a note for the shopper; a line that failed because the server is broken stops the edit, and its wording never reaches them
+func TestAServerFaultOnALineStopsTheEditInsteadOfBecomingANote(t *testing.T) {
+	carts := &fakeCarts{carts: map[uuid.UUID]cart.Cart{}, failing: map[string]error{"TEE": apperr.Internal("remove add-on line: 7c1e belongs to no line")}}
+	gql := &fakeGraphQL{answers: map[string]func(map[string]any) (any, error){"AgentCartRead": emptyCart}}
+	out, isErr := run(t, rig(gql, carts), "update_cart", map[string]any{"lines": []map[string]any{{"sku": "TEE", "quantity": 1}}})
+	if !isErr {
+		t.Errorf("a server fault was reported as a successful edit:\n%s", out)
+	}
+	if strings.Contains(out, "wasn't changed") || strings.Contains(out, "belongs to no line") {
+		t.Errorf("the fault was relayed as a note about the line:\n%s", out)
 	}
 }
 

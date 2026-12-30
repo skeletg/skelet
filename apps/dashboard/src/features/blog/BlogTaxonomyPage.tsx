@@ -193,7 +193,7 @@ function CategoriesTable() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(c) => c.id}
         emptyState="No categories yet."
         searchPlaceholder="Search name, slug, or URL…"
@@ -294,7 +294,7 @@ function TagsTable() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(t) => t.id}
         emptyState="No tags yet."
         searchPlaceholder="Search name or slug…"
@@ -395,7 +395,7 @@ function AuthorsTable() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(a) => a.id}
         emptyState="No authors yet."
         searchPlaceholder="Search name, slug, or email…"

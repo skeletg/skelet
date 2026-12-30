@@ -7,10 +7,7 @@ const mocks = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   opts: new Map<string, unknown>(),
 }));
-vi.mock("../graphql", () => ({
-  gqlFetch: mocks.gqlFetch,
-  GraphQLRequestError: class extends Error { constructor(message: string, readonly errors: unknown[]) { super(message); } },
-}));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch: mocks.gqlFetch }));
 useTestRequest({ cookies: async () => ({
     get: (name: string) => (mocks.jar.has(name) ? { value: mocks.jar.get(name) } : undefined),
     set: (name: string, value: string, options?: unknown) => {
@@ -129,7 +126,7 @@ describe("a bundle add the backend refuses", () => {
   const refuse = (code: string | undefined, message: string) =>
     mocks.gqlFetch.mockImplementation(async (doc: unknown) => {
       if (doc === CreateGuestCartDocument) return { data: { createGuestCart: { id: "new-guest" } } };
-      throw new GraphQLRequestError(message, [{ message, extensions: code ? { code } : {} }]);
+      throw new GraphQLRequestError(message, [{ message, extensions: { ...(code ? { code } : {}), class: "VALIDATION" } }]);
     });
 
   it.each([
@@ -147,6 +144,15 @@ describe("a bundle add the backend refuses", () => {
     refuse(undefined, "add to cart rejected: sold out in your region");
     await expect(addBundle()).resolves.toMatchObject({ ok: false, error: "sold out in your region" });
   });
+
+  // The backend's sentence for a fault is "internal error": the shopper reads the storefront's, and gets the id to quote
+  it("says a fault as the shop's, with the request id to quote", async () => {
+    mocks.gqlFetch.mockImplementation(async (doc: unknown) => {
+      if (doc === CreateGuestCartDocument) return { data: { createGuestCart: { id: "new-guest" } } };
+      throw new GraphQLRequestError("internal error", [{ message: "internal error", extensions: { code: "INTERNAL", class: "INTERNAL", request_id: "req-7" } }]);
+    });
+    await expect(addBundle()).resolves.toMatchObject({ ok: false, error: "serverFault", ref: "req-7", code: "INTERNAL" });
+  });
 });
 
 // An option's file is read when the item is added, and asked for before that: either can be refused, and the backend's
@@ -155,7 +161,7 @@ describe("a product option's file the backend refuses", () => {
   const refuse = (code: string | undefined, message: string) =>
     mocks.gqlFetch.mockImplementation(async (doc: unknown) => {
       if (doc === CreateGuestCartDocument) return { data: { createGuestCart: { id: "new-guest" } } };
-      throw new GraphQLRequestError(message, [{ message, extensions: code ? { code } : {} }]);
+      throw new GraphQLRequestError(message, [{ message, extensions: { ...(code ? { code } : {}), class: "VALIDATION" } }]);
     });
   const ask = () =>
     requestProductOptionFileUploadAction({ productSku: "MUG-1", optionId: "o1", filename: "logo.jpg", mimeType: "image/jpeg", sizeBytes: 10 });
@@ -186,10 +192,10 @@ describe("a product option's file the backend refuses", () => {
     await expect(addConfiguredToCart(null, form)).resolves.toMatchObject({ ok: false, error: key });
   });
 
-  // An add is not an upload: over the general limit it keeps the backend's sentence
+  // An add is not an upload: over the general limit it says so, and not that there were too many uploads
   it("does not call a rate-limited add too many uploads", async () => {
     refuse("RATE_LIMITED", "too many requests");
-    await expect(add()).resolves.toMatchObject({ ok: false, error: "too many requests" });
+    await expect(add()).resolves.toMatchObject({ ok: false, error: "tooManyRequests" });
   });
 });
 

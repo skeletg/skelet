@@ -4,6 +4,7 @@ import { usePermissions } from '@/shared/auth/usePermissions'
 import { useConfigScope } from '@/lib/config-scope'
 import { ChannelAvailability, type AvailabilityChange } from '@/shared/availability/ChannelAvailability'
 import { PaymentMethodsDocument, SetPaymentMethodCountriesDocument, SetPaymentMethodEnabledDocument } from './Payments.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // PaymentAvailability is the per-channel enablement + country rules for payment providers - shown on Checkout's Payment tab and in
 // Settings → Payment above each provider's fields. Enablement/countries live in the payment_methods table (queried at checkout), so
@@ -54,7 +55,7 @@ export function PaymentAvailability({ providerSlug, disabled }: { providerSlug?:
       countriesLabel="Accepted in"
       items={items}
       loading={loading}
-      error={error?.message}
+      error={error ? errorText(error) : undefined}
       isChannel={isChannel}
       emptyText="No payment providers installed."
       disabled={disabled || !canManage}

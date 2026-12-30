@@ -37,7 +37,7 @@ func apiPath(base, envName, slug string) (string, error) {
 		return base + "/graphql", nil // unset keeps the historical path, so each surface is opt-in
 	}
 	if !apiSlugPattern.MatchString(slug) {
-		return "", fmt.Errorf("%s must be 8-64 chars of letters, digits, - or _ and start alphanumeric, got %q", envName, slug)
+		return "", fmt.Errorf("%s must be 8-64 chars of letters, digits, - or _ and start alphanumeric, got %q", envName, slug) //apperr:unclassified read at boot - the process refuses to start, no request sees it
 	}
 	return base + "/" + slug + "/graphql", nil
 }

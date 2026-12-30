@@ -6,6 +6,8 @@ import (
 	"math"
 	"net/http"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Service handles currency logic - code validation, uppercase normalization,
@@ -129,7 +131,7 @@ func (s *Service) Delete(ctx context.Context, code string) error {
 		return err
 	}
 	if count > 0 {
-		return fmt.Errorf("%w: %d reference(s)", ErrCurrencyInUse, count)
+		return fmt.Errorf("%w: %d reference(s)", apperr.Detail(ErrCurrencyInUse, "references", count), count) // the count is answered in extensions.references too, so no client reads it out of the sentence
 	}
 	return s.repo.Delete(ctx, code)
 }

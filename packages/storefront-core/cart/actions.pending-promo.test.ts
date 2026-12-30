@@ -14,7 +14,7 @@ const gqlFetch = vi.fn(async (doc: { definitions: { name?: { value: string } }[]
   if (op === "ApplyCoupon") return { data: { applyCoupon: { ...cart, coupon: vars.code } } };
   return { data: { addToCart: cart, addBundleToCart: cart, addConfiguredToCart: cart, cart } };
 });
-vi.mock("../graphql", () => ({ gqlFetch, GraphQLRequestError: class extends Error {} }));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch }));
 
 const jar = new Map<string, string>();
 useTestRequest({ cookies: async () => ({

@@ -3,9 +3,10 @@ package tax
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"sync"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The runtime contract for a tax condition type - ValidateParams runs on the admin write path, and ParamsSchema is Draft-07 JSON Schema the dashboard renders a form from
@@ -109,7 +110,7 @@ func (r *Registry) AllEffects() []TypeDescriptor {
 func (r *Registry) ValidateCondition(typ string, params json.RawMessage) error {
 	c, ok := r.LookupCondition(typ)
 	if !ok {
-		return fmt.Errorf("unknown tax condition type %q", typ)
+		return apperr.Invalidf("unknown tax condition type %q", typ)
 	}
 	return c.ValidateParams(params)
 }
@@ -117,7 +118,7 @@ func (r *Registry) ValidateCondition(typ string, params json.RawMessage) error {
 func (r *Registry) ValidateEffect(typ string, params json.RawMessage) error {
 	e, ok := r.LookupEffect(typ)
 	if !ok {
-		return fmt.Errorf("unknown tax effect type %q", typ)
+		return apperr.Invalidf("unknown tax effect type %q", typ)
 	}
 	return e.ValidateParams(params)
 }

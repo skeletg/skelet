@@ -38,6 +38,7 @@ import { ShareDialog } from './ShareDialog'
 import { useKeptDraft } from './useKeptDraft'
 import { boardDiff, fresh, keyed, unkeyed, type AddToBoardState, type DraftReport } from './boardDiff'
 import { EditPanel } from './EditPanel'
+import { errorText } from '@/shared/errors/errorText'
 
 // A tile's width in the board's grid, which is 1 column narrow, 2 from a medium width, 4 wide and 5 very wide - measured
 // on the grid itself, so opening the edit panel narrows it rather than squeezing four tiles into the space left
@@ -107,7 +108,7 @@ export function BoardPage() {
   const [confirmingSave, setConfirmingSave] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
 
 
   useSaveSection(
@@ -139,7 +140,7 @@ export function BoardPage() {
       await registry.saveAll()
       setConfirmingSave(false)
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the board')
+      setSaveError(e ?? new Error(''))
     } finally {
       setSaving(false)
     }
@@ -192,7 +193,7 @@ export function BoardPage() {
   // A copy of the board as saved is the caller's own, private like any new board - its shares and requests stay behind
   async function duplicateBoard() {
     if (!board) return
-    const res = await createBoard({ variables: { channelId, name: copyName(board.name), reports: saved } }).catch(() => null)
+    const res = await createBoard({ variables: { channelId, name: copyName(board.name), reports: saved } }).catch(() => null) // shown on the page, as duplicating.error
     const copy = res?.data?.createBoard.id
     if (copy) navigate(`/synapse/boards/${copy}`)
   }
@@ -286,13 +287,13 @@ export function BoardPage() {
         {error && !notOpenable(error) && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't load the board</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         )}
         {duplicating.error && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't duplicate the board</AlertTitle>
-            <AlertDescription>{duplicating.error.message}</AlertDescription>
+            <AlertDescription>{errorText(duplicating.error)}</AlertDescription>
           </Alert>
         )}
         {loading && !board && <p className="py-6 text-sm text-muted-foreground">Loading…</p>}

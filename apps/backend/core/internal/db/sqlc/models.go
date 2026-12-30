@@ -1636,6 +1636,7 @@ type EventOutbox struct {
 	NextAttemptAt time.Time       `json:"next_attempt_at"`
 	DeliveredAt   sql.NullTime    `json:"delivered_at"`
 	CreatedAt     time.Time       `json:"created_at"`
+	RequestID     sql.NullString  `json:"request_id"`
 }
 
 type GiftCard struct {
@@ -3088,6 +3089,7 @@ type WebhookDelivery struct {
 	CreatedAt       time.Time             `json:"created_at"`
 	RequestHeaders  pqtype.NullRawMessage `json:"request_headers"`
 	ResponseHeaders pqtype.NullRawMessage `json:"response_headers"`
+	RequestID       sql.NullString        `json:"request_id"`
 }
 
 type WebhookEnqueueDedup struct {
@@ -3107,6 +3109,7 @@ type WebhookQueue struct {
 	LastError     sql.NullString `json:"last_error"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
+	RequestID     sql.NullString `json:"request_id"`
 }
 
 type WishlistItem struct {

@@ -240,7 +240,7 @@ func (r *mutationResolver) DeleteShippingBox(ctx context.Context, id string) (bo
 func (r *mutationResolver) SetShippingCarrierEnabled(ctx context.Context, channelID string, carrierSlug string, enabled bool) (*model.ShippingCarrierAdmin, error) {
 	chID, err := uuid.Parse(channelID)
 	if err != nil {
-		return nil, err
+		return nil, errInvalidID("channelId", err)
 	}
 	// Carrier settings are stored per channel - gate on the one being changed
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "settings.manage", chID, nil); err != nil {
@@ -255,7 +255,7 @@ func (r *mutationResolver) SetShippingCarrierEnabled(ctx context.Context, channe
 func (r *mutationResolver) SetShippingCarrierCountries(ctx context.Context, channelID string, carrierSlug string, mode string, countries []string) (*model.ShippingCarrierAdmin, error) {
 	chID, err := uuid.Parse(channelID)
 	if err != nil {
-		return nil, err
+		return nil, errInvalidID("channelId", err)
 	}
 	// Carrier settings are stored per channel - gate on the one being changed
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "settings.manage", chID, nil); err != nil {
@@ -324,7 +324,7 @@ func (r *queryResolver) ShippingZone(ctx context.Context, id string) (*model.Shi
 func (r *queryResolver) ShippingCarriers(ctx context.Context, channelID string) ([]*model.ShippingCarrierAdmin, error) {
 	chID, err := uuid.Parse(channelID)
 	if err != nil {
-		return nil, err
+		return nil, errInvalidID("channelId", err)
 	}
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "settings.view", chID, nil); err != nil {
 		return nil, err

@@ -46,7 +46,7 @@ func Postgres(ctx context.Context, db *sql.DB, stream string, files fs.FS) ([]st
 			continue
 		}
 		if !f.HasSQL() {
-			slog.Warn("migration skipped until its up half has SQL", "stream", stream, "file", name)
+			slog.WarnContext(ctx, "migration skipped until its up half has SQL", "stream", stream, "file", name)
 			continue
 		}
 		if f.NoTransaction {

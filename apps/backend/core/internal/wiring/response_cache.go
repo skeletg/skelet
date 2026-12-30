@@ -19,7 +19,9 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/graphqlx"
 	"github.com/skeletg/skelet/apps/backend/core/internal/locale"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	cachepkg "github.com/skeletg/skelet/apps/backend/core/lib/cache"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // Allowlist for ANONYMOUS requests - strictly catalog/content reads, nothing customer-, cart- or session-scoped, and mutations never reach this path
@@ -105,7 +107,7 @@ func (e frontRespEpochs) bump(ctx context.Context, surface string) {
 		surface = frontRespAllSurfaces
 	}
 	if err := e.rdb.Set(ctx, frontRespEpochKey(surface), uuid.NewString(), 0).Err(); err != nil {
-		slog.Warn("frontresp epoch bump", "surface", surface, "err", err)
+		slog.WarnContext(ctx, "frontresp epoch bump", "surface", surface, "err", err)
 	}
 }
 
@@ -136,15 +138,15 @@ func frontResponseCache(c *cachepkg.Cache, epochs frontRespEpochs, ttl time.Dura
 			}
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
-				http.Error(w, "read body", http.StatusBadRequest)
+				httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("the request body could not be read").Because(err))
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			var env struct {
 				OperationName string `json:"operationName"`
 			}
-			_ = json.Unmarshal(body, &env)
-			if !frontCacheableOps[env.OperationName] {
+			// A body that is not a GraphQL request is not cacheable either: the handler behind this one answers it
+			if err := json.Unmarshal(body, &env); err != nil || !frontCacheableOps[env.OperationName] {
 				next.ServeHTTP(w, r)
 				return
 			}

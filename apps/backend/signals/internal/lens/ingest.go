@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/aiactivity"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 	signalsdb "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
@@ -90,7 +91,7 @@ func (s *Service) Ingest(ctx context.Context, channelID uuid.UUID, anonID string
 		case analytics.EventIdentify:
 			// Stitch only to the session-verified customer - no token, no stitch
 			if verifiedCustomer != uuid.Nil && anonID != "" {
-				_ = s.rec.Identify(ctx, anonID, verifiedCustomer, channelID)
+				applog.Survived(ctx, s.rec.Identify(ctx, anonID, verifiedCustomer, channelID), "lens: visitor not stitched to the customer", "anon_id", anonID, "customer_id", verifiedCustomer)
 			}
 		case "click":
 			// Binned per the click's UI state, resolved on the client at click time, so overlay clicks land on the open-state snapshot and default clicks on the default one
@@ -130,7 +131,7 @@ func (s *Service) Ingest(ctx context.Context, channelID uuid.UUID, anonID string
 	for k, v := range elems {
 		elemsInc = append(elemsInc, analytics.LensElementIncrement{PageKey: k.page, Viewport: k.viewport, Selector: k.selector, Text: v.text, N: v.n})
 	}
-	_ = s.rec.RecordLensGrid(ctx, channelID, batchKey, at, cellsInc, elemsInc)
+	applog.Survived(ctx, s.rec.RecordLensGrid(ctx, channelID, batchKey, at, cellsInc, elemsInc), "lens: heatmap clicks of a batch not recorded", "channel_id", channelID, "cells", len(cellsInc), "elements", len(elemsInc))
 }
 
 // The row goes first and the upload only follows a new one, so a later post for a known layout can't replace its backdrop
@@ -147,15 +148,17 @@ func (s *Service) storeSnapshot(ctx context.Context, channelID uuid.UUID, state 
 		LayoutHash: e.LayoutHash, BlobKey: key, Width: int32(e.Width), Height: int32(e.Height), MaxLayouts: maxSnapshotLayouts,
 	})
 	if err != nil {
+		applog.Survived(ctx, err, "lens: page snapshot not kept, its row could not be written", "channel_id", channelID, "page_key", e.PageKey)
 		return
 	}
 	pk := signalsdb.LensTouchSnapshotParams{ChannelID: channelID, PageKey: e.PageKey, ViewportBucket: e.Viewport, StateKey: state, LayoutHash: e.LayoutHash}
 	if n == 0 {
-		_ = s.q.LensTouchSnapshot(ctx, pk)
+		applog.Survived(ctx, s.q.LensTouchSnapshot(ctx, pk), "lens: page snapshot not marked as seen again", "channel_id", channelID, "page_key", e.PageKey)
 		return
 	}
 	if err := s.blobs.PutBytes(ctx, key, gzipBytes([]byte(e.HTML)), "application/octet-stream"); err != nil {
-		_ = s.q.LensDeleteSnapshot(ctx, signalsdb.LensDeleteSnapshotParams(pk))
+		applog.Survived(ctx, err, "lens: page snapshot not stored, its row is taken back", "channel_id", channelID, "page_key", e.PageKey, "key", key)
+		applog.Survived(ctx, s.q.LensDeleteSnapshot(ctx, signalsdb.LensDeleteSnapshotParams(pk)), "lens: row of a page snapshot that was not stored not deleted", "channel_id", channelID, "page_key", e.PageKey)
 	}
 }
 
@@ -274,7 +277,7 @@ func (s *Service) recordView(ctx context.Context, channelID uuid.UUID, anonID st
 			s.rollup.AddBrowse(channelID, anonID, e.PageKey, asString(props["sku"]), asString(props["entity_name"]), asString(props["entity_image"]), hit.At)
 		}
 	}
-	_, _ = s.rec.RecordWeb(ctx, analytics.WebSpec{
+	_, err := s.rec.RecordWeb(ctx, analytics.WebSpec{
 		EventName: analytics.EventPageView,
 		ChannelID: channelID,
 		AnonID:    anonID,
@@ -282,6 +285,7 @@ func (s *Service) recordView(ctx context.Context, channelID uuid.UUID, anonID st
 		At:        msToTime(e.TS),
 		Props:     props,
 	})
+	applog.Survived(ctx, err, "lens: page view not recorded", "channel_id", channelID, "page_key", e.PageKey)
 }
 
 // Holds a browser event to the tracking plan, counting what it strips for Data health - false drops the event
@@ -319,7 +323,7 @@ func (s *Service) recordCustom(ctx context.Context, channelID uuid.UUID, anonID 
 			}
 		}
 	}
-	_, _ = s.rec.RecordWeb(ctx, analytics.WebSpec{
+	_, err := s.rec.RecordWeb(ctx, analytics.WebSpec{
 		EventName: name,
 		ChannelID: channelID,
 		AnonID:    anonID,
@@ -327,6 +331,7 @@ func (s *Service) recordCustom(ctx context.Context, channelID uuid.UUID, anonID 
 		At:        msToTime(e.TS),
 		Props:     props,
 	})
+	applog.Survived(ctx, err, "lens: event not recorded", "channel_id", channelID, "event", name)
 }
 
 // The spine name a custom event is stored under - known browsing events, currently facet selections and the client
@@ -357,7 +362,7 @@ func (s *Service) recordSignal(ctx context.Context, channelID uuid.UUID, e Event
 	if kind != "" {
 		if sid, ok := e.Props["sessionId"].(string); ok && sid != "" {
 			if su, err := uuid.Parse(sid); err == nil {
-				_ = s.q.LensBumpSessionSignal(ctx, signalsdb.LensBumpSessionSignalParams{Kind: kind, ID: su, ChannelID: channelID})
+				applog.Survived(ctx, s.q.LensBumpSessionSignal(ctx, signalsdb.LensBumpSessionSignalParams{Kind: kind, ID: su, ChannelID: channelID}), "lens: session signal not counted", "session_id", su, "kind", kind)
 			}
 		}
 	}

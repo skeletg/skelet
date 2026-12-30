@@ -30,6 +30,7 @@ import {
 import { ConfigSectionsDocument } from '@/features/settings/Settings.gql'
 import { useConfigDrafts } from '@/features/settings/useConfigDrafts'
 import { RunAdminActionDocument } from '@/features/tools/Tools.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // SearchSettings adopts the product-detail visual shape: sticky header with the save action and a vertically-stacked, divider-separated
 // body of named sections - Keeps the page feeling like a first-class editor rather than a generic settings panel
@@ -131,7 +132,7 @@ function SearchSettingsBody({ isDirty, saving, onSave }: { isDirty: boolean; sav
       }
       setReindexResult({ ok: r.success, message: r.output || 'Done.' })
     } catch (e) {
-      setReindexResult({ ok: false, message: e instanceof Error ? e.message : 'Reindex failed.' })
+      setReindexResult({ ok: false, message: errorText(e, 'Reindex failed.') })
     }
   }
 
@@ -142,7 +143,7 @@ function SearchSettingsBody({ isDirty, saving, onSave }: { isDirty: boolean; sav
     return (
       <LoadError
         title="Couldn't load search settings"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

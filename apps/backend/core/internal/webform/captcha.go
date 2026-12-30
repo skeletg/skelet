@@ -41,13 +41,13 @@ func NewCaptchaVerifier(cfg ConfigReader) *CaptchaVerifier {
 
 // Checks a token - `configured` is false when no provider or secret is set, leaving callers to decide whether to fail open, and when configured `ok` reflects the provider's verdict
 func (v *CaptchaVerifier) Verify(ctx context.Context, token, remoteIP string) (ok, configured bool, err error) {
-	provider, _ := v.cfg.GetString(ctx, CfgCaptchaProvider, config.DefaultScope)
+	provider := config.String(ctx, v.cfg, CfgCaptchaProvider, config.DefaultScope)
 	provider = strings.TrimSpace(strings.ToLower(provider))
 	endpoint, known := verifyEndpoints[provider]
 	if provider == "" || provider == "none" || !known {
 		return false, false, nil
 	}
-	secret, _ := v.cfg.GetString(ctx, CfgCaptchaSecretKey, config.DefaultScope)
+	secret := config.String(ctx, v.cfg, CfgCaptchaSecretKey, config.DefaultScope)
 	if strings.TrimSpace(secret) == "" {
 		return false, false, nil
 	}

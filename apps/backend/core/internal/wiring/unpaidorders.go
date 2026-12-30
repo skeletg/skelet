@@ -3,7 +3,7 @@ package wiring
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,7 +34,7 @@ func CancelStaleUnpaidOrders(ctx context.Context, channels []uuid.UUID, cfg intS
 				continue
 			}
 			if _, _, err := orders.CancelUnpaid(ctx, o.ID, hours); err != nil {
-				log.Printf("[unpaid-orders] cancel order %s: %v", o.ID, err) // one order a subscriber refuses to cancel must not stall the rest
+				slog.ErrorContext(ctx, "unpaid orders: order not cancelled", "order_id", o.ID, "err", err) // one order a subscriber refuses to cancel must not stall the rest
 			}
 		}
 		return nil
@@ -61,7 +61,7 @@ func abandonedAtTheGateway(ctx context.Context, orders *order.Service, payments 
 		return true // its webhooks are the only word there will be, and none came
 	}
 	if err != nil {
-		log.Printf("[unpaid-orders] order %s via %s: %v", o.ID, o.PaymentProvider, err)
+		slog.ErrorContext(ctx, "unpaid orders: provider could not be asked about an order", "order_id", o.ID, "provider", o.PaymentProvider, "err", err)
 		return false
 	}
 	if res.State == paymentpkg.PaymentStatePending {
@@ -71,7 +71,7 @@ func abandonedAtTheGateway(ctx context.Context, orders *order.Service, payments 
 		return true
 	}
 	if err := applyPaymentSync(ctx, orders, o, res); err != nil {
-		log.Printf("[unpaid-orders] settle order %s: %v", o.ID, err)
+		slog.ErrorContext(ctx, "unpaid orders: order not settled", "order_id", o.ID, "err", err)
 	}
 	return false
 }

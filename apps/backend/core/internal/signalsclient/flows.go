@@ -6,13 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
@@ -74,7 +75,7 @@ func (c *Client) Enroll(ctx context.Context, e Enrollment) (int, error) {
 		res, err := c.Flows.Enroll(actx, req)
 		cancel()
 		if err == nil && res.GetIncomplete() {
-			return int(res.GetEnrolled()), fmt.Errorf("enroll %s on %s: %d flows took it, some could not be asked", e.Trigger, e.ChannelID, res.GetEnrolled())
+			return int(res.GetEnrolled()), apperr.New("SIGNALS_UNAVAILABLE", apperr.ClassUnavailable, fmt.Sprintf("enroll %s on %s: %d flows took it, some could not be asked", e.Trigger, e.ChannelID, res.GetEnrolled()))
 		}
 		if err == nil {
 			return int(res.GetEnrolled()), nil
@@ -84,7 +85,7 @@ func (c *Client) Enroll(ctx context.Context, e Enrollment) (int, error) {
 		}
 		if refused(err) {
 			// The suite answered and refused - a bug on this side, and a definite answer: no flow took it
-			log.Printf("[signals] enroll %s on %s refused: %v", e.Trigger, e.ChannelID, err)
+			slog.WarnContext(ctx, "signals: enroll refused", "trigger", e.Trigger, "channel_id", e.ChannelID, "err", err)
 			return 0, nil
 		}
 		if !Unreachable(err) {

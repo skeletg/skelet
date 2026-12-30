@@ -18,6 +18,7 @@ import {
   LibraryEmailsDocument,
   TransactionalSlotsDocument,
 } from './Emails.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // The "Slots" tab: binds a library email to each transactional slot
 // (order confirmation, shipment, …) - Without this the library is
@@ -68,7 +69,7 @@ export function SlotsTab({ channelId, isChannel }: { channelId: string; isChanne
       // reassignment moves the slot off whichever email held it before
       await emailsQuery.refetch()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not update the slot.')
+      setError(errorText(e, 'Could not update the slot.'))
     } finally {
       setPending(null)
     }
@@ -97,7 +98,7 @@ export function SlotsTab({ channelId, isChannel }: { channelId: string; isChanne
       {loadError && (
         <Alert variant="destructive" className="mb-4">
           <AlertTitle>Could not load slots</AlertTitle>
-          <AlertDescription>{loadError.message}</AlertDescription>
+          <AlertDescription>{errorText(loadError)}</AlertDescription>
         </Alert>
       )}
       {error && (

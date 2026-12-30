@@ -193,7 +193,7 @@ export function WebhooksList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No webhooks yet."
         searchPlaceholder="Search name or URL…"

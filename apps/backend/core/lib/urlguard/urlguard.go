@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Rejects URLs that aren't plain http(s) endpoints, or whose host resolves to a private, loopback, link-local or otherwise non-global address
@@ -26,7 +28,7 @@ func ValidateTargetURL(raw string, allowPrivate bool) error {
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if refused(ip) {
-			return fmt.Errorf("target url must not point at a private or internal address")
+			return apperr.Invalid("target url must not point at a private or internal address")
 		}
 		return nil
 	}
@@ -36,7 +38,7 @@ func ValidateTargetURL(raw string, allowPrivate bool) error {
 		return nil
 	}
 	if slices.ContainsFunc(ips, refused) {
-		return fmt.Errorf("target url must not resolve to a private or internal address")
+		return apperr.Invalid("target url must not resolve to a private or internal address")
 	}
 	return nil
 }
@@ -45,16 +47,16 @@ func ValidateTargetURL(raw string, allowPrivate bool) error {
 func CheckShape(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("invalid target url: %w", err)
+		return nil, apperr.Invalidf("invalid target url: %s", apperr.Quote(err))
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("target url must use http or https")
+		return nil, apperr.Invalid("target url must use http or https")
 	}
 	if u.Hostname() == "" {
-		return nil, fmt.Errorf("target url must include a host")
+		return nil, apperr.Invalid("target url must include a host")
 	}
 	if u.User != nil {
-		return nil, fmt.Errorf("target url must not include credentials")
+		return nil, apperr.Invalid("target url must not include credentials")
 	}
 	return u, nil
 }
@@ -85,7 +87,7 @@ func SafeTransport(allowPrivate bool) *http.Transport {
 			}
 			ip := net.ParseIP(host)
 			if ip == nil || refused(ip) {
-				return fmt.Errorf("target resolves to a private or internal address")
+				return apperr.Invalid("target resolves to a private or internal address")
 			}
 			return nil
 		},

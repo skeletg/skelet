@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AuthHeader } from './AuthShell'
 import { ResetAdminPasswordDocument } from './PasswordReset.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 /** Public page reached from the emailed link (/reset-password?token=...)
  *  Sets a new password, then sends the admin to /login - Does NOT create a
@@ -116,7 +117,7 @@ export function ResetPassword() {
           {(formError || error) && (
             <Alert variant="destructive">
               <AlertTitle>Could not reset password</AlertTitle>
-              <AlertDescription>{formError ?? error?.message}</AlertDescription>
+              <AlertDescription>{formError ?? (error ? errorText(error) : null)}</AlertDescription>
             </Alert>
           )}
           <Button

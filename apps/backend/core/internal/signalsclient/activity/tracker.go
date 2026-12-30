@@ -228,7 +228,7 @@ func (t *Tracker) record(ctx context.Context, spec signalsclient.ActivitySpec) e
 		return fmt.Errorf("record %s activity: %w", spec.EventName, err)
 	}
 	if err != nil {
-		slog.Warn("signals refused an activity write (dropped)", "event", spec.EventName, "err", err)
+		slog.WarnContext(ctx, "signals refused an activity write (dropped)", "event", spec.EventName, "err", err)
 	}
 	return nil
 }
@@ -616,7 +616,7 @@ func (t *Tracker) onAssistantTurn(ctx context.Context, e events.Event) error {
 		return fmt.Errorf("record assistant transcript: %w", err)
 	}
 	if err != nil {
-		slog.Warn("signals refused an assistant transcript (dropped)", "err", err)
+		slog.WarnContext(ctx, "signals refused an assistant transcript (dropped)", "err", err)
 	}
 	return nil
 }
@@ -647,7 +647,7 @@ func (t *Tracker) aiActivity(ctx context.Context, a signalsclient.AIActivitySpec
 		return fmt.Errorf("record AI activity: %w", err)
 	}
 	if err != nil {
-		slog.Warn("signals refused AI activity (dropped)", "source", a.Source, "err", err)
+		slog.WarnContext(ctx, "signals refused AI activity (dropped)", "source", a.Source, "err", err)
 	}
 	return nil
 }

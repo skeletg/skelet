@@ -3,7 +3,7 @@ import { revalidateAccount } from "../revalidate";
 import { withLocalePrefix } from "../locale/path";
 import { getCurrentLocale } from "../locale/read";
 
-import { gqlFetch } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
 import {
   LoyaltyStatusDocument,
   MyReferralDocument,
@@ -39,7 +39,7 @@ export async function redeemLoyaltyPointsAction(
   } catch (err) {
     // Points are money - a swallowed failure reads as "my balance vanished"
      
-    console.error("loyalty redeem failed:", err);
+    logUnlessBackend("loyalty redeem failed", err);
     ok = false;
   }
   revalidateAccount();

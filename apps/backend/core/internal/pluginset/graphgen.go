@@ -142,7 +142,7 @@ func sdlFields(root string, set *Set, surface string) (map[string]sdlField, erro
 			// @goField(name:) renames the resolver gqlgen writes, and that's the name read back
 			key := ownedKey(typ, cmp.Or(goFieldArg(fd, "name"), fd.Name))
 			if prev, dup := owned[key]; dup {
-				return fmt.Errorf("%s field %q claimed by both %s and %s", surface, strings.TrimPrefix(typ+"."+fd.Name, "."), prev.slug, slug)
+				return fmt.Errorf("%s field %q claimed by both %s and %s", surface, strings.TrimPrefix(typ+"."+fd.Name, "."), prev.slug, slug) //apperr:unclassified codegen run by the CLI, read by the developer running it
 			}
 			owned[key] = sdlField{slug: slug, typ: typ, field: fd.Name}
 			return nil
@@ -178,7 +178,7 @@ func sdlFields(root string, set *Set, surface string) (map[string]sdlField, erro
 					}
 					continue
 				case ext.Kind != gqlast.Object:
-					return nil, fmt.Errorf("%s extends %s %s - a plugin adds fields to core's object types only", slug, strings.ToLower(string(ext.Kind)), typ)
+					return nil, fmt.Errorf("%s extends %s %s - a plugin adds fields to core's object types only", slug, strings.ToLower(string(ext.Kind)), typ) //apperr:unclassified codegen run by the CLI, read by the developer running it
 				}
 				for _, fd := range ext.Fields {
 					if err := claim(typ, fd); err != nil {
@@ -214,7 +214,7 @@ func everyFieldResolved(surface string, owned map[string]sdlField, ms []method) 
 	for _, m := range ms {
 		found[m.key] = true
 		if prev, dup := impls[m.slug+" "+m.impl]; dup {
-			return fmt.Errorf("%s: %s's fields %s and %s both come to the method %s - rename one", surface, m.slug, prev, m.field, m.impl)
+			return fmt.Errorf("%s: %s's fields %s and %s both come to the method %s - rename one", surface, m.slug, prev, m.field, m.impl) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 		impls[m.slug+" "+m.impl] = m.field
 	}
@@ -226,7 +226,7 @@ func everyFieldResolved(surface string, owned map[string]sdlField, ms []method) 
 	}
 	if len(lost) > 0 {
 		sort.Strings(lost)
-		return fmt.Errorf("%s: gqlgen wrote no resolver this could match to %s", surface, strings.Join(lost, ", "))
+		return fmt.Errorf("%s: gqlgen wrote no resolver this could match to %s", surface, strings.Join(lost, ", ")) //apperr:unclassified codegen run by the CLI, read by the developer running it
 	}
 	return nil
 }
@@ -236,10 +236,10 @@ func everyFieldResolved(surface string, owned map[string]sdlField, ms []method) 
 func coreTypeField(slug, typ string, fd *gqlast.FieldDefinition) error {
 	where := fmt.Sprintf("%s's field %s.%s", slug, typ, fd.Name)
 	if fd.Type.NonNull {
-		return fmt.Errorf("%s is non-null - make it nullable, so a channel the plugin is off on can answer null", where)
+		return fmt.Errorf("%s is non-null - make it nullable, so a channel the plugin is off on can answer null", where) //apperr:unclassified codegen run by the CLI, read by the developer running it
 	}
 	if goFieldArg(fd, "forceResolver") != "true" || goFieldArg(fd, "batch") != "true" {
-		return fmt.Errorf("%s needs @goField(forceResolver: true, batch: true), so the plugin answers once per list of %ss rather than once per row", where, typ)
+		return fmt.Errorf("%s needs @goField(forceResolver: true, batch: true), so the plugin answers once per list of %ss rather than once per row", where, typ) //apperr:unclassified codegen run by the CLI, read by the developer running it
 	}
 	return nil
 }
@@ -313,7 +313,7 @@ func rewriteResolverFiles(root, surface, sdkConst, pkg string, owned map[string]
 			continue
 		}
 		if foreign > 0 {
-			return nil, fmt.Errorf("%s mixes %d plugin-owned and %d core resolvers - rename the plugin's schema file so gqlgen gives it its own", path, mine, foreign)
+			return nil, fmt.Errorf("%s mixes %d plugin-owned and %d core resolvers - rename the plugin's schema file so gqlgen gives it its own", path, mine, foreign) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 		src, err := renderResolvers(pkg, sdkConst, ms, keep)
 		if err != nil {
@@ -429,7 +429,7 @@ func describe(fset *token.FileSet, fn *ast.FuncDecl, recv, key string, o sdlFiel
 			_, batched = ps[1].Type.(*ast.ArrayType)
 		}
 		if !batched {
-			return method{}, fmt.Errorf("%s is not a batch resolver - is @goField(batch: true) on %s?", fn.Name.Name, field)
+			return method{}, fmt.Errorf("%s is not a batch resolver - is @goField(batch: true) on %s?", fn.Name.Name, field) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 		parents = ps[1].Names[0].Name
 	}
@@ -437,7 +437,7 @@ func describe(fset *token.FileSet, fn *ast.FuncDecl, recv, key string, o sdlFiel
 	for _, p := range pkgRefs(params + " " + results) {
 		path, ok := avail[p]
 		if !ok {
-			return method{}, fmt.Errorf("%s refers to package %q with no import in its file", fn.Name.Name, p)
+			return method{}, fmt.Errorf("%s refers to package %q with no import in its file", fn.Name.Name, p) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 		imports[p] = path
 	}
@@ -459,7 +459,7 @@ func paramList(fset *token.FileSet, fl *ast.FieldList) (string, string, error) {
 			return "", "", err
 		}
 		if len(f.Names) == 0 {
-			return "", "", fmt.Errorf("unnamed parameter of type %s - gqlgen always names them", typ)
+			return "", "", fmt.Errorf("unnamed parameter of type %s - gqlgen always names them", typ) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 		var group []string
 		for _, n := range f.Names {

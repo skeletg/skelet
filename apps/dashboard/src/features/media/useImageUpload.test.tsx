@@ -147,10 +147,19 @@ describe('useMediaUpload', () => {
   })
 
   it("passes on the server's reason when it refuses an SVG", async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'SVG has a script in it' }) }))
+    const refused = { error: { code: 'MEDIA_SVG_UNSAFE', class: 'VALIDATION', message: 'SVG has a script in it', request_id: 'req-4' } }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(refused), { status: 400, headers: { 'content-type': 'application/json' } })))
     const { wrapper } = rig()
     const { result } = renderHook(() => useMediaUpload('brand'), { wrapper })
-    await expect(result.current(new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' }))).rejects.toThrow('SVG has a script in it')
+    await expect(result.current(new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' }))).rejects.toMatchObject({ message: 'SVG has a script in it', code: 'MEDIA_SVG_UNSAFE' })
+  })
+
+  it('says the upload failed, with the reference, when the server could not store an SVG', async () => {
+    const fault = { error: { code: 'INTERNAL', class: 'INTERNAL', message: 'internal error', request_id: 'req-5' } }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(fault), { status: 500, headers: { 'content-type': 'application/json' } })))
+    const { wrapper } = rig()
+    const { result } = renderHook(() => useMediaUpload('brand'), { wrapper })
+    await expect(result.current(new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' }))).rejects.toThrow('Upload failed (HTTP 500). Reference: req-5')
   })
 })
 

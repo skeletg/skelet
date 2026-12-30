@@ -13,6 +13,7 @@ import { can } from './access'
 import type { BoardReport } from './report'
 import { BoardsDocument, CreateBoardDocument } from './Boards.gql'
 import type { AddToBoardState } from './boardDiff'
+import { errorText } from '@/shared/errors/errorText'
 
 const lastBoardKey = (channelId: string) => `skelet-dash:last-board:${channelId}`
 
@@ -75,7 +76,7 @@ export function AddToBoard({ channelId, title, definition }: { channelId: string
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault()
-              void submit().catch(() => {})
+              void submit().catch(() => {}) // the mutation's error is shown under the form
             }}
           >
             <div className="space-y-1">
@@ -106,7 +107,7 @@ export function AddToBoard({ channelId, title, definition }: { channelId: string
               </div>
             )}
             {boardId && <p className="text-xs text-muted-foreground">The board opens with the report added and its editor open - Save there to keep it.</p>}
-            {error && <p className="text-sm text-destructive">{error.message}</p>}
+            {error && <p className="text-sm text-destructive">{errorText(error)}</p>}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel

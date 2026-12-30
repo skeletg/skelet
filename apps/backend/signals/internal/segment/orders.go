@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // A windowed order condition ("at least 3 orders in the last 90 days") can't come from the roster's lifetime totals, so the spine answers it, one read per channel and window, handed to Compile as an id set
@@ -30,7 +32,7 @@ func (s *Service) resolveWindowedConditions(ctx context.Context, rules *Rules) (
 		return nil, nil
 	}
 	if s.orders == nil {
-		return nil, fmt.Errorf("segment has a windowed order condition but no spine is wired")
+		return nil, apperr.Unavailable("segment has a windowed order condition but no spine is wired")
 	}
 	var channels []uuid.UUID
 	now := time.Now()

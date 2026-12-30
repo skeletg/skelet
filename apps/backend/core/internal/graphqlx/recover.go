@@ -2,13 +2,12 @@ package graphqlx
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 	"runtime/debug"
 
 	"github.com/99designs/gqlgen/graphql"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Converts resolver panics into a ClassInternal *apperr.Error, logging the stack and letting the error flow back through the surface Presenter
@@ -17,7 +16,7 @@ func RecoverFunc(s Surface, opts ...Option) graphql.RecoverFunc {
 	cfg := resolveOptions(opts)
 	return func(ctx context.Context, rec any) error {
 		err := panicAsError(rec)
-		applog.From(ctx).Error(
+		slog.ErrorContext(ctx,
 			"graphql resolver panic recovered",
 			"surface", s.String(),
 			"err", err.Error(),
@@ -36,6 +35,6 @@ func panicAsError(rec any) error {
 	case error:
 		return v
 	default:
-		return fmt.Errorf("panic: %v", v)
+		return apperr.Internalf("panic: %v", v)
 	}
 }

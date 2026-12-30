@@ -1,11 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { useTestRequest } from "../testing";
 
-class GraphQLRequestError extends Error {
-  constructor(public errors: { message: string }[]) {
-    super(errors[0]?.message);
-  }
-}
 const mocks = vi.hoisted(() => ({
   gqlFetch: vi.fn(),
   getCustomerOrNull: vi.fn(),
@@ -13,12 +8,13 @@ const mocks = vi.hoisted(() => ({
     throw new Error(`redirect ${to}`);
   }),
 }));
-vi.mock("../graphql", () => ({ gqlFetch: mocks.gqlFetch, GraphQLRequestError }));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch: mocks.gqlFetch }));
 useTestRequest({ redirect: mocks.redirect });
 vi.mock("../customer/read", () => ({ getCustomerOrNull: mocks.getCustomerOrNull }));
 vi.mock("../locale/read", () => ({ getCurrentLocale: async () => "en" }));
 vi.mock("../locale/path", () => ({ withLocalePrefix: async (path: string, locale: string) => `/${locale}${path}` }));
 const { trackOrderAction } = await import("./actions");
+const { GraphQLRequestError } = await import("../graphql");
 
 const form = (fields: Record<string, string> = { number: "ORD-000123", email: "a+b@example.com", postalCode: "SW1A 1AA" }) => {
   const data = new FormData();
@@ -63,10 +59,11 @@ it("says the order wasn't found when nothing matched", async () => {
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
 
-it("passes the backend's rate-limit message through", async () => {
-  mocks.gqlFetch.mockRejectedValue(new GraphQLRequestError([{ message: "too many requests; please try again later" }]));
+it("says the rate limit by its key", async () => {
+  const message = "too many requests; please try again later";
+  mocks.gqlFetch.mockRejectedValue(new GraphQLRequestError(message, [{ message, extensions: { code: "RATE_LIMITED", class: "TOO_MANY_REQUESTS" } }]));
   const result = await trackOrderAction(undefined, form());
-  expect(result.error?.[""]).toEqual(["too many requests; please try again later"]);
+  expect(result.error?.[""]).toEqual(["tooManyRequests"]);
 });
 
 it("refuses blank and malformed fields without asking the backend", async () => {

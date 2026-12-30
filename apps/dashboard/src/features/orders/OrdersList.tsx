@@ -183,7 +183,7 @@ export function OrdersList({ defaultStatus }: { defaultStatus?: OrderStatus[] } 
       initialColumnVisibility={pluginFilters.hidden}
       data={rows}
       loading={loading && rows.length === 0}
-      error={error ? { message: error.message } : null}
+      error={error}
       getRowId={(row) => row.id}
       emptyState="No orders yet."
       searchPlaceholder="Search number, email or name…"

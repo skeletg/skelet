@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Pre-validates that a country code exists in the countries table - wired post-construction, and it surfaces ErrCountryNotFound instead of a raw FK violation
@@ -45,7 +47,7 @@ func (s *Service) Create(ctx context.Context, input CreateLocaleInput) (Locale, 
 		return Locale{}, err
 	}
 	if strings.TrimSpace(input.Name) == "" {
-		return Locale{}, ErrNameRequired
+		return Locale{}, onField(ErrNameRequired, "name")
 	}
 	if input.NativeName == "" {
 		input.NativeName = input.Name
@@ -93,11 +95,11 @@ func (s *Service) List(ctx context.Context, activeOnly bool) ([]Locale, error) {
 func (s *Service) Update(ctx context.Context, input UpdateLocaleInput) (Locale, error) {
 	input.Code = normalizeCode(input.Code)
 	if input.Name != nil && strings.TrimSpace(*input.Name) == "" {
-		return Locale{}, ErrNameRequired
+		return Locale{}, onField(ErrNameRequired, "name")
 	}
 	if input.FirstDayOfWeek != nil {
 		if *input.FirstDayOfWeek < 0 || *input.FirstDayOfWeek > 6 {
-			return Locale{}, fmt.Errorf("%w (got %d)", ErrInvalidFirstDay, *input.FirstDayOfWeek)
+			return Locale{}, fmt.Errorf("%w (got %d)", onField(ErrInvalidFirstDay, "firstDayOfWeek"), *input.FirstDayOfWeek)
 		}
 	}
 	if input.DecimalSeparator != nil || input.ThousandsSeparator != nil {
@@ -120,7 +122,7 @@ func (s *Service) Update(ctx context.Context, input UpdateLocaleInput) (Locale, 
 	if input.DefaultCountryCode != nil {
 		c := strings.ToUpper(strings.TrimSpace(*input.DefaultCountryCode))
 		if c != "" && !isTwoLetterCountry(c) {
-			return Locale{}, fmt.Errorf("%w (got %q)", ErrInvalidCountry, *input.DefaultCountryCode)
+			return Locale{}, fmt.Errorf("%w (got %q)", onField(ErrInvalidCountry, "defaultCountryCode"), *input.DefaultCountryCode)
 		}
 		if c != "" && s.countries != nil {
 			if err := s.countries.EnsureExists(ctx, c); err != nil {
@@ -132,7 +134,7 @@ func (s *Service) Update(ctx context.Context, input UpdateLocaleInput) (Locale, 
 	if input.HreflangValue != nil {
 		v := strings.ToLower(strings.TrimSpace(*input.HreflangValue))
 		if v != "" && !bcp47Shape.MatchString(v) {
-			return Locale{}, fmt.Errorf("%w: hreflang_value %q does not look like a BCP 47 code", ErrInvalidCode, *input.HreflangValue)
+			return Locale{}, fmt.Errorf("%w: hreflang_value %q does not look like a BCP 47 code", onField(ErrInvalidCode, "hreflangValue"), *input.HreflangValue)
 		}
 		input.HreflangValue = &v
 	}
@@ -150,13 +152,13 @@ func (s *Service) Update(ctx context.Context, input UpdateLocaleInput) (Locale, 
 // The shape checks reused between Create and the lower-level update paths
 func validateOptionalFields(firstDayOfWeek int16, countryCode, hreflang string) error {
 	if firstDayOfWeek < 0 || firstDayOfWeek > 6 {
-		return fmt.Errorf("%w (got %d)", ErrInvalidFirstDay, firstDayOfWeek)
+		return fmt.Errorf("%w (got %d)", onField(ErrInvalidFirstDay, "firstDayOfWeek"), firstDayOfWeek)
 	}
 	if countryCode != "" && !isTwoLetterCountry(strings.ToUpper(countryCode)) {
-		return fmt.Errorf("%w (got %q)", ErrInvalidCountry, countryCode)
+		return fmt.Errorf("%w (got %q)", onField(ErrInvalidCountry, "defaultCountryCode"), countryCode)
 	}
 	if hreflang != "" && !bcp47Shape.MatchString(strings.ToLower(hreflang)) {
-		return fmt.Errorf("%w: hreflang_value %q does not look like a BCP 47 code", ErrInvalidCode, hreflang)
+		return fmt.Errorf("%w: hreflang_value %q does not look like a BCP 47 code", onField(ErrInvalidCode, "hreflangValue"), hreflang)
 	}
 	return nil
 }
@@ -182,7 +184,7 @@ func (s *Service) Delete(ctx context.Context, code string) error {
 		return err
 	}
 	if count > 0 {
-		return fmt.Errorf("%w: %d reference(s)", ErrLocaleInUse, count)
+		return fmt.Errorf("%w: %d reference(s)", apperr.Detail(ErrLocaleInUse, "references", count), count) // the count is answered in extensions.references too, so no client reads it out of the sentence
 	}
 	return s.repo.Delete(ctx, code)
 }
@@ -198,16 +200,21 @@ func LooksLikeCode(code string) bool {
 	return bcp47Shape.MatchString(normalizeCode(code))
 }
 
+// onField names the input a refusal is about in extensions.field - the name the GraphQL input gives it - so the form puts the message under its field instead of reading the sentence for a clue. The refusal is still its sentinel: same code, same class, same words
+func onField(sentinel error, field string) error {
+	return apperr.Detail(sentinel, "field", field).At(1)
+}
+
 func normalizeCode(code string) string {
 	return strings.ToLower(strings.TrimSpace(code))
 }
 
 func validateCode(code string) error {
 	if code == "" {
-		return fmt.Errorf("%w: empty code", ErrInvalidCode)
+		return fmt.Errorf("%w: empty code", onField(ErrInvalidCode, "code"))
 	}
 	if !bcp47Shape.MatchString(code) {
-		return fmt.Errorf("%w: %q does not look like a BCP 47 code", ErrInvalidCode, code)
+		return fmt.Errorf("%w: %q does not look like a BCP 47 code", onField(ErrInvalidCode, "code"), code)
 	}
 	return nil
 }

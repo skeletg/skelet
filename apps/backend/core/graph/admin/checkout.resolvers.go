@@ -68,7 +68,7 @@ func (r *mutationResolver) AdoptDefaultDeliveryOptions(ctx context.Context, chan
 	if err := r.requireCheckout(ctx, chID, true); err != nil {
 		return nil, err
 	}
-	pickupNeedsBilling, _ := r.ConfigSvc.GetBool(ctx, "sales/checkout/pickup_requires_billing_address", config.Scope{Kind: config.ScopeChannel, ChannelID: &chID})
+	pickupNeedsBilling := config.Bool(ctx, r.ConfigSvc, "sales/checkout/pickup_requires_billing_address", config.Scope{Kind: config.ScopeChannel, ChannelID: &chID})
 	if err := r.DeliverySvc.AdoptDefaults(ctx, chID, pickupNeedsBilling); err != nil {
 		return nil, err
 	}

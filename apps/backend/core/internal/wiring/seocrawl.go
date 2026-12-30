@@ -31,7 +31,7 @@ func wireSEOCrawl(d seoCrawlDeps) {
 		diff, err := d.Graph.Diff(ctx, channelID, nil, &crawlID)
 		if err != nil {
 			if !errors.Is(err, linkgraph.ErrNoBaseline) {
-				slog.Error("seo crawl diff failed", "channel", channelID, "crawl", crawlID, "err", err)
+				slog.ErrorContext(ctx, "seo crawl diff failed", "channel", channelID, "crawl", crawlID, "err", err)
 			}
 			return
 		}
@@ -70,7 +70,7 @@ func (d seoCrawlDeps) notify(ctx context.Context, channelID, crawlID uuid.UUID, 
 		DedupeKey:          "seo-crawl-diff:" + crawlID.String(),
 	})
 	if err != nil {
-		slog.Error("seo crawl notification failed", "crawl", crawlID, "err", err)
+		slog.ErrorContext(ctx, "seo crawl notification failed", "crawl", crawlID, "err", err)
 	}
 }
 
@@ -93,7 +93,7 @@ func nightlyCrawl(d seoCrawlDeps) func(context.Context) error {
 			return err
 		}
 		if channels > 0 {
-			slog.Info("nightly seo crawl started", "channels", channels)
+			slog.InfoContext(ctx, "nightly seo crawl started", "channels", channels)
 		}
 		return nil
 	}

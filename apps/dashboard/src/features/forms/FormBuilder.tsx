@@ -35,6 +35,7 @@ import { LoadError } from '@/shared/errors/LoadError'
 import { NotFound } from '@/shared/errors/NotFound'
 import { useSaveReview } from '@/shared/saving/useSaveReview'
 import { structuralDiff } from '@/shared/saving/structuralDiff'
+import { errorText } from '@/shared/errors/errorText'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'outline'> = {
   draft: 'outline',
@@ -116,7 +117,7 @@ export function FormBuilder() {
   }
   // A failed load or a missing record used to leave the editor's header over an empty body
   if (!isNew && !data?.signupForm && error) {
-    return <LoadError title="Couldn't load this form" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load this form" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!isNew && !data?.signupForm && !loading) return <NotFound />
   if (!isNew && !data?.signupForm) {
@@ -259,7 +260,7 @@ function Builder({
       if (nid) setFormId(nid)
       return nid
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
       return null
     } finally {
       setSaving(false)
@@ -293,7 +294,7 @@ function Builder({
       await deleteForm({ variables: { id: formId } })
       onDeleted()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Delete failed.')
+      setError(errorText(err, 'Delete failed.'))
     }
   }
 

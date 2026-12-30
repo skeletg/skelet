@@ -3,7 +3,7 @@ package search
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -16,7 +16,7 @@ type DegradedFunc func(ctx context.Context, op string, cause error)
 
 var ErrFallbackSaturated = errors.New("search: fallback tier at capacity")
 
-var errPrimaryOpen = errors.New("search: primary skipped while its circuit is open")
+var errPrimaryOpen = errors.New("search: primary skipped while its circuit is open") //apperr:unclassified the cause handed to the degraded hook for its log line - the search itself is answered by the fallback
 
 const (
 	defaultFallbackLimit = 4
@@ -68,7 +68,7 @@ func (t *TieredEngine) note(ctx context.Context, op string, err error) {
 	if err == nil {
 		return
 	}
-	log.Printf("[search] %s failed on primary, serving from %s: %v", op, t.backup.Name(), err)
+	slog.ErrorContext(ctx, "search: primary failed, the backup answers", "op", op, "backup", t.backup.Name(), "err", err)
 	if t.degraded != nil {
 		t.degraded(ctx, op, err)
 	}
@@ -84,7 +84,7 @@ func tiered[T any](ctx context.Context, t *TieredEngine, op string, run func(Eng
 		res, err := run(t.primary)
 		if err == nil {
 			if _, recovered := t.breaker.record(probe, false); recovered {
-				log.Printf("[search] %s is answering again, closing its circuit", t.primary.Name())
+				slog.InfoContext(ctx, "search: primary is answering again, its circuit is closed", "engine", t.primary.Name())
 			}
 			return res, nil
 		}
@@ -94,7 +94,7 @@ func tiered[T any](ctx context.Context, t *TieredEngine, op string, run func(Eng
 			return zero, ctx.Err()
 		}
 		if tripped, _ := t.breaker.record(probe, true); tripped {
-			log.Printf("[search] %s keeps failing, skipping it for %s: %v", t.primary.Name(), breakerCooldown, err)
+			slog.ErrorContext(ctx, "search: primary keeps failing and is skipped for a while", "engine", t.primary.Name(), "cooldown", breakerCooldown, "err", err)
 		}
 		t.note(ctx, op, err)
 	} else if t.degraded != nil {
@@ -104,7 +104,7 @@ func tiered[T any](ctx context.Context, t *TieredEngine, op string, run func(Eng
 		if ctx.Err() != nil {
 			return zero, ctx.Err()
 		}
-		t.noteShed()
+		t.noteShed(ctx)
 		return zero, ErrFallbackSaturated
 	}
 	defer func() { <-t.fallback }()
@@ -128,13 +128,13 @@ func (t *TieredEngine) acquire(ctx context.Context) bool {
 	return false
 }
 
-func (t *TieredEngine) noteShed() {
+func (t *TieredEngine) noteShed(ctx context.Context) {
 	t.shed.Add(1)
 	now, last := time.Now().UnixNano(), t.shedLog.Load()
 	if now-last < int64(shedLogEvery) || !t.shedLog.CompareAndSwap(last, now) {
 		return
 	}
-	log.Printf("[search] %s fallback full at %d concurrent, shed %d requests", t.backup.Name(), t.limit, t.shed.Swap(0))
+	slog.WarnContext(ctx, "search: fallback full, requests shed", "engine", t.backup.Name(), "limit", t.limit, "shed", t.shed.Swap(0))
 }
 
 type searchPage struct {

@@ -8,6 +8,10 @@ const Audience = "signals"
 // The storefront API's per-IP limiter doesn't count a caller that carries one
 const CoreAudience = "skelet-core"
 
+// RequestIDMetadata is the gRPC metadata key core sends the id of the request it is serving under (or of the job or worker run), and the
+// suite logs with: one id finds the lines of both processes. Lower-case, as metadata keys travel
+const RequestIDMetadata = "x-request-id"
+
 // ServiceTokenHeader carries that token on an HTTP request - its own header, Authorization stays the shopper's session
 const ServiceTokenHeader = "X-Skelet-Service-Token"
 

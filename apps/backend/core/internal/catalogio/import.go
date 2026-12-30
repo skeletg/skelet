@@ -11,6 +11,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type importer struct {
@@ -41,7 +42,7 @@ func (im *importer) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome, err
 	sku := r.Str(colSKU)
 	r.Ref = sku
 	if sku == "" {
-		return dataio.OutcomeSkipped, errors.New("missing sku")
+		return dataio.OutcomeSkipped, apperr.Invalid("missing sku")
 	}
 	isChild := r.Has(colParentSKU)
 	var sortOrder int32
@@ -200,7 +201,7 @@ func rowKind(r *dataio.Row, pl rowPlan) (catalog.ProductKind, error) {
 	cell := catalog.ProductKind(r.Enum(colKind))
 	if pl.existing != nil {
 		if cell != "" && cell != pl.existing.Kind {
-			return "", fmt.Errorf("kind %q does not match the existing product's kind %q - a product's kind can't be changed by import", cell, pl.existing.Kind)
+			return "", apperr.Conflictf("kind %q does not match the existing product's kind %q - a product's kind can't be changed by import", cell, pl.existing.Kind)
 		}
 		return pl.existing.Kind, nil
 	}
@@ -372,13 +373,13 @@ func (im *importer) resolveType(ctx context.Context, r *dataio.Row, pl rowPlan) 
 				if im.opts.DryRun && im.known[pl.parentSKU] {
 					return catalog.ProductType{}, nil
 				}
-				return catalog.ProductType{}, fmt.Errorf("parent %q not found (add a product_type column or place the parent row first)", pl.parentSKU)
+				return catalog.ProductType{}, apperr.NotFoundf("parent %q not found (add a product_type column or place the parent row first)", pl.parentSKU)
 			}
 			return catalog.ProductType{}, fmt.Errorf("parent %q: %w", pl.parentSKU, err)
 		}
 		return im.rs.productTypeByID(ctx, parent.ProductTypeID)
 	default:
-		return catalog.ProductType{}, errors.New("product_type is required to create a product")
+		return catalog.ProductType{}, apperr.Invalid("product_type is required to create a product")
 	}
 }
 
@@ -395,17 +396,17 @@ func parseGroupedMembers(cell string) ([]groupedMemberSpec, error) {
 		skuPart, qtyPart, hasQty := strings.Cut(tok, ":")
 		skuPart = strings.TrimSpace(skuPart)
 		if skuPart == "" {
-			return nil, fmt.Errorf("grouped_members entry %q is missing a sku", tok)
+			return nil, apperr.Invalidf("grouped_members entry %q is missing a sku", tok)
 		}
 		if seen[skuPart] {
-			return nil, fmt.Errorf("grouped_members lists %q twice", skuPart)
+			return nil, apperr.Invalidf("grouped_members lists %q twice", skuPart)
 		}
 		seen[skuPart] = true
 		qty := 1.0
 		if hasQty {
 			q, err := strconv.ParseFloat(strings.TrimSpace(qtyPart), 64)
 			if err != nil || q <= 0 {
-				return nil, fmt.Errorf("invalid quantity %q for grouped member %q", qtyPart, skuPart)
+				return nil, apperr.Invalidf("invalid quantity %q for grouped member %q", qtyPart, skuPart)
 			}
 			qty = q
 		}
@@ -427,7 +428,7 @@ func (im *importer) applyGroupedMembers(ctx context.Context, r *dataio.Row) erro
 			}
 			if _, err := im.rs.productBySKU(ctx, spec.sku); err != nil {
 				if errors.Is(err, catalog.ErrProductNotFound) {
-					return fmt.Errorf("grouped member %q not found (not in the catalog or this file)", spec.sku)
+					return apperr.NotFoundf("grouped member %q not found (not in the catalog or this file)", spec.sku)
 				}
 				return fmt.Errorf("grouped member %q: %w", spec.sku, err)
 			}

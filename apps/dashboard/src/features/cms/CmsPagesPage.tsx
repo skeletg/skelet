@@ -295,7 +295,7 @@ export function CmsPagesPage() {
       columns={columns}
       data={pages}
       loading={loading}
-      error={error ? { message: error.message } : null}
+      error={error}
       getRowId={(p) => p.id}
       enableRowSelection={canManage}
       bulkActions={bulkActions}

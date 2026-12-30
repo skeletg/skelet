@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -379,7 +379,7 @@ func (s *Service) Drain(ctx context.Context, budget time.Duration) (int, error) 
 			n, err := s.send(ctx, c)
 			handled += n
 			if err != nil {
-				log.Printf("[campaign] send %s: %v", c.ID, err)
+				slog.ErrorContext(ctx, "campaign: send failed", "campaign_id", c.ID, "err", err)
 				errs = append(errs, fmt.Errorf("send %s: %w", c.ID, err))
 			}
 			if budget > 0 && !more() {
@@ -461,7 +461,7 @@ func (s *Service) insertRecipients(ctx context.Context, campaignID uuid.UUID, ro
 func (s *Service) materializeAll(ctx context.Context, campaigns []Campaign, errs *[]error) {
 	for _, c := range campaigns {
 		if err := s.materialize(ctx, c); err != nil {
-			log.Printf("[campaign] materialize %s: %v", c.ID, err)
+			slog.ErrorContext(ctx, "campaign: recipients not materialized", "campaign_id", c.ID, "err", err)
 			*errs = append(*errs, fmt.Errorf("materialize %s: %w", c.ID, err))
 		}
 	}
@@ -506,7 +506,7 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 	defer func() {
 		if !recounted && delivered+failed+skipped > 0 {
 			if err := s.repo.AddCounts(ctx, c.ID, delivered, failed, skipped); err != nil {
-				log.Printf("[campaign] add counts %s: %v", c.ID, err) // the recount at the next state change repairs it
+				slog.ErrorContext(ctx, "campaign: counts not added, the next recount repairs them", "campaign_id", c.ID, "err", err) // the recount at the next state change repairs it
 			}
 		}
 	}()
@@ -538,7 +538,7 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 		locales = map[uuid.UUID]string{}
 		if libEmail != nil {
 			if locales, err = s.contacts.LocalesByIDs(ctx, custIDs); err != nil {
-				log.Printf("[campaign] recipient languages %s: %v - sending as written", c.ID, err)
+				slog.WarnContext(ctx, "campaign: recipient languages not loaded, sending as written", "campaign_id", c.ID, "err", err)
 				locales = map[uuid.UUID]string{}
 			}
 		}
@@ -549,7 +549,7 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 			sent++
 			if r.CustomerID == nil || !optedIn[*r.CustomerID] { // re-checked at send time so an unsubscribe since scheduling is honored, and no account means no consent record and no unsubscribe link
 				if err := s.repo.MarkSkipped(ctx, r.ID, "not opted in to marketing email"); err != nil {
-					log.Printf("[campaign] mark skipped (consent) %s: %v", r.ID, err) // a dropped skip leaves the row pending, so the next tick re-evaluates it forever and the campaign never drains
+					slog.ErrorContext(ctx, "campaign: recipient without consent not marked skipped", "recipient_id", r.ID, "err", err) // a dropped skip leaves the row pending, so the next tick re-evaluates it forever and the campaign never drains
 				} else {
 					skipped++
 				}
@@ -557,7 +557,7 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 			}
 			if suppressed[r.Email] { // deliverability guard, after consent and before render - a nil map, meaning no suppression service, reads as not-suppressed
 				if err := s.repo.MarkSkipped(ctx, r.ID, "address on suppression list"); err != nil {
-					log.Printf("[campaign] mark skipped (suppressed) %s: %v", r.ID, err)
+					slog.ErrorContext(ctx, "campaign: suppressed recipient not marked skipped", "recipient_id", r.ID, "err", err)
 				} else {
 					skipped++
 				}
@@ -566,7 +566,7 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 			subj, html, text, err := s.renderVariant(ctx, c, libEmail, inLanguage(r), r.Variant, s.recipientVars(ch, r))
 			if err != nil {
 				if merr := s.repo.MarkFailed(ctx, r.ID, err.Error()); merr != nil {
-					log.Printf("[campaign] mark failed %s: %v", r.ID, merr)
+					slog.ErrorContext(ctx, "campaign: recipient not marked failed", "recipient_id", r.ID, "err", merr)
 				} else {
 					failed++
 				}
@@ -588,14 +588,14 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 				CustomerID: r.CustomerID, CampaignID: &c.ID, RecipientID: &rid, Variant: r.Variant,
 			}); err != nil {
 				if rerr := s.repo.ReleaseClaim(ctx, r.ID); rerr != nil {
-					log.Printf("[campaign] release claim %s: %v", r.ID, rerr)
+					slog.ErrorContext(ctx, "campaign: claim on a recipient not released", "recipient_id", r.ID, "err", rerr)
 				}
 				return sent, fmt.Errorf("track send: %w", err)
 			}
 			html = s.injectTracking(html, ch, sendID)
 			if err := s.sender.Send(ctx, s.marketingMessage(ch, r, from, subj, html, text)); err != nil {
 				if rerr := s.repo.ReleaseClaimFailed(ctx, r.ID, err.Error()); rerr != nil { // release the claim so the failure is recorded rather than reading as delivered
-					log.Printf("[campaign] release claim %s: %v", r.ID, rerr) // the row stays claimed, so this recipient silently never sends - loud enough for an operator to requeue
+					slog.ErrorContext(ctx, "campaign: claim on a recipient not released after a failed send", "recipient_id", r.ID, "err", rerr) // the row stays claimed, so this recipient silently never sends - loud enough for an operator to requeue
 				} else {
 					failed++
 				}
@@ -633,17 +633,17 @@ func (s *Service) send(ctx context.Context, c Campaign) (int, error) {
 func (s *Service) resolveABWinners(ctx context.Context) {
 	due, err := s.repo.ListABTestingDue(ctx)
 	if err != nil {
-		log.Printf("[campaign] list a/b testing due: %v", err)
+		slog.ErrorContext(ctx, "campaign: a/b tests due not listed", "err", err)
 		return
 	}
 	for _, c := range due {
 		winner := s.pickWinner(ctx, c)
 		if err := s.repo.AssignHoldoutToWinner(ctx, c.ID, winner); err != nil {
-			log.Printf("[campaign] a/b assign holdout %s: %v", c.ID, err)
+			slog.ErrorContext(ctx, "campaign: a/b holdout not assigned to the winner", "campaign_id", c.ID, "err", err)
 			continue
 		}
 		if _, err := s.repo.SetWinner(ctx, c.ID, winner); err != nil {
-			log.Printf("[campaign] a/b set winner %s: %v", c.ID, err)
+			slog.ErrorContext(ctx, "campaign: a/b winner not set", "campaign_id", c.ID, "err", err)
 		}
 	}
 }

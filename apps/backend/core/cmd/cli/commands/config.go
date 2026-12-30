@@ -218,7 +218,7 @@ func runConfigPrune(cmd *cobra.Command, args []string) error {
 	fmt.Print("Proceed? [y/N]: ")
 
 	reader := bufio.NewReader(os.Stdin)
-	resp, _ := reader.ReadString('\n')
+	resp, _ := reader.ReadString('\n') //nolint:errcheck // anything but a typed y is a no, a closed stdin included
 	if strings.ToLower(strings.TrimSpace(resp)) != "y" {
 		fmt.Println("Aborted.")
 		return nil

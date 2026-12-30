@@ -105,7 +105,7 @@ export function CollectionsPage() {
       columns={columns}
       data={collections}
       loading={loading}
-      error={error ? { message: error.message } : null}
+      error={error}
       getRowId={(row) => row.id}
       emptyState="No collections yet."
       searchPlaceholder="Search name or slug…"

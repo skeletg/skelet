@@ -9,6 +9,7 @@ import {
   DetailPageSection,
 } from '@/components/layout/detail-page'
 import { LensSessionEventsDocument, LensSessionSignalsDocument } from './Lens.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type RREvent = {
   type?: number
@@ -211,7 +212,7 @@ export function LensSession() {
         raf = requestAnimationFrame(tick)
       } catch (e) {
         console.error('[lens] rrweb Replayer failed', e)
-        if (!cancelled) setMountErr(e instanceof Error ? e.message : String(e))
+        if (!cancelled) setMountErr(errorText(e, 'The replay could not be shown.'))
       }
     })()
 
@@ -309,7 +310,7 @@ export function LensSession() {
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading recording…</p>
           ) : error ? (
-            <p className="text-sm text-destructive">Couldn't load this recording: {error.message}</p>
+            <p className="text-sm text-destructive">Couldn't load this recording: {errorText(error)}</p>
           ) : !replayable ? (
             <p className="text-sm text-muted-foreground">
               This recording is too short to replay ({events.length} event{events.length === 1 ? '' : 's'}).

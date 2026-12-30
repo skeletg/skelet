@@ -1,13 +1,11 @@
 package integration
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -382,17 +380,16 @@ func TestMiddlewareLogsALookupFailureButNotARefusal(t *testing.T) {
 		"database down": {NewService(failingRepo{}), true},
 		"unknown token": {NewService(newFakeRepo()), false},
 	} {
-		var buf bytes.Buffer
+		log := applogtest.Capture(t)
 		req := httptest.NewRequest(http.MethodPost, "/api/admin/graphql", nil)
-		req = req.WithContext(applog.Into(req.Context(), slog.New(slog.NewTextHandler(&buf, nil))))
 		req.Header.Set(HeaderAPIToken, tokenPrefix+strings.Repeat("a", 64))
 		var seen *auth.ApiTokenClaims
 		Middleware(tc.svc)(handlerRecordingClaims(&seen)).ServeHTTP(httptest.NewRecorder(), req)
 		if seen != nil {
 			t.Errorf("%s: claims attached", name)
 		}
-		if got := strings.Contains(buf.String(), "integration token lookup failed"); got != tc.logged {
-			t.Errorf("%s: logged = %v, want %v (%s)", name, got, tc.logged, buf.String())
+		if got := len(log.Named("integration token lookup failed")) == 1; got != tc.logged {
+			t.Errorf("%s: logged = %v, want %v (%s)", name, got, tc.logged, log)
 		}
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"net/url"
 	"slices"
@@ -102,7 +102,7 @@ func (s *Service) snapshot(ctx context.Context, channelID uuid.UUID) *snapshot {
 	}
 	snap, err := s.load(ctx, channelID)
 	if err != nil {
-		log.Printf("[searchmerch] load channel %s: %v", channelID, err)
+		slog.ErrorContext(ctx, "searchmerch: channel not loaded", "channel_id", channelID, "err", err)
 		return &snapshot{}
 	}
 	s.mu.Lock()
@@ -127,7 +127,7 @@ func (s *Service) load(ctx context.Context, channelID uuid.UUID) (*snapshot, err
 	}
 	for _, r := range redirects {
 		if !validTarget(r.TargetUrl) {
-			log.Printf("[searchmerch] redirect %q on channel %s has an unsafe target, skipped", r.Query, channelID)
+			slog.WarnContext(ctx, "searchmerch: redirect with an unsafe target skipped", "query", r.Query, "channel_id", channelID)
 			continue
 		}
 		snap.redirects[r.Query] = r.TargetUrl
@@ -254,7 +254,7 @@ func (s *Service) ListSynonyms(ctx context.Context, channelID uuid.UUID) ([]Syno
 func (s *Service) AddSynonym(ctx context.Context, channelID *uuid.UUID, terms string) (Synonym, error) {
 	group := splitTerms(terms)
 	if len(group) < 2 {
-		return Synonym{}, fmt.Errorf("a synonym group needs at least two terms")
+		return Synonym{}, apperr.Invalid("a synonym group needs at least two terms")
 	}
 	row, err := s.queries.InsertSearchSynonym(ctx, db.InsertSearchSynonymParams{
 		ChannelID: sqlnull.UUID(channelID),
@@ -293,7 +293,7 @@ func (s *Service) ListPins(ctx context.Context, channelID uuid.UUID) ([]Pin, err
 func (s *Service) UpsertPin(ctx context.Context, channelID uuid.UUID, query string, productID uuid.UUID, position int32) (Pin, error) {
 	q := Normalize(query)
 	if q == "" {
-		return Pin{}, fmt.Errorf("query must not be empty")
+		return Pin{}, apperr.Invalid("query must not be empty")
 	}
 	if position <= 0 {
 		position = 1
@@ -344,10 +344,10 @@ func (s *Service) ListBoosts(ctx context.Context, channelID uuid.UUID) ([]Boost,
 func (s *Service) UpsertBoost(ctx context.Context, channelID uuid.UUID, query string, productID uuid.UUID, weight float64) (Boost, error) {
 	q := Normalize(query)
 	if q == "" {
-		return Boost{}, fmt.Errorf("query must not be empty")
+		return Boost{}, apperr.Invalid("query must not be empty")
 	}
 	if weight == 0 {
-		return Boost{}, fmt.Errorf("weight must be non-zero (positive boosts, negative buries)")
+		return Boost{}, apperr.Invalid("weight must be non-zero (positive boosts, negative buries)")
 	}
 	if err := s.requireListed(ctx, channelID, productID); err != nil {
 		return Boost{}, err
@@ -381,7 +381,7 @@ func (s *Service) UpsertRedirect(ctx context.Context, channelID uuid.UUID, query
 	q := Normalize(query)
 	targetURL = strings.TrimSpace(targetURL)
 	if q == "" || targetURL == "" {
-		return Redirect{}, fmt.Errorf("query and target URL are required")
+		return Redirect{}, apperr.Invalid("query and target URL are required")
 	}
 	if !validTarget(targetURL) {
 		return Redirect{}, ErrRedirectTarget

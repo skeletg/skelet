@@ -17,6 +17,7 @@ import { type CmsPageRowFragment } from '../Cms.gql'
 import { DynamicField, type FieldValue } from '../DynamicFieldRenderer'
 import { PAGE_CONTENT_LABELS, type PageContentValues } from '../schemas/page'
 import { type PageTypeAttr } from './shared'
+import { errorText } from '@/shared/errors/errorText'
 
 export type ContentForm = ReturnType<typeof useSectionForm<PageContentValues>>['form']
 
@@ -63,7 +64,7 @@ export function ContentCard({
     try {
       await onTranslate(src)
     } catch (e) {
-      setAiErr(e instanceof Error ? e.message : 'Translation failed.')
+      setAiErr(errorText(e, 'Translation failed.'))
     } finally {
       setTranslating(false)
     }

@@ -48,6 +48,12 @@ export { usePermissions } from '@/shared/auth/usePermissions'
 export { cn } from '@/lib/utils'
 export { formatCents, formatDate, formatDateTime, formatNumber, timeAgo } from '@/lib/format'
 
+// A failed request, read and shown the way the dashboard's own screens do: readError for the code, class, field and
+// reference to decide on, errorText for one line, ErrorNotice for a block
+export { readError, type AppError, type ErrorKind } from '@/shared/errors/readError'
+export { errorText } from '@/shared/errors/errorText'
+export { ErrorNotice } from '@/shared/errors/ErrorNotice'
+
 // The UI kit
 export * from '@/components/ui/alert'
 export * from '@/components/ui/badge'

@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // ObjectStore is the slice of an object store an archive needs - declared here so this package names
@@ -34,9 +37,9 @@ func (a StorageSink) Put(ctx context.Context, key, contentType string, body io.R
 	if err == nil && exists && size > 0 {
 		return nil
 	}
-	_ = a.store.Delete(ctx, full)
+	applog.Survived(ctx, a.store.Delete(ctx, full), "archive: upload that failed its check not deleted", "key", full)
 	if err != nil {
 		return fmt.Errorf("archive object %s failed post-upload verification: %w", full, err)
 	}
-	return fmt.Errorf("archive object %s missing or empty after upload (size=%d)", full, size)
+	return apperr.Internalf("archive object %s missing or empty after upload (size=%d)", full, size)
 }

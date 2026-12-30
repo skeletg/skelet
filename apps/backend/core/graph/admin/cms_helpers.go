@@ -11,8 +11,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // parseCMSPageIDs converts a list of GraphQL ID strings to UUIDs, failing on
@@ -335,7 +337,8 @@ func uuidPtrStr(p *uuid.UUID) *string {
 // tagModel builds a tag model with its current page count. Lives here (not in
 // *.resolvers.go) so gqlgen doesn't evict it on regeneration.
 func (r *Resolver) tagModel(ctx context.Context, t cms.Tag) *model.CMSTag {
-	counts, _ := r.CMSSvc.TagUsageCounts(ctx)
+	counts, err := r.CMSSvc.TagUsageCounts(ctx)
+	applog.Survived(ctx, err, "cms tags shown without their page counts")
 	return toCMSTagModel(t, counts[t.Slug])
 }
 
@@ -374,11 +377,7 @@ func toCMSPageCommentModels(cs []cms.PageComment) []*model.CMSPageComment {
 func toCMSPageVariantModels(vs []cms.PageVariant) []*model.CMSPageVariant {
 	out := make([]*model.CMSPageVariant, len(vs))
 	for i, v := range vs {
-		var body any
-		if len(v.Body) > 0 {
-			_ = json.Unmarshal(v.Body, &body)
-		}
-		out[i] = &model.CMSPageVariant{VariantKey: v.VariantKey, Body: body}
+		out[i] = &model.CMSPageVariant{VariantKey: v.VariantKey, Body: modelconv.JSONValue(v.Body)}
 	}
 	return out
 }

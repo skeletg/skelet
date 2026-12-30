@@ -51,7 +51,7 @@ export function ChannelOverview({ channelId }: { channelId: string }) {
       <DetailPageSection title="Overview">
         <LoadError
           title="Couldn't load channel"
-          message={error?.message ?? 'Channel not found.'}
+          error={error ?? 'Channel not found.'}
           onRetry={() => void refetch()}
           retrying={loading}
         />

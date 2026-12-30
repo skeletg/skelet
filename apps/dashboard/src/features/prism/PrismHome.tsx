@@ -161,7 +161,7 @@ export function PrismHome() {
   )
 
   if (error && !data) {
-    return <LoadError title="Couldn't load experiments" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load experiments" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
 
   return (

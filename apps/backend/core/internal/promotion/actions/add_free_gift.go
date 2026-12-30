@@ -3,9 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // addFreeGift queues a free-gift entry on the Ledger - PlaceOrder turns each entry into an order_line with unit_price=0
@@ -41,10 +41,10 @@ func (addFreeGift) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.ProductSKU == "" {
-		return fmt.Errorf("product_sku is required")
+		return apperr.Invalid("product_sku is required")
 	}
 	if p.Qty <= 0 {
-		return fmt.Errorf("qty must be > 0")
+		return apperr.Invalid("qty must be > 0")
 	}
 	return nil
 }

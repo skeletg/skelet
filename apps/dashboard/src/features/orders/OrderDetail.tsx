@@ -70,6 +70,7 @@ import {
 import { PluginSections } from '@/plugins/detail-sections'
 import { formatPhone } from '@/lib/phone'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 // Shipping is gated on the status machine, so the note names the transition that unblocks it
 function shipmentBlockedReason(status: string): string {
@@ -153,7 +154,7 @@ export function OrderDetail() {
     try {
       await fn()
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Transition failed.')
+      setActionError(errorText(e, 'Transition failed.'))
     }
   }
 
@@ -175,7 +176,7 @@ export function OrderDetail() {
       setFulfillCarrier('')
       setFulfillTracking('')
     } catch (e) {
-      setFulfillError(e instanceof Error ? e.message : 'Fulfill failed.')
+      setFulfillError(errorText(e, 'Fulfill failed.'))
     }
   }
 
@@ -198,7 +199,7 @@ export function OrderDetail() {
     return (
       <LoadError
         title="Couldn't load order"
-        message={error.message}
+        error={error}
         onRetry={() => void refetchOrder()}
         retrying={loading}
       />
@@ -662,7 +663,7 @@ export function OrderDetail() {
                             try {
                               await generateLabel({ variables: { fulfillmentId: f.id, force: f.labels.length > 0 } })
                             } catch (e) {
-                              setActionError(e instanceof Error ? e.message : 'Label generation failed.')
+                              setActionError(errorText(e, 'Label generation failed.'))
                             }
                           }}
                         >

@@ -234,7 +234,11 @@ func (c *checker) send(o sendOpts) sendResult {
 	}
 	defer resp.Body.Close()
 	// Deliberately reads past the ceiling so responseUnderCeiling can see the real size
-	rb, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes*4))
+	rb, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes*4))
+	if err != nil {
+		// A body that stops short would be checked as if it were the whole answer
+		return sendResult{status: resp.StatusCode, elapsed: elapsed, err: fmt.Errorf("read the response body: %w", err)}
+	}
 	return sendResult{status: resp.StatusCode, body: rb, elapsed: elapsed}
 }
 

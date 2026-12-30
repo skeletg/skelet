@@ -3,10 +3,13 @@ package admin
 // Lives here rather than forms.resolvers.go - gqlgen evicts non-resolver funcs from generated resolver files
 
 import (
+	"context"
+
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/signupform"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 func formToModel(f signupform.Form, submissions int) *model.SignupForm {
@@ -52,4 +55,11 @@ func saveInputToForm(in model.SaveSignupFormInput, channelID uuid.UUID) (signupf
 			ScrollPercent: int(in.Display.ScrollPercent), FrequencyDays: int(in.Display.FrequencyDays),
 		},
 	}, nil
+}
+
+// signupFormSubmissions is the count shown beside a form. A count that cannot be read shows as 0 and is logged with the form, so the form itself still opens
+func (r *Resolver) signupFormSubmissions(ctx context.Context, formID uuid.UUID) int64 {
+	n, err := r.FormSvc.SubmissionCount(ctx, formID)
+	applog.Survived(ctx, err, "signup form shown without its submission count", "form_id", formID)
+	return n
 }

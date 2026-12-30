@@ -345,7 +345,7 @@ func (r *mutationResolver) CapturePayment(ctx context.Context, orderID string, a
 		return nil, err
 	}
 	if o.PaymentProvider == "" || o.PaymentReference == "" {
-		return nil, fmt.Errorf("order has no authorized payment to capture")
+		return nil, apperr.Conflict("order has no authorized payment to capture")
 	}
 	amt := o.AmountDue()
 	if amount != nil {
@@ -412,7 +412,7 @@ func (r *mutationResolver) VoidPayment(ctx context.Context, orderID string) (*mo
 		return nil, err
 	}
 	if o.PaymentProvider == "" || o.PaymentReference == "" {
-		return nil, fmt.Errorf("order has no authorization to void")
+		return nil, apperr.Conflict("order has no authorization to void")
 	}
 	// LOCAL state first - Braintree happily voids a submitted-for-settlement transaction, so calling it first reversed the money while paid -> voided was rejected by the transition table, leaving the order reading "paid" behind a successful mutation
 	ledger, err := r.OrderSvc.PaymentLedger(ctx, o.ID)
@@ -920,7 +920,7 @@ func (r *queryResolver) OrderDocumentPDF(ctx context.Context, orderID string, ki
 		docKind = documents.KindCreditMemo
 		// One document per memo - a per-order PDF prints all lines, so a partial refund reads like a full one
 		if creditMemoID == nil || *creditMemoID == "" {
-			return "", fmt.Errorf("creditMemoId is required for a credit memo document")
+			return "", apperr.Invalid("creditMemoId is required for a credit memo document")
 		}
 		mid, perr := parseID(*creditMemoID, "credit memo")
 		if perr != nil {
@@ -931,7 +931,7 @@ func (r *queryResolver) OrderDocumentPDF(ctx context.Context, orderID string, ki
 			return "", errNotFound("credit memo")
 		}
 		if loaded.OrderID != oid {
-			return "", fmt.Errorf("credit memo does not belong to this order")
+			return "", apperr.Invalid("credit memo does not belong to this order")
 		}
 		memo = &loaded
 	}

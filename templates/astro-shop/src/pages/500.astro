@@ -1,6 +1,10 @@
 ---
-// Reads nothing from the backend - it's the page shown when the backend is down
+// Reads nothing from the backend - it's the page shown when the backend is down. What it is given is the error that
+// was thrown, and a failed call to the backend carries the id it was logged under: that is the reference to quote
 import "../styles/global.css";
+import { referenceOf } from "../lib/gql";
+
+const reference = referenceOf(Astro.props.error);
 ---
 
 <!doctype html>
@@ -15,6 +19,7 @@ import "../styles/global.css";
     <main class="max-w-md text-center">
       <h1 class="text-3xl font-bold">Something went wrong on our side</h1>
       <p class="mt-4 text-muted-foreground">The shop couldn't load this page just now. Please try again in a moment.</p>
+      {reference && <p class="mt-4 font-mono text-xs text-muted-foreground" data-testid="error-reference">ref: {reference}</p>}
       <a class="mt-8 inline-block underline underline-offset-4" href="/">Back to the shop</a>
     </main>
   </body>

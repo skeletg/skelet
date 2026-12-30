@@ -3,12 +3,12 @@ package tax
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -48,7 +48,7 @@ func RateResource(svc *Service) dataio.Resource {
 		},
 		NewImporter: func(_ context.Context, o dataio.Opts) (dataio.Importer, error) {
 			if o.ChannelID == uuid.Nil {
-				return nil, errors.New("a rate table is imported into one channel - pick one for this run")
+				return nil, apperr.Invalid("a rate table is imported into one channel - pick one for this run")
 			}
 			return &rateImporter{svc: svc, opts: o}, nil
 		},
@@ -174,13 +174,13 @@ func (im *rateImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome,
 	if group == "" {
 		group = "import"
 	}
-	jur, _ := json.Marshal(map[string]string{"country_code": country, "region_code": r.Upper(colTaxRegion)})
+	jur, _ := json.Marshal(map[string]string{"country_code": country, "region_code": r.Upper(colTaxRegion)}) //nolint:errcheck // a map of strings always encodes
 	conds := []Condition{{Type: "core.jurisdiction", Params: jur, ParamsVersion: 1, SortOrder: 0}}
 	if class := r.Str(colTaxClass); class != "" {
-		cls, _ := json.Marshal(map[string][]string{"classes": {class}})
+		cls, _ := json.Marshal(map[string][]string{"classes": {class}}) //nolint:errcheck // a map of strings always encodes
 		conds = append(conds, Condition{Type: "core.product_tax_class", Params: cls, ParamsVersion: 1, SortOrder: 1})
 	}
-	rate, _ := json.Marshal(map[string]int32{"bps": int32(bps)})
+	rate, _ := json.Marshal(map[string]int32{"bps": int32(bps)}) //nolint:errcheck // a map of integers always encodes
 
 	if _, err := im.svc.CreateRule(ctx, CreateRuleInput{
 		Rule: Rule{

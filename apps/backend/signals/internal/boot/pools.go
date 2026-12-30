@@ -85,7 +85,7 @@ func migrateDatabases(rc RootContext, cfg Config) error {
 	return migrate.WithLock(rc.Context, conn, "spine", func(ctx context.Context) error {
 		applied, err := spinech.Migrate(ctx, dsn)
 		if len(applied) > 0 {
-			slog.Info("spine schema migrated", "applied", applied)
+			slog.InfoContext(ctx, "spine schema migrated", "applied", applied)
 		}
 		if err != nil {
 			return fmt.Errorf("migrate the clickhouse spine: %w", err)
@@ -134,7 +134,7 @@ func newQueryTracer(cfg Config) pgx.QueryTracer { // dev wraps the OTel tracer i
 	if cfg.IsDev() {
 		tracer = dbconn.CountingTracer(tracer)
 	}
-	return tracer
+	return dbconn.FailureTracer(tracer) // as core does: a failed query leaves its name and source line for the error's log line
 }
 
 func openPool(lc fx.Lifecycle, label, dsn string, tracer pgx.QueryTracer, maxConns int) (*sql.DB, error) {

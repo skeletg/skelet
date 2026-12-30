@@ -27,6 +27,7 @@ import { SegmentTreeBuilder } from './SegmentTreeBuilder'
 import { definitionToTree, nodeComplete, nodeToInput, segmentEvents, summarizeNode, type SegNode, type SummaryNode } from './segment-tree'
 import { Tile } from '@/components/layout/panels'
 import { formatCents, formatDate, formatShortDay } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 // Derived from the query, so a schema change breaks the build instead of reading undefined at runtime
 type Member = NonNullable<SynapseSegmentQuery['synapseSegment']>['members'][number]
@@ -81,7 +82,7 @@ export function SynapseSegment() {
       await save({ variables: { channelId: seg.channelId, name: seg.name, segmentId: seg.id, root: nodeToInput(tree) } })
       setEditing(false)
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e))
+      setSaveError(errorText(e, 'The segment could not be saved.'))
     }
   }
 
@@ -164,7 +165,7 @@ export function SynapseSegment() {
         {error && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't load segment</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         )}
         {!d ? (

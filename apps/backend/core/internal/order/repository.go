@@ -18,6 +18,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 type postgresRepository struct {
@@ -854,7 +855,7 @@ func (r *postgresRepository) CreateOrder(ctx context.Context, o Order) (Order, e
 	if err != nil {
 		return Order{}, fmt.Errorf("create order: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) DefaultOrderNumber(ctx context.Context) (string, error) {
@@ -899,7 +900,7 @@ func (r *postgresRepository) UpdateOrderAmounts(ctx context.Context, id uuid.UUI
 	if err != nil {
 		return Order{}, fmt.Errorf("update order amounts: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) AddOrderLine(ctx context.Context, line OrderLine) (OrderLine, error) {
@@ -940,7 +941,7 @@ func (r *postgresRepository) AddOrderLine(ctx context.Context, line OrderLine) (
 
 func (r *postgresRepository) SetOrderLineMoney(ctx context.Context, orderID uuid.UUID, lineIDs []uuid.UUID, discounts, taxes []int64) error {
 	if len(lineIDs) != len(discounts) || len(lineIDs) != len(taxes) {
-		return fmt.Errorf("set order line money: %d lines, %d discounts, %d taxes", len(lineIDs), len(discounts), len(taxes))
+		return apperr.Internalf("set order line money: %d lines, %d discounts, %d taxes", len(lineIDs), len(discounts), len(taxes))
 	}
 	if err := r.queries.SetOrderLineMoney(ctx, db.SetOrderLineMoneyParams{OrderID: orderID, Ids: lineIDs, Discounts: discounts, Taxes: taxes}); err != nil {
 		return fmt.Errorf("set order line money: %w", err)
@@ -1033,7 +1034,7 @@ func (r *postgresRepository) UpdateOrderAddresses(ctx context.Context, id uuid.U
 	if err != nil {
 		return Order{}, fmt.Errorf("update order addresses: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) AddOrderEvent(ctx context.Context, event OrderEvent) (OrderEvent, error) {
@@ -1064,7 +1065,7 @@ func (r *postgresRepository) GetOrderByID(ctx context.Context, id uuid.UUID) (Or
 	if err != nil {
 		return Order{}, fmt.Errorf("get order: %w", err)
 	}
-	return r.hydrateOrder(ctx, toOrder(row))
+	return r.hydrateOrder(ctx, toOrder(ctx, row))
 }
 
 // hydrateOrder fills the child collections a bare orders row lacks - lines (with
@@ -1163,7 +1164,7 @@ func (r *postgresRepository) ListOrdersPage(ctx context.Context, f ListPageFilte
 	}
 	orders := make([]Order, len(rows))
 	for i, row := range rows {
-		orders[i] = toOrder(row)
+		orders[i] = toOrder(ctx, row)
 	}
 	return orders, total, nil
 }
@@ -1179,7 +1180,7 @@ func (r *postgresRepository) ListOrdersAwaitingPaymentSync(ctx context.Context, 
 	}
 	orders := make([]Order, len(rows))
 	for i, row := range rows {
-		orders[i] = toOrder(row)
+		orders[i] = toOrder(ctx, row)
 	}
 	return orders, nil
 }
@@ -1195,7 +1196,7 @@ func (r *postgresRepository) ListStaleUnpaidOrders(ctx context.Context, channelI
 	}
 	orders := make([]Order, len(rows))
 	for i, row := range rows {
-		orders[i] = toOrder(row)
+		orders[i] = toOrder(ctx, row)
 	}
 	return orders, nil
 }
@@ -1207,7 +1208,7 @@ func (r *postgresRepository) ListOrdersByCustomer(ctx context.Context, customerI
 	}
 	orders := make([]Order, len(rows))
 	for i, row := range rows {
-		orders[i] = toOrder(row)
+		orders[i] = toOrder(ctx, row)
 	}
 	return orders, nil
 }
@@ -1220,7 +1221,7 @@ func (r *postgresRepository) GetGuestOrder(ctx context.Context, id uuid.UUID, em
 	if err != nil {
 		return Order{}, fmt.Errorf("get guest order: %w", err)
 	}
-	return r.hydrateOrder(ctx, toOrder(row))
+	return r.hydrateOrder(ctx, toOrder(ctx, row))
 }
 
 func (r *postgresRepository) UpdateOrderTracking(ctx context.Context, id uuid.UUID, carrier, trackingNumber string) (Order, error) {
@@ -1232,7 +1233,7 @@ func (r *postgresRepository) UpdateOrderTracking(ctx context.Context, id uuid.UU
 	if err != nil {
 		return Order{}, fmt.Errorf("update order tracking: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) SetStoreCreditTender(ctx context.Context, id uuid.UUID, storeCreditAmount int64, paymentStatus string) (Order, error) {
@@ -1244,7 +1245,7 @@ func (r *postgresRepository) SetStoreCreditTender(ctx context.Context, id uuid.U
 	if err != nil {
 		return Order{}, fmt.Errorf("set order store credit tender: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) SetGiftCardTender(ctx context.Context, id uuid.UUID, giftCardAmount int64, paymentStatus string) (Order, error) {
@@ -1256,7 +1257,7 @@ func (r *postgresRepository) SetGiftCardTender(ctx context.Context, id uuid.UUID
 	if err != nil {
 		return Order{}, fmt.Errorf("set order gift card tender: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) SetPaymentState(ctx context.Context, id uuid.UUID, paymentStatus, paymentReference string) (Order, error) {
@@ -1268,7 +1269,7 @@ func (r *postgresRepository) SetPaymentState(ctx context.Context, id uuid.UUID, 
 	if err != nil {
 		return Order{}, fmt.Errorf("set order payment state: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) SetPaymentStateFrom(ctx context.Context, id uuid.UUID, from, paymentStatus, paymentReference string) (Order, bool, error) {
@@ -1284,7 +1285,7 @@ func (r *postgresRepository) SetPaymentStateFrom(ctx context.Context, id uuid.UU
 	if err != nil {
 		return Order{}, false, fmt.Errorf("set order payment state: %w", err)
 	}
-	return toOrder(row), true, nil
+	return toOrder(ctx, row), true, nil
 }
 
 func (r *postgresRepository) SetPaymentReference(ctx context.Context, id uuid.UUID, paymentReference string) (Order, error) {
@@ -1292,7 +1293,7 @@ func (r *postgresRepository) SetPaymentReference(ctx context.Context, id uuid.UU
 	if err != nil {
 		return Order{}, fmt.Errorf("set order payment reference: %w", err)
 	}
-	return toOrder(row), nil
+	return toOrder(ctx, row), nil
 }
 
 func (r *postgresRepository) TrackOrderLookup(ctx context.Context, number, email, postalCode string) (TrackedOrder, error) {
@@ -1333,11 +1334,11 @@ func (r *postgresRepository) UpdateOrderStatusFrom(ctx context.Context, id uuid.
 
 // --- mappers ---
 
-func toOrder(row db.Order) Order {
-	shopper, metadata := decodeMetadata(row.Metadata)
+func toOrder(ctx context.Context, row db.Order) Order {
+	shopper, metadata := decodeMetadata(ctx, row.ID, row.Metadata)
 	fees, feesOK := decodeFees(row.Fees)
 	if !feesOK {
-		slog.Error("order: stored fees don't decode, loading the order without them", "order", row.ID)
+		slog.ErrorContext(ctx, "order: stored fees don't decode, loading the order without them", "order", row.ID)
 	}
 	var customerID *uuid.UUID
 	if row.CustomerID.Valid {
@@ -1396,9 +1397,9 @@ func toOrder(row db.Order) Order {
 		CustomerNote:      row.CustomerNote.String,
 		PONumber:          row.PoNumber.String,
 		FulfillmentNeed:   row.FulfillmentNeed,
-		BusinessIDs:       decodeBusinessIDs(row.BusinessIds),
-		CheckoutFields:    decodeCheckoutFields(row.CheckoutFields),
-		Seller:            decodeSeller(row.Seller),
+		BusinessIDs:       decodeBusinessIDs(ctx, row.ID, row.BusinessIds),
+		CheckoutFields:    decodeCheckoutFields(ctx, row.ID, row.CheckoutFields),
+		Seller:            decodeSeller(ctx, row.ID, row.Seller),
 		Fees:              fees,
 		feesUnreadable:    !feesOK,
 		Shopper:           shopper,
@@ -1568,7 +1569,7 @@ func businessIDsJSON(ids []BusinessID) json.RawMessage {
 	if ids == nil {
 		ids = []BusinessID{}
 	}
-	b, _ := json.Marshal(ids) // plain strings - can't fail
+	b, _ := json.Marshal(ids) //nolint:errcheck // plain strings always encode
 	return b
 }
 
@@ -1580,22 +1581,24 @@ func orderMetadataJSON(t *auth.Shopper, plugins map[string]string) json.RawMessa
 	if t != nil {
 		m["tracking"] = t
 	}
-	b, _ := json.Marshal(m) // strings and bools - can't fail
+	b, _ := json.Marshal(m) //nolint:errcheck // strings and bools always encode
 	return b
 }
 
 // The plugins' string values - the tracking snapshot is an object, so it never reads as one
 // decodeMetadata reads the column once for both of its halves: the shopper's tracking, and the string keys plugins set
-func decodeMetadata(raw json.RawMessage) (*auth.Shopper, map[string]string) {
+func decodeMetadata(ctx context.Context, orderID uuid.UUID, raw json.RawMessage) (*auth.Shopper, map[string]string) {
 	var m map[string]json.RawMessage
-	if json.Unmarshal(raw, &m) != nil {
+	if !dbconn.DecodeJSON(ctx, "orders.metadata", orderID, raw, &m) {
 		return nil, nil
 	}
 	var shopper *auth.Shopper
 	out := map[string]string{}
 	for k, v := range m {
 		if k == "tracking" {
-			_ = json.Unmarshal(v, &shopper)
+			if !dbconn.DecodeJSON(ctx, "orders.metadata.tracking", orderID, v, &shopper) {
+				shopper = nil // a snapshot that does not decode reads as none, not as a shopper who consented to nothing
+			}
 			continue
 		}
 		var s string
@@ -1616,13 +1619,13 @@ func sellerJSON(s *Seller) pqtype.NullRawMessage {
 	if s == nil {
 		return pqtype.NullRawMessage{}
 	}
-	b, _ := json.Marshal(s) // plain strings - can't fail
+	b, _ := json.Marshal(s) //nolint:errcheck // plain strings always encode
 	return pqtype.NullRawMessage{RawMessage: b, Valid: true}
 }
 
-func decodeSeller(raw pqtype.NullRawMessage) *Seller {
+func decodeSeller(ctx context.Context, orderID uuid.UUID, raw pqtype.NullRawMessage) *Seller {
 	var s Seller
-	if !raw.Valid || json.Unmarshal(raw.RawMessage, &s) != nil {
+	if !raw.Valid || !dbconn.DecodeJSON(ctx, "orders.seller", orderID, raw.RawMessage, &s) {
 		return nil
 	}
 	return &s
@@ -1632,21 +1635,21 @@ func checkoutFieldsJSON(fields []CheckoutFieldAnswer) json.RawMessage {
 	if fields == nil {
 		fields = []CheckoutFieldAnswer{}
 	}
-	b, _ := json.Marshal(fields) // plain strings - can't fail
+	b, _ := json.Marshal(fields) //nolint:errcheck // plain strings always encode
 	return b
 }
 
-func decodeCheckoutFields(raw json.RawMessage) []CheckoutFieldAnswer {
+func decodeCheckoutFields(ctx context.Context, orderID uuid.UUID, raw json.RawMessage) []CheckoutFieldAnswer {
 	var fields []CheckoutFieldAnswer
-	if json.Unmarshal(raw, &fields) != nil {
+	if !dbconn.DecodeJSON(ctx, "orders.checkout_fields", orderID, raw, &fields) {
 		return nil
 	}
 	return fields
 }
 
-func decodeBusinessIDs(raw json.RawMessage) []BusinessID {
+func decodeBusinessIDs(ctx context.Context, orderID uuid.UUID, raw json.RawMessage) []BusinessID {
 	var ids []BusinessID
-	if json.Unmarshal(raw, &ids) != nil {
+	if !dbconn.DecodeJSON(ctx, "orders.business_ids", orderID, raw, &ids) {
 		return nil
 	}
 	return ids

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
@@ -14,7 +15,6 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 var collectionEntityType = string(urlrewrite.EntityTypeCollection)
@@ -60,7 +60,7 @@ func (s *collectionService) CreateCollection(ctx context.Context, input CreateCo
 
 	if s.urlRewrites != nil {
 		if err := s.urlRewrites.SyncCanonical(ctx, collectionEntityType, created.ID, input.Slug); err != nil {
-			applog.From(ctx).Error("sync canonical url rewrite",
+			slog.ErrorContext(ctx, "sync canonical url rewrite",
 				"op", "catalog.Service.CreateCollection",
 				"collection_id", created.ID,
 				"slug", input.Slug,
@@ -197,11 +197,10 @@ func (s *collectionService) UpdateCollection(ctx context.Context, input UpdateCo
 	}
 
 	if s.urlRewrites != nil && input.Slug != nil && *input.Slug != oldSlug {
-		logger := applog.From(ctx)
 		// Canonical FIRST: until it moves, this entity's own row still holds the old path, so the
 		// redirect insert dies on the unique index and the rename leaves no 301 behind
 		if err := s.urlRewrites.SyncCanonical(ctx, collectionEntityType, input.ID, *input.Slug); err != nil {
-			logger.Error("sync canonical url rewrite",
+			slog.ErrorContext(ctx, "sync canonical url rewrite",
 				"op", "catalog.Service.UpdateCollection",
 				"collection_id", input.ID,
 				"slug", *input.Slug,
@@ -250,7 +249,7 @@ func (s *collectionService) DeleteCollection(ctx context.Context, id uuid.UUID) 
 	}
 	if s.urlRewrites != nil {
 		if err := s.urlRewrites.DeleteAllForEntity(ctx, collectionEntityType, id); err != nil {
-			applog.From(ctx).Error("delete url rewrites",
+			slog.ErrorContext(ctx, "delete url rewrites",
 				"op", "catalog.Service.DeleteCollection",
 				"collection_id", id,
 				"err", err)
@@ -442,7 +441,7 @@ func (s *collectionService) ListCollectionsByProductIDs(ctx context.Context, pro
 
 func (s *collectionService) RequestCollectionCoverUpload(ctx context.Context, input RequestCollectionCoverInput) (RequestCollectionCoverResult, error) {
 	if s.media == nil {
-		return RequestCollectionCoverResult{}, fmt.Errorf("media storage not configured")
+		return RequestCollectionCoverResult{}, apperr.Unavailable("media storage not configured")
 	}
 	if !media.IsAllowedImage(input.MimeType) {
 		return RequestCollectionCoverResult{}, fmt.Errorf("%w: %s", ErrInvalidMimeType, input.MimeType)

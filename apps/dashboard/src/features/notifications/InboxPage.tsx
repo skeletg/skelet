@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@apollo/client/react'
+import { toast } from 'sonner'
 import { type ColumnDef } from '@/components/data-table/tanstack'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,7 @@ import {
 } from './Notifications.gql'
 import { CATEGORY_LABEL, NOTIFICATION_CATEGORIES } from './preferences'
 import { formatDateTime } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 type Row = NotificationsQuery['notifications'][number]
 
@@ -43,12 +45,12 @@ export function InboxPage() {
   const rows = data?.notifications ?? []
 
   const open = async (n: Row) => {
-    if (!n.read) await markRead({ variables: { id: n.id }, refetchQueries: [NotificationUnreadCountDocument] }).catch(() => {})
+    if (!n.read) await markRead({ variables: { id: n.id }, refetchQueries: [NotificationUnreadCountDocument] }).catch(() => {}) // opening it is what was asked - one that could not be marked stays unread, which says so
     if (n.actionUrl) navigate(n.actionUrl)
     else void refetch()
   }
   const onMarkAll = async () => {
-    await markAll({ refetchQueries: [NotificationUnreadCountDocument] }).catch(() => {})
+    await markAll({ refetchQueries: [NotificationUnreadCountDocument] }).catch((e: unknown) => toast.error(errorText(e, 'The notifications could not be marked as read.')))
     void refetch()
   }
 

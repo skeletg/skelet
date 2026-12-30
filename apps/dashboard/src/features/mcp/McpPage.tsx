@@ -13,6 +13,7 @@ import { AuroraStage, Presence } from '@/features/agentic/aurora'
 import { useConfigScope } from '@/lib/config-scope'
 import { McpOverviewDocument } from './Mcp.gql'
 import { adminMcpUrl, firstSentence, shellQuote, storefrontStatus, type Overview, type Tool } from './mcp'
+import { errorText } from '@/shared/errors/errorText'
 
 export function McpPage() {
   const { effectiveChannelId, isChannel, selectedChannel } = useConfigScope()
@@ -39,7 +40,7 @@ export function McpPage() {
           <DetailPageSection>
             <Alert variant="destructive">
               <AlertTitle>Couldn't load the MCP endpoints</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           </DetailPageSection>
         ) : !o ? (

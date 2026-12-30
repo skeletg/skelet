@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -24,7 +25,7 @@ func init() {
 
 func checkCancelUnpaidAfterHours(value string) error {
 	if n, err := strconv.ParseInt(value, 10, 64); err != nil || n < 0 {
-		return fmt.Errorf("enter a whole number of hours, or 0 to never cancel")
+		return apperr.Invalid("enter a whole number of hours, or 0 to never cancel")
 	}
 	return nil
 }

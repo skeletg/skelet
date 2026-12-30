@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/format'
 import { eventLabel } from '@/features/synapse/eventLabel'
 import { SynapseOverviewDocument } from '@/features/synapse/Synapse.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 export const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0)
 
@@ -65,7 +66,7 @@ export function Note({ children }: { children: React.ReactNode }) {
 
 // State shows a query's error or first load in place of its result; a refetch keeps the last result on screen
 export function State({ loading, error, children }: { loading: boolean; error?: { message: string }; children: React.ReactNode }) {
-  if (error) return <p className="py-6 text-center text-sm text-destructive">{error.message}</p>
+  if (error) return <p className="py-6 text-center text-sm text-destructive">{errorText(error)}</p>
   if (loading) return <Note>Loading…</Note>
   return <>{children}</>
 }

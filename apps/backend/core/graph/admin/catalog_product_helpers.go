@@ -2,7 +2,6 @@ package admin // renderProduct and friends live in a helpers file because gqlgen
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -11,9 +10,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -143,17 +144,9 @@ func toProductBaseModel(p catalog.Product, productType *model.ProductType, attri
 	}
 	if p.Content != nil { // inline locale-resolved content, left nil when this locale has none
 		m.Name = &p.Content.Name
-		if len(p.Content.ShortDescription) > 0 {
-			var v any
-			_ = json.Unmarshal(p.Content.ShortDescription, &v)
-			m.ShortDescription = v
-		}
-		if len(p.Content.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(p.Content.Description, &v)
-			m.Description = v
-			m.DescriptionRichText = v
-		}
+		m.ShortDescription = modelconv.JSONValue(p.Content.ShortDescription)
+		m.Description = modelconv.JSONValue(p.Content.Description)
+		m.DescriptionRichText = m.Description
 		m.MetaTitle = p.Content.MetaTitle
 		m.MetaDescription = p.Content.MetaDescription
 		m.MetaKeywords = p.Content.MetaKeywords
@@ -435,7 +428,7 @@ func productAttributeAssignmentFromGQL(in *model.ProductAttributeAssignmentInput
 		for _, sid := range in.ValueIds {
 			id, err := uuid.Parse(sid)
 			if err != nil {
-				return catalog.AttributeAssignment{}, fmt.Errorf("invalid attribute value id: %s", sid)
+				return catalog.AttributeAssignment{}, apperr.Invalidf("invalid attribute value id: %s", sid)
 			}
 			a.ValueIDs = append(a.ValueIDs, id)
 		}
@@ -533,5 +526,5 @@ func priceBound(field string, v *string) (string, error) {
 	if s == "" || priceBoundPattern.MatchString(s) {
 		return s, nil
 	}
-	return "", errInvalidInput(field, fmt.Errorf("want an amount like 12.50, got %q", s))
+	return "", apperr.InvalidField(field, fmt.Sprintf("%s is not valid: want an amount like 12.50, got %q", field, s))
 }

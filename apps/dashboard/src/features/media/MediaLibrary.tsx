@@ -39,6 +39,7 @@ import { AssetGrid } from './picker/AssetGrid'
 import { useUploadQueue } from './picker/useUploadQueue'
 import { useMediaAccess } from './useMediaAccess'
 import { useMediaSearch } from './useMediaSearch'
+import { errorText } from '@/shared/errors/errorText'
 
 const PhotoEditor = lazy(() => import('./editor/PhotoEditor'))
 
@@ -118,7 +119,7 @@ export function MediaLibrary() {
   const { refetch: refetchDirectory } = directory
   const { refetch: refetchDirs } = dirs
   const refresh = useCallback(async () => {
-    await Promise.all([refetchResults(), refetchCounts(), refetchDirectory(), refetchDirs()].map((p) => p.catch(() => {})))
+    await Promise.all([refetchResults(), refetchCounts(), refetchDirectory(), refetchDirs()].map((p) => p.catch(() => {}))) // each of the four shows its own failed load
   }, [refetchResults, refetchCounts, refetchDirectory, refetchDirs])
 
   function navigateTo(next: string) {
@@ -205,7 +206,7 @@ export function MediaLibrary() {
     try {
       await fn()
     } catch (e) {
-      setError(e instanceof Error ? e.message : `${what} failed.`)
+      setError(errorText(e, `${what} failed.`))
     }
   }
 
@@ -241,7 +242,7 @@ export function MediaLibrary() {
   function leave(ids: string[]) {
     if (ids.length === 0) return
     drop(ids)
-    void refetchCounts().catch(() => {})
+    void refetchCounts().catch(() => {}) // on the side - the counts catch up at the next load
   }
 
   // One at a time, so a failure names how many made it and the rest stay picked. gone says whether a file left the wall
@@ -255,7 +256,7 @@ export function MediaLibrary() {
         await act(a)
       } catch (e) {
         failed.push(a.id)
-        reason = e instanceof Error ? e.message : ''
+        reason = errorText(e, '')
       }
     }
     if (gone) leave(pickedAssets.filter((a) => !failed.includes(a.id)).map((a) => a.id))
@@ -343,7 +344,7 @@ export function MediaLibrary() {
           {error || loadError ? (
             <Alert variant="destructive">
               <AlertTitle>{error ? "That didn't go through" : "The library couldn't be loaded"}</AlertTitle>
-              <AlertDescription>{error ?? loadError?.message}</AlertDescription>
+              <AlertDescription>{error ?? (loadError ? errorText(loadError) : null)}</AlertDescription>
             </Alert>
           ) : null}
 

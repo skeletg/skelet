@@ -2,12 +2,12 @@ package loyalty
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -108,9 +108,9 @@ func (e *Earning) EarningLineGift(i int) bool       { return e.line(i).Gift }
 func (e *Earning) SetEarningPoints(points int64) error {
 	switch {
 	case points < 0:
-		return errors.New("loyalty points can't be negative - 0 earns nothing")
+		return apperr.Internal("loyalty points can't be negative - 0 earns nothing")
 	case points > MaxEarningPoints:
-		return fmt.Errorf("one order earns at most %d points", MaxEarningPoints)
+		return apperr.Internalf("one order earns at most %d points", MaxEarningPoints)
 	}
 	e.Points = points
 	return nil

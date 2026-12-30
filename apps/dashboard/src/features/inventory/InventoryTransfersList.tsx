@@ -146,7 +146,7 @@ export function InventoryTransfersList() {
         columns={columns}
         data={rows}
         loading={loading && rows.length === 0}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No transfers yet."
         searchPlaceholder="Search by number…"

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type categoryStore interface {
@@ -29,10 +31,10 @@ func (s *categoryService) CreateCategory(ctx context.Context, in CreateCategoryI
 		return Category{}, err
 	}
 	if strings.TrimSpace(in.Locale) == "" {
-		return Category{}, fmt.Errorf("locale is required")
+		return Category{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Name) == "" {
-		return Category{}, fmt.Errorf("name is required")
+		return Category{}, apperr.Invalid("name is required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {
@@ -50,7 +52,7 @@ func (s *categoryService) CreateCategory(ctx context.Context, in CreateCategoryI
 	}
 
 	var created Category
-	if err := s.tx.InTransaction(ctx, func(t *sql.Tx) error {
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
 		r := s.repo.WithTx(t)
 		c, err := r.CreateCategory(ctx, in)
 		if err != nil {
@@ -71,13 +73,9 @@ func (s *categoryService) CreateCategory(ctx context.Context, in CreateCategoryI
 		}
 		c.URLPath = urlPath
 		created = c
-		return nil
+		return writeAddress(ctx, rw, entityCategory, c.ID, urlPath)
 	}); err != nil {
 		return Category{}, err
-	}
-
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.SyncCanonical(ctx, entityCategory, created.ID, urlPath)
 	}
 
 	return s.GetCategory(ctx, created.ID, in.Locale)
@@ -137,59 +135,61 @@ func (s *categoryService) UpdateCategory(ctx context.Context, in UpdateCategoryI
 	}
 	oldURLPath := current.URLPath
 
-	updated, err := s.repo.UpdateCategory(ctx, in)
-	if err != nil {
-		return Category{}, err
-	}
-
-	pathChanged := false
-	// Recompute url_path on slug change OR parent change
-	if (in.Slug != nil && *in.Slug != current.Slug) ||
-		(in.ParentID != nil && (current.ParentID == nil || *in.ParentID != *current.ParentID)) ||
-		(in.ClearParent && current.ParentID != nil) {
-		newURLPath := "blog/category/" + updated.Slug
-		if updated.ParentID != nil {
-			parent, err := s.repo.GetCategoryByID(ctx, *updated.ParentID)
-			if err != nil {
-				return Category{}, fmt.Errorf("get parent: %w", err)
-			}
-			newURLPath = parent.URLPath + "/" + updated.Slug
+	// The category, its path, the paths of everything under it and all their addresses move together or not at all
+	var updated Category
+	if err := s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		r := s.repo.WithTx(t)
+		u, err := r.UpdateCategory(ctx, in)
+		if err != nil {
+			return err
 		}
-		if err := s.repo.UpdateCategoryURLPath(ctx, updated.ID, newURLPath); err != nil {
-			return Category{}, err
+		updated = u
+		// Recompute url_path on slug change OR parent change
+		if (in.Slug == nil || *in.Slug == current.Slug) &&
+			(in.ParentID == nil || (current.ParentID != nil && *in.ParentID == *current.ParentID)) &&
+			(!in.ClearParent || current.ParentID == nil) {
+			return nil
+		}
+		newURLPath := "blog/category/" + u.Slug
+		if u.ParentID != nil {
+			parent, err := r.GetCategoryByID(ctx, *u.ParentID)
+			if err != nil {
+				return fmt.Errorf("get parent: %w", err)
+			}
+			newURLPath = parent.URLPath + "/" + u.Slug
+		}
+		if err := r.UpdateCategoryURLPath(ctx, u.ID, newURLPath); err != nil {
+			return err
 		}
 		updated.URLPath = newURLPath
-		pathChanged = newURLPath != oldURLPath
-		if s.urlRewrites != nil && pathChanged {
-			_ = s.urlRewrites.SyncCanonical(ctx, entityCategory, updated.ID, newURLPath)
-			_ = s.urlRewrites.CreateRedirect(ctx, oldURLPath, entityCategory, updated.ID, 301)
+		if newURLPath == oldURLPath {
+			return nil
 		}
-		if pathChanged {
-			if err := s.propagateCategoryURLPaths(ctx, updated.ID, newURLPath); err != nil {
-				return Category{}, err
-			}
+		if err := moveAddress(ctx, rw, entityCategory, u.ID, oldURLPath, newURLPath); err != nil {
+			return err
 		}
+		return propagateCategoryURLPaths(ctx, r, rw, u.ID, newURLPath)
+	}); err != nil {
+		return Category{}, err
 	}
 
 	return s.GetCategory(ctx, updated.ID, "")
 }
 
-func (s *categoryService) propagateCategoryURLPaths(ctx context.Context, parentID uuid.UUID, parentURLPath string) error {
-	children, err := s.repo.ListCategoryChildren(ctx, parentID)
+func propagateCategoryURLPaths(ctx context.Context, r *postgresRepository, rw UrlRewriteSyncer, parentID uuid.UUID, parentURLPath string) error {
+	children, err := r.ListCategoryChildren(ctx, parentID)
 	if err != nil {
 		return err
 	}
 	for _, ch := range children {
 		newPath := parentURLPath + "/" + ch.Slug
-		oldPath := ch.URLPath
-		if err := s.repo.UpdateCategoryURLPath(ctx, ch.ID, newPath); err != nil {
+		if err := r.UpdateCategoryURLPath(ctx, ch.ID, newPath); err != nil {
 			return err
 		}
-		if s.urlRewrites != nil {
-			_ = s.urlRewrites.SyncCanonical(ctx, entityCategory, ch.ID, newPath)
-			_ = s.urlRewrites.CreateRedirect(ctx, oldPath, entityCategory, ch.ID, 301)
+		if err := moveAddress(ctx, rw, entityCategory, ch.ID, ch.URLPath, newPath); err != nil {
+			return err
 		}
-		if err := s.propagateCategoryURLPaths(ctx, ch.ID, newPath); err != nil {
+		if err := propagateCategoryURLPaths(ctx, r, rw, ch.ID, newPath); err != nil {
 			return err
 		}
 	}
@@ -204,21 +204,20 @@ func (s *categoryService) DeleteCategory(ctx context.Context, id uuid.UUID) erro
 	if len(children) > 0 {
 		return ErrCategoryHasChildren
 	}
-	if err := s.repo.DeleteCategory(ctx, id); err != nil {
-		return err
-	}
-	if s.urlRewrites != nil {
-		_ = s.urlRewrites.DeleteAllForEntity(ctx, entityCategory, id)
-	}
-	return nil
+	return s.saveWithAddress(ctx, func(t *sql.Tx, rw UrlRewriteSyncer) error {
+		if err := s.repo.WithTx(t).DeleteCategory(ctx, id); err != nil {
+			return err
+		}
+		return dropAddress(ctx, rw, entityCategory, id)
+	})
 }
 
 func (s *categoryService) UpsertCategoryContent(ctx context.Context, categoryID uuid.UUID, in CategoryContentInput) (Category, error) {
 	if strings.TrimSpace(in.Locale) == "" {
-		return Category{}, fmt.Errorf("locale is required")
+		return Category{}, apperr.Invalid("locale is required")
 	}
 	if strings.TrimSpace(in.Name) == "" {
-		return Category{}, fmt.Errorf("name is required")
+		return Category{}, apperr.Invalid("name is required")
 	}
 	if s.locales != nil {
 		if err := s.locales.EnsureExists(ctx, in.Locale); err != nil {

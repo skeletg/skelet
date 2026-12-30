@@ -7,6 +7,8 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 	"golang.org/x/net/html"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // FormatRich marks a text block holding the editor's HTML subset - one without it is the older plain kind
@@ -94,12 +96,12 @@ func validateRichText(b Block) error {
 		return nil
 	case FormatRich:
 		if b.Type != "text" {
-			return fmt.Errorf("only a text block can hold rich text")
+			return apperr.Invalid("only a text block can hold rich text")
 		}
 		if len(b.Content) > maxRichContent {
-			return fmt.Errorf("a text block holds up to %d KB", maxRichContent>>10)
+			return apperr.Invalidf("a text block holds up to %d KB", maxRichContent>>10)
 		}
 		return nil
 	}
-	return fmt.Errorf("unknown text format %q", b.Format)
+	return apperr.Invalidf("unknown text format %q", b.Format)
 }

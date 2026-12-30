@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"log/slog"
 	"math"
 	"net/url"
 	"runtime"
@@ -21,6 +22,8 @@ import (
 
 	"golang.org/x/image/webp"
 	"golang.org/x/sync/singleflight"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Image derivatives - fit (resized) and cover (focal-cropped) variants built on first request and cached back under derived/<spec>/<key>, so later hits are a plain storage read
@@ -170,7 +173,7 @@ func (t *Transformer) WarmURL(ctx context.Context, key string, w, h int, webp bo
 	}
 	w, h = SnapSpec(w, h)
 	dkey := DerivedKey(key, w, h, webp && CanEncodeWebP)
-	if _, _, ok, _ := t.storage.Head(ctx, dkey); !ok {
+	if _, _, ok, _ := t.storage.Head(ctx, dkey); !ok { //nolint:errcheck // a store that cannot answer reads as no copy yet, and the transform route renders one
 		return ""
 	}
 	return t.storage.PublicURL(dkey)
@@ -250,6 +253,9 @@ func (t *Transformer) cached(ctx context.Context, dkey string) ([]byte, string, 
 // The fetch, decode/resample/encode and cache-back, holding a slot throughout - the pixel work is renderBytes, selected by build tag
 // What the original's own bytes rule out is remembered: too large, too many pixels, or nothing this build can draw. A store
 // that failed or an original that isn't there is not, since the next request may find otherwise
+// Every image request meets a store that cannot be written to, so it is said once a minute
+var copyNotStored = applog.NewThrottle(time.Minute, 1)
+
 func (t *Transformer) render(ctx context.Context, key, dkey string, w, h int, focalX, focalY float64, webp bool) ([]byte, string, error) {
 	// The size comes from the store's index, so an original that is too large is never read. One the store can't describe goes
 	// on to the read, whose error is the one callers already tell apart
@@ -269,7 +275,9 @@ func (t *Transformer) render(ctx context.Context, key, dkey string, w, h int, fo
 		return nil, "", t.refused.remember(key, fmt.Errorf("render %s: %w", key, err))
 	}
 	// Cache-back is best-effort - a write hiccup shouldn't fail the response, and the next request just regenerates
-	_ = t.storage.PutBytes(ctx, dkey, data, ctype)
+	if perr := t.storage.PutBytes(ctx, dkey, data, ctype); perr != nil && copyNotStored.First("") {
+		slog.WarnContext(ctx, "resized copy not stored, every request renders it again", "key", dkey, "err", perr)
+	}
 	return data, ctype, nil
 }
 

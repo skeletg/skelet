@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
@@ -14,7 +15,7 @@ func requireConfigScopePermission(ctx context.Context, checker auth.ScopedPermis
 		return auth.RequireGlobalPermission(ctx, checker, slug)
 	}
 	if scope.ChannelID == nil {
-		return fmt.Errorf("channel scope requires a channelID")
+		return apperr.Invalid("channel scope requires a channelID")
 	}
 	return auth.RequireChannelPermission(ctx, checker, slug, *scope.ChannelID, scope.Locale)
 }

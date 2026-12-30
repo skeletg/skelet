@@ -50,7 +50,7 @@ func NewSigner(key []byte, previous ...[]byte) *Signer {
 
 // Produces a URL-safe `payload.mac` token
 func (s *Signer) Sign(p Payload) string {
-	raw, _ := json.Marshal(p)
+	raw, _ := json.Marshal(p) //nolint:errcheck // an id, a string and an integer always encode
 	payload := base64.RawURLEncoding.EncodeToString(raw)
 	return payload + "." + macWith(s.key, payload)
 }

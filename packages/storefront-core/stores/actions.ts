@@ -1,6 +1,6 @@
 import { getStoreAvailabilityEnabled } from "../config/read";
 import { parseForm, type FormResult } from "../forms/schema";
-import { gqlFetch } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
 import { SearchProductsDocument } from "../search/operations.gql";
 import { readPublicStores, readStoreProduct } from "./read";
 import { productPickSchema, productSearchSchema, storeFiltersSchema, type StoreFilters } from "./schemas";
@@ -24,7 +24,7 @@ export async function findStoresAction(
     const stores = await readPublicStores({ ...submission.value, limit: STORE_PAGE_SIZE });
     return { ...submission.reply(), stores, query: submission.value };
   } catch (err) {
-    console.error("Store availability request failed", err);
+    logUnlessBackend("Store availability request failed", err);
     return submission.reply({ formErrors: UNAVAILABLE });
   }
 }
@@ -40,7 +40,7 @@ export async function searchStoreProductsAction(
     const result = await gqlFetch(SearchProductsDocument, { query: submission.value.q, limit: 12 });
     return { ...submission.reply(), hits: result.data.searchProducts.items };
   } catch (err) {
-    console.error("Store product search failed", err);
+    logUnlessBackend("Store product search failed", err);
     return submission.reply({ formErrors: UNAVAILABLE });
   }
 }
@@ -55,7 +55,7 @@ export async function pickStoreProductAction(
     if (!(await getStoreAvailabilityEnabled())) return submission.reply({ formErrors: UNAVAILABLE });
     return { ...submission.reply(), product: await readStoreProduct(submission.value.productId) };
   } catch (err) {
-    console.error("Store product lookup failed", err);
+    logUnlessBackend("Store product lookup failed", err);
     return submission.reply({ formErrors: UNAVAILABLE });
   }
 }

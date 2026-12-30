@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
+	"log/slog"
 	"math"
 	"strings"
 
@@ -62,7 +62,7 @@ func (s *Service) onPaymentStatusChanged(ctx context.Context, e events.Event) er
 
 func (s *Service) earn(ctx context.Context, orderID uuid.UUID) error {
 	if err := s.earnForOrder(ctx, orderID); err != nil {
-		log.Printf("[loyalty] earn for order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "loyalty: points not earned for an order", "order_id", orderID, "err", err)
 		return err // points owed - replay is safe, the order-linked entry dedupes
 	}
 	return nil
@@ -190,7 +190,7 @@ func (s *Service) onOrderCancelled(ctx context.Context, e events.Event) error {
 
 func (s *Service) revoke(ctx context.Context, orderID uuid.UUID, fraction float64, reason string) error {
 	if err := s.revokeForOrder(ctx, orderID, fraction, reason); err != nil {
-		log.Printf("[loyalty] %s for order %s: %v", reason, orderID, err)
+		slog.ErrorContext(ctx, "loyalty: points not adjusted for an order", "reason", reason, "order_id", orderID, "err", err)
 		return err
 	}
 	return nil

@@ -133,7 +133,7 @@ func (s *Service) Preview(ctx context.Context, ch channel.Channel, lang, query s
 		p.Shown = append(p.Shown, PreviewShown{Product: byID[id], ByWords: fromWords[id], ByMeaning: slices.Contains(counted, id)})
 	}
 
-	raw, _ := json.Marshal(map[string]any{"query": c.a.Query})
+	raw, _ := json.Marshal(map[string]any{"query": c.a.Query}) //nolint:errcheck // a string always encodes
 	p.Products = s.callShared(ctx, ch, "search_products", raw).Content
 
 	pages, err := storePages(ctx, c)

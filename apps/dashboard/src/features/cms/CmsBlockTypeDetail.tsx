@@ -39,7 +39,7 @@ export function CmsBlockTypeDetail() {
   if (error) {
     return (
       <div className="px-6 py-6">
-        <LoadError title="Couldn't load block type" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+        <LoadError title="Couldn't load block type" error={error} onRetry={() => void refetch()} retrying={loading} />
       </div>
     )
   }

@@ -167,6 +167,23 @@ describe("ReviewForm", () => {
     expect(picker).toBeEnabled();
   });
 
+  // The store's file endpoint says why it refused a signed upload; object storage answers in XML, which is no sentence to show
+  it("says why the store refused an upload, and falls back to the status when it cannot tell", async () => {
+    const user = userEvent.setup();
+    const refused = { error: { code: "FORBIDDEN", class: "FORBIDDEN", message: "that upload link is invalid or has expired", request_id: "req-1" } };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify(refused), { status: 403, headers: { "content-type": "application/json" } }))
+        .mockResolvedValueOnce(new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403, headers: { "content-type": "application/xml" } })),
+    );
+    renderWithIntl(<ReviewForm productId="p1" questions={[]} isGuest={false} />);
+    await user.upload(screen.getByLabelText("Photos & videos (optional)"), photos(2));
+    expect(await screen.findByText("that upload link is invalid or has expired")).toBeInTheDocument();
+    expect(await screen.findByText("Upload failed (HTTP 403)")).toBeInTheDocument();
+  });
+
   it("says the limit in German on a German page", async () => {
     const user = userEvent.setup();
     renderInGerman(<ReviewForm productId="p1" questions={[]} isGuest={false} />);

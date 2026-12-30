@@ -118,7 +118,7 @@ func (c *Cache) getIn(ctx context.Context, group, suffix string) ([]byte, bool) 
 	raw, err := getScript.Run(ctx, c.client, c.genKeys(group), c.args(group, suffix)...).Text()
 	if err != nil {
 		if !errors.Is(err, redis.Nil) && !errors.Is(err, context.Canceled) {
-			slog.Warn("cache get error", "ns", c.prefix, "suffix", suffix, "err", err)
+			slog.WarnContext(ctx, "cache get error", "ns", c.prefix, "suffix", suffix, "err", err)
 		}
 		return nil, false
 	}
@@ -134,7 +134,7 @@ func (c *Cache) setIn(ctx context.Context, group, suffix string, raw []byte, ttl
 	}
 	if err := setScript.Run(ctx, c.client, c.genKeys(group), c.args(group, suffix, raw, ttl.Milliseconds())...).Err(); err != nil {
 		if !errors.Is(err, context.Canceled) {
-			slog.Warn("cache set error", "ns", c.prefix, "suffix", suffix, "err", err)
+			slog.WarnContext(ctx, "cache set error", "ns", c.prefix, "suffix", suffix, "err", err)
 		}
 	}
 }
@@ -149,7 +149,7 @@ func (c *Cache) SetJSONIn(ctx context.Context, group, suffix string, v any, ttl 
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {
-		slog.Warn("cache marshal error", "ns", c.prefix, "suffix", suffix, "err", err)
+		slog.WarnContext(ctx, "cache marshal error", "ns", c.prefix, "suffix", suffix, "err", err)
 		return
 	}
 	c.setIn(ctx, group, suffix, raw, ttl)
@@ -168,7 +168,7 @@ func (c *Cache) DelIn(ctx context.Context, group, suffix string) {
 	}
 	if err := delScript.Run(ctx, c.client, c.genKeys(group), c.args(group, suffix)...).Err(); err != nil {
 		if !errors.Is(err, context.Canceled) {
-			slog.Warn("cache del error", "ns", c.prefix, "suffix", suffix, "err", err)
+			slog.WarnContext(ctx, "cache del error", "ns", c.prefix, "suffix", suffix, "err", err)
 		}
 	}
 }
@@ -182,12 +182,12 @@ func (c *Cache) FlushGroup(ctx context.Context, group string) {
 		return
 	}
 	if err := c.client.Del(ctx, c.genKey(group)).Err(); err != nil && !errors.Is(err, context.Canceled) {
-		slog.Warn("cache flush error", "ns", c.prefix, "err", err)
+		slog.WarnContext(ctx, "cache flush error", "ns", c.prefix, "err", err)
 	}
 }
 
 func (c *Cache) resolvedKey(ctx context.Context, group, suffix string) string {
-	k, _ := keyScript.Run(ctx, c.client, c.genKeys(group), c.args(group, suffix)...).Text()
+	k, _ := keyScript.Run(ctx, c.client, c.genKeys(group), c.args(group, suffix)...).Text() //nolint:errcheck // read by the tests only, and an empty key fails the assertion made on it
 	return k
 }
 
@@ -202,12 +202,14 @@ func (c *Cache) DelPattern(ctx context.Context, pattern string) {
 		batch, next, err := c.client.Scan(ctx, cursor, full, 200).Result()
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
-				slog.Warn("cache scan error", "ns", c.prefix, "pattern", pattern, "err", err)
+				slog.WarnContext(ctx, "cache scan error", "ns", c.prefix, "pattern", pattern, "err", err)
 			}
 			return
 		}
 		if len(batch) > 0 {
-			_ = c.client.Del(ctx, batch...).Err()
+			if err := c.client.Del(ctx, batch...).Err(); err != nil && !errors.Is(err, context.Canceled) {
+				slog.WarnContext(ctx, "cache delete error", "ns", c.prefix, "pattern", pattern, "err", err)
+			}
 		}
 		if next == 0 {
 			return

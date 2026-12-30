@@ -88,6 +88,7 @@ import {
 import { isFieldVisible, visibleFields } from './visibility'
 import { useSaveReview } from '@/shared/saving/useSaveReview'
 import { humanize, structuralDiff } from '@/shared/saving/structuralDiff'
+import { errorText } from '@/shared/errors/errorText'
 
 const FIELD_ICONS: Record<FieldType, LucideIcon> = {
   text: TypeIcon,
@@ -332,7 +333,7 @@ export function WebFormDetail() {
       }
       return true
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Save failed.')
+      setSaveError(errorText(err, 'Save failed.'))
       return false
     }
   }
@@ -366,7 +367,7 @@ export function WebFormDetail() {
         <div className="p-6">
           <Alert variant="destructive">
             <AlertTitle>Couldn't load form</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         </div>
       </DetailPageLayout>

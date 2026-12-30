@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/blockkit"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // WithTx hands back the full repository, so transaction bodies aren't narrowed
@@ -87,7 +88,7 @@ func (s *pageService) CreatePage(ctx context.Context, in CreatePageInput) (Page,
 	if err := s.checkBody(ctx, in.Body); err != nil {
 		return Page{}, err
 	}
-	scalarData, contentData, sels, rels, err := s.validatePageData(pt, in.Data, in.ContentData, in.Selections, in.Relationships)
+	scalarData, contentData, sels, rels, err := s.validatePageData(ctx, pt, in.Data, in.ContentData, in.Selections, in.Relationships)
 	if err != nil {
 		return Page{}, err
 	}
@@ -161,11 +162,12 @@ func (s *pageService) CreatePage(ctx context.Context, in CreatePageInput) (Page,
 	}
 
 	// Capture the initial version in the revision history (best-effort)
-	_, _ = s.repo.CreateRevision(ctx, created.ID, PageContentInput{
+	_, rerr := s.repo.CreateRevision(ctx, created.ID, PageContentInput{
 		Locale: in.Locale, Title: in.Title, Body: in.Body,
 		MetaTitle: in.MetaTitle, MetaDescription: in.MetaDescription, MetaKeywords: in.MetaKeywords,
 		Data: in.ContentData,
 	}, adminPtr(ctx))
+	applog.Survived(ctx, rerr, "page created without its first revision", "page_id", created.ID, "locale", in.Locale)
 	return s.repo.GetPageByID(ctx, created.ID)
 }
 
@@ -395,7 +397,7 @@ func (s *pageService) UpdatePage(ctx context.Context, in UpdatePageInput) (Page,
 		if err != nil {
 			return Page{}, err
 		}
-		scalarData, _, _, _, err := s.validatePageData(pt, in.Data, nil, nil, nil)
+		scalarData, _, _, _, err := s.validatePageData(ctx, pt, in.Data, nil, nil, nil)
 		if err != nil {
 			return Page{}, err
 		}
@@ -775,7 +777,7 @@ func (s *pageService) UpsertPageContent(ctx context.Context, pageID uuid.UUID, i
 		if err != nil {
 			return Page{}, err
 		}
-		_, contentData, _, _, err := s.validatePageData(pt, nil, in.Data, nil, nil)
+		_, contentData, _, _, err := s.validatePageData(ctx, pt, nil, in.Data, nil, nil)
 		if err != nil {
 			return Page{}, err
 		}
@@ -788,8 +790,10 @@ func (s *pageService) UpsertPageContent(ctx context.Context, pageID uuid.UUID, i
 		return Page{}, err
 	}
 	// Snapshot this saved version into the revision history, keeping the last revisionRetention - best-effort, since a revision or prune failure must not fail the save
-	if _, err := s.repo.CreateRevision(ctx, pageID, in, adminPtr(ctx)); err == nil {
-		_ = s.repo.PruneRevisions(ctx, pageID, in.Locale, revisionRetention)
+	if _, rerr := s.repo.CreateRevision(ctx, pageID, in, adminPtr(ctx)); rerr != nil {
+		applog.Survived(ctx, rerr, "page content saved without a revision", "page_id", pageID, "locale", in.Locale)
+	} else {
+		applog.Survived(ctx, s.repo.PruneRevisions(ctx, pageID, in.Locale, revisionRetention), "old page revisions not pruned", "page_id", pageID, "locale", in.Locale)
 	}
 	s.announceChanged(ctx, page)
 	return s.repo.GetPageByID(ctx, pageID)
@@ -847,7 +851,7 @@ func (s *pageService) SetPageSelections(ctx context.Context, pageID, attributeID
 	for i, vid := range valueIDs {
 		sels[i] = PageAttributeSelection{AttributeID: attributeID, ValueID: vid}
 	}
-	if _, _, _, _, err := s.validatePageData(pt, nil, nil, sels, nil); err != nil {
+	if _, _, _, _, err := s.validatePageData(ctx, pt, nil, nil, sels, nil); err != nil {
 		return Page{}, err
 	}
 	if err := s.editContent(ctx, pageID, func(r *postgresRepository) error {
@@ -878,7 +882,7 @@ func (s *pageService) SetPageRelationships(ctx context.Context, pageID, attribut
 		rl.Position = int32(i)
 		out[i] = rl
 	}
-	if _, _, _, _, err := s.validatePageData(pt, nil, nil, nil, out); err != nil {
+	if _, _, _, _, err := s.validatePageData(ctx, pt, nil, nil, nil, out); err != nil {
 		return Page{}, err
 	}
 	if err := s.checkRelationshipTargets(ctx, out); err != nil {

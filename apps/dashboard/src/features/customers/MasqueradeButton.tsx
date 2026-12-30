@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { usePermissions } from '@/shared/auth/usePermissions'
 
 import { MasqueradeCustomerDocument } from './Masquerade.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Session = { path: string; url: string; expiresInSeconds: number }
 
@@ -43,7 +44,7 @@ export function MasqueradeButton({
       if (!s) throw new Error('No session returned')
       setSession({ path: s.storefrontPath, url: s.storefrontUrl, expiresInSeconds: s.expiresInSeconds })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not start masquerade')
+      toast.error(errorText(err, 'Could not start masquerade'))
     }
   }
 

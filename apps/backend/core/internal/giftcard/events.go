@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
+	"log/slog"
 	"sort"
 
 	"github.com/google/uuid"
@@ -126,7 +126,7 @@ func (s *Service) onOrderRefunded(ctx context.Context, e events.Event) error {
 	}
 	o, err := s.orders.GiftcardLines(ctx, refunded.OrderID)
 	if err != nil {
-		log.Printf("[giftcard] resolve gift-card lines for refunded order %s: %v", refunded.OrderID, err)
+		slog.ErrorContext(ctx, "gift card: lines of a refunded order not resolved", "order_id", refunded.OrderID, "err", err)
 		return err
 	}
 	refs := refundedPurchaseRefs(refunded.OrderID, o.Lines)
@@ -164,7 +164,7 @@ func (s *Service) onOrderCancelled(ctx context.Context, e events.Event) error {
 		return nil
 	}
 	if err := s.restoreForOrder(ctx, cancelled.OrderID, cancelled.RefundableFraction); err != nil {
-		log.Printf("[giftcard] restore redemptions for cancelled order %s: %v", cancelled.OrderID, err)
+		slog.ErrorContext(ctx, "gift card: redemptions not restored for a cancelled order", "order_id", cancelled.OrderID, "err", err)
 		return err
 	}
 	return s.revokeIssuedForOrder(ctx, cancelled.OrderID)
@@ -203,7 +203,7 @@ func (s *Service) revokeIssued(ctx context.Context, orderID uuid.UUID, which fun
 				continue
 			}
 			if spent := card.InitialBalance - card.Balance; spent > 0 {
-				log.Printf("[giftcard] card %s from revoked order %s had %d already spent - settle it by hand", card.ID, orderID, spent)
+				slog.ErrorContext(ctx, "gift card: a card from a revoked order was already partly spent - settle it by hand", "card_id", card.ID, "order_id", orderID, "spent", spent)
 			}
 			out, err := r.UpdateBalance(ctx, card.ID, 0, StatusDisabled)
 			if err != nil {
@@ -222,7 +222,7 @@ func (s *Service) revokeIssued(ctx context.Context, orderID uuid.UUID, which fun
 		return nil
 	})
 	if err != nil {
-		log.Printf("[giftcard] revoke cards issued by order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "gift card: cards issued by an order not revoked", "order_id", orderID, "err", err)
 		return err
 	}
 	for _, rv := range revoked {
@@ -312,7 +312,7 @@ func (s *Service) issueForOrder(ctx context.Context, orderID uuid.UUID) error {
 	}
 	o, err := s.orders.GiftcardLines(ctx, orderID)
 	if err != nil {
-		log.Printf("[giftcard] resolve gift-card lines for order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "gift card: an order's gift-card lines not resolved", "order_id", orderID, "err", err)
 		return err
 	}
 	if len(o.Lines) == 0 || o.Status == order.OrderStatusCancelled || !order.PaidFor(o.PaymentStatus) {
@@ -320,7 +320,7 @@ func (s *Service) issueForOrder(ctx context.Context, orderID uuid.UUID) error {
 	}
 	existing, err := s.repo.ListByIssuedOrder(ctx, orderID)
 	if err != nil {
-		log.Printf("[giftcard] check issued for order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "gift card: could not check what an order already issued", "order_id", orderID, "err", err)
 		return err
 	}
 	for _, c := range existing {
@@ -355,7 +355,7 @@ func (s *Service) issueForOrder(ctx context.Context, orderID uuid.UUID) error {
 		return nil
 	})
 	if err != nil {
-		log.Printf("[giftcard] issue for order %s failed (will retry on replay): %v", orderID, err)
+		slog.ErrorContext(ctx, "gift card: issue failed, it is retried on replay", "order_id", orderID, "err", err)
 		return err
 	}
 	// Emit one webhook per minted card, post-commit and never inside the tx, so a rolled-back issuance can't fire a phantom event

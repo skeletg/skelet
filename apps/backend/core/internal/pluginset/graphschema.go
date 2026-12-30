@@ -52,11 +52,11 @@ func replaceRegion(path string, lines []string) error {
 	src := string(raw)
 	begin := strings.Index(src, beginMarker)
 	if begin < 0 {
-		return fmt.Errorf("%s: no %q marker - the plugin schema list has to live in a generated region", path, strings.TrimSpace(beginMarker))
+		return fmt.Errorf("%s: no %q marker - the plugin schema list has to live in a generated region", path, strings.TrimSpace(beginMarker)) //apperr:unclassified codegen run by the CLI, read by the developer running it
 	}
 	end := strings.Index(src[begin:], endMarker)
 	if end < 0 {
-		return fmt.Errorf("%s: %q without a matching END", path, strings.TrimSpace(beginMarker))
+		return fmt.Errorf("%s: %q without a matching END", path, strings.TrimSpace(beginMarker)) //apperr:unclassified codegen run by the CLI, read by the developer running it
 	}
 	end += begin
 

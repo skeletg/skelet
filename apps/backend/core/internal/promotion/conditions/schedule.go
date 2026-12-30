@@ -3,12 +3,12 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Matches when the request clock falls inside the rule's recurring window, from optional `days` (ISO weekday), optional `hours` ([startHour, endHour) pairs) and an IANA `timezone` - blank is the evaluating channel's, and UTC with no channel
@@ -61,29 +61,29 @@ func (schedule) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.Days) == 0 && len(p.Hours) == 0 {
-		return fmt.Errorf("at least one of days or hours must be set")
+		return apperr.Invalid("at least one of days or hours must be set")
 	}
 	for _, d := range p.Days {
 		if d < 1 || d > 7 {
-			return fmt.Errorf("day %d must be in 1..7", d)
+			return apperr.Invalidf("day %d must be in 1..7", d)
 		}
 	}
 	for i, pair := range p.Hours {
 		if len(pair) != 2 {
-			return fmt.Errorf("hours[%d] must be [start, end] pair", i)
+			return apperr.Invalidf("hours[%d] must be [start, end] pair", i)
 		}
 		s, e := pair[0], pair[1]
 		if s < 0 || s > 24 || e < 0 || e > 24 {
-			return fmt.Errorf("hours[%d]=[%d,%d]: both bounds must be in 0..24", i, s, e)
+			return apperr.Invalidf("hours[%d]=[%d,%d]: both bounds must be in 0..24", i, s, e)
 		}
 		// start > end is the overnight form, so only the degenerate empty window is rejected
 		if s == e {
-			return fmt.Errorf("hours[%d]=[%d,%d] is an empty window", i, s, e)
+			return apperr.Invalidf("hours[%d]=[%d,%d] is an empty window", i, s, e)
 		}
 	}
 	if p.Timezone != "" {
 		if _, err := time.LoadLocation(p.Timezone); err != nil {
-			return fmt.Errorf("timezone: %w", err)
+			return apperr.Invalidf("timezone: %s", apperr.Quote(err))
 		}
 	}
 	return nil

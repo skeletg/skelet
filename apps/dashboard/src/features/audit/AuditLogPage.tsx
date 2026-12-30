@@ -13,6 +13,7 @@ import {
   DetailPageSection,
 } from '@/components/layout/detail-page'
 import { AuditLogDocument } from './Audit.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Read-only admin audit trail: every admin mutation, with redacted
 // variables - Server-side pagination; newest first
@@ -121,7 +122,7 @@ export function AuditLogPage() {
           {error ? (
             <Alert variant="destructive">
               <AlertTitle>Couldn't load the audit log</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           ) : (
             <div className="grid gap-3">

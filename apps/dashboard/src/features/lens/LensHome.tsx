@@ -89,7 +89,7 @@ export function LensHome() {
   )
 
   if (error && !data) {
-    return <LoadError title="Couldn't load Lens" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load Lens" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
 
   return (

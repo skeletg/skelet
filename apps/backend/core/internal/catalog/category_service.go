@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
@@ -14,7 +15,6 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
 )
 
@@ -86,7 +86,7 @@ func (s *categoryService) CreateCategory(ctx context.Context, input CreateCatego
 	if s.urlRewrites != nil {
 		// Best-effort: a stale canonical doesn't undo the create (the category exists - the redirect can be re-synced), but we MUST log so a quietly-broken redirect surfaces in ops
 		if err := s.urlRewrites.SyncCanonical(ctx, categoryEntityType, created.ID, urlPath); err != nil {
-			applog.From(ctx).Error("sync canonical url rewrite",
+			slog.ErrorContext(ctx, "sync canonical url rewrite",
 				"op", "catalog.Service.CreateCategory",
 				"category_id", created.ID,
 				"url_path", urlPath,
@@ -423,7 +423,7 @@ func (s *categoryService) syncMovedCategoryPaths(ctx context.Context, moves []Ca
 	}
 	for _, m := range moves {
 		if err := s.urlRewrites.SyncCanonical(ctx, categoryEntityType, m.ID, m.NewPath); err != nil {
-			applog.From(ctx).Error("sync canonical url rewrite",
+			slog.ErrorContext(ctx, "sync canonical url rewrite",
 				"op", "catalog.Service.UpdateCategory",
 				"category_id", m.ID,
 				"url_path", m.NewPath,
@@ -462,7 +462,7 @@ func (s *categoryService) DeleteCategory(ctx context.Context, id uuid.UUID) erro
 	}
 	if s.urlRewrites != nil {
 		if err := s.urlRewrites.DeleteAllForEntity(ctx, categoryEntityType, id); err != nil {
-			applog.From(ctx).Error("delete url rewrites",
+			slog.ErrorContext(ctx, "delete url rewrites",
 				"op", "catalog.Service.DeleteCategory",
 				"category_id", id,
 				"err", err)
@@ -685,7 +685,7 @@ func (s *categoryService) ListPrimaryCategoryByProductIDs(ctx context.Context, p
 
 func (s *categoryService) RequestCategoryCoverUpload(ctx context.Context, input RequestCategoryCoverInput) (RequestCategoryCoverResult, error) {
 	if s.media == nil {
-		return RequestCategoryCoverResult{}, fmt.Errorf("media storage not configured")
+		return RequestCategoryCoverResult{}, apperr.Unavailable("media storage not configured")
 	}
 	if !media.IsAllowedImage(input.MimeType) {
 		return RequestCategoryCoverResult{}, fmt.Errorf("%w: %s", ErrInvalidMimeType, input.MimeType)

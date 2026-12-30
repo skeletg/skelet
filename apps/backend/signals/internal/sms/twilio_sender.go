@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // TwilioSender posts to Twilio's Messages API - Key-ready: the operator supplies the account SID, auth token, and From
@@ -21,7 +23,7 @@ type TwilioSender struct {
 
 func (t TwilioSender) Send(ctx context.Context, to, body string) error {
 	if strings.TrimSpace(to) == "" {
-		return fmt.Errorf("sms: empty recipient")
+		return apperr.Invalid("sms: empty recipient")
 	}
 	form := url.Values{"To": {to}, "From": {t.From}, "Body": {body}}
 	endpoint := "https://api.twilio.com/2010-04-01/Accounts/" + t.AccountSID + "/Messages.json"
@@ -41,8 +43,8 @@ func (t TwilioSender) Send(ctx context.Context, to, body string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("sms: twilio status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512)) //nolint:errcheck // the status is the answer - the body only words it
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("sms: twilio status %d: %s", resp.StatusCode, strings.TrimSpace(string(b))))
 	}
 	return nil
 }

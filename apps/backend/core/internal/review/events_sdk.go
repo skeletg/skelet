@@ -1,9 +1,9 @@
 package review
 
 import (
-	"fmt"
-
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Accessors for sdk.ReviewSubmitting, pinned in internal/plugin - the status and tags follow the webhook's rules, and
@@ -34,7 +34,7 @@ func (e *Submitting) ReviewTags() []string {
 func (e *Submitting) SetReviewStatus(status string) error {
 	s := Status(status)
 	if !s.IsValid() {
-		return fmt.Errorf("%q is not a review status", status)
+		return apperr.Internalf("%q is not a review status", status)
 	}
 	if e.Status != nil {
 		*e.Status = s

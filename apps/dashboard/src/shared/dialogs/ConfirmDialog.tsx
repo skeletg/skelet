@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { errorText } from '@/shared/errors/errorText'
 
 // The same 38-line confirm block was hand-written in ~63 files, each repeating the destructive classes, a busy label and its own error state
 // onConfirm is awaited - throw to keep the dialog open and show the message, return to close it, which is what lets callers drop their own busy and error state
@@ -54,7 +55,7 @@ export function ConfirmDialog({
       await duringCommit(onConfirm)
       onOpenChange(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed.')
+      setError(errorText(err, 'Action failed.'))
     } finally {
       setBusy(false)
     }

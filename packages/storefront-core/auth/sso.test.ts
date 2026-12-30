@@ -8,16 +8,7 @@ const mocks = vi.hoisted(() => ({
   }),
   jar: { current: undefined as unknown },
 }));
-vi.mock("../graphql", () => ({
-  gqlFetch: mocks.gqlFetch,
-  GraphQLRequestError: class extends Error {
-    errors: { extensions?: { code?: string } }[];
-    constructor(code: string) {
-      super(code);
-      this.errors = [{ extensions: { code } }];
-    }
-  },
-}));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch: mocks.gqlFetch }));
 vi.mock("../locale/read", () => ({
   getCurrentLocale: async () => "en",
   getCurrentChannelLocales: async () => ({ codes: ["en", "de"], defaultLocale: "en" }),
@@ -82,7 +73,7 @@ describe("completeSso", () => {
     pending();
     await expect(completeSso({ code: null, state: "s1", error: "server_error" })).rejects.toThrow(`redirect:/account/login?sso=failed${back}`);
     pending();
-    mocks.gqlFetch.mockRejectedValue(new (graphql.GraphQLRequestError as unknown as new (c: string) => Error)("SSO_EMAIL_UNVERIFIED"));
+    mocks.gqlFetch.mockRejectedValue(new graphql.GraphQLRequestError("email not verified", [{ message: "email not verified", extensions: { code: "SSO_EMAIL_UNVERIFIED", class: "FORBIDDEN" } }]));
     await expect(completeSso({ code: "c1", state: "s1", error: null })).rejects.toThrow(`redirect:/account/login?sso=unverified${back}`);
   });
 

@@ -33,5 +33,5 @@ func (a *APQ) Add(ctx context.Context, key string, value string) {
 	if a.client == nil {
 		return
 	}
-	_ = a.client.Set(ctx, a.prefix+":"+key, value, a.ttl).Err()
+	_ = a.client.Set(ctx, a.prefix+":"+key, value, a.ttl).Err() //nolint:errcheck // a query that is not remembered is sent in full again
 }

@@ -109,7 +109,7 @@ func (b *breaker) ok(key string) {
 }
 
 var failovers = func() metric.Int64Counter {
-	c, _ := otel.Meter("github.com/skeletg/skelet/apps/backend/core/internal/ai").Int64Counter("ai.model.failovers",
+	c, _ := otel.Meter("github.com/skeletg/skelet/apps/backend/core/internal/ai").Int64Counter("ai.model.failovers", //nolint:errcheck // a meter refuses only a malformed name, and this one is a literal
 		metric.WithDescription("Model calls answered on the fallback model"))
 	return c
 }()

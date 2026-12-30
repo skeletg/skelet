@@ -5,13 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	db "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
 )
 
@@ -70,8 +72,11 @@ func (s *Service) ListRevisions(ctx context.Context, emailID uuid.UUID, limit in
 
 func (s *Service) RevisionEmailID(ctx context.Context, revisionID uuid.UUID) (uuid.UUID, error) {
 	rev, ok, err := s.repo.GetRevision(ctx, revisionID)
-	if err != nil || !ok {
-		return uuid.Nil, fmt.Errorf("revision not found")
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !ok {
+		return uuid.Nil, apperr.NotFound("revision")
 	}
 	return rev.EmailID, nil
 }
@@ -80,18 +85,24 @@ func (s *Service) RevisionEmailID(ctx context.Context, revisionID uuid.UUID) (uu
 // returns the updated email - Group + slot are organizational, not content, so they're preserved
 func (s *Service) RestoreRevision(ctx context.Context, revisionID uuid.UUID, adminID *uuid.UUID) (LibraryEmail, error) {
 	rev, ok, err := s.repo.GetRevision(ctx, revisionID)
-	if err != nil || !ok {
-		return LibraryEmail{}, fmt.Errorf("revision not found")
+	if err != nil {
+		return LibraryEmail{}, err
+	}
+	if !ok {
+		return LibraryEmail{}, apperr.NotFound("revision")
 	}
 	e, ok, err := s.repo.GetLibraryEmail(ctx, rev.EmailID)
-	if err != nil || !ok {
-		return LibraryEmail{}, fmt.Errorf("email not found")
+	if err != nil {
+		return LibraryEmail{}, err
+	}
+	if !ok {
+		return LibraryEmail{}, apperr.NotFound("email")
 	}
 	e.Name, e.Subject, e.Preheader, e.Blocks, e.Styles = rev.Name, rev.Subject, rev.Preheader, rev.Blocks, rev.Styles
 	if _, err := s.repo.UpdateLibraryEmail(ctx, e); err != nil {
 		return LibraryEmail{}, err
 	}
-	_ = s.Snapshot(ctx, e, adminID)
+	applog.Survived(ctx, s.Snapshot(ctx, e, adminID), "emailtemplate: restored email not added to its history", "email_id", e.ID)
 	got, _, err := s.repo.GetLibraryEmail(ctx, e.ID)
 	return got, err
 }
@@ -124,7 +135,7 @@ func (s *Service) ListEmailGroups(ctx context.Context) ([]EmailGroup, error) {
 // CreateEmailGroup adds an operator group; slug derived from the name
 func (s *Service) CreateEmailGroup(ctx context.Context, name string) (EmailGroup, error) {
 	if strings.TrimSpace(name) == "" {
-		return EmailGroup{}, fmt.Errorf("group name is required")
+		return EmailGroup{}, apperr.Invalid("group name is required")
 	}
 	return s.repo.CreateEmailGroup(ctx, name)
 }
@@ -132,7 +143,7 @@ func (s *Service) CreateEmailGroup(ctx context.Context, name string) (EmailGroup
 // RenameEmailGroup renames a group (system groups can be renamed, not deleted)
 func (s *Service) RenameEmailGroup(ctx context.Context, id uuid.UUID, name string) (EmailGroup, error) {
 	if strings.TrimSpace(name) == "" {
-		return EmailGroup{}, fmt.Errorf("group name is required")
+		return EmailGroup{}, apperr.Invalid("group name is required")
 	}
 	return s.repo.RenameEmailGroup(ctx, id, name)
 }
@@ -147,11 +158,14 @@ func (s *Service) DeleteEmailGroup(ctx context.Context, id uuid.UUID) error {
 // by freeing the slot first - Only emails in the Transactional group should be assigned; the resolver only reads slots
 func (s *Service) AssignSlot(ctx context.Context, emailID uuid.UUID, slot string) error {
 	if slot != "" && !isTransactionalSlot(slot) {
-		return fmt.Errorf("unknown transactional slot %q", slot)
+		return apperr.Invalidf("unknown transactional slot %q", slot)
 	}
 	e, ok, err := s.repo.GetLibraryEmail(ctx, emailID)
-	if err != nil || !ok {
-		return fmt.Errorf("email not found")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apperr.NotFound("email")
 	}
 	if slot != "" {
 		if err := s.repo.ClearSlot(ctx, e.ChannelID, slot); err != nil {
@@ -170,7 +184,7 @@ func (s *Service) UpdateLibraryEmail(ctx context.Context, e LibraryEmail) (Libra
 		return LibraryEmail{}, err
 	}
 	if !ok {
-		return LibraryEmail{}, fmt.Errorf("email not found")
+		return LibraryEmail{}, apperr.NotFound("email")
 	}
 	got, _, err := s.repo.GetLibraryEmail(ctx, e.ID)
 	return got, err
@@ -202,12 +216,14 @@ func (s *Service) DeleteLibraryEmail(ctx context.Context, id uuid.UUID) error {
 
 func validateLibraryEmail(s *Service, e LibraryEmail) error {
 	if strings.TrimSpace(e.Name) == "" {
-		return fmt.Errorf("email name is required")
+		return apperr.Invalid("email name is required")
 	}
 	return s.ValidateContent(e.Blocks, e.Styles)
 }
 
 // --- repo impl ---
+
+const uniqueViolation = "23505"
 
 func (r *repo) CreateLibraryEmail(ctx context.Context, e LibraryEmail) (LibraryEmail, error) {
 	blocks, styles, err := marshalLibrary(e)
@@ -311,6 +327,9 @@ func (r *repo) GetEmailGroup(ctx context.Context, id uuid.UUID) (EmailGroup, err
 
 func (r *repo) CreateEmailGroup(ctx context.Context, name string) (EmailGroup, error) {
 	g, err := r.q.CreateEmailGroup(ctx, db.CreateEmailGroupParams{Slug: slugifyGroup(name), Name: name, SortOrder: 100})
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == uniqueViolation { // the slug is made from the name, and is the one unique column
+		return EmailGroup{}, apperr.New("EMAIL_GROUP_NAME_TAKEN", apperr.ClassConflict, "another email group already uses that name").Because(err)
+	}
 	if err != nil {
 		return EmailGroup{}, err
 	}
@@ -319,6 +338,9 @@ func (r *repo) CreateEmailGroup(ctx context.Context, name string) (EmailGroup, e
 
 func (r *repo) RenameEmailGroup(ctx context.Context, id uuid.UUID, name string) (EmailGroup, error) {
 	g, err := r.q.RenameEmailGroup(ctx, db.RenameEmailGroupParams{ID: id, Name: name})
+	if errors.Is(err, sql.ErrNoRows) {
+		return EmailGroup{}, apperr.NotFound("email group")
+	}
 	if err != nil {
 		return EmailGroup{}, err
 	}

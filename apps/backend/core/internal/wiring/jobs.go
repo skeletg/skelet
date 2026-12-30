@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"time"
 
@@ -242,7 +241,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 		func(ctx context.Context) error {
 			n, err := d.SignalsClient.ProcessDueCampaigns(ctx, engineTickBudget)
 			if n > 0 {
-				slog.Info("campaign-send: recipients handled", "count", n)
+				slog.InfoContext(ctx, "campaign-send: recipients handled", "count", n)
 			}
 			return err
 		})
@@ -250,7 +249,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 		func(ctx context.Context) error {
 			n, err := d.SignalsClient.AdvanceFlowRuns(ctx, engineTickBudget)
 			if n > 0 {
-				slog.Info("flow-engine: runs advanced", "count", n)
+				slog.InfoContext(ctx, "flow-engine: runs advanced", "count", n)
 			}
 			return err
 		})
@@ -262,7 +261,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 			}
 			n, err := d.Cart.PruneStale(ctx, time.Duration(days)*24*time.Hour)
 			if n > 0 {
-				log.Printf("[cart] pruned %d stale carts", n)
+				slog.InfoContext(ctx, "cart: stale carts pruned", "count", n)
 			}
 			return err
 		})
@@ -270,7 +269,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 		func(ctx context.Context) error {
 			n, err := d.Cart.AnnounceExpiredOffers(ctx, 500)
 			if n > 0 {
-				log.Printf("[cart] %d offers expired", n)
+				slog.InfoContext(ctx, "cart: offers expired", "count", n)
 			}
 			return err
 		})
@@ -282,7 +281,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 			}
 			n, err := d.URLRewrite.PruneStaleRedirects(ctx, time.Duration(days)*24*time.Hour)
 			if n > 0 {
-				log.Printf("[urlrewrite] pruned %d stale auto redirects", n)
+				slog.InfoContext(ctx, "urlrewrite: stale auto redirects pruned", "count", n)
 			}
 			return err
 		})
@@ -310,7 +309,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 				return err
 			}
 			if c.Total() > 0 {
-				slog.Info("auth token prune", "auth_tokens", c.AuthTokens, "refresh_tokens", c.RefreshTokens, "successors", c.Successors, "admin_sessions", c.Sessions)
+				slog.InfoContext(ctx, "auth token prune", "auth_tokens", c.AuthTokens, "refresh_tokens", c.RefreshTokens, "successors", c.Successors, "admin_sessions", c.Sessions)
 			}
 			return nil
 		})
@@ -328,7 +327,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 				return err
 			}
 			if reported != "" {
-				log.Printf("[segments] dynamic refresh: %d segments, %d members, errors: %v", segs, members, reported)
+				slog.WarnContext(ctx, "segments: dynamic refresh finished with errors", "segments", segs, "members", members, "errors", reported)
 			}
 			return nil
 		})
@@ -368,7 +367,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 						FirstName: c.FirstName, Phone: c.Phone, IsActive: c.IsActive, Locale: c.Locale,
 						GroupID:          uuid.NullUUID{UUID: c.CustomerGroupID, Valid: c.CustomerGroupID != uuid.Nil},
 						GroupSlug:        c.CustomerGroupSlug,
-						Consents:         signalsclient.ConsentsFromJSON(c.Consents),
+						Consents:         signalsclient.ConsentsFromJSON(ctx, c.CustomerID, c.Consents),
 						MarketingOptedIn: c.MarketingOptedIn, SMSOptedIn: c.SmsOptedIn, ReadAt: c.ReadAt,
 						OrderCount: c.OrderCount, MonetaryCents: c.MonetaryCents,
 						FirstOrderAt: signalsclient.TimeFromAny(c.FirstOrderAt), LastOrderAt: signalsclient.TimeFromAny(c.LastOrderAt),
@@ -381,7 +380,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 				return err
 			}
 			if pruned > 0 {
-				log.Printf("[roster] pushed %d customers, %d gone", synced, pruned)
+				slog.InfoContext(ctx, "roster: customers pushed to the suite", "synced", synced, "gone", pruned)
 			}
 			return nil
 		})

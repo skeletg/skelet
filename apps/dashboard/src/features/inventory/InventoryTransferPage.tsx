@@ -67,7 +67,7 @@ export function InventoryTransferEditPage() {
   if (error && !data) {
     return (
       <div className="px-6 py-6">
-        <LoadError title="Couldn't load the transfer" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+        <LoadError title="Couldn't load the transfer" error={error} onRetry={() => void refetch()} retrying={loading} />
       </div>
     )
   }

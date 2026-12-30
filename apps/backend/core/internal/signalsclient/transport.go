@@ -10,6 +10,8 @@ import (
 
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -28,12 +30,12 @@ func TransportFromEnv(getenv func(string) string) (Transport, error) {
 	if v := strings.TrimSpace(getenv(EnvTLS)); v != "" {
 		on, err := strconv.ParseBool(v)
 		if err != nil {
-			return Transport{}, fmt.Errorf("%s=%s - it takes true or false", EnvTLS, v)
+			return Transport{}, apperr.Internalf("%s=%s - it takes true or false", EnvTLS, v)
 		}
 		t.TLS = on
 	}
 	if t.CAFile != "" && !t.TLS {
-		return Transport{}, fmt.Errorf("%s is set but %s isn't true - turn TLS on, or drop the CA", EnvTLSCA, EnvTLS)
+		return Transport{}, apperr.Internalf("%s is set but %s isn't true - turn TLS on, or drop the CA", EnvTLSCA, EnvTLS)
 	}
 	return t, nil
 }
@@ -50,7 +52,7 @@ func (t Transport) credentials() (credentials.TransportCredentials, error) {
 		}
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM(pemBytes) {
-			return nil, fmt.Errorf("%s: %s holds no PEM certificate", EnvTLSCA, t.CAFile)
+			return nil, apperr.Internalf("%s: %s holds no PEM certificate", EnvTLSCA, t.CAFile)
 		}
 	}
 	return credentials.NewTLS(cfg), nil

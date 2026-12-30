@@ -48,6 +48,7 @@ var generated = []string{
 	"docs/permissions.md",
 	"docs/webhooks.md",
 	"docs/settings.md",
+	"docs/errors.md",
 	"docs/tracking-plan.md",
 	"apps/dashboard/src/graphql/schema.types.ts",
 	"apps/dashboard/src/",
@@ -130,7 +131,8 @@ func backend(root string) int {
 		{"plugin graph", func() error { return goRun(root, "plugingraph") }},
 		// Read out of the adapter structs themselves, so a renamed payload type fails here, not in an integrator's build
 		{"remote provider contract", func() error { return goRun(root, "providerschema") }},
-		// Permissions, webhook events and settings, read back out of the registries after every init() has run
+		// Permissions, webhook events and settings, read back out of the registries after every init() has run - and the
+		// error codes with the storefront's copy of the shopper list, read out of the source
 		{"docs reference tables", func() error { return goRun(root, "docsref") }},
 		// The browser tracking plan, from the registry Lens ingest enforces - in the Signals module, which core can't import
 		{"tracking plan", func() error { return goRunIn(root, "signals", "docsref") }},

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -70,7 +70,7 @@ func (s *Service) Localize(ctx context.Context, e LibraryEmail, locale string) (
 	base, _, _ := strings.Cut(locale, "-")
 	found, err := s.repo.TranslationsIn(ctx, e.ID, []string{locale, base})
 	if err != nil {
-		log.Printf("[email] translations of %s: %v - sending the email as written", e.ID, err)
+		slog.ErrorContext(ctx, "emailtemplate: translations not loaded, sending the email as written", "email_id", e.ID, "err", err)
 		return e, false
 	}
 	t, ok := pickTranslation(found, locale)

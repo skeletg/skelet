@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -19,6 +19,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/recommend"
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 func (r *categoryResolver) Products(ctx context.Context, obj *model.Category) ([]*model.Product, error) {
@@ -767,7 +768,7 @@ func (r *queryResolver) SearchProducts(ctx context.Context, query string, limit 
 	if err != nil {
 		// Every tier failed - an empty result is indistinguishable from "no matches", so say so loudly
 		if !errors.Is(err, search.ErrFallbackSaturated) { // the tier reports its own shedding in batches
-			log.Printf("[search:error] product search failed on every tier for store %s: %v", *storeID, err)
+			slog.ErrorContext(ctx, "search: product search failed on every tier", "channel_id", *storeID, "err", err)
 		}
 		graphqlx.MarkUncacheable(ctx)
 		return empty, nil
@@ -847,7 +848,7 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 		Query: typed, Words: queryStr, Filter: indexerFilter, Sort: sortSlug, Limit: lim, Offset: off, Boosts: browseBoosts})
 	if err != nil {
 		if !errors.Is(err, search.ErrFallbackSaturated) {
-			log.Printf("[search:error] browse failed on every tier for store %s: %v", *storeID, err)
+			slog.ErrorContext(ctx, "search: browse failed on every tier", "channel_id", *storeID, "err", err)
 		}
 		graphqlx.MarkUncacheable(ctx)
 		return empty, nil
@@ -864,11 +865,13 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 	}
 	// Category/collection pages honor that page's filter presentation (admin-pinned order, hidden facets) - applied here so every engine tier gets the same treatment. Soft-fail: a lookup error leaves the default facet order rather than blanking the page
 	var facetOverrides []catalog.FacetOverride
+	var overridesErr error
 	if indexerFilter.CategoryID != nil {
-		facetOverrides, _ = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
+		facetOverrides, overridesErr = r.CatalogSvc.ListCategoryFacetOverrides(ctx, *indexerFilter.CategoryID)
 	} else if indexerFilter.CollectionID != nil {
-		facetOverrides, _ = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
+		facetOverrides, overridesErr = r.CatalogSvc.ListCollectionFacetOverrides(ctx, *indexerFilter.CollectionID)
 	}
+	applog.Survived(ctx, overridesErr, "filters shown in the default order, the page's own could not be read", "category_id", indexerFilter.CategoryID, "collection_id", indexerFilter.CollectionID)
 	if len(facetOverrides) > 0 {
 		order := make(map[string]int32, len(facetOverrides))
 		hidden := make(map[string]bool, len(facetOverrides))

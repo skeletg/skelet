@@ -7,7 +7,8 @@ import {
 } from "./operations.gql";
 import { getCart } from "../cart/read";
 import type { Cart } from "../cart/types";
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { gqlFetch } from "../graphql";
+import { errorWords } from "../forms/reply";
 
 export async function toggleWishlistAction(
   productId: string,
@@ -42,19 +43,14 @@ export async function wishlistIdsAction(): Promise<string[]> {
 // this response would race
 export async function moveToCartAction(
   productId: string,
-): Promise<{ ok: boolean; error?: string; cart?: Cart | null }> {
+): Promise<{ ok: boolean; error?: string; ref?: string; cart?: Cart | null }> {
   try {
     await gqlFetch(MoveToCartDocument, { productId });
     return { ok: true, cart: await getCart() };
   } catch (err) {
-    let msg = "moveFailed";
-    if (err instanceof GraphQLRequestError) {
-      const code = err.errors[0]?.extensions?.code;
-      msg =
-        code === "PRODUCT_OPTIONS_REQUIRED"
-          ? "needsOptions"
-          : (err.errors[0]?.message ?? msg).replace(/^add to cart(?: rejected)?:\s*/i, "");
-    }
-    return { ok: false, error: msg };
+    // A product that needs options chosen reads as needsOptions, by its code; the backend's own sentence loses the
+    // prefix it puts on a refused add
+    const { text, ref } = errorWords(err, "moveFailed");
+    return { ok: false, error: text.replace(/^add to cart(?: rejected)?:\s*/i, ""), ref };
   }
 }

@@ -15,6 +15,7 @@ import { useAuth } from '@/shared/auth/auth'
 import { ConfigSectionsDocument } from '@/features/settings/Settings.gql'
 import { useDebounced } from '@/shared/hooks/useDebounced'
 import { AdminSearchDocument, type AdminSearchQuery } from './AdminSearch.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // SYNC: apps/backend/core/internal/adminsearch MinTermRunes - shorter terms find nothing there, so they aren't sent
 const MIN_RECORD_TERM = 3
@@ -186,7 +187,7 @@ export function AdminSearch() {
             {recordError ? (
               <p role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-destructive">
                 <AlertCircleIcon className="size-3.5 shrink-0" />
-                <Trans>Couldn't search orders, customers and products - {recordError.message}</Trans>
+                <Trans>Couldn't search orders, customers and products - {errorText(recordError)}</Trans>
               </p>
             ) : null}
             <CommandEmpty className="flex flex-col items-center gap-2 py-12 text-muted-foreground">

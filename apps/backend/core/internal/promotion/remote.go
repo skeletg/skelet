@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // A rule's condition or action delegated to a merchant HTTP endpoint (remoteprovider kind=promotion_condition / promotion_action) instead of a compile-time evaluator - the rule stores the provider slug in its params, and evaluation invokes that provider with the cart context It lets a merchant express bespoke eligibility, like a loyalty-tier lookup or an external risk gate, and bespoke discounts from a dynamic-pricing service, without a Go plugin Hot path - cart evaluation runs on every cart render, so set a cache TTL and keep it fail_open, the default: an evaluator error otherwise aborts the ENTIRE cart price calculation. fail_open makes a down condition "no match" and a down action a no-op, while fail_closed propagates the error as the merchant's explicit "don't price the cart if my service is down" Wire contracts: a condition takes {provider, params, cart} and returns {match}; an action takes the same and returns {subtotalDiscountCents?, lineAdjustments?, freeShipping?, shippingOverrideCents?, freeGifts?}
@@ -29,11 +29,11 @@ func parseRemoteTypeParams(raw json.RawMessage) (remoteTypeParams, error) {
 	var p remoteTypeParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
-			return p, err
+			return p, apperr.Invalidf("decode params: %s", apperr.Quote(err))
 		}
 	}
 	if p.Provider == "" {
-		return p, fmt.Errorf("provider is required")
+		return p, apperr.Invalid("provider is required")
 	}
 	return p, nil
 }
@@ -171,7 +171,7 @@ func (c *remoteCondition) Evaluate(ctx context.Context, env Environment, raw jso
 		if p.FailurePolicy == remoteprovider.FailClosed {
 			return false, fmt.Errorf("remote condition %q: %w", p.Slug, err)
 		}
-		log.Printf("[promotion] remote condition %q failed (no match): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "promotion: remote condition failed, it counts as no match", "provider", p.Slug, "err", err)
 		return false, nil
 	}
 	return resp.Match, nil

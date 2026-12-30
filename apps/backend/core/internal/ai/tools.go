@@ -5,9 +5,9 @@ package ai
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -130,7 +130,7 @@ func (s *Service) chatWithTools(ctx context.Context, system string, messages []C
 		return ChatTurn{}, ErrNotConfigured
 	}
 	if len(messages) == 0 {
-		return ChatTurn{}, fmt.Errorf("ai: no messages")
+		return ChatTurn{}, apperr.Invalid("ai: no messages")
 	}
 	var turn ChatTurn
 	used, err := s.failover(ctx, pc, pc.model, func(m string) error {
@@ -224,12 +224,14 @@ func (s *Service) anthropicChatTools(ctx context.Context, pc providerCfg, system
 		Usage anthropicUsage `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return ChatTurn{}, fmt.Errorf("ai: decode: %w", err)
+		return ChatTurn{}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
 	}
 	if err := anthropicStop(out.StopReason); err != nil {
 		return ChatTurn{Usage: out.Usage.usage()}, err
 	}
-	_ = json.Unmarshal(data, &raw)
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return ChatTurn{}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
+	}
 	turn := ChatTurn{blocks: raw.Content, Usage: out.Usage.usage()}
 	var sb strings.Builder
 	var thoughts []string
@@ -350,10 +352,10 @@ func (s *Service) openaiChatTools(ctx context.Context, pc providerCfg, system st
 		Usage openaiUsage `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return ChatTurn{}, fmt.Errorf("ai: decode: %w", err)
+		return ChatTurn{}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
 	}
 	if len(out.Choices) == 0 {
-		return ChatTurn{Usage: out.Usage.usage()}, fmt.Errorf("ai: empty response")
+		return ChatTurn{Usage: out.Usage.usage()}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: empty response")
 	}
 	if err := openaiStop(out.Choices[0].FinishReason); err != nil {
 		return ChatTurn{Usage: out.Usage.usage()}, err

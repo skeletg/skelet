@@ -103,12 +103,16 @@ func TestZeroValueSourceIsBlank(t *testing.T) { // confirms Source() returns (""
 	}
 }
 
-// An error matching two sentinels resolves to the one registered first, every time - a map walk flipped its code and class between calls, and with them whether the front surface scrubbed the message
+// An error matching two sentinels resolves the same way every time - a map walk flipped its code and class between calls, and with them whether the front surface scrubbed the message. Which one it is follows the error, not the order two packages happened to register in: the one written first
 func TestAnErrorMatchingTwoSentinelsResolvesTheSameEveryTime(t *testing.T) {
 	both := errors.Join(errFakeUnavailable, errFakeValidation)
+	reversed := errors.Join(errFakeValidation, errFakeUnavailable)
 	for range 200 {
-		if code, class := apperr.CodeOf(both), apperr.ClassOf(both); code != "FAKE_VALIDATION" || class != apperr.ClassValidation {
-			t.Fatalf("CodeOf/ClassOf = %s/%v, want the first-registered FAKE_VALIDATION", code, class)
+		if code, class := apperr.CodeOf(both), apperr.ClassOf(both); code != "FAKE_UNAVAILABLE" || class != apperr.ClassUnavailable {
+			t.Fatalf("CodeOf/ClassOf = %s/%v, want FAKE_UNAVAILABLE, which was written first", code, class)
+		}
+		if code, class := apperr.CodeOf(reversed), apperr.ClassOf(reversed); code != "FAKE_VALIDATION" || class != apperr.ClassValidation {
+			t.Fatalf("CodeOf/ClassOf = %s/%v, want FAKE_VALIDATION, which was written first", code, class)
 		}
 	}
 }

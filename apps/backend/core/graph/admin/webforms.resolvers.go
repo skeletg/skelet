@@ -50,7 +50,7 @@ func (r *mutationResolver) UpdateWebForm(ctx context.Context, id string, input m
 	if err != nil {
 		return nil, err
 	}
-	count, _ := r.WebFormSvc.CountSubmissions(ctx, fid)
+	count := r.webFormSubmissions(ctx, fid)
 	return webFormToModel(f, count), nil
 }
 
@@ -112,7 +112,7 @@ func (r *queryResolver) WebForms(ctx context.Context, channelID string, includeD
 	}
 	out := make([]*model.WebForm, 0, len(forms))
 	for _, f := range forms {
-		count, _ := r.WebFormSvc.CountSubmissions(ctx, f.ID)
+		count := r.webFormSubmissions(ctx, f.ID)
 		out = append(out, webFormToModel(f, count))
 	}
 	return out, nil
@@ -133,7 +133,7 @@ func (r *queryResolver) WebForm(ctx context.Context, id string) (*model.WebForm,
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "webforms.view", f.ChannelID, nil); err != nil {
 		return nil, err
 	}
-	count, _ := r.WebFormSvc.CountSubmissions(ctx, fid)
+	count := r.webFormSubmissions(ctx, fid)
 	return webFormToModel(f, count), nil
 }
 

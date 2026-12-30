@@ -39,6 +39,7 @@ import {
   type OrderQuery,
   OrdersPagedDocument,
 } from './Orders.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type OrderData = OrderQuery['order']
 
@@ -129,7 +130,7 @@ export function OrderReturnsSection({ order }: { order: OrderData }) {
       })
       setOpen(false)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to open return.')
+      setError(errorText(e, 'Failed to open return.'))
     }
   }
 
@@ -139,7 +140,7 @@ export function OrderReturnsSection({ order }: { order: OrderData }) {
     try {
       await fn()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed.')
+      setError(errorText(e, 'Action failed.'))
     } finally {
       setBusyId(null)
     }

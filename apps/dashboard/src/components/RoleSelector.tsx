@@ -2,6 +2,7 @@ import { useQuery } from '@apollo/client/react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { RolesDocument } from '@/features/admins/roles/Roles.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Multi-select role picker, backed by the `roles` query - Callers pass the
 // set of selected role slugs and receive the updated set on each toggle
@@ -23,7 +24,7 @@ export function RoleSelector({
   }
 
   if (loading) return <p className="text-sm text-muted-foreground">Loading roles…</p>
-  if (error) return <p className="text-sm text-destructive">Error: {error.message}</p>
+  if (error) return <p className="text-sm text-destructive">Error: {errorText(error)}</p>
 
   const roles = data?.roles ?? []
   if (roles.length === 0) {

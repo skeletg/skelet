@@ -11,6 +11,7 @@ import {
   AdminTotpSetupDocument,
   MeDocument,
 } from './Me.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Two-factor (TOTP) self-service for the CURRENT admin: stage a secret, confirm the first code (which returns one-use
 // recovery codes, shown exactly once), or disable with a current/recovery code
@@ -35,7 +36,7 @@ export function TwoFactorCard() {
       const { data } = await totpSetup()
       if (data) setSetup(data.adminTotpSetup)
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Setup failed.')
+      setMessage(errorText(e, 'Setup failed.'))
     }
   }
 
@@ -49,7 +50,7 @@ export function TwoFactorCard() {
         setCode('')
       }
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not verify the code.')
+      setMessage(errorText(e, 'Could not verify the code.'))
     }
   }
 
@@ -60,7 +61,7 @@ export function TwoFactorCard() {
       setCode('')
       setRecoveryCodes(null)
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not verify the code.')
+      setMessage(errorText(e, 'Could not verify the code.'))
     }
   }
 

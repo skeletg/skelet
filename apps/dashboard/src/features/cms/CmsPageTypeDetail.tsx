@@ -74,7 +74,7 @@ export function CmsPageTypeDetail() {
     return (
       <LoadError
         title="Couldn't load page type"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

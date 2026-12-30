@@ -3,7 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -67,7 +67,7 @@ func (r *mutationResolver) SetCustomerVatID(ctx context.Context, customerID stri
 		// A malformed id blocks the save, a VIES outage doesn't - that one stores as "unavailable" for a later re-check
 		res, err := tax.ValidateVATID(ctx, vatID)
 		if err != nil {
-			return nil, apperr.New("VAT_ID_INVALID_FORMAT", apperr.ClassValidation, err.Error())
+			return nil, apperr.New("VAT_ID_INVALID_FORMAT", apperr.ClassValidation, apperr.Quote(err)) // what is wrong with the id as it was typed
 		}
 		stored, status = res.VatID, res.Status
 	}
@@ -395,7 +395,7 @@ func (r *mutationResolver) MasqueradeCustomer(ctx context.Context, customerID st
 	}
 	// Loud trail: masquerade hands an operator the customer's storefront powers, and the order
 	// timeline is not enough on its own - anything they do arrives looking like the customer did it
-	log.Printf("[masquerade] admin %s (%s) minted a session for customer %s", claims.AdminID, claims.Email, cust.ID)
+	slog.InfoContext(ctx, "masquerade: an admin minted a session for a customer", "admin_id", claims.AdminID, "admin_email", claims.Email, "customer_id", cust.ID)
 	path := "/masquerade?token=" + token
 	fullURL := ""
 	if ch, chErr := r.ChannelSvc.GetByID(ctx, cust.ChannelID); chErr == nil && ch.PublicURL != "" {

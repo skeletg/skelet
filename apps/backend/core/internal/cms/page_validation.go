@@ -1,17 +1,22 @@
 package cms
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // Enforces a write-time schema on a page's bag of custom field values, returning sanitized scalar and content data (unknown keys dropped, types coerced) plus verified selections and relationships
 // nil inputs mean "no change", so update paths only validate the slices they supplied, and required-field enforcement runs only on create, when both maps are non-nil
 func (s *pageService) validatePageData(
+	ctx context.Context,
 	pt PageType,
 	scalarData, contentData json.RawMessage,
 	selections []PageAttributeSelection,
@@ -65,7 +70,7 @@ func (s *pageService) validatePageData(
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
-		if err := validateAttributeRules(pta.Attribute, coerced); err != nil {
+		if err := validateAttributeRules(ctx, pta.Attribute, coerced); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
 		cleanScalars[k] = coerced
@@ -83,7 +88,7 @@ func (s *pageService) validatePageData(
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
-		if err := validateAttributeRules(pta.Attribute, coerced); err != nil {
+		if err := validateAttributeRules(ctx, pta.Attribute, coerced); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("%w: %q: %w", ErrInvalidFieldValue, k, err)
 		}
 		cleanContent[k] = coerced
@@ -125,8 +130,8 @@ func (s *pageService) validatePageData(
 		}
 	}
 
-	scalarOut, _ := json.Marshal(cleanScalars)
-	contentOut, _ := json.Marshal(cleanContent)
+	scalarOut, _ := json.Marshal(cleanScalars)  //nolint:errcheck // every value here was decoded from JSON, so it encodes back
+	contentOut, _ := json.Marshal(cleanContent) //nolint:errcheck // every value here was decoded from JSON, so it encodes back
 	return scalarOut, contentOut, selections, relationships, nil
 }
 
@@ -210,8 +215,8 @@ func applyAttributeDefaults(pt PageType, scalarData, contentData json.RawMessage
 	if !changed {
 		return scalarData, contentData
 	}
-	sb, _ := json.Marshal(scalarMap)
-	cb, _ := json.Marshal(contentMap)
+	sb, _ := json.Marshal(scalarMap)  //nolint:errcheck // every value here was decoded from JSON, so it encodes back
+	cb, _ := json.Marshal(contentMap) //nolint:errcheck // every value here was decoded from JSON, so it encodes back
 	return sb, cb
 }
 
@@ -224,13 +229,13 @@ type attrValidationRules struct {
 }
 
 // Enforces an attribute's validation JSONB against an already type-coerced value - applied on every write, and malformed rules are ignored rather than blocking saves
-func validateAttributeRules(a Attribute, v any) error {
+func validateAttributeRules(ctx context.Context, a Attribute, v any) error {
 	if len(a.Validation) == 0 || v == nil {
 		return nil
 	}
 	var r attrValidationRules
-	if err := json.Unmarshal(a.Validation, &r); err != nil {
-		return nil
+	if !dbconn.DecodeJSON(ctx, "cms_attributes.validation", a.ID, a.Validation, &r) {
+		return nil // rules that do not decode are not enforced: a save is not blocked by them, and the warning says which attribute
 	}
 	switch a.InputType {
 	case InputNumber:
@@ -246,10 +251,10 @@ func validateAttributeRules(a Attribute, v any) error {
 			return nil
 		}
 		if r.Min != nil && f < *r.Min {
-			return fmt.Errorf("must be at least %v", *r.Min)
+			return apperr.Invalidf("must be at least %v", *r.Min)
 		}
 		if r.Max != nil && f > *r.Max {
-			return fmt.Errorf("must be at most %v", *r.Max)
+			return apperr.Invalidf("must be at most %v", *r.Max)
 		}
 	case InputText, InputTextarea, InputURL, InputRichText:
 		s, ok := v.(string)
@@ -257,14 +262,14 @@ func validateAttributeRules(a Attribute, v any) error {
 			return nil
 		}
 		if r.MinLength != nil && len(s) < *r.MinLength {
-			return fmt.Errorf("must be at least %d characters", *r.MinLength)
+			return apperr.Invalidf("must be at least %d characters", *r.MinLength)
 		}
 		if r.MaxLength != nil && len(s) > *r.MaxLength {
-			return fmt.Errorf("must be at most %d characters", *r.MaxLength)
+			return apperr.Invalidf("must be at most %d characters", *r.MaxLength)
 		}
 		if r.Regex != "" {
 			if re, err := regexp.Compile(r.Regex); err == nil && !re.MatchString(s) {
-				return fmt.Errorf("does not match the required pattern")
+				return apperr.Invalid("does not match the required pattern")
 			}
 		}
 	}
@@ -280,7 +285,7 @@ func coerceFieldValue(t InputType, v any) (any, error) {
 	case InputText, InputTextarea, InputURL:
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("expected string, got %T", v)
+			return nil, apperr.Invalidf("expected string, got %T", v)
 		}
 		return s, nil
 	case InputNumber:
@@ -292,11 +297,11 @@ func coerceFieldValue(t InputType, v any) (any, error) {
 		case string:
 			var f float64
 			if _, err := fmt.Sscanf(n, "%f", &f); err != nil {
-				return nil, fmt.Errorf("not a number: %q", n)
+				return nil, apperr.Invalidf("not a number: %q", n)
 			}
 			return f, nil
 		}
-		return nil, fmt.Errorf("expected number, got %T", v)
+		return nil, apperr.Invalidf("expected number, got %T", v)
 	case InputBoolean:
 		switch b := v.(type) {
 		case bool:
@@ -309,35 +314,35 @@ func coerceFieldValue(t InputType, v any) (any, error) {
 				return false, nil
 			}
 		}
-		return nil, fmt.Errorf("expected boolean")
+		return nil, apperr.Invalid("expected boolean")
 	case InputDate, InputDateTime:
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("expected ISO-8601 date string")
+			return nil, apperr.Invalid("expected ISO-8601 date string")
 		}
 		return s, nil
 	case InputAsset:
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("expected asset id (uuid string)")
+			return nil, apperr.Invalid("expected asset id (uuid string)")
 		}
 		if _, err := uuid.Parse(s); err != nil {
-			return nil, fmt.Errorf("invalid asset id: %w", err)
+			return nil, apperr.Invalidf("invalid asset id: %s", apperr.Quote(err))
 		}
 		return s, nil
 	case InputAssets:
 		arr, ok := v.([]any)
 		if !ok {
-			return nil, fmt.Errorf("expected asset id array")
+			return nil, apperr.Invalid("expected asset id array")
 		}
 		ids := make([]string, 0, len(arr))
 		for _, x := range arr {
 			s, ok := x.(string)
 			if !ok {
-				return nil, fmt.Errorf("expected uuid string in array")
+				return nil, apperr.Invalid("expected uuid string in array")
 			}
 			if _, err := uuid.Parse(s); err != nil {
-				return nil, fmt.Errorf("invalid asset id: %w", err)
+				return nil, apperr.Invalidf("invalid asset id: %s", apperr.Quote(err))
 			}
 			ids = append(ids, s)
 		}

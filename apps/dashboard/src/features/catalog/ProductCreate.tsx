@@ -39,6 +39,7 @@ import {
   toAttributeAssignments,
   toNewProductInput,
 } from './schemas/newProduct'
+import { errorText } from '@/shared/errors/errorText'
 
 const KIND_OPTIONS: { value: ProductKind; label: string; description: string; Icon: typeof BoxIcon }[] = [
   { value: 'SIMPLE', label: 'Simple', description: 'A standalone product with its own SKU, price, and inventory.', Icon: BoxIcon },
@@ -138,7 +139,7 @@ export function ProductCreate() {
       try {
         await setAttrs({ variables: { productId: id, assignments } })
       } catch (err) {
-        toast.error(`${err instanceof Error ? err.message : 'Attribute write failed.'} The product was created - finish attribute setup on its page.`)
+        toast.error(`${errorText(err, 'Attribute write failed.')} The product was created - finish attribute setup on its page.`)
       }
     },
     onSaved: () => navigate(`/products/${createdId.current}`),
@@ -193,7 +194,7 @@ export function ProductCreate() {
         <div className="px-6 pt-4">
           <Alert variant="destructive">
             <AlertTitle>Couldn't load product types</AlertTitle>
-            <AlertDescription>{productTypesQuery.error.message}</AlertDescription>
+            <AlertDescription>{errorText(productTypesQuery.error)}</AlertDescription>
           </Alert>
         </div>
       )}
@@ -484,7 +485,7 @@ export function ProductCreate() {
           ) : productTypeQuery.error ? (
             <Alert variant="destructive">
               <AlertTitle>Couldn't load attributes</AlertTitle>
-              <AlertDescription>{productTypeQuery.error.message}</AlertDescription>
+              <AlertDescription>{errorText(productTypeQuery.error)}</AlertDescription>
             </Alert>
           ) : attributes.length === 0 ? (
             <p className="text-sm text-muted-foreground">The selected product type has no attributes assigned.</p>

@@ -2,12 +2,12 @@ package recommend
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 const StrategyAlsoBought = "also_bought"
@@ -44,7 +44,7 @@ func (r *remoteRecommendationSource) Recommend(ctx context.Context, productID uu
 	}
 	p, found, err := r.svc.ActiveFor(ctx, remoteprovider.KindRecommendation, chID)
 	if err != nil {
-		applog.From(ctx).Warn("remote recommendation provider lookup failed (native fallback)", "error", err)
+		slog.WarnContext(ctx, "remote recommendation provider lookup failed (native fallback)", "error", err)
 		return nil, false
 	}
 	if !found {
@@ -53,7 +53,7 @@ func (r *remoteRecommendationSource) Recommend(ctx context.Context, productID uu
 
 	var resp remoteRecResponse
 	if err := r.invoker.Invoke(ctx, p, remoteRecRequest{ProductID: productID.String(), Strategy: strategy, Limit: limit}, &resp); err != nil {
-		applog.From(ctx).Warn("remote recommendation failed (native fallback)", "provider", p.Slug, "error", err)
+		slog.WarnContext(ctx, "remote recommendation failed (native fallback)", "provider", p.Slug, "error", err)
 		return nil, false
 	}
 	ids := cleanRecommendations(resp.ProductIDs, productID, limit)

@@ -40,7 +40,7 @@ export function RoleEditPage() {
     return (
       <LoadError
         title="Couldn't load role"
-        message={roleQuery.error.message}
+        error={roleQuery.error}
         onRetry={() => void roleQuery.refetch()}
       />
     )

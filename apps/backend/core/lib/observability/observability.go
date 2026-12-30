@@ -11,6 +11,7 @@ import (
 	slogmulti "github.com/samber/slog-multi"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/otelx"
 )
 
@@ -35,21 +36,22 @@ func Init(ctx context.Context, env string) Telemetry {
 	// OTel first so the global TracerProvider exists before any middleware needs it - the LIFO drain then shuts OTel down after Sentry, so events fired during otel shutdown still reach Sentry
 	otelShutdown, err := otelx.Init(ctx, env)
 	if err != nil {
-		slog.Warn("observability: otel init failed; continuing without",
+		slog.WarnContext(ctx, "observability: otel init failed; continuing without",
 			"err", err)
 	}
 	shutdowns = append(shutdowns, otelShutdown)
 
 	reporter, sentryDown, err := initSentry(env)
 	if err != nil {
-		slog.Warn("observability: sentry init failed; continuing without",
+		slog.WarnContext(ctx, "observability: sentry init failed; continuing without",
 			"err", err)
 	}
 	shutdowns = append(shutdowns, sentryDown)
 
 	if reporter != nil {
-		base := slog.Default().Handler()
-		multi := slog.New(slogmulti.Fanout(base, sentrySlogHandler()))
+		// The log scope wraps the fan, not one branch of it, so an Error record forwarded to Sentry carries the request id and the rest of the scope just as the line on stdout does
+		base := applog.Inner(slog.Default().Handler())
+		multi := slog.New(applog.Scoped(slogmulti.Fanout(base, sentrySlogHandler())))
 		slog.SetDefault(multi)
 	}
 

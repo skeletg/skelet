@@ -29,6 +29,7 @@ import { filterChannelsByAllowedScopes, useConfigScope } from '@/lib/config-scop
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { SimulatePromotionDocument } from './Promotions.gql'
 import { formatCents } from './promoFormat'
+import { errorText } from '@/shared/errors/errorText'
 
 // "Why didn't rule X fire?" - runs the promotion engine against a synthetic
 // cart and shows the full per-rule trace, without touching a real customer's
@@ -256,7 +257,7 @@ export function PromotionSimulatorDialog({ trigger }: { trigger: ReactNode }) {
           {error ? (
             <Alert variant="destructive">
               <AlertTitle>Simulation failed</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           ) : null}
 

@@ -11,6 +11,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -235,7 +236,7 @@ func (r *mutationResolver) ReorderPromotionRules(ctx context.Context, ruleIds []
 	for i, raw := range ruleIds {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			return false, fmt.Errorf("ruleIds[%d]: %w", i, err)
+			return false, apperr.New("INVALID_ID", apperr.ClassValidation, fmt.Sprintf("ruleIds[%d]: %s", i, apperr.Quote(err)))
 		}
 		ids[i] = id
 	}

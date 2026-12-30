@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
 )
 
@@ -105,13 +106,13 @@ func RulesProblem(raw json.RawMessage) string {
 
 func (r *Rules) Validate() error {
 	if r.Logic != "" && r.Logic != "and" && r.Logic != "or" {
-		return fmt.Errorf("logic must be \"and\" or \"or\"")
+		return apperr.Invalid("logic must be \"and\" or \"or\"")
 	}
 	if len(r.Conditions) == 0 {
-		return fmt.Errorf("rules need at least one condition")
+		return apperr.Invalid("rules need at least one condition")
 	}
 	if len(r.Conditions) > maxConditions {
-		return fmt.Errorf("rules may have at most %d conditions", maxConditions)
+		return apperr.Invalidf("rules may have at most %d conditions", maxConditions)
 	}
 	for i, c := range r.Conditions {
 		if err := c.validate(); err != nil {
@@ -131,54 +132,54 @@ func (c RuleCondition) money() bool {
 }
 
 func (c RuleCondition) channel() uuid.UUID {
-	id, _ := uuid.Parse(c.ChannelID)
+	id, _ := uuid.Parse(c.ChannelID) //nolint:errcheck // validate refuses a channelId that does not parse, and the nil id this would answer belongs to no channel
 	return id
 }
 
 func (c *RuleCondition) validate() error {
 	if c.ChannelID != "" {
 		if _, err := uuid.Parse(c.ChannelID); err != nil {
-			return fmt.Errorf("channelId %q is not a channel id", c.ChannelID)
+			return apperr.Invalidf("channelId %q is not a channel id", c.ChannelID)
 		}
 	} else if c.money() {
-		return fmt.Errorf("%s needs a channelId - money is counted in each channel's own currency", c.Kind)
+		return apperr.Invalidf("%s needs a channelId - money is counted in each channel's own currency", c.Kind)
 	}
 	switch c.Kind {
 	case "trait":
 		if _, ok := traitFields[c.Field]; !ok {
-			return fmt.Errorf("unknown trait field %q", c.Field)
+			return apperr.Invalidf("unknown trait field %q", c.Field)
 		}
 		if _, ok := numericOps[c.Op]; !ok {
-			return fmt.Errorf("unknown op %q", c.Op)
+			return apperr.Invalidf("unknown op %q", c.Op)
 		}
 	case "lifecycle":
 		if c.Op != "eq" && c.Op != "neq" {
-			return fmt.Errorf("lifecycle supports eq/neq")
+			return apperr.Invalid("lifecycle supports eq/neq")
 		}
 		if !lifecycleStages[c.Stage] {
-			return fmt.Errorf("unknown lifecycle stage %q", c.Stage)
+			return apperr.Invalidf("unknown lifecycle stage %q", c.Stage)
 		}
 	case "order_count", "total_spent_cents":
 		if op := c.Op; op != "gte" && op != "lte" && op != "eq" {
-			return fmt.Errorf("%s supports gte/lte/eq", c.Kind)
+			return apperr.Invalidf("%s supports gte/lte/eq", c.Kind)
 		}
 		if c.Days < 0 {
-			return fmt.Errorf("days must be >= 0")
+			return apperr.Invalid("days must be >= 0")
 		}
 	case "last_order_days":
 		if c.Op != "lte" && c.Op != "gte" {
-			return fmt.Errorf("last_order_days supports lte/gte")
+			return apperr.Invalid("last_order_days supports lte/gte")
 		}
 	case "consent":
 		if _, ok := consentkind.Find(c.Channel); !ok {
-			return fmt.Errorf("unknown consent kind %q", c.Channel)
+			return apperr.Invalidf("unknown consent kind %q", c.Channel)
 		}
 	case "group":
 		if strings.TrimSpace(c.Slug) == "" {
-			return fmt.Errorf("group needs a slug")
+			return apperr.Invalid("group needs a slug")
 		}
 	default:
-		return fmt.Errorf("unknown condition kind %q", c.Kind)
+		return apperr.Invalidf("unknown condition kind %q", c.Kind)
 	}
 	return nil
 }
@@ -187,7 +188,7 @@ func (c *RuleCondition) validate() error {
 func (r *Rules) ValidateOwner(owner uuid.UUID) error {
 	for i, c := range r.Conditions {
 		if c.ChannelID != "" && c.channel() != owner {
-			return fmt.Errorf("condition %d: channelId %q is not the channel this segment belongs to", i+1, c.ChannelID)
+			return apperr.Invalidf("condition %d: channelId %q is not the channel this segment belongs to", i+1, c.ChannelID)
 		}
 	}
 	return nil

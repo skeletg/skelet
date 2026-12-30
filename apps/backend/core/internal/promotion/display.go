@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // The slim view the display-matcher uses to ask "would this rule's product-level conditions permit this product?" - built by the storefront resolver from a catalog Product, which keeps promotion free of catalog imports
@@ -18,9 +20,9 @@ type ProductCandidate struct {
 }
 
 // Whether the rule's product-level conditions COULD match a hypothetical cart of just this product - the storefront uses it to decide whether to show the rule's label or banner on a listing card or detail page Product-level conditions AND together, mirroring the engine's eval loop, and a rule with none at all returns true, so cart-wide promos advertise on every product Cart-level conditions - subtotal, qty, customer group, segment, country, store, schedule - ALWAYS return true here, being orthogonal to "does this rule advertise to this product"; the engine still gates the real discount at cart time Unknown slugs also return true, so a plugin-supplied condition can't silently hide a rule from display - Composites recurse: any_of ORs, all_of ANDs, not negates
-func MatchesProduct(rule Rule, p ProductCandidate) bool {
+func MatchesProduct(ctx context.Context, rule Rule, p ProductCandidate) bool {
 	for _, c := range rule.Conditions {
-		if !matchesProductCondition(c.Type, c.Params, p) {
+		if !matchesProductCondition(ctx, rule.ID, c.Type, c.Params, p) {
 			return false
 		}
 	}
@@ -32,7 +34,7 @@ func MatchesProduct(rule Rule, p ProductCandidate) bool {
 // all_of, any_of and not. What only a cart settles - a minimum spend, who the customer is - stays the cart's. Both of the
 // storefront's badge paths ask here, so a product page and a listing can't disagree
 func (s *Service) ShowsOn(ctx context.Context, rule Rule, p ProductCandidate, channelID *uuid.UUID, channelSlug string) bool {
-	if !MatchesProduct(rule, p) {
+	if !MatchesProduct(ctx, rule, p) {
 		return false
 	}
 	// Most rules carry no condition at all, and a listing asks once per card
@@ -44,13 +46,13 @@ func (s *Service) ShowsOn(ctx context.Context, rule Rule, p ProductCandidate, ch
 }
 
 // The per-condition decision - true when the condition either permits the product or is cart-level or unknown, and therefore not a display filter
-func matchesProductCondition(slug string, raw json.RawMessage, p ProductCandidate) bool {
+func matchesProductCondition(ctx context.Context, rule uuid.UUID, slug string, raw json.RawMessage, p ProductCandidate) bool {
 	switch slug {
 	case "core.product_in_category":
 		var params struct {
 			CategoryIDs []string `json:"category_ids"`
 		}
-		_ = json.Unmarshal(raw, &params)
+		dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, raw, &params)
 		if len(params.CategoryIDs) == 0 {
 			return true
 		}
@@ -73,7 +75,7 @@ func matchesProductCondition(slug string, raw json.RawMessage, p ProductCandidat
 		var params struct {
 			SKUs []string `json:"skus"`
 		}
-		_ = json.Unmarshal(raw, &params)
+		dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, raw, &params)
 		if len(params.SKUs) == 0 {
 			return true
 		}
@@ -83,7 +85,7 @@ func matchesProductCondition(slug string, raw json.RawMessage, p ProductCandidat
 		var params struct {
 			Kinds []string `json:"kinds"`
 		}
-		_ = json.Unmarshal(raw, &params)
+		dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, raw, &params)
 		if len(params.Kinds) == 0 {
 			return true
 		}
@@ -94,7 +96,7 @@ func matchesProductCondition(slug string, raw json.RawMessage, p ProductCandidat
 			Attribute string   `json:"attribute"`
 			Values    []string `json:"values"`
 		}
-		_ = json.Unmarshal(raw, &params)
+		dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, raw, &params)
 		if params.Attribute == "" || len(params.Values) == 0 {
 			return true
 		}
@@ -119,9 +121,9 @@ func matchesProductCondition(slug string, raw json.RawMessage, p ProductCandidat
 				Params json.RawMessage `json:"params"`
 			} `json:"conditions"`
 		}
-		_ = json.Unmarshal(raw, &params)
+		dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, raw, &params)
 		for _, child := range params.Conditions {
-			if !matchesProductCondition(child.Type, child.Params, p) {
+			if !matchesProductCondition(ctx, rule, child.Type, child.Params, p) {
 				return false
 			}
 		}
@@ -134,13 +136,13 @@ func matchesProductCondition(slug string, raw json.RawMessage, p ProductCandidat
 				Params json.RawMessage `json:"params"`
 			} `json:"conditions"`
 		}
-		_ = json.Unmarshal(raw, &params)
+		dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, raw, &params)
 		if len(params.Conditions) == 0 {
 			return true
 		}
 		// If every child is cart-level or unknown they each return true and the OR is true, which is correct - and if any product-level child matches, also true
 		for _, child := range params.Conditions {
-			if matchesProductCondition(child.Type, child.Params, p) {
+			if matchesProductCondition(ctx, rule, child.Type, child.Params, p) {
 				return true
 			}
 		}
@@ -153,10 +155,10 @@ func matchesProductCondition(slug string, raw json.RawMessage, p ProductCandidat
 				Params json.RawMessage `json:"params"`
 			} `json:"condition"`
 		}
-		_ = json.Unmarshal(raw, &params)
+		dbconn.DecodeJSON(ctx, "promotion_rules.conditions", rule.String()+" "+slug, raw, &params)
 		// Only negate a product-level inner condition - negating a cart-level or unknown one would over-restrict, since "NOT subtotal_range>$50" shouldn't hide the badge from any product
 		if isProductLevelSlug(params.Condition.Type) {
-			return !matchesProductCondition(params.Condition.Type, params.Condition.Params, p)
+			return !matchesProductCondition(ctx, rule, params.Condition.Type, params.Condition.Params, p)
 		}
 		return true
 

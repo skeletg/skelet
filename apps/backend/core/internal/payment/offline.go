@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -81,21 +82,21 @@ type offlineProvider struct {
 }
 
 func (p *offlineProvider) Authorize(context.Context, AuthorizeRequest) (AuthorizeResult, error) {
-	return AuthorizeResult{}, fmt.Errorf("%s: offline method - no gateway authorization; reconcile with recordOfflinePayment", p.slug)
+	return AuthorizeResult{}, apperr.New("PAYMENT_METHOD_OFFLINE", apperr.ClassConflict, fmt.Sprintf("%s: offline method - no gateway authorization; reconcile with recordOfflinePayment", p.slug))
 }
 
 func (p *offlineProvider) Capture(context.Context, CaptureRequest) (CaptureResult, error) {
-	return CaptureResult{}, fmt.Errorf("%s: offline method - no gateway capture", p.slug)
+	return CaptureResult{}, apperr.New("PAYMENT_METHOD_OFFLINE", apperr.ClassConflict, fmt.Sprintf("%s: offline method - no gateway capture", p.slug))
 }
 
 func (p *offlineProvider) Refund(context.Context, RefundRequest) (RefundResult, error) {
-	return RefundResult{}, fmt.Errorf("%s: offline method - no gateway refund", p.slug)
+	return RefundResult{}, apperr.New("PAYMENT_METHOD_OFFLINE", apperr.ClassConflict, fmt.Sprintf("%s: offline method - no gateway refund", p.slug))
 }
 
 func (p *offlineProvider) Void(context.Context, VoidRequest) (VoidResult, error) {
-	return VoidResult{}, fmt.Errorf("%s: offline method - no gateway void", p.slug)
+	return VoidResult{}, apperr.New("PAYMENT_METHOD_OFFLINE", apperr.ClassConflict, fmt.Sprintf("%s: offline method - no gateway void", p.slug))
 }
 
 func (p *offlineProvider) HandleWebhook(context.Context, *http.Request) (WebhookResult, error) {
-	return WebhookResult{}, fmt.Errorf("%s: offline method - no webhook", p.slug)
+	return WebhookResult{}, apperr.New("PAYMENT_METHOD_OFFLINE", apperr.ClassConflict, fmt.Sprintf("%s: offline method - no webhook", p.slug))
 }

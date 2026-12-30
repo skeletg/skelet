@@ -19,8 +19,8 @@ const prefix = "enc:v1:"
 const keyLen = 32
 
 var (
-	ErrKeyLength = fmt.Errorf("secrets: encryption key must decode to %d bytes (AES-256)", keyLen)
-	ErrNotForUs  = errors.New("secrets: value is not encrypted with this scheme")
+	ErrKeyLength = fmt.Errorf("secrets: encryption key must decode to %d bytes (AES-256)", keyLen) //apperr:unclassified read at boot, where the key is loaded - the process refuses to start, no request sees it
+	ErrNotForUs  = errors.New("secrets: value is not encrypted with this scheme")                  //apperr:unclassified Decrypt's answer for a value stored in the clear - a caller that reads settings asks errors.Is and uses the value as it is
 )
 
 // Encrypts and decrypts strings with AES-256-GCM under a single key

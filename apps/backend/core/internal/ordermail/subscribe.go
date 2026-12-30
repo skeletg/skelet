@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -104,7 +104,7 @@ func (s *Service) alreadySent(ctx context.Context, orderID uuid.UUID, kind, ref 
 	}
 	sent, err := s.sendLog.AlreadySent(ctx, orderID, kind, ref)
 	if err != nil {
-		log.Printf("[ordermail] send log read: %v", err) // sends anyway - a missing receipt costs more than a duplicate
+		slog.ErrorContext(ctx, "order mail: send log not read", "err", err) // sends anyway - a missing receipt costs more than a duplicate
 	}
 	return sent
 }
@@ -113,7 +113,7 @@ func (s *Service) alreadySent(ctx context.Context, orderID uuid.UUID, kind, ref 
 // A send that can never succeed - no address on the order - is logged and dropped; anything else returns so the event is delivered again
 func (s *Service) sendAndRecord(ctx context.Context, orderID uuid.UUID, kind, ref string, send func() error) error {
 	if err := send(); err != nil {
-		log.Printf("[ordermail] %v", err)
+		slog.ErrorContext(ctx, "order mail: not sent", "err", err)
 		if errors.Is(err, errNoAddress) {
 			return nil
 		}
@@ -123,7 +123,7 @@ func (s *Service) sendAndRecord(ctx context.Context, orderID uuid.UUID, kind, re
 		return nil
 	}
 	if err := s.sendLog.RecordSent(ctx, orderID, kind, ref); err != nil {
-		log.Printf("[ordermail] send log write: %v", err)
+		slog.ErrorContext(ctx, "order mail: send log not written", "err", err)
 	}
 	return nil
 }

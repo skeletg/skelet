@@ -27,7 +27,7 @@ WHERE id IN (
     LIMIT $2::int
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at
+RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, request_id
 `
 
 type ClaimDueWebhookQueueParams struct {
@@ -56,6 +56,7 @@ func (q *Queries) ClaimDueWebhookQueue(ctx context.Context, arg ClaimDueWebhookQ
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -141,10 +142,10 @@ const createWebhookDelivery = `-- name: CreateWebhookDelivery :one
 INSERT INTO webhook_deliveries (
     webhook_id, event_type, url, request_body, request_headers,
     response_status, response_body, response_headers, duration_ms,
-    success, error_message, attempt
+    success, error_message, attempt, request_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, webhook_id, event_type, url, request_body, response_status, response_body, duration_ms, success, error_message, attempt, created_at, request_headers, response_headers
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id, webhook_id, event_type, url, request_body, response_status, response_body, duration_ms, success, error_message, attempt, created_at, request_headers, response_headers, request_id
 `
 
 type CreateWebhookDeliveryParams struct {
@@ -160,6 +161,7 @@ type CreateWebhookDeliveryParams struct {
 	Success         bool                  `json:"success"`
 	ErrorMessage    sql.NullString        `json:"error_message"`
 	Attempt         int32                 `json:"attempt"`
+	RequestID       sql.NullString        `json:"request_id"`
 }
 
 func (q *Queries) CreateWebhookDelivery(ctx context.Context, arg CreateWebhookDeliveryParams) (WebhookDelivery, error) {
@@ -176,6 +178,7 @@ func (q *Queries) CreateWebhookDelivery(ctx context.Context, arg CreateWebhookDe
 		arg.Success,
 		arg.ErrorMessage,
 		arg.Attempt,
+		arg.RequestID,
 	)
 	var i WebhookDelivery
 	err := row.Scan(
@@ -193,6 +196,7 @@ func (q *Queries) CreateWebhookDelivery(ctx context.Context, arg CreateWebhookDe
 		&i.CreatedAt,
 		&i.RequestHeaders,
 		&i.ResponseHeaders,
+		&i.RequestID,
 	)
 	return i, err
 }
@@ -228,19 +232,26 @@ func (q *Queries) DeleteWebhookQueueItem(ctx context.Context, id uuid.UUID) erro
 }
 
 const enqueueWebhookDelivery = `-- name: EnqueueWebhookDelivery :one
-INSERT INTO webhook_queue (webhook_id, event_type, payload)
-VALUES ($1, $2, $3)
-RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at
+INSERT INTO webhook_queue (webhook_id, event_type, payload, request_id)
+VALUES ($1, $2, $3, $4)
+RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, request_id
 `
 
 type EnqueueWebhookDeliveryParams struct {
-	WebhookID uuid.UUID `json:"webhook_id"`
-	EventType string    `json:"event_type"`
-	Payload   string    `json:"payload"`
+	WebhookID uuid.UUID      `json:"webhook_id"`
+	EventType string         `json:"event_type"`
+	Payload   string         `json:"payload"`
+	RequestID sql.NullString `json:"request_id"`
 }
 
+// request_id is the id of the request behind the event, NULL when there was none
 func (q *Queries) EnqueueWebhookDelivery(ctx context.Context, arg EnqueueWebhookDeliveryParams) (WebhookQueue, error) {
-	row := q.db.QueryRowContext(ctx, enqueueWebhookDelivery, arg.WebhookID, arg.EventType, arg.Payload)
+	row := q.db.QueryRowContext(ctx, enqueueWebhookDelivery,
+		arg.WebhookID,
+		arg.EventType,
+		arg.Payload,
+		arg.RequestID,
+	)
 	var i WebhookQueue
 	err := row.Scan(
 		&i.ID,
@@ -253,6 +264,7 @@ func (q *Queries) EnqueueWebhookDelivery(ctx context.Context, arg EnqueueWebhook
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestID,
 	)
 	return i, err
 }
@@ -260,20 +272,21 @@ func (q *Queries) EnqueueWebhookDelivery(ctx context.Context, arg EnqueueWebhook
 const enqueueWebhookDeliveryOnce = `-- name: EnqueueWebhookDeliveryOnce :many
 WITH claimed AS (
     INSERT INTO webhook_enqueue_dedup (webhook_id, dedupe_key)
-    VALUES ($3::uuid, $4::text)
+    VALUES ($4::uuid, $5::text)
     ON CONFLICT DO NOTHING
     RETURNING webhook_id
 )
-INSERT INTO webhook_queue (webhook_id, event_type, payload)
-SELECT claimed.webhook_id, $1::text, $2::text FROM claimed
-RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at
+INSERT INTO webhook_queue (webhook_id, event_type, payload, request_id)
+SELECT claimed.webhook_id, $1::text, $2::text, $3::text FROM claimed
+RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, request_id
 `
 
 type EnqueueWebhookDeliveryOnceParams struct {
-	EventType string    `json:"event_type"`
-	Payload   string    `json:"payload"`
-	WebhookID uuid.UUID `json:"webhook_id"`
-	DedupeKey string    `json:"dedupe_key"`
+	EventType string         `json:"event_type"`
+	Payload   string         `json:"payload"`
+	RequestID sql.NullString `json:"request_id"`
+	WebhookID uuid.UUID      `json:"webhook_id"`
+	DedupeKey string         `json:"dedupe_key"`
 }
 
 // Enqueues only when the (webhook, dedupe key) marker is new - an outbox replay of the same event returns no row
@@ -281,6 +294,7 @@ func (q *Queries) EnqueueWebhookDeliveryOnce(ctx context.Context, arg EnqueueWeb
 	rows, err := q.db.QueryContext(ctx, enqueueWebhookDeliveryOnce,
 		arg.EventType,
 		arg.Payload,
+		arg.RequestID,
 		arg.WebhookID,
 		arg.DedupeKey,
 	)
@@ -302,6 +316,7 @@ func (q *Queries) EnqueueWebhookDeliveryOnce(ctx context.Context, arg EnqueueWeb
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -343,7 +358,7 @@ func (q *Queries) GetWebhookByID(ctx context.Context, id uuid.UUID) (Webhook, er
 }
 
 const getWebhookDelivery = `-- name: GetWebhookDelivery :one
-SELECT id, webhook_id, event_type, url, request_body, response_status, response_body, duration_ms, success, error_message, attempt, created_at, request_headers, response_headers FROM webhook_deliveries WHERE id = $1
+SELECT id, webhook_id, event_type, url, request_body, response_status, response_body, duration_ms, success, error_message, attempt, created_at, request_headers, response_headers, request_id FROM webhook_deliveries WHERE id = $1
 `
 
 func (q *Queries) GetWebhookDelivery(ctx context.Context, id uuid.UUID) (WebhookDelivery, error) {
@@ -364,6 +379,7 @@ func (q *Queries) GetWebhookDelivery(ctx context.Context, id uuid.UUID) (Webhook
 		&i.CreatedAt,
 		&i.RequestHeaders,
 		&i.ResponseHeaders,
+		&i.RequestID,
 	)
 	return i, err
 }
@@ -449,7 +465,7 @@ func (q *Queries) ListActiveWebhooksByEvent(ctx context.Context, arg ListActiveW
 }
 
 const listDeadWebhookQueueItems = `-- name: ListDeadWebhookQueueItems :many
-SELECT id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM webhook_queue
+SELECT id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, request_id FROM webhook_queue
 WHERE webhook_id = $1 AND status = 'dead'
 ORDER BY updated_at DESC
 LIMIT $2
@@ -480,6 +496,7 @@ func (q *Queries) ListDeadWebhookQueueItems(ctx context.Context, arg ListDeadWeb
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -495,7 +512,7 @@ func (q *Queries) ListDeadWebhookQueueItems(ctx context.Context, arg ListDeadWeb
 }
 
 const listWebhookDeliveries = `-- name: ListWebhookDeliveries :many
-SELECT id, webhook_id, event_type, url, request_body, response_status, response_body, duration_ms, success, error_message, attempt, created_at, request_headers, response_headers FROM webhook_deliveries
+SELECT id, webhook_id, event_type, url, request_body, response_status, response_body, duration_ms, success, error_message, attempt, created_at, request_headers, response_headers, request_id FROM webhook_deliveries
 WHERE webhook_id = $1
 ORDER BY created_at DESC
 LIMIT $2
@@ -530,6 +547,7 @@ func (q *Queries) ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeli
 			&i.CreatedAt,
 			&i.RequestHeaders,
 			&i.ResponseHeaders,
+			&i.RequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -650,7 +668,7 @@ UPDATE webhook_queue
 SET status = 'pending', attempts = 0, next_attempt_at = NOW(),
     last_error = NULL, updated_at = NOW()
 WHERE id = $1
-RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at
+RETURNING id, webhook_id, event_type, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, request_id
 `
 
 // Reset a dead letter for a fresh delivery cycle
@@ -668,6 +686,7 @@ func (q *Queries) RetryWebhookQueueItem(ctx context.Context, id uuid.UUID) (Webh
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestID,
 	)
 	return i, err
 }

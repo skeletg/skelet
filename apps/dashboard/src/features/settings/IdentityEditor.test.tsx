@@ -97,7 +97,11 @@ describe('IdentityEditor', () => {
   it('explains a blocked currency change instead of showing the error code', async () => {
     renderSection(
       <IdentityEditor channelId="c1" />,
-      mocks({ request: { query: UpdateChannelDocument, variables: () => true }, error: new Error('STORE_CURRENCY_BLOCKED') }),
+      mocks({
+        request: { query: UpdateChannelDocument, variables: () => true },
+        // As the backend answers it - the guard's code, which the form reads; its sentence is not
+        result: { errors: [{ message: 'changing the currency would reprice 4 inheriting listings', extensions: { code: 'STORE_CURRENCY_CHANGE_BLOCKED', class: 'CONFLICT' } }] },
+      }),
     )
 
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Menswear EU' } })

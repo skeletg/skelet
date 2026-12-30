@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -37,7 +38,7 @@ func (h *Host) RegisterAdminTranslations(slug string, reg sdk.AdminTranslationsR
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if prev, ok := r.byLocale[reg.Locale]; ok {
-		return fmt.Errorf("admin translations for %q already registered by plugin %q", reg.Locale, prev.pluginSlug)
+		return fmt.Errorf("admin translations for %q already registered by plugin %q", reg.Locale, prev.pluginSlug) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	dir := reg.Direction
 	if dir == "" {
@@ -69,26 +70,26 @@ func AdminTranslationsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		_, rest, ok := strings.Cut(r.URL.Path, "/i18n/")
 		if !ok {
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 			return
 		}
 		switch {
 		case rest == "locales":
-			serveAdminLocales(w)
+			serveAdminLocales(w, r)
 		case strings.HasPrefix(rest, "catalog/"):
 			serveAdminCatalog(w, r, strings.TrimPrefix(rest, "catalog/"))
 		default:
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 		}
 	})
 }
 
-func serveAdminLocales(w http.ResponseWriter) {
+func serveAdminLocales(w http.ResponseWriter, req *http.Request) {
 	r := &adminTranslationsRegistry
 	r.mu.Lock()
 	list := make([]adminLocaleInfo, 0, len(r.byLocale))
@@ -103,9 +104,8 @@ func serveAdminLocales(w http.ResponseWriter) {
 	}
 	r.mu.Unlock()
 	sort.Slice(list, func(i, j int) bool { return list[i].Locale < list[j].Locale })
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
-	_ = json.NewEncoder(w).Encode(map[string]any{"locales": list})
+	httpx.WriteJSON(w, req, http.StatusOK, map[string]any{"locales": list})
 }
 
 func serveAdminCatalog(w http.ResponseWriter, req *http.Request, locale string) {
@@ -114,7 +114,7 @@ func serveAdminCatalog(w http.ResponseWriter, req *http.Request, locale string) 
 	t, ok := r.byLocale[locale]
 	r.mu.Unlock()
 	if !ok {
-		http.NotFound(w, req)
+		httpx.NotFound(w, req)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

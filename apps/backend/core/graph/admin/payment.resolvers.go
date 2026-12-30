@@ -34,7 +34,7 @@ func (r *mutationResolver) SetPaymentMethodEnabled(ctx context.Context, channelI
 	}
 	chID, err := uuid.Parse(channelID)
 	if err != nil {
-		return nil, err
+		return nil, errInvalidID("channelId", err)
 	}
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "payments.manage", chID, nil); err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ func (r *mutationResolver) SetPaymentMethodCountries(ctx context.Context, channe
 	}
 	chID, err := uuid.Parse(channelID)
 	if err != nil {
-		return nil, err
+		return nil, errInvalidID("channelId", err)
 	}
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "payments.manage", chID, nil); err != nil {
 		return nil, err
@@ -89,7 +89,7 @@ func (r *queryResolver) PaymentMethods(ctx context.Context, channelID string) ([
 	}
 	chID, err := uuid.Parse(channelID)
 	if err != nil {
-		return nil, err
+		return nil, errInvalidID("channelId", err)
 	}
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "payments.view", chID, nil); err != nil {
 		return nil, err

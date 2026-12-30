@@ -3,6 +3,7 @@ package objstore
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -270,5 +271,31 @@ func TestConfigFromEnvFilesystem(t *testing.T) {
 	}
 	if _, err := New(context.Background(), Config{Driver: "ftp", Bucket: "media", AccessKeyID: "k", SecretAccessKey: "s"}); err == nil {
 		t.Fatal("an unknown driver was accepted")
+	}
+}
+
+// A browser holding a refused upload reads why from the body - which of the three refusals it was, by code
+func TestARefusedUploadSaysWhyInTheErrorBody(t *testing.T) {
+	fs := newTestFileStore(t)
+	h := fs.Handler()
+	signed, err := fs.PresignUpload(context.Background(), "m/a.png", "image/png", 5, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		rec    *httptest.ResponseRecorder
+		status int
+		code   string
+	}{
+		"another type than the one signed": {put(t, h, signed, "text/html", []byte("12345")), http.StatusForbidden, "FORBIDDEN"},
+		"more bytes than signed":           {put(t, h, signed, "image/png", []byte("123456")), http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE"},
+		"a link nobody signed":             {put(t, h, "https://api.shop/files/m/a.png?t=forged", "image/png", []byte("12345")), http.StatusForbidden, "FORBIDDEN"},
+	} {
+		var body struct {
+			Error struct{ Code, Class, Message string }
+		}
+		if err := json.Unmarshal(tc.rec.Body.Bytes(), &body); err != nil || tc.rec.Code != tc.status || body.Error.Code != tc.code || body.Error.Message == "" {
+			t.Errorf("%s: %d %s, want %d %s with a sentence", name, tc.rec.Code, tc.rec.Body, tc.status, tc.code)
+		}
 	}
 }

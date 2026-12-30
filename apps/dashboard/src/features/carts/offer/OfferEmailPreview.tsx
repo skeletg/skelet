@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AdminCartOfferEmailPreviewDocument } from '../Carts.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 export async function copyText(text: string, done = 'Link copied') {
   try {
@@ -44,7 +45,7 @@ function PreviewBody({ cartId }: { cartId: string }) {
         <p className="text-sm text-muted-foreground">Rendering…</p>
       ) : error || !p ? (
         <p role="alert" className="text-sm text-destructive">
-          {error?.message ?? 'The preview isn’t available.'}
+          {errorText(error, 'The preview isn’t available.')}
         </p>
       ) : (
         <div className="grid gap-3">

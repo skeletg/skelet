@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/syncveto"
@@ -54,10 +55,10 @@ func parseCartLineResponse(body []byte) (cartLineResponse, error) {
 		return resp, err
 	}
 	if resp.UnitPriceCents != nil && (*resp.UnitPriceCents < 0 || *resp.UnitPriceCents > MaxLinePriceCents) {
-		return resp, fmt.Errorf("webhook response unitPriceCents must be from 0 to %d, got %d", int64(MaxLinePriceCents), *resp.UnitPriceCents)
+		return resp, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook response unitPriceCents must be from 0 to %d, got %d", int64(MaxLinePriceCents), *resp.UnitPriceCents))
 	}
 	if resp.Quantity != nil && *resp.Quantity <= 0 {
-		return resp, fmt.Errorf("webhook response quantity must be > 0, got %v", *resp.Quantity)
+		return resp, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook response quantity must be > 0, got %v", *resp.Quantity))
 	}
 	return resp, nil
 }

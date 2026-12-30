@@ -107,7 +107,7 @@ function AspectsEditor({ channel }: { channel: Channel }) {
   const registry = useSaveRegistry(TITLE)
   const [confirming, setConfirming] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   useSaveSection(
     {
       id: 'aspects',
@@ -129,7 +129,7 @@ function AspectsEditor({ channel }: { channel: Channel }) {
       setConfirming(false)
     } catch (e) {
       // The server's own words: an aspect that has ratings can't be removed, a channel the admin doesn't manage
-      setSaveError(e instanceof Error ? e.message : 'Could not save the aspects')
+      setSaveError(e ?? new Error(''))
     } finally {
       setSaving(false)
     }
@@ -163,7 +163,7 @@ function AspectsEditor({ channel }: { channel: Channel }) {
           description={`Asked in this order on the review form, each rated 1 to 5. Up to ${MAX_ACTIVE_ASPECTS} at once - ${active} now. A retired aspect is no longer asked and is left out of the averages; its ratings are kept.`}
         >
           {error && !data ? (
-            <LoadError title="Couldn't load the aspects" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+            <LoadError title="Couldn't load the aspects" error={error} onRetry={() => void refetch()} retrying={loading} />
           ) : loading && !data ? (
             <LoadingState />
           ) : (

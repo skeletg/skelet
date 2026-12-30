@@ -14,6 +14,7 @@ import { ChannelsDocument } from '@/features/channels/Channels.gql'
 import { FormRichTextEditor, type RichTextValue } from './LexicalRichTextEditor'
 import { CollectionsDocument, CreateCollectionDocument } from './Collections.gql'
 import { emptyNewCollection, newCollectionSchema, toNewCollectionInput } from './schemas/newCollection'
+import { errorText } from '@/shared/errors/errorText'
 
 export function CollectionCreate() {
   const navigate = useNavigate()
@@ -75,7 +76,7 @@ export function CollectionCreate() {
         <div className="px-6 py-4">
           <Alert variant="destructive">
             <AlertTitle>Couldn't load locale options</AlertTitle>
-            <AlertDescription>{channelsQuery.error.message}</AlertDescription>
+            <AlertDescription>{errorText(channelsQuery.error)}</AlertDescription>
           </Alert>
         </div>
       )}

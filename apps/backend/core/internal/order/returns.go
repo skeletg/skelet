@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
+	"log/slog"
 	"math"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -542,14 +543,19 @@ func (s *Service) ReceiveReturn(ctx context.Context, returnID uuid.UUID) (OrderR
 	// a loud timeline event to retry manually rather than rolling back the receipt of physical goods
 	if ret.Resolution == ResolutionExchange && ret.ExchangeOrderID == nil {
 		if exch, xerr := s.createExchangeDraft(ctx, o, ret); xerr != nil {
-			log.Printf("[order] exchange draft for return %s failed: %v", ret.RMANumber, xerr)
-			_, _ = s.repo.AddOrderEvent(ctx, OrderEvent{
+			slog.ErrorContext(ctx, "order: exchange draft not created for a return", "rma", ret.RMANumber, "err", xerr)
+			s.noteOnTimeline(ctx, OrderEvent{
 				OrderID: o.ID,
 				Type:    "exchange_draft_failed",
 				Message: fmt.Sprintf("Exchange draft for return %s could not be created: %v. Create it manually.", ret.RMANumber, xerr),
 			})
 		} else if exch.ID != uuid.Nil {
-			out, _ = s.repo.GetReturn(ctx, returnID)
+			// Read again for the exchange order it now points at. A read that fails leaves the return as it was received, which is still true
+			fresh, rerr := s.repo.GetReturn(ctx, returnID)
+			if rerr == nil {
+				out = fresh
+			}
+			applog.Survived(ctx, rerr, "return answered without its exchange order", "order_id", o.ID, "return_id", returnID)
 		}
 	}
 	return out, nil
@@ -576,7 +582,7 @@ func (s *Service) createExchangeDraft(ctx context.Context, o Order, ret OrderRet
 		lines = append(lines, CreateDraftLine{ProductSku: sku, Quantity: rl.Quantity, UnitPriceCents: &zero})
 	}
 	if len(lines) == 0 {
-		return Order{}, fmt.Errorf("no exchangeable lines resolved")
+		return Order{}, apperr.Conflict("no exchangeable lines resolved")
 	}
 	draft, err := s.CreateDraftOrder(ctx, CreateDraftOrderInput{
 		ChannelID:       o.ChannelID,
@@ -596,12 +602,20 @@ func (s *Service) createExchangeDraft(ctx context.Context, o Order, ret OrderRet
 	if _, err := s.repo.SetReturnExchangeOrder(ctx, ret.ID, draft.ID); err != nil {
 		return draft, err
 	}
-	_, _ = s.repo.AddOrderEvent(ctx, OrderEvent{
+	s.noteOnTimeline(ctx, OrderEvent{
 		OrderID: o.ID,
 		Type:    "exchange_draft_created",
 		Message: fmt.Sprintf("Exchange draft %s opened for return %s.", draft.Number, ret.RMANumber),
 	})
 	return draft, nil
+}
+
+// noteOnTimeline writes an order event for something that has already happened and cannot be taken back.
+// A note that cannot be written does not undo it, so the failure is logged at Error with the order and the event: the timeline is then missing the line somebody will look for
+func (s *Service) noteOnTimeline(ctx context.Context, ev OrderEvent) {
+	if _, err := s.repo.AddOrderEvent(ctx, ev); err != nil {
+		slog.ErrorContext(ctx, "order event not recorded", "order_id", ev.OrderID, "event_type", ev.Type, "err", err)
+	}
 }
 
 func restockNote(restock bool) string {
@@ -825,7 +839,7 @@ func (s *Service) publishRefundedWithoutOutbox(ctx context.Context, o Order, mem
 	}
 	evt, err := s.buildRefunded(ctx, s.repo, o, memoID)
 	if err != nil {
-		log.Printf("[order] build order.refunded for %s: %v", o.ID, err)
+		slog.ErrorContext(ctx, "order: order.refunded not built", "order_id", o.ID, "err", err)
 		return
 	}
 	s.bus.Publish(ctx, evt)

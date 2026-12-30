@@ -46,7 +46,7 @@ func ReadUI(dir string) (UI, error) {
 	}
 	for _, spec := range []string{ui.Dashboard, ui.Storefront} {
 		if spec != "" && !packageSpec.MatchString(spec) {
-			return UI{}, fmt.Errorf("%s: %q is not an npm package name, with an optional @version", UIManifest, spec)
+			return UI{}, fmt.Errorf("%s: %q is not an npm package name, with an optional @version", UIManifest, spec) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 	}
 	return ui, nil

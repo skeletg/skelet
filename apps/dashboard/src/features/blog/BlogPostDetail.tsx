@@ -60,6 +60,7 @@ import { POST_LABELS, postChanges, postDiff, postSchema, toPostValues } from './
 import { readImageDimensions } from '@/lib/image'
 import { putToSignedUrl } from '@/lib/upload'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 // The locale the form edits: the header's, or in GLOBAL mode the default locale when the post has
 // content for it. Falling through to allContent[0] alone is alphabetical, which hides recent work
@@ -98,7 +99,7 @@ export function BlogPostDetail() {
   }
 
   if (loading && !post) return <LoadingState label="Loading post…" />
-  if (error) return <LoadError title="Couldn't load post" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+  if (error) return <LoadError title="Couldn't load post" error={error} onRetry={() => void refetch()} retrying={loading} />
   if (!post) return <p className="text-sm text-muted-foreground">Post not found.</p>
 
   const locale = override ?? editingLocaleFor(post, scopedLocale, globalDefaultLocale)
@@ -213,7 +214,7 @@ function PostForm({
     try {
       await fn()
     } catch (err) {
-      setFeedback({ kind: 'err', msg: err instanceof Error ? err.message : failure })
+      setFeedback({ kind: 'err', msg: errorText(err, failure) })
     }
   }
 
@@ -222,7 +223,7 @@ function PostForm({
       await deletePost({ variables: { id: post.id } })
       navigate('/blog/posts', { replace: true })
     } catch (err) {
-      setFeedback({ kind: 'err', msg: err instanceof Error ? err.message : 'Delete failed.' })
+      setFeedback({ kind: 'err', msg: errorText(err, 'Delete failed.') })
     }
   }
 

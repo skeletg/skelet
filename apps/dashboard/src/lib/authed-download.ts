@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ADMIN_DOWNLOAD_TICKET_ENDPOINT } from '@/lib/api-endpoint'
 import { getAccessToken, setAuthStoredState } from '@/shared/auth/auth'
 import { refreshSession } from '@/shared/auth/refresh'
+import { httpError } from '@/shared/errors/httpError'
 
 function filenameFrom(header: string | null): string | null {
   const match = header?.match(/filename="([^"]+)"/)
@@ -26,7 +27,7 @@ export async function fetchWithSession(url: string, init: Init = {}): Promise<Re
   return signed(url, init)
 }
 
-const failed = async (res: Response) => new Error((await res.text()).trim() || `download failed (${res.status})`)
+const failed = (res: Response) => httpError(res, `download failed (${res.status})`)
 
 // The browser saves the file straight to disk: the session buys a short-lived link for this one file, the link is tried
 // so a refusal can be shown here, and then it is opened as a download - the file never passes through the page's memory

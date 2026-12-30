@@ -68,7 +68,7 @@ export function ReviewModerationTagsContent() {
         <DetailPageSection>
           <LoadError
             title="Couldn't load moderation tags"
-            message={error.message}
+            error={error}
             onRetry={() => void refetch()}
             retrying={loading}
           />

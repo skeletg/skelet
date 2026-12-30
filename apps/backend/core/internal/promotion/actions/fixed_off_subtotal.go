@@ -3,9 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // fixedOffSubtotal applies a fixed cents discount to the cart subtotal - The discount is clamped to the subtotal so it
@@ -39,7 +39,7 @@ func (fixedOffSubtotal) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.Cents <= 0 {
-		return fmt.Errorf("cents must be > 0")
+		return apperr.Invalid("cents must be > 0")
 	}
 	return nil
 }

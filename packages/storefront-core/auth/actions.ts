@@ -28,7 +28,8 @@ import {
 } from "./session";
 import { SIGNED_OUT_COOKIE } from "../analytics/session";
 import { CART_MERGE_FLAG, CART_MERGE_FAILED } from "../cart/merge-flag";
-import { GraphQLRequestError, gqlFetch } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
+import { backendErrorCode } from "../errors/read";
 import { safeReturnTo, withFlag } from "./return-to";
 import {
   addressSchema,
@@ -114,7 +115,7 @@ export async function loginAction(
     await setSessionCookies(payload.accessToken, payload.refreshToken);
   } catch (err) {
     // The form offers a fresh confirmation link off this key, since the gate keeps the shopper from the signed-in resend
-    if (err instanceof GraphQLRequestError && err.errors[0]?.extensions?.code === "EMAIL_NOT_VERIFIED") {
+    if (backendErrorCode(err) === "EMAIL_NOT_VERIFIED") {
       return submission.reply({ formErrors: ["emailNotVerified"], hideFields: PASSWORD_FIELDS });
     }
     return replyError(submission, err, "signInFailed", PASSWORD_FIELDS);
@@ -194,7 +195,7 @@ export async function resendVerificationAction(formData: FormData) {
     try {
       await gqlFetch(ResendVerificationDocument, { email });
     } catch (err) {
-      console.error("resend verification failed:", err);
+      logUnlessBackend("resend verification failed", err);
     }
   }
   const dest = "/account/login?verify=sent";
@@ -300,7 +301,7 @@ export async function deleteAddressAction(formData: FormData) {
     await gqlFetch(AccountDeleteAddressDocument, { id });
   } catch (err) {
      
-    console.error("address delete failed:", err);
+    logUnlessBackend("address delete failed", err);
     ok = false;
   }
   await finishAddressAction(ok, "delete");
@@ -314,7 +315,7 @@ export async function setDefaultBillingAction(formData: FormData) {
     await gqlFetch(SetDefaultBillingAddressDocument, { id });
   } catch (err) {
      
-    console.error("default billing address failed:", err);
+    logUnlessBackend("default billing address failed", err);
     ok = false;
   }
   await finishAddressAction(ok, "default");
@@ -328,7 +329,7 @@ export async function setDefaultShippingAction(formData: FormData) {
     await gqlFetch(SetDefaultShippingAddressDocument, { id });
   } catch (err) {
      
-    console.error("default shipping address failed:", err);
+    logUnlessBackend("default shipping address failed", err);
     ok = false;
   }
   await finishAddressAction(ok, "default");

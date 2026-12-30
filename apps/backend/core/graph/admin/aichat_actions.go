@@ -3,10 +3,10 @@ package admin // chat only PROPOSES an action through a widget in its reply - th
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strings"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -29,13 +29,13 @@ func dispatchChatAction(ctx context.Context, r *mutationResolver, action, argsJS
 			return false, "", errInvalidInput("arguments", nil)
 		}
 		if strings.TrimSpace(a.ReviewID) == "" || strings.TrimSpace(a.Body) == "" {
-			return false, "", fmt.Errorf("review_id and body are required")
+			return false, "", apperr.Invalid("review_id and body are required")
 		}
 		if _, err := r.ReplyToReview(ctx, a.ReviewID, a.Body); err != nil { // re-checks reviews.moderate inline, so this path is gated exactly like the dashboard's
 			return false, "", err
 		}
 		return true, "Reply posted to the review.", nil
 	default:
-		return false, "", fmt.Errorf("unknown action %q", action)
+		return false, "", apperr.Invalidf("unknown action %q", action)
 	}
 }

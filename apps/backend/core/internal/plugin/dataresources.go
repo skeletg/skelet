@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -67,7 +68,7 @@ func fieldType(t sdk.DataFieldType) dataio.FieldType {
 }
 
 func pluginOff(slug string) error {
-	return fmt.Errorf("the %s plugin is switched off for this channel", slug)
+	return apperr.Conflictf("the %s plugin is switched off for this channel", slug)
 }
 
 func dataRun(o dataio.Opts) sdk.DataRun {

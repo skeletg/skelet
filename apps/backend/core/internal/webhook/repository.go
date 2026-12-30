@@ -12,6 +12,9 @@ import (
 	"github.com/sqlc-dev/pqtype"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -69,8 +72,8 @@ func (r *postgresRepository) sealHeaders(h map[string]string) (pqtype.NullRawMes
 	return headersToJSON(sealed), nil
 }
 
-func (r *postgresRepository) openHeaders(raw pqtype.NullRawMessage) (map[string]string, error) {
-	h := headersFromJSON(raw)
+func (r *postgresRepository) openHeaders(ctx context.Context, webhookID uuid.UUID, raw pqtype.NullRawMessage) (map[string]string, error) {
+	h := headersFromJSON(ctx, "webhooks.custom_headers", webhookID, raw)
 	for k, v := range h {
 		pv, err := r.open(v)
 		if err != nil {
@@ -109,7 +112,7 @@ func (r *postgresRepository) Create(ctx context.Context, input CreateInput, sign
 	if err != nil {
 		return Webhook{}, fmt.Errorf("create webhook: %w", err)
 	}
-	return r.toWebhook(row)
+	return r.toWebhook(ctx, row)
 }
 
 func (r *postgresRepository) GetByID(ctx context.Context, id uuid.UUID) (Webhook, error) {
@@ -120,7 +123,7 @@ func (r *postgresRepository) GetByID(ctx context.Context, id uuid.UUID) (Webhook
 	if err != nil {
 		return Webhook{}, fmt.Errorf("get webhook: %w", err)
 	}
-	return r.toWebhook(row)
+	return r.toWebhook(ctx, row)
 }
 
 func (r *postgresRepository) List(ctx context.Context) ([]Webhook, error) {
@@ -130,7 +133,7 @@ func (r *postgresRepository) List(ctx context.Context) ([]Webhook, error) {
 	}
 	out := make([]Webhook, len(rows))
 	for i, row := range rows {
-		if out[i], err = r.toWebhook(row); err != nil {
+		if out[i], err = r.toWebhook(ctx, row); err != nil {
 			return nil, err
 		}
 	}
@@ -152,7 +155,7 @@ func (r *postgresRepository) ListActiveByEvent(ctx context.Context, eventType st
 	}
 	out := make([]Webhook, len(rows))
 	for i, row := range rows {
-		if out[i], err = r.toWebhook(row); err != nil {
+		if out[i], err = r.toWebhook(ctx, row); err != nil {
 			return nil, err
 		}
 	}
@@ -193,7 +196,7 @@ func (r *postgresRepository) Update(ctx context.Context, input UpdateInput) (Web
 		}
 		customHeaders := current.CustomHeaders
 		if input.CustomHeaders != nil {
-			stored, err := r.openHeaders(current.CustomHeaders)
+			stored, err := r.openHeaders(ctx, current.ID, current.CustomHeaders)
 			if err != nil {
 				return err
 			}
@@ -214,7 +217,7 @@ func (r *postgresRepository) Update(ctx context.Context, input UpdateInput) (Web
 		if err != nil {
 			return fmt.Errorf("update webhook: %w", err)
 		}
-		updated, err = r.toWebhook(row)
+		updated, err = r.toWebhook(ctx, row)
 		return err
 	})
 	if err != nil {
@@ -231,7 +234,7 @@ func (r *postgresRepository) SetActive(ctx context.Context, id uuid.UUID, active
 	if err != nil {
 		return Webhook{}, fmt.Errorf("set webhook active: %w", err)
 	}
-	return r.toWebhook(row)
+	return r.toWebhook(ctx, row)
 }
 
 func (r *postgresRepository) UpdateSigningSecret(ctx context.Context, id uuid.UUID, newSecret string) (Webhook, error) {
@@ -246,7 +249,7 @@ func (r *postgresRepository) UpdateSigningSecret(ctx context.Context, id uuid.UU
 	if err != nil {
 		return Webhook{}, fmt.Errorf("update signing secret: %w", err)
 	}
-	return r.toWebhook(row)
+	return r.toWebhook(ctx, row)
 }
 
 func (r *postgresRepository) GetSigningSecret(ctx context.Context, id uuid.UUID) (string, error) {
@@ -275,6 +278,7 @@ func (r *postgresRepository) CreateDelivery(ctx context.Context, d Delivery) (De
 		DurationMs:      d.DurationMs,
 		Success:         d.Success,
 		Attempt:         d.Attempt,
+		RequestID:       sql.NullString{String: d.RequestID, Valid: d.RequestID != ""},
 	}
 	if d.ResponseStatus != nil {
 		params.ResponseStatus = sql.NullInt32{Int32: *d.ResponseStatus, Valid: true}
@@ -289,7 +293,7 @@ func (r *postgresRepository) CreateDelivery(ctx context.Context, d Delivery) (De
 	if err != nil {
 		return Delivery{}, fmt.Errorf("create delivery: %w", err)
 	}
-	return toDelivery(row), nil
+	return toDelivery(ctx, row), nil
 }
 
 func headersToJSON(h map[string]string) pqtype.NullRawMessage {
@@ -303,12 +307,12 @@ func headersToJSON(h map[string]string) pqtype.NullRawMessage {
 	return pqtype.NullRawMessage{RawMessage: raw, Valid: true}
 }
 
-func headersFromJSON(raw pqtype.NullRawMessage) map[string]string {
+func headersFromJSON(ctx context.Context, column string, row uuid.UUID, raw pqtype.NullRawMessage) map[string]string {
 	if !raw.Valid {
 		return nil
 	}
 	var out map[string]string
-	if err := json.Unmarshal(raw.RawMessage, &out); err != nil {
+	if !dbconn.DecodeJSON(ctx, column, row, raw.RawMessage, &out) {
 		return nil
 	}
 	return out
@@ -341,18 +345,22 @@ func (r *postgresRepository) PruneDeliveries(ctx context.Context, before time.Ti
 func (r *postgresRepository) GetDelivery(ctx context.Context, id uuid.UUID) (Delivery, error) {
 	row, err := r.queries.GetWebhookDelivery(ctx, id)
 	if err != nil {
-		return Delivery{}, fmt.Errorf("delivery not found")
+		return Delivery{}, apperr.NotFoundf("delivery not found")
 	}
-	return toDelivery(row), nil
+	return toDelivery(ctx, row), nil
 }
 
+// The row keeps the id of the request ctx is serving - the request that raised the event, or the outbox row's when the relay is replaying it
 func (r *postgresRepository) Enqueue(ctx context.Context, webhookID uuid.UUID, eventType, payload, dedupeKey string) (QueueItem, error) {
+	requestID := applog.RequestID(ctx)
+	behind := sql.NullString{String: requestID, Valid: requestID != ""}
 	if dedupeKey != "" {
 		rows, err := r.queries.EnqueueWebhookDeliveryOnce(ctx, db.EnqueueWebhookDeliveryOnceParams{
 			WebhookID: webhookID,
 			EventType: eventType,
 			Payload:   payload,
 			DedupeKey: dedupeKey,
+			RequestID: behind,
 		})
 		if err != nil {
 			return QueueItem{}, fmt.Errorf("enqueue delivery: %w", err)
@@ -366,6 +374,7 @@ func (r *postgresRepository) Enqueue(ctx context.Context, webhookID uuid.UUID, e
 		WebhookID: webhookID,
 		EventType: eventType,
 		Payload:   payload,
+		RequestID: behind,
 	})
 	if err != nil {
 		return QueueItem{}, fmt.Errorf("enqueue delivery: %w", err)
@@ -458,6 +467,7 @@ func toQueueItem(row db.WebhookQueue) QueueItem {
 		Status:        QueueStatus(row.Status),
 		Attempts:      row.Attempts,
 		NextAttemptAt: row.NextAttemptAt,
+		RequestID:     row.RequestID.String,
 		CreatedAt:     row.CreatedAt,
 		UpdatedAt:     row.UpdatedAt,
 	}
@@ -477,7 +487,7 @@ func (r *postgresRepository) ListDeliveries(ctx context.Context, webhookID uuid.
 	}
 	out := make([]Delivery, len(rows))
 	for i, row := range rows {
-		out[i] = toDelivery(row)
+		out[i] = toDelivery(ctx, row)
 	}
 	return out, nil
 }
@@ -507,8 +517,8 @@ func asTimePtr(v any) *time.Time {
 	return nil
 }
 
-func (r *postgresRepository) toWebhook(row db.Webhook) (Webhook, error) {
-	headers, err := r.openHeaders(row.CustomHeaders)
+func (r *postgresRepository) toWebhook(ctx context.Context, row db.Webhook) (Webhook, error) {
+	headers, err := r.openHeaders(ctx, row.ID, row.CustomHeaders)
 	if err != nil {
 		return Webhook{}, fmt.Errorf("webhook %s: %w", row.ID, err)
 	}
@@ -533,18 +543,19 @@ func (r *postgresRepository) toWebhook(row db.Webhook) (Webhook, error) {
 	return w, nil
 }
 
-func toDelivery(row db.WebhookDelivery) Delivery {
+func toDelivery(ctx context.Context, row db.WebhookDelivery) Delivery {
 	d := Delivery{
 		ID:              row.ID,
 		WebhookID:       row.WebhookID,
 		EventType:       row.EventType,
 		URL:             row.Url,
 		RequestBody:     row.RequestBody,
-		RequestHeaders:  headersFromJSON(row.RequestHeaders),
-		ResponseHeaders: headersFromJSON(row.ResponseHeaders),
+		RequestHeaders:  headersFromJSON(ctx, "webhook_deliveries.request_headers", row.ID, row.RequestHeaders),
+		ResponseHeaders: headersFromJSON(ctx, "webhook_deliveries.response_headers", row.ID, row.ResponseHeaders),
 		DurationMs:      row.DurationMs,
 		Success:         row.Success,
 		Attempt:         row.Attempt,
+		RequestID:       row.RequestID.String,
 		CreatedAt:       row.CreatedAt,
 	}
 	if row.ResponseStatus.Valid {

@@ -33,7 +33,7 @@ func serviceName() string {
 // env is forwarded as semconv.DeploymentEnvironment so backends can segregate dev, staging and prod, and failures log a warning rather than returning an error
 func Init(ctx context.Context, env string) (func(context.Context) error, error) {
 	if !enabled() {
-		slog.Debug("otelx: not enabled (OTEL_EXPORTER_OTLP_ENDPOINT / OTEL_TRACES_EXPORTER unset)")
+		slog.DebugContext(ctx, "otelx: not enabled (OTEL_EXPORTER_OTLP_ENDPOINT / OTEL_TRACES_EXPORTER unset)")
 		return noopShutdown, nil
 	}
 
@@ -47,7 +47,7 @@ func Init(ctx context.Context, env string) (func(context.Context) error, error) 
 	meterShutdown, err := initMeter(ctx, res)
 	if err != nil {
 		// The trace exporter is up, so proceed without metrics - log the error but don't abort
-		slog.Warn("otelx: init meter failed; continuing with tracing only", "err", err)
+		slog.WarnContext(ctx, "otelx: init meter failed; continuing with tracing only", "err", err)
 		meterShutdown = noopShutdown
 	}
 
@@ -57,7 +57,7 @@ func Init(ctx context.Context, env string) (func(context.Context) error, error) 
 		propagation.Baggage{},
 	))
 
-	slog.Info("otelx: initialised", "service", serviceName(), "environment", env)
+	slog.InfoContext(ctx, "otelx: initialised", "service", serviceName(), "environment", env)
 	return chain(traceShutdown, meterShutdown), nil
 }
 
@@ -98,7 +98,7 @@ func buildResource(ctx context.Context, env string) *resource.Resource {
 	)
 	// A failing detector only costs its own attributes - a container running as a uid with no passwd entry can't name its process owner, and refusing to trace over that switched tracing off in every dev stack
 	if err != nil {
-		slog.Warn("otelx: some resource attributes could not be detected", "err", err)
+		slog.WarnContext(ctx, "otelx: some resource attributes could not be detected", "err", err)
 	}
 	return res
 }
@@ -139,7 +139,7 @@ func chain(fns ...func(context.Context) error) func(context.Context) error {
 				continue
 			}
 			if err := v(ctx); err != nil {
-				slog.Warn("otelx: shutdown component returned error", "err", err)
+				slog.WarnContext(ctx, "otelx: shutdown component returned error", "err", err)
 			}
 		}
 		return nil

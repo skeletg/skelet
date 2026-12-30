@@ -20,6 +20,7 @@ import { currencyDecimals, formatCents, toMinor } from '@/lib/format'
 
 import { AdjustStoreCreditDocument, StoreCreditDocument } from './Customers.gql'
 import { useCustomerAccess } from './useCustomerAccess'
+import { errorText } from '@/shared/errors/errorText'
 
 // Anything this size or bigger is more likely a fat finger than a real goodwill credit, so it
 // needs a typed acknowledgement on top of the dialog
@@ -98,7 +99,7 @@ export function StoreCreditSection({ customerId }: { customerId: string }) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Couldn&apos;t load store credit</AlertTitle>
-        <AlertDescription>{error.message}</AlertDescription>
+        <AlertDescription>{errorText(error)}</AlertDescription>
       </Alert>
     )
   }
@@ -201,7 +202,7 @@ function AdjustStoreCreditDialog({
       onAdjusted()
       onClose()
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Adjustment failed.')
+      setSubmitError(errorText(err, 'Adjustment failed.'))
     }
   }
 

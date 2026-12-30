@@ -170,10 +170,16 @@ func Requirements(s Snapshot) []Requirement {
 func Blocking(reqs []Requirement) error {
 	for _, r := range reqs {
 		if r.Blocking() {
-			return apperr.New(r.Code, apperr.ClassValidation, r.Message)
+			return r.Refusal()
 		}
 	}
 	return nil
+}
+
+// Refusal is the requirement as the error a placement is refused with. Its code is one of the code* values above, named here so the list of codes holds them - a test keeps the two in step
+func (r Requirement) Refusal() error {
+	//apperr:codes CHECKOUT_DELIVERY_UNAVAILABLE CHECKOUT_SHIPPING_METHOD_REQUIRED CHECKOUT_DELIVERY_POINT_REQUIRED CHECKOUT_SHIPPING_ADDRESS_REQUIRED CHECKOUT_BILLING_ADDRESS_REQUIRED CHECKOUT_EMAIL_REQUIRED CHECKOUT_PHONE_REQUIRED CHECKOUT_PICKUP_CONTACT_REQUIRED CHECKOUT_PAYMENT_REQUIRED
+	return apperr.New(r.Code, apperr.ClassValidation, r.Message)
 }
 
 func lower(s string) string {

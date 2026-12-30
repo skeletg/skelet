@@ -2,12 +2,13 @@ package order
 
 import (
 	"database/sql"
-	"fmt"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Accessors for sdk.CheckoutValidating and sdk.OrderPlacing, both built on sdk.CheckoutReview - the methods are the
@@ -45,7 +46,7 @@ func (o *OrderPlacing) PlacementTx() *sql.Tx             { return o.Tx }
 
 func (o *OrderPlacing) SetPlacingTaxCents(cents int64) error {
 	if cents < 0 {
-		return fmt.Errorf("order tax must be >= 0, got %d", cents)
+		return apperr.Internalf("order tax must be >= 0, got %d", cents)
 	}
 	o.TaxCents = &cents
 	return nil
@@ -53,7 +54,7 @@ func (o *OrderPlacing) SetPlacingTaxCents(cents int64) error {
 
 func (o *OrderPlacing) SetPlacingShippingCents(cents int64) error {
 	if cents < 0 {
-		return fmt.Errorf("order shipping must be >= 0, got %d", cents)
+		return apperr.Internalf("order shipping must be >= 0, got %d", cents)
 	}
 	o.ShippingCents = &cents
 	return nil
@@ -78,7 +79,7 @@ func (o *OrderFulfilling) FulfillingTrackingNumber() string { return o.TrackingN
 
 func (o *OrderFulfilling) SetFulfillingCarrier(carrier string) error {
 	if strings.TrimSpace(carrier) == "" {
-		return fmt.Errorf("fulfillment carrier must not be empty")
+		return apperr.Internal("fulfillment carrier must not be empty")
 	}
 	o.Carrier = carrier
 	return nil
@@ -86,7 +87,7 @@ func (o *OrderFulfilling) SetFulfillingCarrier(carrier string) error {
 
 func (o *OrderFulfilling) SetFulfillingTrackingNumber(number string) error {
 	if strings.TrimSpace(number) == "" {
-		return fmt.Errorf("fulfillment tracking number must not be empty")
+		return apperr.Internal("fulfillment tracking number must not be empty")
 	}
 	o.TrackingNumber = number
 	return nil
@@ -118,9 +119,9 @@ const maxMetadataValue = 2000
 func (o *OrderPlacing) SetPlacingMetadata(key, value string) error {
 	switch {
 	case key == "tracking" || !metadataKey.MatchString(key):
-		return fmt.Errorf("order metadata key %q: lowercase, up to 64 characters, and not \"tracking\"", key)
+		return apperr.Internalf("order metadata key %q: lowercase, up to 64 characters, and not \"tracking\"", key)
 	case utf8.RuneCountInString(value) > maxMetadataValue:
-		return fmt.Errorf("order metadata %q: at most %d characters", key, maxMetadataValue)
+		return apperr.Internalf("order metadata %q: at most %d characters", key, maxMetadataValue)
 	}
 	if o.Metadata == nil {
 		o.Metadata = map[string]string{}

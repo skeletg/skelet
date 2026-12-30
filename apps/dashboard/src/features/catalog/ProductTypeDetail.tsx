@@ -95,6 +95,7 @@ import { AttributeInputTypeBadge } from './AttributeInputTypeBadge'
 import { ProductTypeReviewsCard } from './ProductTypeReviewsCard'
 import { ProductTypeTemplatesSection } from './ProductTypeTemplatesSection'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type AttributeRow = {
   sortOrder: number
@@ -152,7 +153,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
   const { contextValue: saveContextValue, dirtySections, isDirty, saveAll } = useSaveRegistry()
   const [confirmingSave, setConfirmingSave] = useState(false)
   const [savingAll, setSavingAll] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
 
   const [assignOpen, setAssignOpen] = useState(false)
   const [pickerAttributeId, setPickerAttributeId] = useState('')
@@ -200,7 +201,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
       await saveAll()
       setConfirmingSave(false)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Save failed.')
+      setSaveError(err ?? new Error(''))
     } finally {
       setSavingAll(false)
     }
@@ -228,7 +229,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
       setPickerSortOrder(0)
       setPickerGroupId('')
     } catch (e) {
-      setAssignError(e instanceof Error ? e.message : 'Assign failed.')
+      setAssignError(errorText(e, 'Assign failed.'))
     }
   }
 
@@ -238,7 +239,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
     try {
       await unassignAttribute({ variables: { productTypeId: productType.id, attributeId } })
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Unassign failed.')
+      setActionError(errorText(e, 'Unassign failed.'))
     }
   }
 
@@ -254,7 +255,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
       setNewGroupName('')
       setNewGroupSortOrder(0)
     } catch (err) {
-      setCreateGroupError(err instanceof Error ? err.message : 'Create failed.')
+      setCreateGroupError(errorText(err, 'Create failed.'))
     }
   }
 
@@ -268,7 +269,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
       })
       setEditingGroup(null)
     } catch (err) {
-      setEditGroupError(err instanceof Error ? err.message : 'Update failed.')
+      setEditGroupError(errorText(err, 'Update failed.'))
     }
   }
 
@@ -277,7 +278,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
     try {
       await deleteAttributeGroup({ variables: { id: groupId } })
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Delete group failed.')
+      setActionError(errorText(e, 'Delete group failed.'))
     }
   }
 
@@ -300,7 +301,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
 
     moveAttributeToGroup({
       variables: { productTypeId: productType.id, attributeId, groupId: targetId },
-    }).catch((e) => setActionError(e instanceof Error ? e.message : 'Move failed.'))
+    }).catch((e) => setActionError(errorText(e, 'Move failed.')))
   }
 
   // These sit in the page wrapper's own padding, so no px-6 of their own
@@ -311,7 +312,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
     return (
       <LoadError
         title="Couldn't load product type"
-        message={ptQuery.error.message}
+        error={ptQuery.error}
         onRetry={() => void ptQuery.refetch()}
         retrying={ptQuery.loading}
       />

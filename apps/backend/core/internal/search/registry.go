@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // IndexLifecycle is what every search index owes the operator tooling: boot-time creation, a drop-and-recreate for mapping changes, and a full rebuild from the source of truth. It deliberately abstracts the LIFECYCLE and not the query DSL - engine.go explains why query contracts stay domain-phrased, and the same logic runs the other way here: reindexing is inherently engine-specific, so this is the one shape products, blog posts and plugin-owned indexes genuinely share
@@ -43,16 +45,16 @@ func NewIndexRegistry() *IndexRegistry {
 // name would silently interleave their docs
 func (r *IndexRegistry) Register(entry RegisteredIndex) error {
 	if entry.Slug == "" {
-		return fmt.Errorf("search index registration needs a slug")
+		return apperr.Internal("search index registration needs a slug")
 	}
 	if entry.Lifecycle == nil {
-		return fmt.Errorf("search index %q registered without a lifecycle", entry.Slug)
+		return apperr.Internalf("search index %q registered without a lifecycle", entry.Slug)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, e := range r.entries {
 		if e.Slug == entry.Slug {
-			return fmt.Errorf("search index %q is already registered", entry.Slug)
+			return apperr.Internalf("search index %q is already registered", entry.Slug)
 		}
 	}
 	r.entries = append(r.entries, entry)
@@ -108,13 +110,13 @@ func (r *IndexRegistry) ReindexTargets(ctx context.Context, targets []string) ([
 		for _, t := range targets {
 			e, ok := r.Get(t)
 			if !ok {
-				return nil, fmt.Errorf("unknown search index %q (registered: %s)", t, strings.Join(r.Slugs(), ", "))
+				return nil, apperr.NotFoundf("unknown search index %q (registered: %s)", t, strings.Join(r.Slugs(), ", "))
 			}
 			run = append(run, e)
 		}
 	}
 	if len(run) == 0 {
-		return nil, fmt.Errorf("no search indexes registered")
+		return nil, apperr.Unavailable("no search indexes registered")
 	}
 	out := make([]ReindexResult, 0, len(run))
 	for _, e := range run {

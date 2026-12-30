@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { AssistantTurnRoundsDocument, type AssistantConversationQuery, type AssistantTurnRoundsQuery } from './Conversations.gql'
 import { argChips, firstLine, toolLabel, wordsOf } from './transcript'
 import { ReplyText } from './ReplyText'
+import { errorText } from '@/shared/errors/errorText'
 
 type Turn = NonNullable<AssistantConversationQuery['assistantConversation']>['turns'][number]
 type Round = AssistantTurnRoundsQuery['assistantTurnRounds'][number]
@@ -104,7 +105,7 @@ export function ConversationTrace({ turn, channelId }: { turn: Turn; channelId: 
       </CollapsibleTrigger>
       <CollapsibleContent className="border-t px-3 py-4">
         {error ? (
-          <p className="text-sm text-destructive">{error.message}</p>
+          <p className="text-sm text-destructive">{errorText(error)}</p>
         ) : loading && rounds.length === 0 ? (
           <p className="text-sm text-muted-foreground">Loading the steps…</p>
         ) : (

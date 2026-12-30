@@ -205,7 +205,7 @@ export function TaxRulesTable() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState={isChannel ? 'No tax rules for this channel yet.' : 'No tax rules yet.'}
         searchPlaceholder="Search rules…"

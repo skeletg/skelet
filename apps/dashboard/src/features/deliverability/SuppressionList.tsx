@@ -27,6 +27,7 @@ import {
 } from './Deliverability.gql'
 import { formatDate } from '@/lib/format'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 // Suppression is account-wide (not channel-scoped): a hard bounce or complaint
 // blocks an address everywhere, so this page has no channel picker
@@ -82,7 +83,7 @@ export function SuppressionList() {
       setNewEmail('')
       await refetch()
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed to add')
+      setErr(errorText(e, 'Failed to add'))
     }
   }
 
@@ -166,7 +167,7 @@ export function SuppressionList() {
         {(error || err) && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't complete that</AlertTitle>
-            <AlertDescription>{err ?? error?.message}</AlertDescription>
+            <AlertDescription>{err ?? (error ? errorText(error) : null)}</AlertDescription>
           </Alert>
         )}
         <DetailPageSection>
@@ -208,7 +209,7 @@ export function SuppressionList() {
             columns={columns}
             data={items}
             loading={loading}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(r) => r.id}
             searchPlaceholder="Search address…"
             emptyState={

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const defaultTimeout = 30 * time.Second
@@ -40,7 +42,7 @@ func validateArgs(schema []Argument, raw map[string]any) (map[string]any, error)
 	}
 	for name := range raw {
 		if _, ok := allowed[name]; !ok {
-			return nil, fmt.Errorf("unknown argument %q", name)
+			return nil, apperr.Invalidf("unknown argument %q", name)
 		}
 	}
 
@@ -49,7 +51,7 @@ func validateArgs(schema []Argument, raw map[string]any) (map[string]any, error)
 		rawVal, present := raw[a.Name]
 		if !present {
 			if a.Required {
-				return nil, fmt.Errorf("missing required argument %q", a.Name)
+				return nil, apperr.Invalidf("missing required argument %q", a.Name)
 			}
 			if a.Default != "" {
 				coerced, err := coerceDefault(a)
@@ -74,7 +76,7 @@ func coerceValue(a Argument, v any) (any, error) {
 	case ArgString:
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("argument %q: expected string", a.Name)
+			return nil, apperr.Invalidf("argument %q: expected string", a.Name)
 		}
 		return s, nil
 	case ArgInt:
@@ -88,30 +90,30 @@ func coerceValue(a Argument, v any) (any, error) {
 		case string:
 			n, err := strconv.ParseInt(x, 10, 64)
 			if err != nil {
-				return nil, fmt.Errorf("argument %q: %w", a.Name, err)
+				return nil, apperr.Invalidf("argument %q: %s", a.Name, apperr.Quote(err)) // what the admin typed is not a number: theirs to correct, and strconv's sentence says which part
 			}
 			return n, nil
 		}
-		return nil, fmt.Errorf("argument %q: expected int", a.Name)
+		return nil, apperr.Invalidf("argument %q: expected int", a.Name)
 	case ArgBool:
 		b, ok := v.(bool)
 		if !ok {
-			return nil, fmt.Errorf("argument %q: expected bool", a.Name)
+			return nil, apperr.Invalidf("argument %q: expected bool", a.Name)
 		}
 		return b, nil
 	case ArgSelect:
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("argument %q: expected string (select)", a.Name)
+			return nil, apperr.Invalidf("argument %q: expected string (select)", a.Name)
 		}
 		for _, opt := range a.Options {
 			if opt.Value == s {
 				return s, nil
 			}
 		}
-		return nil, fmt.Errorf("argument %q: %q is not an allowed value", a.Name, s)
+		return nil, apperr.Invalidf("argument %q: %q is not an allowed value", a.Name, s)
 	}
-	return nil, fmt.Errorf("argument %q: unknown type %q", a.Name, a.Type)
+	return nil, apperr.Internalf("argument %q: unknown type %q", a.Name, a.Type)
 }
 
 func coerceDefault(a Argument) (any, error) {
@@ -131,5 +133,5 @@ func coerceDefault(a Argument) (any, error) {
 		}
 		return b, nil
 	}
-	return nil, fmt.Errorf("argument %q: unknown type %q", a.Name, a.Type)
+	return nil, apperr.Internalf("argument %q: unknown type %q", a.Name, a.Type)
 }

@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { CurrenciesPickerDocument } from '@/features/currencies/Currencies.gql'
 import { CreateOptionTemplateDocument, OptionTemplatesDocument } from '../Catalog.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Name, description and currency - the options and rules are added on the template's own page after
 export function NewTemplateForm({
@@ -45,7 +46,7 @@ export function NewTemplateForm({
           const id = res.data?.createOptionTemplate.id
           if (id) await onCreated(id)
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not create the template.')
+          setError(errorText(err, 'Could not create the template.'))
         } finally {
           setBusy(false)
         }

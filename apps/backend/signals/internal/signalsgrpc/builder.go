@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	emailpkg "github.com/skeletg/skelet/apps/backend/core/lib/email"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/emailtemplate"
@@ -40,7 +41,7 @@ func (s *builderServer) ListLibraryEmails(ctx context.Context, req *signalsv1.Li
 	}
 	list, err := s.svc.ListLibraryEmails(ctx, cid, req.GetGroupSlug())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.LibraryEmail, 0, len(list))
 	for _, e := range list {
@@ -75,7 +76,7 @@ func (s *builderServer) SaveLibraryEmail(ctx context.Context, req *signalsv1.Sav
 		e.ChannelID = existing.ChannelID
 		saved, err = s.svc.UpdateLibraryEmail(ctx, e)
 		if err != nil {
-			return nil, domainErr(err)
+			return nil, grpcErr(ctx, err)
 		}
 	} else {
 		if _, err := channelScopeOrSystem(ctx, "emails.manage", in.GetChannelId()); err != nil {
@@ -83,11 +84,11 @@ func (s *builderServer) SaveLibraryEmail(ctx context.Context, req *signalsv1.Sav
 		}
 		saved, err = s.svc.CreateLibraryEmail(ctx, e)
 		if err != nil {
-			return nil, domainErr(err)
+			return nil, grpcErr(ctx, err)
 		}
 	}
-	// Snapshot the saved state into version history (best-effort)
-	_ = s.svc.Snapshot(ctx, saved, callingAdmin(ctx))
+	// The saved state goes into version history - the save stands without it
+	applog.Survived(ctx, s.svc.Snapshot(ctx, saved, callingAdmin(ctx)), "builder: saved email not added to its history", "email_id", saved.ID)
 	return &signalsv1.SaveLibraryEmailResponse{Email: libraryEmailProto(saved)}, nil
 }
 
@@ -97,7 +98,7 @@ func (s *builderServer) DeleteLibraryEmail(ctx context.Context, req *signalsv1.D
 		return nil, err
 	}
 	if err := s.svc.DeleteLibraryEmail(ctx, e.ID); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteLibraryEmailResponse{}, nil
 }
@@ -110,7 +111,7 @@ func (s *builderServer) ListEmailTranslations(ctx context.Context, req *signalsv
 	}
 	all, err := s.svc.ListTranslations(ctx, e.ID)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailTranslation, len(all))
 	for i, t := range all {
@@ -137,7 +138,7 @@ func (s *builderServer) SaveEmailTranslation(ctx context.Context, req *signalsv1
 	}
 	saved, err := s.svc.SaveTranslation(ctx, t)
 	if err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SaveEmailTranslationResponse{Translation: translationProto(saved)}, nil
 }
@@ -148,7 +149,7 @@ func (s *builderServer) DeleteEmailTranslation(ctx context.Context, req *signals
 		return nil, err
 	}
 	if err := s.svc.DeleteTranslation(ctx, e.ID, req.GetLocale()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteEmailTranslationResponse{}, nil
 }
@@ -160,11 +161,12 @@ func (s *builderServer) ListEmailGroups(ctx context.Context, _ *signalsv1.ListEm
 	}
 	groups, err := s.svc.ListEmailGroups(ctx)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailGroup, 0, len(groups))
 	for _, g := range groups {
-		count, _ := s.svc.CountEmailsInGroup(ctx, g.ID)
+		count, err := s.svc.CountEmailsInGroup(ctx, g.ID)
+		applog.Survived(ctx, err, "builder: emails of a group not counted, shown as 0", "group_id", g.ID)
 		out = append(out, groupProto(g, count))
 	}
 	return &signalsv1.ListEmailGroupsResponse{Groups: out}, nil
@@ -177,7 +179,7 @@ func (s *builderServer) CreateEmailGroup(ctx context.Context, req *signalsv1.Cre
 	}
 	g, err := s.svc.CreateEmailGroup(ctx, req.GetName())
 	if err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.CreateEmailGroupResponse{Group: groupProto(g, 0)}, nil
 }
@@ -192,7 +194,7 @@ func (s *builderServer) RenameEmailGroup(ctx context.Context, req *signalsv1.Ren
 	}
 	g, err := s.svc.RenameEmailGroup(ctx, id, req.GetName())
 	if err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RenameEmailGroupResponse{Group: groupProto(g, 0)}, nil
 }
@@ -206,7 +208,7 @@ func (s *builderServer) DeleteEmailGroup(ctx context.Context, req *signalsv1.Del
 		return nil, err
 	}
 	if err := s.svc.DeleteEmailGroup(ctx, id); err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteEmailGroupResponse{}, nil
 }
@@ -219,7 +221,9 @@ func (s *builderServer) ListTransactionalSlots(ctx context.Context, req *signals
 	out := make([]*signalsv1.TransactionalSlot, 0, len(emailtemplate.TransactionalSlots))
 	for _, slot := range emailtemplate.TransactionalSlots {
 		ts := &signalsv1.TransactionalSlot{Slot: slot, Label: emailtemplate.SlotLabel(slot)}
-		if e, ok, _ := s.svc.SlotEmail(ctx, cid, slot); ok {
+		e, ok, err := s.svc.SlotEmail(ctx, cid, slot)
+		applog.Survived(ctx, err, "builder: email of a transactional slot not read, shown as unassigned", "channel_id", cid, "slot", slot)
+		if ok {
 			id := e.ID.String()
 			ts.EmailId = &id
 			ts.EmailName = e.Name
@@ -235,7 +239,7 @@ func (s *builderServer) AssignEmailSlot(ctx context.Context, req *signalsv1.Assi
 		return nil, err
 	}
 	if err := s.svc.AssignSlot(ctx, e.ID, req.GetSlot()); err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.AssignEmailSlotResponse{}, nil
 }
@@ -260,7 +264,7 @@ func (s *builderServer) ListEmailRevisions(ctx context.Context, req *signalsv1.L
 	}
 	revs, err := s.svc.ListRevisions(ctx, e.ID, req.GetLimit())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailRevision, 0, len(revs))
 	for _, r := range revs {
@@ -282,14 +286,14 @@ func (s *builderServer) RestoreEmailRevision(ctx context.Context, req *signalsv1
 	}
 	emailID, err := s.svc.RevisionEmailID(ctx, rid)
 	if err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	if _, err := s.load(ctx, "emails.manage", emailID.String()); err != nil {
 		return nil, err
 	}
 	e, err := s.svc.RestoreRevision(ctx, rid, callingAdmin(ctx))
 	if err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RestoreEmailRevisionResponse{Email: libraryEmailProto(e)}, nil
 }
@@ -314,7 +318,7 @@ func (s *builderServer) RenderLibraryPreview(ctx context.Context, req *signalsv1
 	}
 	subject, html, text, err := s.svc.RenderContent(ctx, cid, req.GetSubject(), req.GetPreheader(), blocks, styles, vars)
 	if err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	// The sender a send would carry - the channel's own from name, else its name
 	fromName, fromAddress := strings.TrimSpace(store.FromName), strings.TrimSpace(store.FromAddress)
@@ -372,7 +376,7 @@ func (s *builderServer) previewVars(ctx context.Context, channelID uuid.UUID, st
 		}
 		c, ok, err := s.contacts.Get(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		if !ok {
 			return nil, notFound("customer")
@@ -394,7 +398,7 @@ func (s *builderServer) ListEmailBlocks(ctx context.Context, req *signalsv1.List
 	}
 	snips, err := s.svc.ListBlocks(ctx, cid)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.EmailBlock, 0, len(snips))
 	for _, sn := range snips {
@@ -424,7 +428,7 @@ func (s *builderServer) SaveEmailBlock(ctx context.Context, req *signalsv1.SaveE
 		HTMLTemplate: in.GetHtmlTemplate(), TextTemplate: in.GetTextTemplate(), CSS: in.GetCss(), Scripted: in.GetScripted(),
 	}
 	if err := s.svc.SaveBlock(ctx, sn); err != nil {
-		return nil, domainErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SaveEmailBlockResponse{Block: snippetProto(sn)}, nil
 }
@@ -435,7 +439,7 @@ func (s *builderServer) DeleteEmailBlock(ctx context.Context, req *signalsv1.Del
 		return nil, err
 	}
 	if err := s.svc.DeleteBlock(ctx, cid, req.GetSlug()); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteEmailBlockResponse{}, nil
 }
@@ -450,7 +454,7 @@ func (s *builderServer) load(ctx context.Context, perm, rawID string) (emailtemp
 	}
 	e, ok, err := s.svc.GetLibraryEmail(ctx, id)
 	if err != nil {
-		return emailtemplate.LibraryEmail{}, err
+		return emailtemplate.LibraryEmail{}, grpcErr(ctx, err)
 	}
 	if !ok {
 		return emailtemplate.LibraryEmail{}, notFound("email")
@@ -515,7 +519,7 @@ func snippetProto(sn emailtemplate.Snippet) *signalsv1.EmailBlock {
 	if fields == nil {
 		fields = []emailtemplate.FieldDef{}
 	}
-	rawFields, _ := json.Marshal(fields)
+	rawFields, _ := json.Marshal(fields) //nolint:errcheck // a list of structs of strings and bools always encodes
 	return &signalsv1.EmailBlock{
 		ChannelId: sn.ChannelID.String(), Slug: sn.Slug, Name: sn.Name, Icon: sn.Icon, FieldsJson: string(rawFields),
 		BlocksJson: blocksJSON(sn.Blocks), HtmlTemplate: sn.HTMLTemplate, TextTemplate: sn.TextTemplate, Css: sn.CSS, Scripted: sn.Scripted,

@@ -2,10 +2,10 @@ package front
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/front/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 )
@@ -34,8 +34,8 @@ func (r *Resolver) storeProduct(ctx context.Context, rawID string, channelID uui
 
 func toPublicStore(row inventory.PublicLocation) *model.PublicStore {
 	l := row.Location
-	var hours any
-	if json.Unmarshal(l.Hours, &hours) != nil || hours == nil {
+	hours := modelconv.JSONValue(l.Hours)
+	if hours == nil {
 		hours = map[string]any{}
 	}
 	out := &model.PublicStore{ID: l.ID.String(), Slug: l.Slug, Name: l.Name, Line1: l.Line1, Line2: l.Line2, City: l.City, Region: l.Region, PostalCode: l.PostalCode, CountryCode: l.CountryCode, Latitude: l.Latitude, Longitude: l.Longitude, Timezone: l.Timezone, Hours: hours, Phone: l.Phone, PickupEnabled: l.PickupEnabled, DistanceKm: row.DistanceKm}

@@ -2,16 +2,17 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -27,11 +28,11 @@ func resolveSyncProductID(ctx context.Context, catalogSvc *catalog.Service, inpu
 	if input.ProductID != nil && strings.TrimSpace(*input.ProductID) != "" {
 		pid, err := uuid.Parse(strings.TrimSpace(*input.ProductID))
 		if err != nil {
-			return uuid.Nil, fmt.Errorf("invalid product id %q", *input.ProductID)
+			return uuid.Nil, apperr.Invalidf("invalid product id %q", *input.ProductID)
 		}
 		return pid, nil
 	}
-	return uuid.Nil, fmt.Errorf("productSku or productId is required")
+	return uuid.Nil, apperr.Invalid("productSku or productId is required")
 }
 
 // Who a stock change is recorded against: the signed-in admin, or the integration whose token made it - never both,
@@ -70,12 +71,7 @@ func toInventoryLocationModel(l inventory.Location) *model.InventoryLocation {
 		v := *l.Longitude
 		lng = &v
 	}
-	hours := l.Hours
-	if len(hours) == 0 {
-		hours = json.RawMessage(`{}`)
-	}
-	var hoursAny any
-	_ = json.Unmarshal(hours, &hoursAny)
+	hoursAny := modelconv.JSONValue(l.Hours)
 	if hoursAny == nil {
 		hoursAny = map[string]any{}
 	}

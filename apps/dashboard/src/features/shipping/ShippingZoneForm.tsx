@@ -57,6 +57,7 @@ import {
   type ZoneValues,
 } from './schemas/zone'
 import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 export function ShippingZoneCreatePage() {
   const [params] = useSearchParams()
@@ -76,7 +77,7 @@ export function ShippingZoneEditPage({ zoneId }: { zoneId?: string } = {}) {
   if (error) {
     return (
       <div className="px-6 py-6">
-        <LoadError title="Couldn't load shipping zone" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+        <LoadError title="Couldn't load shipping zone" error={error} onRetry={() => void refetch()} retrying={loading} />
       </div>
     )
   }
@@ -295,7 +296,7 @@ function MethodRow({
     try {
       await submitForm(form)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -305,7 +306,7 @@ function MethodRow({
       await deleteMethod({ variables: { id: method.id } })
       onChanged?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Delete failed.')
+      setError(errorText(err, 'Delete failed.'))
     }
   }
 

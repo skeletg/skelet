@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +15,8 @@ import (
 
 	dbsqlc "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
 
@@ -408,5 +413,181 @@ func TestRetryDelayDoublesUpToTheLease(t *testing.T) {
 		if got := retryDelay(attempts); got != want {
 			t.Errorf("retryDelay(%d) = %s, want %s", attempts, got, want)
 		}
+	}
+}
+
+// The relay is the only witness when a subscriber of a committed event fails: the line has to say which event, which
+// row and which attempt, at Error, so the reporter hears of it before the row is dropped
+func TestAFailedSubscriberIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	failing := "outbox.failing." + uuid.NewString()
+	r.RegisterType(failing, func() events.Event { return &dbProbe{} })
+	r.bus.Subscribe(failing, func(context.Context, events.Event) error { return errors.New("smtp down") })
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, failing) })
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(context.Background(), tx, &dbProbe{Kind: failing}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	r.DrainPending(context.Background())
+
+	var row uuid.UUID
+	var attempts int
+	if err := conn.QueryRow(`SELECT id, attempts FROM event_outbox WHERE event_type = $1`, failing).Scan(&row, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	recs := log.Named("outbox: subscriber failed, the event is replayed")
+	if len(recs) != 1 {
+		t.Fatalf("want one line, got:\n%s", log)
+	}
+	rec := recs[0]
+	if rec.Level != slog.LevelError || rec.Text("event_type") != failing || rec.Text("outbox_row") != row.String() || rec.Text("attempt") != strconv.Itoa(attempts) || !strings.Contains(rec.Text("err"), "smtp down") {
+		t.Fatalf("the line does not say which event, row and attempt failed, and why (row %s, attempt %d): %+v", row, attempts, rec)
+	}
+}
+
+// A row dropped after its last attempt is a committed event whose side effects are abandoned
+func TestADroppedRowIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	unknown := "outbox.nodecoder." + uuid.NewString()
+	id := r.insertRaw(t, unknown, `{}`, maxAttempts)
+
+	r.DrainPending(context.Background())
+
+	recs := log.Named("outbox: event dropped after its last attempt")
+	if len(recs) != 1 {
+		t.Fatalf("want one line, got:\n%s", log)
+	}
+	rec := recs[0]
+	if rec.Level != slog.LevelError || rec.Text("event_type") != unknown || rec.Text("outbox_row") != id.String() || rec.Text("attempt") == "" || rec.Text("reason") != "undecodable payload" {
+		t.Fatalf("the line does not say which event and row were dropped, after which attempt, and why: %+v", rec)
+	}
+}
+
+// What a subscriber logs while it handles a row says which row it was handling, without the subscriber knowing:
+// the relay puts the event, the row, the attempt and a run id on the context it hands over
+func TestASubscribersOwnLinesSayWhichRowTheyAreAbout(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	failing := "outbox.failing." + uuid.NewString()
+	r.RegisterType(failing, func() events.Event { return &dbProbe{} })
+	r.bus.Subscribe(failing, func(ctx context.Context, _ events.Event) error {
+		slog.WarnContext(ctx, "inside the subscriber")
+		return errors.New("smtp down")
+	})
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, failing) })
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(context.Background(), tx, &dbProbe{Kind: failing}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	r.DrainPending(context.Background())
+
+	var row uuid.UUID
+	if err := conn.QueryRow(`SELECT id FROM event_outbox WHERE event_type = $1`, failing).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	inside, relayed := log.Named("inside the subscriber"), log.Named("outbox: subscriber failed, the event is replayed")
+	if len(inside) != 1 || len(relayed) != 1 {
+		t.Fatalf("want the subscriber's line and the relay's, got:\n%s", log)
+	}
+	in := inside[0]
+	if in.Text("event_type") != failing || in.Text("outbox_row") != row.String() || in.Text("attempt") == "" || in.Text("run") != "outbox" || in.Text("run_id") == "" {
+		t.Fatalf("the subscriber's line does not say which row it was handling: %+v", in)
+	}
+	if relayed[0].Text("run_id") != in.Text("run_id") {
+		t.Fatalf("the relay's line and the subscriber's are not tied by one run id: %+v and %+v", relayed[0], in)
+	}
+}
+
+// An event written while a request is served keeps that request's id: on the row, and on every line the relay and the
+// subscribers write about it afterwards - so the id a shopper quotes finds the email that never went out
+func TestAnEventRemembersTheRequestThatWroteIt(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	failing := "outbox.failing." + uuid.NewString()
+	r.RegisterType(failing, func() events.Event { return &dbProbe{} })
+	r.bus.Subscribe(failing, func(ctx context.Context, _ events.Event) error {
+		slog.WarnContext(ctx, "inside the subscriber")
+		return errors.New("smtp down")
+	})
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, failing) })
+
+	request := "req-" + uuid.NewString()
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(applog.WithRequestID(context.Background(), request), tx, &dbProbe{Kind: failing}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var stored sql.NullString
+	if err := conn.QueryRow(`SELECT request_id FROM event_outbox WHERE event_type = $1`, failing).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.String != request {
+		t.Fatalf("the row holds request id %q, want %q", stored.String, request)
+	}
+
+	r.DrainPending(context.Background()) // the relay's own context knows nothing of the request
+
+	inside, relayed := log.Named("inside the subscriber"), log.Named("outbox: subscriber failed, the event is replayed")
+	if len(inside) != 1 || len(relayed) != 1 {
+		t.Fatalf("want the subscriber's line and the relay's, got:\n%s", log)
+	}
+	for _, rec := range []applogtest.Record{inside[0], relayed[0]} {
+		if rec.Text("request_id") != request {
+			t.Fatalf("%q is not logged under the request that wrote the event: %+v", rec.Message, rec)
+		}
+		if rec.Text("run_id") != "" {
+			t.Fatalf("%q has a run id as well as a request id - the request's is the one to search by: %+v", rec.Message, rec)
+		}
+	}
+}
+
+// An event no request was behind - a job's, a worker's - stores no id rather than an empty one
+func TestAnEventWrittenOutsideARequestStoresNoRequestID(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	kind := "outbox.quiet." + uuid.NewString()
+	r.RegisterType(kind, func() events.Event { return &dbProbe{} })
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, kind) })
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(context.Background(), tx, &dbProbe{Kind: kind}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var stored sql.NullString
+	if err := conn.QueryRow(`SELECT request_id FROM event_outbox WHERE event_type = $1`, kind).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Valid {
+		t.Fatalf("want NULL, the row holds %q", stored.String)
 	}
 }

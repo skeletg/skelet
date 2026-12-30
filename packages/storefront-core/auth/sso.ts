@@ -2,7 +2,8 @@ import { redirect, request } from "../request";
 import { withLocalePrefix } from "../locale/path";
 import { getCurrentChannelId, getCurrentLocale } from "../locale/read";
 import { CONFIG_TAG } from "../config/read";
-import { GraphQLRequestError, gqlFetch } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
+import { backendErrorCode } from "../errors/read";
 import { SITE_URL, requestHost } from "../site-url";
 import { CART_MERGE_FAILED, CART_MERGE_FLAG } from "../cart/merge-flag";
 import { SECURE_COOKIES } from "../cookie-policy";
@@ -60,8 +61,7 @@ export async function startSso(params: { returnTo: string | null }): Promise<nev
     (await request().cookies()).set(SSO_COOKIE, JSON.stringify(pending), { ...sessionCookieOptions(), maxAge: SSO_MAX_AGE });
     authorizeUrl = st.authorizeUrl;
   } catch (err) {
-    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-    console.error("sso start failed:", code ?? err);
+    logUnlessBackend("sso start failed", err);
   }
   if (!authorizeUrl || !/^https?:\/\//i.test(authorizeUrl)) return toLogin("failed", returnTo, locale);
   redirect(authorizeUrl);
@@ -94,9 +94,8 @@ export async function completeSso(params: { code: string | null; state: string |
       outcome = "ok";
     }
   } catch (err) {
-    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-    if (code === "SSO_EMAIL_UNVERIFIED") outcome = "unverified";
-    else console.error("sso complete failed:", err);
+    if (backendErrorCode(err) === "SSO_EMAIL_UNVERIFIED") outcome = "unverified";
+    else logUnlessBackend("sso complete failed", err);
   }
   if (outcome !== "ok") return toLogin(outcome, returnTo, pending.locale);
   const merged = await mergeGuestCartIfNeeded();

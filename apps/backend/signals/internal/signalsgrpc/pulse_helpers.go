@@ -44,18 +44,6 @@ func callingAdmin(ctx context.Context) *uuid.UUID {
 	return &id
 }
 
-// A domain "not found" travels as NOT_FOUND, and the composer's own validation as INVALID_ARGUMENT -
-// the resolvers on the other side render each differently
-func domainErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	if strings.Contains(err.Error(), "not found") {
-		return status.Error(codes.NotFound, err.Error())
-	}
-	return status.Error(codes.InvalidArgument, err.Error())
-}
-
 func blocksFromJSON(raw string) ([]emailtemplate.Block, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
@@ -83,12 +71,12 @@ func blocksJSON(blocks []emailtemplate.Block) string {
 	if blocks == nil {
 		blocks = []emailtemplate.Block{}
 	}
-	raw, _ := json.Marshal(blocks)
+	raw, _ := json.Marshal(blocks) //nolint:errcheck // blocks were decoded from JSON when the email was loaded, so they encode back
 	return string(raw)
 }
 
 func stylesJSON(st emailtemplate.EmailStyles) string {
-	raw, _ := json.Marshal(st)
+	raw, _ := json.Marshal(st) //nolint:errcheck // a struct of strings and integers always encodes
 	return string(raw)
 }
 

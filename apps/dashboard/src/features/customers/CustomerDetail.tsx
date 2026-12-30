@@ -50,6 +50,7 @@ import {
   type CustomerValues,
 } from './schemas/customer'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type Customer = NonNullable<CustomerQuery['customer']>
 
@@ -75,7 +76,7 @@ export function CustomerDetail() {
         <EntityChannelForbidden entityLabel="customer" permission="customers.view" backTo="/customers" backLabel="Back to customers" />
       )
     }
-    return <LoadError title="Couldn't load customer" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load customer" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
 
   if (!customer) return <p className="text-sm text-muted-foreground">Customer not found.</p>
@@ -501,7 +502,7 @@ function AddressesSection({
       if (type === 'billing') await setDefaultBilling(id)
       else await setDefaultShipping(id)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed to set default.')
+      setErr(errorText(e, 'Failed to set default.'))
     }
   }
 
@@ -510,7 +511,7 @@ function AddressesSection({
     try {
       await onDeleteAddress(id)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed to delete address.')
+      setErr(errorText(e, 'Failed to delete address.'))
     }
   }
 

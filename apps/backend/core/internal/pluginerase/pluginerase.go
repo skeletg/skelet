@@ -16,6 +16,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	pluginhost "github.com/skeletg/skelet/apps/backend/core/internal/plugin"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -73,7 +74,7 @@ func Drain(ctx context.Context, q *db.Queries, now time.Time) error {
 		return err
 	}
 	if owed.Pending > 0 {
-		return fmt.Errorf("%d plugin erasures still owed, the oldest since %s", owed.Pending, owed.Oldest.UTC().Format(time.RFC3339))
+		return apperr.Internalf("%d plugin erasures still owed, the oldest since %s", owed.Pending, owed.Oldest.UTC().Format(time.RFC3339))
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import type { MediaVisibility } from '@/graphql/schema.types'
 import { randomId } from '@/lib/random-id'
 import { useMediaUpload } from '../useImageUpload'
+import { errorText } from '@/shared/errors/errorText'
 
 export type UploadItem = {
   key: string
@@ -34,7 +35,7 @@ export function useUploadQueue(path: string, onUploaded: (assetIds: string[]) =>
               patch(b.key, { status: 'done', progress: 1, assetId: asset.id })
               return asset.id
             } catch (e) {
-              patch(b.key, { status: 'error', error: e instanceof Error ? e.message : 'Upload failed.' })
+              patch(b.key, { status: 'error', error: errorText(e, 'Upload failed.') })
               return null
             }
           }),

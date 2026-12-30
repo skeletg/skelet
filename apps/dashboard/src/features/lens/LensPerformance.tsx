@@ -93,7 +93,7 @@ export function LensPerformance() {
   )
 
   if (error && !data) {
-    return <LoadError title="Couldn't load performance" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load performance" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
 
   return (

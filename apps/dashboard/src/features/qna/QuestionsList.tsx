@@ -41,6 +41,7 @@ import {
   ProductQuestionsDocument,
   RejectProductQuestionDocument,
 } from './Qna.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Row = {
   id: string
@@ -223,7 +224,7 @@ function AnswerDialog({
       onAnswered()
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save answer.')
+      setError(errorText(err, 'Could not save answer.'))
     }
   }
 

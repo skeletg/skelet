@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Block-type rendering - Each known leaf type has an HTML renderer, a plain-text renderer, and a validator - Container ("row") + "ref" blocks are handled by the service (they need column recursion / repo access) - validated here only Per-block style + the email theme (renderCtx.Theme) drive colors/fonts/align; box-level spacing (padding/background) is applied by boxHTML in renderOne Data blocks render nothing when the context lacks their data
@@ -435,7 +437,7 @@ func validateBlock(b Block, allowRef bool) error {
 	}
 	for k, v := range b.Labels {
 		if _, known := defaultLabels[k]; !known || len(v) > maxLabelLen {
-			return fmt.Errorf("label %q: a known label key, up to %d characters", k, maxLabelLen)
+			return apperr.Invalidf("label %q: a known label key, up to %d characters", k, maxLabelLen)
 		}
 	}
 	switch b.Type {
@@ -448,19 +450,19 @@ func validateBlock(b Block, allowRef bool) error {
 		return nil
 	case "products":
 		if b.Products == nil {
-			return fmt.Errorf("products block needs a configuration")
+			return apperr.Invalid("products block needs a configuration")
 		}
 		if b.Products.Mode == "collection" {
 			if strings.TrimSpace(b.Products.CollectionID) == "" {
-				return fmt.Errorf("products block: pick a collection")
+				return apperr.Invalid("products block: pick a collection")
 			}
 		} else if len(b.Products.SKUs) == 0 {
-			return fmt.Errorf("products block: add at least one product")
+			return apperr.Invalid("products block: add at least one product")
 		}
 		return nil
 	case "social":
 		if len(b.Social) == 0 {
-			return fmt.Errorf("social block: add at least one link")
+			return apperr.Invalid("social block: add at least one link")
 		}
 		for _, l := range b.Social {
 			if err := validateLink(l.URL); err != nil {
@@ -470,10 +472,10 @@ func validateBlock(b Block, allowRef bool) error {
 		return nil
 	case "video":
 		if strings.TrimSpace(b.URL) == "" {
-			return fmt.Errorf("video block: add the video URL")
+			return apperr.Invalid("video block: add the video URL")
 		}
 		if strings.TrimSpace(b.Poster) == "" {
-			return fmt.Errorf("video block: add a thumbnail image")
+			return apperr.Invalid("video block: add a thumbnail image")
 		}
 		if err := validateLink(b.URL); err != nil {
 			return fmt.Errorf("video block: %w", err)
@@ -483,12 +485,12 @@ func validateBlock(b Block, allowRef bool) error {
 		return nil
 	case "row":
 		if len(b.Columns) == 0 {
-			return fmt.Errorf("row block needs at least one column")
+			return apperr.Invalid("row block needs at least one column")
 		}
 		for ci, c := range b.Columns {
 			for bi, cb := range c.Blocks {
 				if cb.Type == "row" || cb.Type == "ref" {
-					return fmt.Errorf("column %d block %d: %q can't go inside a row", ci+1, bi+1, cb.Type)
+					return apperr.Invalidf("column %d block %d: %q can't go inside a row", ci+1, bi+1, cb.Type)
 				}
 				if err := validateBlock(cb, false); err != nil {
 					return fmt.Errorf("column %d block %d: %w", ci+1, bi+1, err)
@@ -501,7 +503,7 @@ func validateBlock(b Block, allowRef bool) error {
 		// (render-time depth/cycle guard prevents loops)
 		_ = allowRef
 		if strings.TrimSpace(b.Slug) == "" {
-			return fmt.Errorf("ref block requires a slug")
+			return apperr.Invalid("ref block requires a slug")
 		}
 		return nil
 	default:
@@ -535,7 +537,7 @@ func validateLink(raw string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("link %q must start with https://, mailto: or tel:, or be a merge tag", v)
+	return apperr.Invalidf("link %q must start with https://, mailto: or tel:, or be a merge tag", v)
 }
 
 func validateColor(c string) error {
@@ -546,12 +548,12 @@ func validateColor(c string) error {
 	if colorRe.MatchString(c) || namedColors[strings.ToLower(c)] {
 		return nil
 	}
-	return fmt.Errorf("invalid color %q (use #hex, rgb()/rgba(), or a basic name)", c)
+	return apperr.Invalidf("invalid color %q (use #hex, rgb()/rgba(), or a basic name)", c)
 }
 
 func clampErr(name string, v, max int) error {
 	if v < 0 || v > max {
-		return fmt.Errorf("%s must be between 0 and %d", name, max)
+		return apperr.Invalidf("%s must be between 0 and %d", name, max)
 	}
 	return nil
 }
@@ -565,7 +567,7 @@ func validateStyle(s *BlockStyle) error {
 	switch s.Align {
 	case "", "left", "center", "right":
 	default:
-		return fmt.Errorf("invalid align %q", s.Align)
+		return apperr.Invalidf("invalid align %q", s.Align)
 	}
 	for _, c := range []string{s.Color, s.Background, s.ButtonColor, s.ButtonTextColor} {
 		if err := validateColor(c); err != nil {
@@ -595,10 +597,10 @@ func validateStyles(s EmailStyles) error {
 		}
 	}
 	if s.ContentWidth != 0 && (s.ContentWidth < 200 || s.ContentWidth > 1000) {
-		return fmt.Errorf("contentWidth must be between 200 and 1000")
+		return apperr.Invalid("contentWidth must be between 200 and 1000")
 	}
 	if f := strings.TrimSpace(s.FontFamily); f != "" && !fontRe.MatchString(f) {
-		return fmt.Errorf("invalid fontFamily")
+		return apperr.Invalid("invalid fontFamily")
 	}
 	return nil
 }

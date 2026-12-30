@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -40,7 +41,7 @@ func (h *Host) RegisterRoute(slug, pattern string, handler sdk.RouteHandler) (er
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = fmt.Errorf("plugin %s: route %q: %v", slug, pattern, rec)
+			err = fmt.Errorf("plugin %s: route %q: %v", slug, pattern, rec) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 		}
 	}()
 	routeRegistry.probe.HandleFunc(qualifyPattern(slug, pattern), func(http.ResponseWriter, *http.Request) {})
@@ -64,7 +65,7 @@ func RouteHandler() http.Handler {
 			rw := &routeWriter{ResponseWriter: w}
 			var err error
 			// registered BEFORE finish so it runs after it - finish is what turns a recovered panic into err, and a handler that dies without this returns net/http's empty 200
-			defer func() { writeRouteError(rw, err) }()
+			defer func() { writeRouteError(rw, r, err) }()
 			ctx, finish, gate := Instrument(r.Context(), rt.slug, "route "+rt.pattern, routeChannelID(r.Context()))
 			defer finish(&err)
 			if gate != nil {
@@ -78,17 +79,19 @@ func RouteHandler() http.Handler {
 }
 
 // The two gate reasons need distinct codes - a client backing off has to tell "administratively off" from "slow down" - and anything else reaching here is a recovered panic, which is a 500 rather than the success net/http would otherwise report
-func writeRouteError(rw *routeWriter, err error) {
+// The body is the one every endpoint refuses with, and nothing is logged here: a gate refusing is the kill switch or the limiter doing its job, and a panic
+// was logged with its stack where it was recovered. What a plugin's own handler writes stays the plugin's
+func writeRouteError(rw *routeWriter, r *http.Request, err error) {
 	if err == nil || rw.wrote {
 		return
 	}
 	switch {
 	case errors.Is(err, ErrPluginDisabled):
-		http.Error(rw, "plugin unavailable", http.StatusServiceUnavailable)
+		httpx.Answer(rw, r, http.StatusServiceUnavailable, err)
 	case errors.Is(err, ErrPluginRateLimited):
-		http.Error(rw, "too many requests", http.StatusTooManyRequests)
+		httpx.Answer(rw, r, http.StatusTooManyRequests, err)
 	default:
-		http.Error(rw, "internal error", http.StatusInternalServerError)
+		httpx.Answer(rw, r, http.StatusInternalServerError, err)
 	}
 }
 

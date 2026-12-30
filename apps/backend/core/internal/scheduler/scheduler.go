@@ -20,6 +20,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 )
 
@@ -38,7 +39,7 @@ const (
 type HandlerFunc func(ctx context.Context) error
 
 // Marks a code job whose handler isn't registered, e.g. the plugin that registered it was removed - such a job is parked with next_run cleared rather than erroring every tick forever
-var errNoHandler = errors.New("no handler registered")
+var errNoHandler = apperr.Internal("no handler registered") // a job row whose code is gone: the code's fault, parked rather than retried
 
 var (
 	ErrJobDisabled       = apperr.New("SCHEDULED_JOB_DISABLED", apperr.ClassValidation, "this job is disabled - enable it to run it")
@@ -89,7 +90,7 @@ func parseInTZ(spec, tz string) (cron.Schedule, error) {
 	spec = strings.TrimSpace(spec)
 	if tz != "" {
 		if _, err := time.LoadLocation(tz); err != nil {
-			return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
+			return nil, apperr.Invalidf("invalid timezone %q: %s", tz, apperr.Quote(err))
 		}
 		// @descriptors ignore CRON_TZ, so only prefix real cron expressions
 		if !strings.HasPrefix(spec, "@") {
@@ -247,7 +248,7 @@ func (s *Service) tick(ctx context.Context) {
 			BatchSize: int32(free),
 		})
 		if err != nil {
-			slog.Error("scheduler: claim due jobs", "err", err)
+			slog.ErrorContext(ctx, "scheduler: claim due jobs", "err", err)
 			return
 		}
 		for _, row := range rows {
@@ -270,11 +271,13 @@ func (s *Service) runOne(ctx context.Context, row db.ScheduledJob) {
 	// alert marshalling, outcome recording), which would otherwise panic straight through the worker goroutine
 	defer func() {
 		if rec := recover(); rec != nil {
-			slog.Error("scheduled job bookkeeping panicked", "job", row.Name, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+			slog.ErrorContext(ctx, "scheduled job bookkeeping panicked", "job", row.Name, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 		}
 	}()
 	start := time.Now()
 	attempt := row.CurrentAttempt + 1 // 1-based attempt of the current occurrence
+	// No request is behind a job, so the run gets an id of its own: every line the handler and the bookkeeping write carries it, with the job and the attempt
+	ctx = applog.With(applog.NewRun(ctx, "job"), "job", row.Name, "job_id", row.ID, "attempt", attempt)
 
 	// Derived from ctx so a shutdown signal cancels the in-flight run promptly, with the job's own timeout still bounding a wedged handler
 	// This used WithoutCancel before, so a long job ignored shutdown and pinned bg.Wait()'s grace period until the pool closed
@@ -305,9 +308,9 @@ func (s *Service) runOne(ctx context.Context, row db.ScheduledJob) {
 			ConsecutiveFailures: row.ConsecutiveFailures,
 			Alerted:             row.Alerted,
 		}); err != nil {
-			slog.Error("scheduler: record interrupted result", "job", row.Name, "err", err)
+			slog.ErrorContext(ctx, "scheduler: record interrupted result", "job", row.Name, "err", err)
 		}
-		slog.Info("scheduler: job interrupted by shutdown", "job", row.Name)
+		slog.InfoContext(ctx, "scheduler: job interrupted by shutdown", "job", row.Name)
 		return
 	}
 
@@ -324,17 +327,17 @@ func (s *Service) runOne(ctx context.Context, row db.ScheduledJob) {
 	switch {
 	case dec.parked:
 		// Parked - a code job whose handler is gone, so next_run stays null and it stops being claimed - One history row records the park
-		slog.Warn("scheduler: parking job with no handler", "job", row.Name)
+		slog.WarnContext(ctx, "scheduler: parking job with no handler", "job", row.Name)
 	case dec.retrySoon:
 		// Retry soon on exponential backoff - re-claimed normally once next_run passes
 		next = sql.NullTime{Time: finished.Add(backoffDuration(row.RetryBackoffSeconds, attempt)), Valid: true}
-		slog.Error("scheduler: job failed", "job", row.Name, "kind", row.Kind, "attempt", attempt, "consecutive_failures", consecFail, "err", runErr)
+		slog.ErrorContext(ctx, "scheduler: job failed", "job", row.Name, "kind", row.Kind, "attempt", attempt, "consecutive_failures", consecFail, "err", runErr)
 	case status == "error":
 		next = nextRunFrom(row, finished)
-		slog.Error("scheduler: job failed", "job", row.Name, "kind", row.Kind, "attempt", attempt, "consecutive_failures", consecFail, "err", runErr)
+		slog.ErrorContext(ctx, "scheduler: job failed", "job", row.Name, "kind", row.Kind, "attempt", attempt, "consecutive_failures", consecFail, "err", runErr)
 	default:
 		next = nextRunFrom(row, finished)
-		slog.Info("scheduler: job ran", "job", row.Name, "kind", row.Kind, "attempt", attempt, "ms", durMs)
+		slog.InfoContext(ctx, "scheduler: job ran", "job", row.Name, "kind", row.Kind, "attempt", attempt, "ms", durMs)
 	}
 	// Fire a single alert when consecutive failures first cross the threshold
 	if dec.shouldAlert {
@@ -355,7 +358,7 @@ func (s *Service) runOne(ctx context.Context, row db.ScheduledJob) {
 		ConsecutiveFailures: consecFail,
 		Alerted:             alerted,
 	}); err != nil {
-		slog.Error("scheduler: record result", "job", row.Name, "err", err)
+		slog.ErrorContext(ctx, "scheduler: record result", "job", row.Name, "err", err)
 	}
 
 	// A separate statement - losing one run-history row is acceptable and keeps it off the record hot path
@@ -369,7 +372,7 @@ func (s *Service) runOne(ctx context.Context, row db.ScheduledJob) {
 		DurationMs: durMs,
 		Attempt:    attempt,
 	}); err != nil {
-		slog.Error("scheduler: record run history", "job", row.Name, "err", err)
+		slog.ErrorContext(ctx, "scheduler: record run history", "job", row.Name, "err", err)
 	}
 }
 
@@ -447,18 +450,18 @@ func (s *Service) fireAlert(ctx context.Context, row db.ScheduledJob, failures i
 	if url == "" {
 		return
 	}
-	body, _ := json.Marshal(map[string]any{
+	body, _ := json.Marshal(map[string]any{ //nolint:errcheck // strings and an integer always encode
 		"job":                  row.Name,
 		"kind":                 row.Kind,
 		"consecutive_failures": failures,
 		"last_error":           truncate(lastErr, 1000),
 		"at":                   time.Now().UTC().Format(time.RFC3339),
 	})
-	payload, _ := json.Marshal(WebhookConfig{URL: url, Method: "POST", Body: string(body)})
+	payload, _ := json.Marshal(WebhookConfig{URL: url, Method: "POST", Body: string(body)}) //nolint:errcheck // a struct of strings always encodes
 	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if err := s.webhook.run(actx, payload); err != nil {
-		slog.Error("scheduler: alert webhook failed", "job", row.Name, "err", err)
+		slog.ErrorContext(ctx, "scheduler: alert webhook failed", "job", row.Name, "err", err)
 	}
 }
 
@@ -466,8 +469,8 @@ func (s *Service) fireAlert(ctx context.Context, row db.ScheduledJob, failures i
 func (s *Service) invoke(ctx context.Context, row db.ScheduledJob) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
-			slog.Error("scheduler: job panicked", "job", row.Name, "panic", r, "stack", string(debug.Stack()))
+			err = apperr.Internalf("panic: %v", r)
+			slog.ErrorContext(ctx, "scheduler: job panicked", "job", row.Name, "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
 
@@ -483,7 +486,7 @@ func (s *Service) invoke(ctx context.Context, row db.ScheduledJob) (err error) {
 		}
 		return reg.handler(ctx)
 	default:
-		return fmt.Errorf("unknown job kind %q", row.Kind)
+		return apperr.Internalf("unknown job kind %q", row.Kind)
 	}
 }
 
@@ -511,7 +514,7 @@ func (s *Service) RunNowByName(ctx context.Context, name string) error {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("no scheduled job named %q", name)
+		return apperr.NotFoundf("no scheduled job named %q", name)
 	}
 	return nil
 }

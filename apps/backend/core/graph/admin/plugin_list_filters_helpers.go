@@ -2,12 +2,12 @@ package admin
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/plugin"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -22,7 +22,7 @@ func pluginListKind(list model.PluginList) (sdk.ListKind, string, error) {
 	case model.PluginListOrders:
 		return sdk.ListOrders, "orders.view", nil
 	}
-	return "", "", fmt.Errorf("plugin list %q has no filters wired", list)
+	return "", "", apperr.Invalidf("plugin list %q has no filters wired", list)
 }
 
 // The ids the plugin filters picked on a list narrow it to - restrict is false when none was picked

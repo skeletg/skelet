@@ -41,7 +41,7 @@ export function BlogAuthorEditor() {
   if (isNew) return <AuthorForm key="new" />
   if (loading) return <LoadingState label="Loading author…" />
   if (error) {
-    return <LoadError title="Couldn't load author" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load author" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!author) return <p className="text-sm text-muted-foreground">Author not found.</p>
   return <AuthorForm key={`${author.id}:${author.allContent.map((c) => c.locale).join(',')}`} author={author} />

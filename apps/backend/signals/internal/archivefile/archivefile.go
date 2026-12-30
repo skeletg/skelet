@@ -6,11 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Sink is the object-storage seam, satisfied by the BACKUP_* destination adapter in signalsboot - Put must return nil only once the object is durably stored and verified, because the sweep deletes rows on its word
@@ -24,7 +25,7 @@ type Open func(day time.Time, first uuid.UUID) (*File, error)
 // Fail-closed: archive mode with no destination must never fall back to plain deletion
 var ErrNoSink = errors.New("retention_action is archive but no archive destination is configured - set the BACKUP_S3_* environment variables or switch back to prune")
 
-var errAborted = errors.New("archive export aborted")
+var errAborted = errors.New("archive export aborted") //apperr:unclassified closes the pipe to the upload when an export is abandoned: Abort reaps it and returns nothing, so no call is answered with it
 
 // PageSize is the keyset page for archive exports - bounds memory while the gzip stream runs
 const PageSize = 5000
@@ -45,7 +46,7 @@ func New(ctx context.Context, sink Sink, key string) *File {
 		func() {
 			defer func() {
 				if rec := recover(); rec != nil {
-					err = fmt.Errorf("archive upload panicked: %v", rec)
+					err = apperr.Internalf("archive upload panicked: %v", rec)
 				}
 			}()
 			err = sink.Put(ctx, key, "application/gzip", pr)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"path"
@@ -12,6 +12,10 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // The object storage a grant's file may live in - a file there is streamed, so its URL never reaches the buyer and the use cap holds
@@ -28,11 +32,11 @@ func (s *Service) Handler(files FileStore, allow func(*http.Request) bool) http.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.URL.Path, "/download/")
 		if token == "" || strings.Contains(token, "/") {
-			http.NotFound(w, r)
+			httpx.NotFound(w, r)
 			return
 		}
 		if allow != nil && !allow(r) {
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			httpx.TooManyRequests(w, r)
 			return
 		}
 		grant, err := s.Get(r.Context(), token)
@@ -60,8 +64,7 @@ func (s *Service) Handler(files FileStore, allow func(*http.Request) bool) http.
 		// Opened before the use is spent, so a missing file doesn't cost the buyer one of their downloads
 		body, size, contentType, err := files.Open(r.Context(), key)
 		if err != nil {
-			log.Printf("[download] open %s for grant %s: %v", key, grant.ID, err)
-			http.Error(w, "file unavailable", http.StatusBadGateway)
+			httpx.WriteError(w, r.WithContext(applog.With(r.Context(), "key", key, "grant_id", grant.ID)), http.StatusBadGateway, err)
 			return
 		}
 		defer func() { _ = body.Close() }()
@@ -81,7 +84,7 @@ func (s *Service) Handler(files FileStore, allow func(*http.Request) bool) http.
 			h.Set("Content-Length", strconv.FormatInt(size, 10))
 		}
 		if _, err := io.Copy(w, body); err != nil {
-			log.Printf("[download] stream grant %s: %v", grant.ID, err)
+			slog.WarnContext(r.Context(), "download: stream cut short", "grant_id", grant.ID, "err", err)
 		}
 	})
 }
@@ -89,13 +92,12 @@ func (s *Service) Handler(files FileStore, allow func(*http.Request) bool) http.
 // Opened before the use is spent, as with a stored file, and never redirected: a private file has no address to send anyone to
 func (s *Service) serveSharedAsset(w http.ResponseWriter, r *http.Request, files FileStore, grant Grant, token string) {
 	if files == nil {
-		http.Error(w, "file unavailable", http.StatusBadGateway)
+		httpx.WriteError(w, r.WithContext(applog.With(r.Context(), "grant_id", grant.ID)), http.StatusBadGateway, apperr.Unavailable("a shared file cannot be served: no file store is configured"))
 		return
 	}
 	body, filename, contentType, err := files.OpenAsset(r.Context(), *grant.AssetID)
 	if err != nil {
-		log.Printf("[download] open asset %s for grant %s: %v", *grant.AssetID, grant.ID, err)
-		http.Error(w, "file unavailable", http.StatusBadGateway)
+		httpx.WriteError(w, r.WithContext(applog.With(r.Context(), "asset_id", *grant.AssetID, "grant_id", grant.ID)), http.StatusBadGateway, err)
 		return
 	}
 	defer func() { _ = body.Close() }()
@@ -112,18 +114,17 @@ func (s *Service) serveSharedAsset(w http.ResponseWriter, r *http.Request, files
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "private, no-store")
 	if _, err := io.Copy(w, body); err != nil {
-		log.Printf("[download] stream grant %s: %v", grant.ID, err)
+		slog.WarnContext(r.Context(), "download: stream cut short", "grant_id", grant.ID, "err", err)
 	}
 }
 
 func writeGrantError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
-		http.NotFound(w, r)
+		httpx.WriteError(w, r, http.StatusNotFound, err)
 	case errors.Is(err, ErrExpired) || errors.Is(err, ErrLimitReached):
-		http.Error(w, err.Error(), http.StatusGone)
+		httpx.WriteError(w, r, http.StatusGone, err)
 	default:
-		log.Printf("[download] %v", err)
-		http.Error(w, "download error", http.StatusInternalServerError)
+		httpx.WriteError(w, r, http.StatusInternalServerError, err)
 	}
 }

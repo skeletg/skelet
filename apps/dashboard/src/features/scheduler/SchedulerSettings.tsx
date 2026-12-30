@@ -16,6 +16,7 @@ import {
   schedulerSettingsSchema,
   toSchedulerSettingsValues,
 } from './schemas/schedulerSettings'
+import { errorText } from '@/shared/errors/errorText'
 
 /**
  * SchedulerSettings is the global config strip: master pause switch, failure alert webhook, and
@@ -51,7 +52,7 @@ function SchedulerSettingsForm({ config, canEdit }: { config: SchedulerConfigQue
     try {
       await setConfigValue({ variables: { path: PATH_ENABLED, value: on ? 'true' : 'false', scope: DEFAULT_SCOPE } })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -66,7 +67,7 @@ function SchedulerSettingsForm({ config, canEdit }: { config: SchedulerConfigQue
           await setConfigValue({ variables: { path, value: v, scope: DEFAULT_SCOPE } })
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Save failed.')
+        setError(errorText(err, 'Save failed.'))
         return
       }
       form.reset(value)

@@ -83,7 +83,7 @@ func (s *Service) Record(ctx context.Context, e Entry) { // redacts secret-ish k
 		Success:       e.Success,
 		DurationMs:    e.DurationMS,
 	}); err != nil {
-		slog.Error("audit: insert failed", "action", e.Action, "err", err)
+		slog.ErrorContext(ctx, "audit: insert failed", "action", e.Action, "err", err)
 	}
 }
 
@@ -198,7 +198,7 @@ func encodeDetail(d map[string]any) pqtype.NullRawMessage {
 		return pqtype.NullRawMessage{}
 	}
 	if len(raw) > maxDetailBytes { // the field names still say roughly what the mutation touched
-		raw, _ = json.Marshal(map[string]any{"truncated": true, "bytes": len(raw), "keys": sortedKeys(d)})
+		raw, _ = json.Marshal(map[string]any{"truncated": true, "bytes": len(raw), "keys": sortedKeys(d)}) //nolint:errcheck // a bool, an int and strings always encode
 	}
 	return pqtype.NullRawMessage{RawMessage: raw, Valid: true}
 }

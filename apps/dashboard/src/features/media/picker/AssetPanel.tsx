@@ -18,6 +18,7 @@ import {
   type MediaAssetFieldsFragment as MediaAsset,
 } from '../MediaLibrary.gql'
 import { usePrivatePicture } from '../private-image'
+import { errorText } from '@/shared/errors/errorText'
 
 const PREVIEW_WIDTH = 960
 
@@ -66,7 +67,7 @@ export function AssetPanel({
   const picture = usePrivatePicture(asset, PREVIEW_WIDTH)
   const src = isPrivate ? picture.url : asset.url
   const [broken, setBroken] = useState<string | null>(null)
-  const download = useDownload((e) => setError(e instanceof Error ? e.message : "The file couldn't be downloaded."))
+  const download = useDownload((e) => setError(errorText(e, "The file couldn't be downloaded.")))
 
   const run = async (fn: () => Promise<MediaAsset | undefined | null>) => {
     setError(null)
@@ -74,7 +75,7 @@ export function AssetPanel({
       const next = await fn()
       if (next) onChanged(next)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That didn’t save.')
+      setError(errorText(e, 'That didn’t save.'))
     }
   }
   const pickFocal = (e: MouseEvent<HTMLImageElement>) => {

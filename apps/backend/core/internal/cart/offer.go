@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/delivery"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // A cart's kind - a shopper cart is the one a customer builds and holds one of per store, an offer is a cart an admin builds for one recipient and sends as a link. An offer checks out like any cart, but is never the customer's active cart, never merged and never treated as abandoned
@@ -249,7 +250,7 @@ func NormalizeOfferLocks(locks []string, ships bool) ([]string, error) {
 	}
 	for _, l := range locks {
 		if !slices.Contains(OfferLocks, l) {
-			return nil, errors.Join(ErrOfferLockUnknown, errors.New(l))
+			return nil, errors.Join(ErrOfferLockUnknown, apperr.Invalid(l))
 		}
 	}
 	if !ships {

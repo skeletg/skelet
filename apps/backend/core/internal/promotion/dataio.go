@@ -2,13 +2,12 @@ package promotion
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -63,18 +62,18 @@ func CodeResource(svc *Service) dataio.Resource {
 func ruleFor(ctx context.Context, svc *Service, o dataio.Opts) (Rule, error) {
 	raw := o.Str(optRuleID)
 	if raw == "" {
-		return Rule{}, errors.New("pick the promotion rule these codes belong to")
+		return Rule{}, apperr.Invalid("pick the promotion rule these codes belong to")
 	}
 	id, err := uuid.Parse(raw)
 	if err != nil {
-		return Rule{}, fmt.Errorf("invalid rule id %q", raw)
+		return Rule{}, apperr.Invalidf("invalid rule id %q", raw)
 	}
 	rule, err := svc.Repo().GetRule(ctx, id)
 	if err != nil {
 		return Rule{}, err
 	}
 	if !ruleInRunScope(rule, o.ChannelID) {
-		return Rule{}, errors.New("that promotion rule belongs to another channel than this run")
+		return Rule{}, apperr.Invalid("that promotion rule belongs to another channel than this run")
 	}
 	return rule, nil
 }

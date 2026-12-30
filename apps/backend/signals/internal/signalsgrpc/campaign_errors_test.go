@@ -1,6 +1,7 @@
 package signalsgrpc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -18,9 +19,9 @@ func TestCampaignErrorsTravelAsTheirCodes(t *testing.T) {
 		fmt.Errorf("%w: name is required", campaign.ErrInvalid):          codes.InvalidArgument,
 		fmt.Errorf("%w: only drafts", campaign.ErrWrongState):            codes.FailedPrecondition,
 		fmt.Errorf("%w: %w", campaign.ErrSendFailed, errors.New("smtp")): codes.Unavailable,
-		errors.New("pq: connection refused not found"):                   codes.Unknown,
+		errors.New("pq: connection refused not found"):                   codes.Internal,
 	} {
-		if got := status.Code(campaignErr(err)); got != want {
+		if got := status.Code(campaignErr(context.Background(), err)); got != want {
 			t.Errorf("%v -> %v, want %v", err, got, want)
 		}
 	}

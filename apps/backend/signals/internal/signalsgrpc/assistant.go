@@ -70,7 +70,7 @@ func (s *assistantServer) ListAssistantConversations(ctx context.Context, req *s
 	}
 	rows, more, err := s.log.List(ctx, cid, q)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := &signalsv1.ListAssistantConversationsResponse{More: more, Conversations: make([]*signalsv1.AssistantConversationSummary, len(rows))}
 	for i, r := range rows {
@@ -79,7 +79,7 @@ func (s *assistantServer) ListAssistantConversations(ctx context.Context, req *s
 	if req.GetWithCounts() {
 		c, err := s.log.GapCounts(ctx, cid, q.Customer)
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		out.Counts = &signalsv1.AssistantGapCounts{Any: c.Any, NoAnswer: c.NoAnswer, CutShort: c.CutShort, FoundNothing: c.FoundNothing, Unsure: c.Unsure}
 	}
@@ -110,11 +110,11 @@ func (s *assistantServer) GetAssistantConversation(ctx context.Context, req *sig
 	}
 	summary, found, err := s.log.Conversation(ctx, cid, conv)
 	if err != nil || !found {
-		return &signalsv1.GetAssistantConversationResponse{}, err
+		return &signalsv1.GetAssistantConversationResponse{}, grpcErr(ctx, err)
 	}
 	rows, err := s.log.Turns(ctx, cid, conv)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := &signalsv1.GetAssistantConversationResponse{Conversation: conversationOut(summary), Turns: make([]*signalsv1.AssistantTurnRecord, len(rows))}
 	for i, t := range rows {
@@ -140,7 +140,7 @@ func (s *assistantServer) GetAssistantTurnRounds(ctx context.Context, req *signa
 	}
 	raw, found, err := s.log.TurnRounds(ctx, cid, turn)
 	if err != nil || !found {
-		return &signalsv1.GetAssistantTurnRoundsResponse{}, err
+		return &signalsv1.GetAssistantTurnRoundsResponse{}, grpcErr(ctx, err)
 	}
 	return &signalsv1.GetAssistantTurnRoundsResponse{Rounds: roundsOut(ctx, raw)}, nil
 }
@@ -189,7 +189,7 @@ func (s *ingestServer) RecordAssistantTurn(ctx context.Context, req *signalsv1.R
 	if customer != nil {
 		erased, err := s.roster.Erased(ctx, *customer)
 		if err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 		if erased {
 			return &signalsv1.RecordAssistantTurnResponse{}, nil
@@ -211,7 +211,7 @@ func (s *ingestServer) RecordAssistantTurn(ctx context.Context, req *signalsv1.R
 	}
 	ok, err := s.assistant.Record(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RecordAssistantTurnResponse{Recorded: ok}, nil
 }
@@ -225,7 +225,7 @@ func (s *maintenanceServer) PruneAssistantConversations(ctx context.Context, _ *
 	}
 	conversations, turns, err := signalsboot.AssistantPruneJob(s.settings, s.assistant)(ctx)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.PruneAssistantConversationsResponse{Pruned: conversations, Turns: turns}, nil
 }
@@ -326,16 +326,16 @@ func (s *assistantServer) GetAIInsights(ctx context.Context, req *signalsv1.GetA
 	from := since(req.GetSinceDays(), aiInsightsDays)
 	impact, err := s.rec.AIImpact(ctx, cid, from, strings.ToUpper(strings.TrimSpace(req.GetCurrency())))
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	products, err := s.rec.AIProducts(ctx, cid, from, aiProductsListed)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	var agents []aiactivity.Agent
 	if s.ai != nil {
 		if agents, err = s.ai.Agents(ctx, cid, from, aiAgentsListed); err != nil {
-			return nil, err
+			return nil, grpcErr(ctx, err)
 		}
 	}
 	out := &signalsv1.GetAIInsightsResponse{

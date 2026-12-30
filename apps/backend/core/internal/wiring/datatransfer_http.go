@@ -1,7 +1,6 @@
 package wiring
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,9 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	"github.com/skeletg/skelet/apps/backend/core/internal/datajob"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
 // Files move over HTTP rather than GraphQL: a multipart upload streams straight into the object store, and a
@@ -34,7 +35,7 @@ const maxImportUpload = 200 << 20 // bigger than any sane spreadsheet, small eno
 
 const multipartOverhead = 1 << 20 // headroom for the part headers and boundaries wrapping the file itself
 
-var errUploadTooLarge = errors.New("upload exceeds the size limit")
+var errUploadTooLarge = apperr.New("FILE_TOO_LARGE", apperr.ClassValidation, "upload exceeds the size limit")
 
 // Fails past the cap rather than truncating - io.LimitReader would hand the importer a file cut mid-row
 func capped(r io.Reader, limit int64) io.Reader {
@@ -54,7 +55,9 @@ func (f failAfter) Read(p []byte) (int, error) {
 	return 0, err
 }
 
-func forbidden(w http.ResponseWriter) { http.Error(w, "forbidden", http.StatusForbidden) }
+func forbidden(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteError(w, r, http.StatusForbidden, auth.ErrForbidden)
+}
 
 // A file part past the parser's memory budget is spilled to the temp directory. The server deletes those only from the request it
 // read the headers into, and a handler behind any middleware holds a copy of it - so the route that parsed the form removes them
@@ -63,21 +66,32 @@ func removeUploadTempFiles(r *http.Request) {
 		return
 	}
 	if err := r.MultipartForm.RemoveAll(); err != nil {
-		slog.Warn("upload: temp files left behind", "path", r.URL.Path, "err", err)
+		slog.WarnContext(r.Context(), "upload: temp files left behind", "path", r.URL.Path, "err", err)
 	}
 }
 
-// 401 for no session, so the dashboard renews it and asks again, 403 for a missing grant, 502 when the grants couldn't be read
-func refuse(w http.ResponseWriter, err error) {
+// 401 for no session, so the dashboard renews it and asks again, 403 for a missing grant, 502 when the grants couldn't be read - a fault, which the writer logs with its cause
+func refuse(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, auth.ErrUnauthenticated):
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-	case errors.Is(err, auth.ErrForbidden), errors.Is(err, auth.ErrAdminOnly):
-		forbidden(w)
+		httpx.WriteError(w, r, http.StatusUnauthorized, err)
+	case errors.Is(err, auth.ErrForbidden):
+		forbidden(w, r) // the bare sentinel, whatever the check wrapped it in: a route that answers "not yours" and "not there" alike cannot be read by probing
+	case errors.Is(err, auth.ErrAdminOnly):
+		httpx.WriteError(w, r, http.StatusForbidden, err)
 	default:
-		slog.Error("admin route: checking the caller's grants", "err", err)
-		http.Error(w, "couldn't check your permissions", http.StatusBadGateway)
+		httpx.WriteError(w, r, http.StatusBadGateway, err)
 	}
+}
+
+// denied answers a failed scope check 403, the status these routes have always given one. The check's own error is what is answered, so a grant
+// that is missing reads FORBIDDEN and a grants lookup that failed is a fault in the log, not a silent "forbidden"
+func denied(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, auth.ErrForbidden) {
+		forbidden(w, r)
+		return
+	}
+	httpx.WriteError(w, r, http.StatusForbidden, err)
 }
 
 func holdsAnywhere(r *http.Request, adminSvc *admin.Service, slug string) bool {
@@ -91,11 +105,11 @@ func requireTransferPermission(r *http.Request, adminSvc *admin.Service, slug st
 func dataImportHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.MethodNotAllowed(w, r)
 			return
 		}
 		if err := auth.RequirePermission(r.Context(), adminSvc, "data.view"); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		// This route is exempt from the global body cap, so bound it here: ParseMultipartForm spills non-file parts past its memory budget to disk, and without a ceiling a request made entirely of form FIELDS (no file part, so `capped` never sees it) fills the disk
@@ -103,43 +117,44 @@ func dataImportHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handl
 		// Only the non-file parts are buffered - the file itself stays a stream, so a 200MB upload is not 200MB of RAM
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				http.Error(w, fmt.Sprintf("that upload is over the %d MB limit - split it", maxImportUpload>>20), http.StatusRequestEntityTooLarge)
+				httpx.Refuse(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", apperr.ClassValidation, fmt.Sprintf("that upload is over the %d MB limit - split it", maxImportUpload>>20))
 				return
 			}
-			http.Error(w, "expected a multipart upload: "+err.Error(), http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("expected a multipart upload: "+apperr.Quote(err)))
 			return
 		}
 		defer removeUploadTempFiles(r)
 		slug := r.FormValue("resource")
+		r = r.WithContext(applog.With(r.Context(), "resource", slug)) // on every line from here, the refusal's included
 		res, err := svc.Registry().Get(slug)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, err)
 			return
 		}
 		if !res.CanImport() {
-			http.Error(w, fmt.Sprintf("%s cannot be imported", res.Label), http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalidf("%s cannot be imported", res.Label))
 			return
 		}
 		channelID := uuid.Nil
 		if raw := strings.TrimSpace(r.FormValue("channelId")); raw != "" {
 			if channelID, err = uuid.Parse(raw); err != nil {
-				http.Error(w, "invalid channelId", http.StatusBadRequest)
+				httpx.WriteError(w, r, http.StatusBadRequest, apperr.InvalidField("channelId", "invalid channelId"))
 				return
 			}
 		}
 		if err := requireTransferPermission(r, adminSvc, res.ImportPermission, channelID, res.GlobalFor(dataio.DirectionImport)); err != nil {
-			forbidden(w)
+			denied(w, r, err)
 			return
 		}
 		by, err := auth.RequireActor(r.Context())
 		if err != nil {
-			forbidden(w)
+			denied(w, r, err)
 			return
 		}
 
 		file, header, err := r.FormFile("file")
 		if err != nil {
-			http.Error(w, "no file in the upload", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.InvalidField("file", "no file in the upload"))
 			return
 		}
 		defer file.Close()
@@ -160,20 +175,20 @@ func dataImportHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handl
 			Filename:      header.Filename,
 		}, capped(file, maxImportUpload))
 		if errors.Is(err, errUploadTooLarge) {
-			http.Error(w, fmt.Sprintf("that file is over the %d MB limit - split it", maxImportUpload>>20), http.StatusRequestEntityTooLarge)
-			return
-		}
-		if apperr.ClassOf(err) == apperr.ClassInternal {
-			slog.Error("data import: queue", "resource", slug, "err", err)
-			http.Error(w, "could not store the upload right now", http.StatusInternalServerError)
+			httpx.Refuse(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", apperr.ClassValidation, fmt.Sprintf("that file is over the %d MB limit - split it", maxImportUpload>>20))
 			return
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			// A refusal is answered as written; anything else is a fault, answered "internal error" and logged with its cause.
+			// The statuses are the ones this route has always answered: 500 for INTERNAL, 400 for the rest
+			status := http.StatusBadRequest
+			if apperr.ClassOf(err) == apperr.ClassInternal {
+				status = http.StatusInternalServerError
+			}
+			httpx.WriteError(w, r, status, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"id": job.ID.String(), "status": string(job.Status)})
+		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"id": job.ID.String(), "status": string(job.Status)})
 	})
 }
 
@@ -209,33 +224,34 @@ func isTruthy(s string) bool {
 func dataDownloadHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := auth.RequirePermission(r.Context(), adminSvc, "data.view"); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		id, err := uuid.Parse(jobIDFromPath(r.URL.Path))
 		if err != nil {
-			http.Error(w, "invalid job id", http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalid("invalid job id"))
 			return
 		}
 		job, err := svc.Get(r.Context(), id)
 		if err != nil {
-			http.Error(w, "not found", http.StatusNotFound)
+			httpx.WriteError(w, r, http.StatusNotFound, err)
 			return
 		}
 		res, err := svc.Registry().Get(job.Resource)
 		if err != nil {
-			forbidden(w)
+			forbidden(w, r) // a job of a resource this build no longer has: nobody holds a grant on it
 			return
 		}
 		// An export holds what its viewer could list where it ran. An import's file is every row of an upload, and where that
 		// upload took a global grant its channel is only the one the uploader happened to name - so reading it back does too
 		if err := auth.RequireAllScopedOrGlobal(r.Context(), adminSvc, res.ViewPermissions(), job.ChannelID, res.GlobalFor(job.Direction)); err != nil {
-			forbidden(w)
+			denied(w, r, err)
 			return
 		}
 		body, _, err := svc.OpenArtifact(r.Context(), id)
 		if err != nil {
-			http.Error(w, "that file has passed its retention window", http.StatusNotFound)
+			// DATA_JOB_NO_FILE once the file has passed its retention window; a store that cannot be read is a fault, under the 404 this route has always answered
+			httpx.WriteError(w, r, http.StatusNotFound, err)
 			return
 		}
 		defer body.Close()
@@ -250,8 +266,8 @@ func dataDownloadHandler(svc *datajob.Service, adminSvc *admin.Service) http.Han
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Disposition", attachment(name))
 		w.Header().Set("Cache-Control", "no-store")
-		// A mid-stream error can no longer change the status line - the truncated file is the signal
-		_, _ = io.Copy(w, body)
+		// A mid-stream error can no longer change the status line - the truncated file is the signal, and Stream logs it
+		httpx.Stream(w, r, body)
 	})
 }
 
@@ -259,21 +275,21 @@ func dataDownloadHandler(svc *datajob.Service, adminSvc *admin.Service) http.Han
 func dataTemplateHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := auth.RequirePermission(r.Context(), adminSvc, "data.view"); err != nil {
-			refuse(w, err)
+			refuse(w, r, err)
 			return
 		}
 		slug := r.URL.Query().Get("resource")
 		res, err := svc.Registry().Get(slug)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, err)
 			return
 		}
 		if !res.CanImport() {
-			http.Error(w, fmt.Sprintf("%s cannot be imported", res.Label), http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, apperr.Invalidf("%s cannot be imported", res.Label))
 			return
 		}
 		if !holdsAnywhere(r, adminSvc, res.ImportPermission) {
-			forbidden(w)
+			forbidden(w, r)
 			return
 		}
 		format := dataio.Format(r.URL.Query().Get("format"))
@@ -282,13 +298,15 @@ func dataTemplateHandler(svc *datajob.Service, adminSvc *admin.Service) http.Han
 		}
 		codec, err := dataio.CodecFor(format)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			httpx.WriteError(w, r, http.StatusBadRequest, err)
 			return
 		}
 		w.Header().Set("Content-Type", codec.ContentType())
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-template.%s"`, slug, codec.Extension()))
 		w.Header().Set("Cache-Control", "no-store")
-		_ = svc.Registry().Template(r.Context(), slug, format, w)
+		if err := svc.Registry().Template(r.Context(), slug, format, w); err != nil && r.Context().Err() == nil {
+			slog.WarnContext(r.Context(), "import template cut short", "resource", slug, "format", format, "err", err)
+		}
 	})
 }
 

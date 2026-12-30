@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label'
 
 import { AdjustLoyaltyPointsDocument, LoyaltyDocument } from './Customers.gql'
 import { useCustomerAccess } from './useCustomerAccess'
+import { errorText } from '@/shared/errors/errorText'
 
 // Past this a typed acknowledgement is required - an extra keystroke beats granting 500k points
 const CONFIRM_ABOVE_POINTS = 100_000
@@ -77,7 +78,7 @@ export function LoyaltySection({ customerId }: { customerId: string }) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Couldn&apos;t load loyalty</AlertTitle>
-        <AlertDescription>{error.message}</AlertDescription>
+        <AlertDescription>{errorText(error)}</AlertDescription>
       </Alert>
     )
   }
@@ -177,7 +178,7 @@ function AdjustLoyaltyDialog({
       onAdjusted()
       onClose()
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Adjustment failed.')
+      setSubmitError(errorText(err, 'Adjustment failed.'))
     }
   }
 

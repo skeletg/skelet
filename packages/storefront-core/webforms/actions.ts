@@ -1,7 +1,8 @@
 // Custom form (`form` CMS block) submission + presigned file uploads
 // File bytes go browser -> object storage directly, never proxied through Next
 
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { readBackendError } from "../errors/read";
+import { gqlFetch, logUnlessBackend } from "../graphql";
 import { PresignWebFormUploadDocument, SubmitWebFormDocument } from "./operations.gql";
 
 export type WebFormFile = {
@@ -15,7 +16,18 @@ export type WebFormSubmitResult = {
   successMessage?: string | null;
   redirectUrl?: string | null;
   errors: { field: string; message: string }[];
+  // The request id to quote, when the form could not be sent and the shopper did nothing wrong
+  ref?: string;
 };
+
+// A web form answers in sentences, not keys: its fields and their messages are the merchant's. So a refusal is the
+// backend's own sentence. A fault has none to show - its own is "internal error" - and answers with the reference alone
+function refusal(context: string, err: unknown): { message?: string; ref?: string } {
+  logUnlessBackend(context, err);
+  const failure = readBackendError(err);
+  if (failure && !failure.fault && failure.message) return { message: failure.message };
+  return { ref: failure?.requestId };
+}
 
 export async function submitWebFormAction(args: {
   formId: string;
@@ -42,9 +54,9 @@ export async function submitWebFormAction(args: {
       errors: r.errors ?? [],
     };
   } catch (err) {
-    const message =
-      err instanceof GraphQLRequestError ? err.message : "Something went wrong. Please try again.";
-    return { ok: false, errors: [{ field: "", message }] };
+    // No errors at all is the form's own "could not be sent", which it says in the page's language
+    const { message, ref } = refusal("web form submit failed", err);
+    return { ok: false, errors: message ? [{ field: "", message }] : [], ref };
   }
 }
 
@@ -54,13 +66,12 @@ export async function presignWebFormUploadAction(args: {
   filename: string;
   contentType: string;
   sizeBytes: number;
-}): Promise<{ url: string; objectKey: string } | { error: string }> {
+}): Promise<{ url: string; objectKey: string } | { error: string; ref?: string }> {
   try {
     const res = await gqlFetch(PresignWebFormUploadDocument, args);
     return { url: res.data.presignWebFormUpload.url, objectKey: res.data.presignWebFormUpload.objectKey };
   } catch (err) {
-    const message =
-      err instanceof GraphQLRequestError ? err.message : "Upload could not be prepared.";
-    return { error: message };
+    const { message, ref } = refusal("web form upload request failed", err);
+    return { error: message ?? "Upload could not be prepared.", ref };
   }
 }

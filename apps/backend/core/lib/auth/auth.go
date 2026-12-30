@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 type contextKey string
@@ -20,7 +22,18 @@ type Claims struct {
 }
 
 func WithAdmin(ctx context.Context, claims *Claims) context.Context {
-	return context.WithValue(ctx, adminKey, claims)
+	if claims == nil {
+		return context.WithValue(logCaller(ctx, "", uuid.Nil), adminKey, claims)
+	}
+	return context.WithValue(logCaller(ctx, "admin", claims.AdminID), adminKey, claims)
+}
+
+// Every place a caller is accepted goes through WithAdmin, WithCustomer or WithApiToken, so this is where the log scope learns who is asking: the kind and the id, never the email or the name. A nil claim is a session a guard revoked, and takes the caller back out
+func logCaller(ctx context.Context, kind string, id uuid.UUID) context.Context {
+	if kind == "" {
+		return applog.With(ctx, "caller_kind", "", "caller_id", "")
+	}
+	return applog.With(ctx, "caller_kind", kind, "caller_id", id.String())
 }
 
 func AdminFromContext(ctx context.Context) (*Claims, bool) { // returns nil, false when no authenticated admin is present - a nil *Claims, which AdminSessionGuard uses to revoke a request whose session was killed, counts as absent, so a downstream RequireAuth can never hand a guard a nil to deref
@@ -40,7 +53,10 @@ type CustomerClaims struct { // channelID is the store the customer registered o
 }
 
 func WithCustomer(ctx context.Context, claims *CustomerClaims) context.Context {
-	return context.WithValue(ctx, customerKey, claims)
+	if claims == nil {
+		return context.WithValue(logCaller(ctx, "", uuid.Nil), customerKey, claims)
+	}
+	return context.WithValue(logCaller(ctx, "customer", claims.CustomerID), customerKey, claims)
 }
 
 func CustomerFromContext(ctx context.Context) (*CustomerClaims, bool) {
@@ -60,7 +76,10 @@ type ApiTokenClaims struct {
 }
 
 func WithApiToken(ctx context.Context, claims *ApiTokenClaims) context.Context {
-	return context.WithValue(ctx, apiTokenKey, claims)
+	if claims == nil {
+		return context.WithValue(logCaller(ctx, "", uuid.Nil), apiTokenKey, claims)
+	}
+	return context.WithValue(logCaller(ctx, "integration", claims.TokenID), apiTokenKey, claims)
 }
 
 func ApiTokenFromContext(ctx context.Context) (*ApiTokenClaims, bool) { // a stored nil counts as absent, same invariant as AdminFromContext, so guards never deref a revoked stamp

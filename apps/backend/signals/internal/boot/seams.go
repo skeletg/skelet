@@ -46,7 +46,7 @@ func backupBucket(ctx context.Context) (objstore.Storage, string) {
 		SecretAccessKey:  os.Getenv("BACKUP_S3_SECRET_ACCESS_KEY"),
 	})
 	if err != nil {
-		slog.Warn("backup destination unavailable", "err", err)
+		slog.WarnContext(ctx, "backup destination unavailable", "err", err)
 		return nil, ""
 	}
 	prefix := os.Getenv("BACKUP_S3_PREFIX")
@@ -140,14 +140,14 @@ func wireLensBlobStore(ctx context.Context, lensSvc *lens.Service, channels *ana
 	}
 	cfg := plan.Store
 	if cfg.Bucket == "" && cfg.Dir == "" {
-		slog.Warn("object storage not configured - session replays and page snapshots are dropped at ingest, so replay and heatmaps stay empty")
+		slog.WarnContext(ctx, "object storage not configured - session replays and page snapshots are dropped at ingest, so replay and heatmaps stay empty")
 		return nil
 	}
 	if plan.Warning != "" {
-		slog.Warn(plan.Warning)
+		slog.WarnContext(ctx, plan.Warning)
 	}
 	if cfg.PublicURLBase != "" && os.Getenv("APP_ENV") == "production" {
-		slog.Warn("Lens recordings share the publicly served media store - their keys are random, but a private store (PRIVATE_S3_BUCKET or PRIVATE_STORAGE_DIR), or LENS_S3_BUCKET or LENS_STORAGE_DIR, keeps them off the public endpoint", "store", cfg.Bucket+cfg.Dir)
+		slog.WarnContext(ctx, "Lens recordings share the publicly served media store - their keys are random, but a private store (PRIVATE_S3_BUCKET or PRIVATE_STORAGE_DIR), or LENS_S3_BUCKET or LENS_STORAGE_DIR, keeps them off the public endpoint", "store", cfg.Bucket+cfg.Dir)
 	}
 	store, err := objstore.New(ctx, cfg)
 	if err != nil {

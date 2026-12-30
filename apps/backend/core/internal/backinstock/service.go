@@ -10,7 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/mail"
 	"strings"
 
@@ -22,6 +22,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/mailsend"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ordermail"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 )
@@ -102,7 +103,7 @@ type Request struct {
 func (s *Service) Record(ctx context.Context, r Request) error { // stores or re-arms a request - idempotent per (channel, product, email)
 	em := strings.ToLower(strings.TrimSpace(r.Email))
 	if em == "" || r.ProductID == uuid.Nil || r.ChannelID == uuid.Nil {
-		return fmt.Errorf("channel, product and email are required")
+		return apperr.Invalid("channel, product and email are required")
 	}
 	if a, err := mail.ParseAddress(em); err != nil || a.Address != em {
 		return ErrInvalidEmail
@@ -148,7 +149,7 @@ func (s *Service) ownsAddress(ctx context.Context, channelID, customerID uuid.UU
 	}
 	id, found, err := s.cust.CustomerIDByEmail(ctx, channelID, email)
 	if err != nil {
-		log.Printf("[backinstock] customer lookup: %v", err)
+		slog.ErrorContext(ctx, "back in stock: customer not looked up", "err", err)
 	}
 	return found && id == customerID
 }
@@ -189,7 +190,7 @@ func (s *Service) onStockChanged(ctx context.Context, e events.Event) error { //
 	}
 	channels, err := s.q.PendingBackInStockChannels(ctx, ev.ProductID)
 	if err != nil {
-		log.Printf("[backinstock] list pending channels for %s: %v", ev.ProductID, err)
+		slog.ErrorContext(ctx, "back in stock: channels with pending requests not listed", "product_id", ev.ProductID, "err", err)
 		return nil
 	}
 	minQty := 1.0
@@ -199,7 +200,7 @@ func (s *Service) onStockChanged(ctx context.Context, e events.Event) error { //
 	for _, chID := range channels {
 		salable, serr := s.inv.Salable(ctx, ev.ProductID, chID) // -1 means an always-in-stock untracked product, so treat that as available
 		if serr != nil {
-			log.Printf("[backinstock] salable %s/%s: %v", ev.ProductID, chID, serr)
+			slog.ErrorContext(ctx, "back in stock: salable quantity not read", "product_id", ev.ProductID, "channel_id", chID, "err", serr)
 			continue
 		}
 		if salable >= 0 && salable < minQty {
@@ -221,7 +222,7 @@ func (s *Service) notifyChannel(ctx context.Context, productID, channelID uuid.U
 	}
 	reqs, err := s.q.ClaimPendingBackInStock(ctx, db.ClaimPendingBackInStockParams{ProductID: productID, ChannelID: channelID})
 	if err != nil {
-		log.Printf("[backinstock] claim pending %s/%s: %v", productID, channelID, err)
+		slog.ErrorContext(ctx, "back in stock: pending requests not claimed", "product_id", productID, "channel_id", channelID, "err", err)
 		return
 	}
 	var suppressed map[string]bool // one query for the whole waiting list rather than a lookup per request - a nil map, meaning no service, is none suppressed
@@ -240,7 +241,7 @@ func (s *Service) notifyChannel(ctx context.Context, productID, channelID uuid.U
 		if r.CustomerID.Valid {
 			custID = r.CustomerID.UUID
 		} else if id, found, err := s.cust.CustomerIDByEmail(ctx, channelID, r.Email); err != nil {
-			log.Printf("[backinstock] customer lookup %s: %v", r.Email, err)
+			slog.ErrorContext(ctx, "back in stock: customer not looked up", "email", r.Email, "err", err)
 		} else if found {
 			custID = id
 		}
@@ -252,9 +253,9 @@ func (s *Service) notifyChannel(ctx context.Context, productID, channelID uuid.U
 			continue
 		}
 		if err := s.sendDirect(ctx, r.Email, prod.name, prod.image, prod.url, ch); err != nil {
-			log.Printf("[backinstock] direct notify %s: %v", r.Email, err)
+			slog.ErrorContext(ctx, "back in stock: notification not sent", "email", r.Email, "err", err)
 			if rerr := s.q.ReleaseBackInStockClaim(ctx, r.ID); rerr != nil { // back to waiting, so the next restock retries rather than the shopper silently never hearing
-				log.Printf("[backinstock] release %s: %v", r.ID, rerr)
+				slog.ErrorContext(ctx, "back in stock: request not released for another try", "request_id", r.ID, "err", rerr)
 			}
 		}
 	}

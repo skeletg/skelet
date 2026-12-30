@@ -2,8 +2,9 @@ package sms
 
 import (
 	"context"
-	"fmt"
 	"os"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Picks a Sender, mirroring email.New - full Twilio credentials give TwilioSender, development without them gives LogSender, and anything else gives errSender so a prod misconfiguration surfaces loudly
@@ -24,5 +25,5 @@ func New(appEnv string) Sender {
 type errSender struct{ reason string }
 
 func (e errSender) Send(context.Context, string, string) error {
-	return fmt.Errorf("sms sender not configured: %s", e.reason)
+	return apperr.Unavailablef("sms sender not configured: %s", e.reason)
 }

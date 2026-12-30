@@ -207,7 +207,7 @@ export function ShippingZonesList() {
             columns={columns}
             data={zones}
             loading={loading}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(row) => row.id}
             emptyState={`No zones for ${selectedChannel?.name ?? 'this channel'} yet.`}
             searchPlaceholder="Search code, name or country…"

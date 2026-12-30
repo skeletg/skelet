@@ -18,6 +18,7 @@ import {
   type DiffSpan,
   type RevisionLike,
 } from '../page-diff'
+import { errorText } from '@/shared/errors/errorText'
 
 // Compact "2 hr ago"-style relative time, with the absolute timestamp left for
 // the title attribute - Keeps the dense version list scannable
@@ -97,7 +98,7 @@ export function CmsPageHistory({
       setSelectedId(null)
       toast.success('Version restored - it is now the current one.')
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Restore failed.')
+      toast.error(errorText(e, 'Restore failed.'))
     }
   }
 

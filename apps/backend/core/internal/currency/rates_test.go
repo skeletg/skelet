@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func f64(v float64) *float64 { return &v }
@@ -175,5 +177,20 @@ func TestARemoteQuoteForAnotherBaseStoresNothing(t *testing.T) {
 	}
 	if repo.rates["EUR"] != 0.9 {
 		t.Errorf("rates = %v", repo.rates)
+	}
+}
+
+// The feed answering something that is not JSON is the feed's failure: PROVIDER_BAD_RESPONSE, with the parser's error kept for the log and out of the answer
+func TestAFeedThatDoesNotAnswerJSONIsABadResponse(t *testing.T) {
+	feed(t, "<html>502 Bad Gateway</html>")
+	svc := NewService(&fakeRepo{list: []Currency{{Code: "USD", Decimals: 2}, {Code: "EUR", Decimals: 2}}, rates: map[string]float64{}})
+	svc.SetHTTPClient(&http.Client{Timeout: 5 * time.Second})
+
+	err := svc.RefreshRates(context.Background(), "USD")
+	if apperr.CodeOf(err) != "PROVIDER_BAD_RESPONSE" || apperr.ClassOf(err) != apperr.ClassUnavailable {
+		t.Fatalf("answered %s/%v (%v)", apperr.CodeOf(err), apperr.ClassOf(err), err)
+	}
+	if strings.Contains(err.Error(), "invalid character") || !strings.Contains(apperr.Describe(err), "invalid character") {
+		t.Errorf("the parser's error belongs in the log, not the message: message %q, log %q", err.Error(), apperr.Describe(err))
 	}
 }

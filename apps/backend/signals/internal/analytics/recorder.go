@@ -10,12 +10,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	signalsdb "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
 )
 
@@ -255,10 +256,10 @@ func (r *Recorder) mostRecentEngagement(ctx context.Context, channelID, customer
 func (r *Recorder) Prune(ctx context.Context, before time.Time) (int64, error) {
 	// identity mappings age out on the same window - identify bumps last_seen on every tracker mount while logged in, so a mapping this stale resolves nothing the spine still holds (and one ancient login shouldn't attribute browsing forever)
 	if n, err := r.spine.PruneIdentities(ctx, before); err != nil {
-		log.Printf("[analytics] prune identities: %v", err)
+		slog.ErrorContext(ctx, "analytics: stale identity mappings not pruned", "err", err)
 	} else if n > 0 {
 		refreshSpineIdentities(ctx, r.spine)
-		log.Printf("[analytics] pruned %d stale identity mappings", n)
+		slog.InfoContext(ctx, "analytics: stale identity mappings pruned", "count", n)
 	}
 	return r.spine.PruneEvents(ctx, before)
 }
@@ -382,7 +383,7 @@ func (r *Recorder) Identify(ctx context.Context, anonID string, customerID, chan
 	cid := customerID
 	// The dedupe key below is day-scoped and stamped from this same instant - ClickHouse dedupes within the daily partition, so a forever-stable key with a fresh timestamp would duplicate on every re-login day there while Postgres kept one row
 	now := time.Now().UTC()
-	_, _ = r.RecordWeb(ctx, WebSpec{
+	_, err := r.RecordWeb(ctx, WebSpec{
 		EventName:  EventIdentify,
 		ChannelID:  channelID,
 		AnonID:     anonID,
@@ -390,6 +391,7 @@ func (r *Recorder) Identify(ctx context.Context, anonID string, customerID, chan
 		At:         now,
 		EventID:    "identify:" + anonID + ":" + customerID.String() + ":" + now.Format("2006-01-02"),
 	})
+	applog.Survived(ctx, err, "analytics: visitor stitched to the customer, the identify event itself not recorded", "anon_id", anonID, "customer_id", customerID)
 	return nil
 }
 

@@ -1,6 +1,7 @@
 package signalsgrpc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -15,9 +16,9 @@ func TestFlowErrorsTravelAsTheirCodes(t *testing.T) {
 	for err, want := range map[error]codes.Code{
 		flow.ErrNotFound: codes.NotFound,
 		fmt.Errorf("%w: name is required", flow.ErrInvalid): codes.InvalidArgument,
-		errors.New("node x not found in the database"):      codes.Unknown,
+		errors.New("node x not found in the database"):      codes.Internal,
 	} {
-		if got := status.Code(flowErr(err)); got != want {
+		if got := status.Code(grpcErr(context.Background(), err)); got != want {
 			t.Errorf("%v -> %v, want %v", err, got, want)
 		}
 	}

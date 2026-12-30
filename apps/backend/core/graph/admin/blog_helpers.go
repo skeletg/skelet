@@ -13,8 +13,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func parseUUIDs(in []string) ([]uuid.UUID, error) {
@@ -22,7 +24,7 @@ func parseUUIDs(in []string) ([]uuid.UUID, error) {
 	for i, s := range in {
 		u, err := uuid.Parse(s)
 		if err != nil {
-			return nil, fmt.Errorf("invalid uuid %q: %w", s, err)
+			return nil, apperr.New("INVALID_ID", apperr.ClassValidation, fmt.Sprintf("invalid uuid %q: %s", s, apperr.Quote(err))).At(1)
 		}
 		out[i] = u
 	}
@@ -72,16 +74,7 @@ func rawJSON(v any) json.RawMessage {
 	return raw
 }
 
-func unmarshalJSON(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil
-	}
-	return v
-}
+func unmarshalJSON(raw json.RawMessage) any { return modelconv.JSONValue(raw) }
 
 func strLowerStatus(s model.BlogPostStatus) string {
 	switch s {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
 )
@@ -233,7 +234,7 @@ func (s *Service) AdminAddCustomLine(ctx context.Context, cartID uuid.UUID, in C
 	case utf8.RuneCountInString(in.Name) > maxCustomLineName:
 		return Cart{}, fmt.Errorf("%w: the name is at most %d characters", ErrCustomLineNameRequired, maxCustomLineName)
 	case len(in.TaxClass) > maxCustomLineTaxClass:
-		return Cart{}, fmt.Errorf("tax class is at most %d characters", maxCustomLineTaxClass)
+		return Cart{}, apperr.Invalidf("tax class is at most %d characters", maxCustomLineTaxClass)
 	}
 	if err := validLinePrice(in.UnitPrice); err != nil {
 		return Cart{}, err

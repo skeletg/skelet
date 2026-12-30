@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // The public surface for customer segments - a thin wrapper over Repository today, existing so future schedule-driven refresh logic lands in one place without ripping up call sites
@@ -210,7 +212,7 @@ func (s *Service) SetRules(ctx context.Context, id uuid.UUID, raw json.RawMessag
 // Recomputes one dynamic segment's membership from its rules and atomically swaps it in, returning the member count
 func (s *Service) RefreshDynamic(ctx context.Context, id uuid.UUID) (int, error) {
 	if s.dbc == nil {
-		return 0, fmt.Errorf("dynamic segments need the signals database")
+		return 0, apperr.Unavailable("dynamic segments need the signals database")
 	}
 	seg, err := s.repo.Get(ctx, id)
 	if err != nil {
@@ -224,7 +226,7 @@ func (s *Service) RefreshDynamic(ctx context.Context, id uuid.UUID) (int, error)
 		return 0, err
 	}
 	if rules == nil {
-		return 0, fmt.Errorf("segment %q has no rules - it is a static segment", seg.Slug)
+		return 0, apperr.Invalidf("segment %q has no rules - it is a static segment", seg.Slug)
 	}
 	owner, owned := seg.OwnerChannel()
 	if owned {
@@ -243,7 +245,7 @@ func (s *Service) RefreshDynamic(ctx context.Context, id uuid.UUID) (int, error)
 		return 0, err
 	}
 	if err := s.repo.RecordDailySnapshot(ctx, id); err != nil {
-		log.Printf("[segment] daily snapshot %s: %v", seg.Slug, err) // it only feeds the growth chart
+		slog.WarnContext(ctx, "segment: daily snapshot not recorded", "slug", seg.Slug, "err", err) // it only feeds the growth chart
 	}
 	return matched, nil
 }

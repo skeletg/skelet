@@ -3,7 +3,7 @@ package search
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 )
 
@@ -29,7 +29,7 @@ func rebuildAndSwap(
 	// Live writes from here on land in the fresh index too - without it an edit made after the build read that row came back stale at the flip
 	if err := client.SwapAlias(ctx, NextAlias(alias), fresh, nil); err != nil {
 		if derr := client.DeleteIndex(ctx, fresh); derr != nil {
-			log.Printf("[search] cleanup of failed rebuild %s: %v", fresh, derr)
+			slog.ErrorContext(ctx, "search: failed rebuild not cleaned up", "index", fresh, "err", derr)
 		}
 		return 0, err
 	}
@@ -38,7 +38,7 @@ func rebuildAndSwap(
 		// Strict on purpose: swapping in a partially-built index trades a complete
 		// live one for a known-incomplete one. The operator retries; live never moved
 		if derr := client.DeleteIndex(ctx, fresh); derr != nil {
-			log.Printf("[search] cleanup of failed rebuild %s: %v", fresh, derr)
+			slog.ErrorContext(ctx, "search: failed rebuild not cleaned up", "index", fresh, "err", derr)
 		}
 		return n, fmt.Errorf("rebuild into %s (live index untouched): %w", fresh, err)
 	}
@@ -47,7 +47,7 @@ func rebuildAndSwap(
 	// delete it on the way out so a failed flip can't leak physicals
 	fail := func(ferr error) (int, error) {
 		if derr := client.DeleteIndex(ctx, fresh); derr != nil {
-			log.Printf("[search] cleanup of unswapped rebuild %s: %v", fresh, derr)
+			slog.ErrorContext(ctx, "search: unswapped rebuild not cleaned up", "index", fresh, "err", derr)
 		}
 		return n, ferr
 	}
@@ -73,7 +73,7 @@ func rebuildAndSwap(
 		return n, err
 	}
 	if err := client.RemoveAlias(ctx, fresh, NextAlias(alias)); err != nil {
-		log.Printf("[search] %v", err)
+		slog.ErrorContext(ctx, "search: retired indexes not listed", "err", err)
 	}
 	for _, retired := range old {
 		if retired == fresh {
@@ -81,7 +81,7 @@ func rebuildAndSwap(
 		}
 		if derr := client.DeleteIndex(ctx, retired); derr != nil {
 			// The flip already happened - a leftover physical wastes disk, not correctness
-			log.Printf("[search] delete retired index %s: %v", retired, derr)
+			slog.ErrorContext(ctx, "search: retired index not deleted", "index", retired, "err", derr)
 		}
 	}
 	return n, nil

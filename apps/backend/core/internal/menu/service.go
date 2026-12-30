@@ -111,7 +111,7 @@ func (s *Service) UpdateMenu(ctx context.Context, input UpdateMenuInput) (Menu, 
 }
 
 func (s *Service) DeleteMenu(ctx context.Context, id uuid.UUID) error {
-	snap, _ := s.repo.GetMenuByID(ctx, id)
+	snap, _ := s.repo.GetMenuByID(ctx, id) //nolint:errcheck // read for the event's slug only - a menu that cannot be read is the delete's to refuse
 	if err := s.repo.DeleteMenu(ctx, id); err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (s *Service) ReorderMenuItems(ctx context.Context, menuID uuid.UUID, items 
 }
 
 func (s *Service) DeleteMenuItem(ctx context.Context, id uuid.UUID) error {
-	current, _ := s.repo.GetMenuItemByID(ctx, id)
+	current, _ := s.repo.GetMenuItemByID(ctx, id) //nolint:errcheck // read for the event's menu only - an item that cannot be read is the delete's to refuse
 	if err := s.repo.DeleteMenuItem(ctx, id); err != nil {
 		return err
 	}

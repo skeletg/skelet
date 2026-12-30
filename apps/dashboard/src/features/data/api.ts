@@ -1,6 +1,7 @@
 import { ADMIN_HTTP_BASE } from '@/lib/api-endpoint'
 import { downloadWithSession } from '@/lib/authed-download'
 import { getAccessToken } from '@/shared/auth/auth'
+import { httpError } from '@/shared/errors/httpError'
 
 // Files move over plain HTTP rather than GraphQL - a 200MB CSV has no business being a base64 string in a
 // JSON document, and the browser gets a real streamed download instead of a Blob built in memory
@@ -35,7 +36,7 @@ export async function uploadImport(req: ImportRequest): Promise<{ id: string; st
   }
 
   const res = await fetch(`${BASE}/import`, { method: 'POST', headers: authHeaders(), body })
-  if (!res.ok) throw new Error((await res.text()).trim() || `upload failed (${res.status})`)
+  if (!res.ok) throw await httpError(res, `upload failed (${res.status})`)
   return res.json()
 }
 

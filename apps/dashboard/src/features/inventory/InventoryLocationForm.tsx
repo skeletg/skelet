@@ -59,7 +59,7 @@ export function InventoryLocationEditPage({ locationId }: { locationId?: string 
       <div className="px-6 py-6">
         <LoadError
           title="Couldn't load location"
-          message={error.message}
+          error={error}
           onRetry={() => void refetch()}
           retrying={loading}
         />

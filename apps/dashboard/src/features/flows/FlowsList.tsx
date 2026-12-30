@@ -160,7 +160,7 @@ export function FlowsList() {
               columns={columns}
               data={flows}
               loading={loading}
-              error={error ? { message: error.message } : null}
+              error={error}
               getRowId={(r) => r.id}
               searchPlaceholder="Search flows…"
               emptyState={

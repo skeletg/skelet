@@ -224,7 +224,7 @@ func (r *mutationResolver) PlaceOrder(ctx context.Context, cartID *string, payme
 		}
 	}
 	// sales/checkout/min_order in cents, channel-scoped, checked against the cart's line subtotal
-	if minOrder, _ := r.ConfigSvc.GetInt(ctx, "sales/checkout/min_order", scope); minOrder > 0 && !c.IsOffer() {
+	if minOrder := config.Int(ctx, r.ConfigSvc, "sales/checkout/min_order", scope); minOrder > 0 && !c.IsOffer() {
 		var subtotal int64
 		for _, l := range c.Lines {
 			subtotal += money.LineTotal(l.UnitPrice, l.Quantity)
@@ -438,7 +438,7 @@ func (r *queryResolver) TrackOrder(ctx context.Context, number string, email str
 	}
 	t, err := r.OrderSvc.TrackOrderLookup(ctx, number, email, postalCode)
 	if err != nil && !errors.Is(err, order.ErrOrderNotFound) {
-		slog.Error("track order lookup failed", "err", err)
+		slog.ErrorContext(ctx, "track order lookup failed", "err", err)
 	}
 	sv, ok := channel.FromContext(ctx)
 	// Any failure reads as no match - a distinguishable error would tell a guesser which of the three fields was right

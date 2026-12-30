@@ -2,7 +2,7 @@ package email
 
 import (
 	"context"
-	"log"
+	"log/slog"
 )
 
 // Logs the message instead of sending - local dev only, since the log stream is the wrong trust boundary for tokens and you lose bounce and complaint signals
@@ -12,7 +12,6 @@ func (LogSender) Send(ctx context.Context, msg Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	log.Printf("[email:log] to=%q from=%q subject=%q\n--- text ---\n%s\n--- end ---",
-		msg.To, msg.From, msg.Subject, msg.TextBody)
+	slog.InfoContext(ctx, "email written to the log instead of being sent", "to", msg.To, "from", msg.From, "subject", msg.Subject, "text", msg.TextBody)
 	return nil
 }

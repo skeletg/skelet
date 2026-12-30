@@ -228,7 +228,7 @@ func (r *Resolver) checkoutComplete(ctx context.Context, v *checkoutView) error 
 		if !q.Blocking() || (q.Type == delivery.BlockPayment && q.Status == delivery.StatusMissing) {
 			continue
 		}
-		return apperr.New(q.Code, apperr.ClassValidation, q.Message)
+		return q.Refusal()
 	}
 	co := v.c.Checkout
 	set := r.checkoutSettings(ctx, v.c.ChannelID)

@@ -19,7 +19,7 @@ func SuperviseLoop(ctx context.Context, run func(context.Context)) {
 			defer func() {
 				if rec := recover(); rec != nil {
 					panicked = true
-					slog.Error("background loop panicked - restarting",
+					slog.ErrorContext(ctx, "background loop panicked - restarting",
 						"panic", fmt.Sprint(rec),
 						"stack", string(debug.Stack()),
 					)

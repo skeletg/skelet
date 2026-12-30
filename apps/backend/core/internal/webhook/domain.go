@@ -69,6 +69,7 @@ type Delivery struct {
 	Success         bool
 	ErrorMessage    *string
 	Attempt         int32
+	RequestID       string // the request behind the event, "" when there was none
 	CreatedAt       time.Time
 }
 
@@ -140,6 +141,7 @@ type QueueItem struct {
 	Attempts      int32
 	NextAttemptAt time.Time
 	LastError     *string
+	RequestID     string // the request behind the event, "" when there was none
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }

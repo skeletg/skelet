@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/segment"
 )
@@ -174,7 +175,8 @@ func (s *Service) SetLifecycleWindows(ctx context.Context, id uuid.UUID, newDays
 		return Segment{}, err
 	}
 	def, _ := Parse(seg.Definition)
-	count, _ := s.segs.MemberCount(ctx, id)
+	count, err := s.segs.MemberCount(ctx, id)
+	applog.Survived(ctx, err, "behavioralsegment: member count not read, shown as 0", "segment_id", id)
 	return Segment{Segment: seg, Definition: def, MemberCount: int(count)}, nil
 }
 
@@ -264,7 +266,7 @@ func (s *Service) RefreshAll(ctx context.Context, now time.Time, onEntered func(
 			continue
 		}
 		if prior != nil {
-			cid, _ := uuid.Parse(def.ChannelID)
+			cid, _ := uuid.Parse(def.ChannelID) //nolint:errcheck // Evaluate two lines up refuses a definition whose channel does not parse
 			for _, id := range ids {
 				if !prior[id] {
 					onEntered(Entered{ChannelID: cid, CustomerID: id, SegmentID: seg.ID, Slug: seg.Slug})
@@ -406,6 +408,6 @@ func (s *Service) materialize(ctx context.Context, segID uuid.UUID, ids []uuid.U
 	if err := s.segs.ReplaceMembership(ctx, segID, ids); err != nil {
 		return err
 	}
-	_ = s.segs.RecordDailySnapshot(ctx, segID) // best-effort - it only feeds the growth chart
+	applog.Survived(ctx, s.segs.RecordDailySnapshot(ctx, segID), "behavioralsegment: daily snapshot not recorded", "segment_id", segID) // it only feeds the growth chart
 	return nil
 }

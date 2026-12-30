@@ -36,6 +36,7 @@ import {
   SubscriptionsDocument,
   type SubscriptionsQuery,
 } from './Subscriptions.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type SubscriptionRow = SubscriptionsQuery['subscriptionsPaged']['items'][number]
 
@@ -85,7 +86,7 @@ export function SubscriptionsList() {
     try {
       await fn()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Action failed.')
+      setActionError(errorText(err, 'Action failed.'))
     }
   }
 
@@ -228,7 +229,7 @@ export function SubscriptionsList() {
           {error ? (
             <Alert variant="destructive">
               <AlertTitle>Couldn't load subscriptions</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           ) : (
             <DataTable

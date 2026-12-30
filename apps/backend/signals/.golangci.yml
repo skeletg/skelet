@@ -19,7 +19,45 @@ linters:
     # apperr classifies errors by unwrapping to a registered sentinel, so a %v instead of
     # %w silently drops the class - and an == comparison stops matching once anything wraps
     - errorlint
+    # The standard log package is refused under internal/ - see the rule below
+    - depguard
+    # A //nolint has to name the linter it silences and say why - the reason is the whole point of a discard that is allowed
+    - nolintlint
+    # A log line written while a context is in scope has to be given it: the context is where the request's id, the
+    # job's run id and the trace id come from, and a line without them cannot be tied to what was happening
+    - sloglint
   settings:
+    sloglint:
+      # Only the rule above. How the attributes are spelled (pairs or slog.Attr) is left to the call
+      context: scope
+      no-mixed-args: false
+    errcheck:
+      # An error assigned to _ is a decision somebody made, and the line has to carry it: returned, logged with the record it
+      # concerns, or //nolint:errcheck // <why it is safe>. Tests are let off below - what they discard decides nothing
+      check-blank: true
+      exclude-functions:
+        # A response write fails when the client has gone, and then there is nobody left to tell
+        - (net/http.ResponseWriter).Write
+        # Deferred beside every Commit: after one it answers ErrTxDone, and a rollback that fails has already lost its connection
+        - (*database/sql.Tx).Rollback
+        # The driver always knows the count - the error is for drivers that cannot say
+        - (database/sql.Result).RowsAffected
+        # Answers a value and a bool. The value is an error type, which is all errcheck sees
+        - errors.AsType
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    depguard:
+      rules:
+        # The standard log package writes a line with no level, no request id and no way to the error reporter, so a
+        # failure logged through it is one nobody is told about. A command's own terminal output lives under cmd/ and stays free
+        no-standard-log:
+          files:
+            - "**/internal/**"
+            - "!$test"
+          deny:
+            - pkg: log$
+              desc: log through log/slog with the context (slog.ErrorContext, slog.WarnContext) - the line then carries its level and the request's id, and an Error reaches the reporter
     modernize:
       # newexpr rewrites ptr(x) helpers onto Go 1.26's new(expr), which then makes govet's
       # inline check want every call site rewritten too - a cascade of churn for no behaviour
@@ -36,6 +74,16 @@ linters:
       - linters:
           - staticcheck
         text: SA5011
+        path: _test\.go
+      # A test's `_ =` discards an error nothing depends on. Only the blank form is let through: an error a test never
+      # looks at at all is still reported
+      - linters:
+          - errcheck
+        path: _test\.go
+        source: (^|\W)_(\W.*)?=
+      # A test logs to see what the code under it does with a line, context or not
+      - linters:
+          - sloglint
         path: _test\.go
       - linters:
           - staticcheck

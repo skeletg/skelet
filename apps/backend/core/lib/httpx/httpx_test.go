@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 )
 
@@ -81,6 +83,27 @@ func TestRequestIDPropagatesInbound(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if got := rec.Header().Get(httpx.HeaderRequestID); got != "rid-abc" {
 		t.Fatalf("response id = %q, want rid-abc", got)
+	}
+}
+
+// The id is on every line logged with the request's context, whether the caller asked for a logger or not - and it is the id the client was sent
+func TestRequestIDIsOnEveryLineLoggedForTheRequest(t *testing.T) {
+	log := applogtest.Capture(t)
+	h := httpx.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		slog.InfoContext(r.Context(), "plain slog")
+		applog.From(r.Context()).Info("through From")
+		if got := httpx.RequestIDFromContext(r.Context()); got != "rid-abc" {
+			t.Errorf("RequestIDFromContext = %q", got)
+		}
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	req.Header.Set(httpx.HeaderRequestID, "rid-abc")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	for _, msg := range []string{"plain slog", "through From"} {
+		if got := log.Named(msg)[0].Text("request_id"); got != rec.Header().Get(httpx.HeaderRequestID) || got != "rid-abc" {
+			t.Errorf("%q: request_id = %q, want rid-abc", msg, got)
+		}
 	}
 }
 

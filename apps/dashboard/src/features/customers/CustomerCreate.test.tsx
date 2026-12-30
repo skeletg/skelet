@@ -51,7 +51,7 @@ describe('CustomerCreate', () => {
     const onCreate = renderCreate(vi.fn(), false)
     fill()
     fireEvent.click(screen.getByRole('button', { name: 'Create customer' }))
-    expect(await screen.findByText(/Pick a channel in the header/, { selector: '[data-slot="alert-description"], div' })).toBeDefined()
+    expect(await screen.findByText(/Pick a channel in the header/, { selector: '[role="alert"] p' })).toBeDefined()
     expect(onCreate).not.toHaveBeenCalled()
   })
 })

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
+	"github.com/skeletg/skelet/apps/backend/core/lib/httpx"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/experiment"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/lens"
@@ -115,7 +116,7 @@ func (t tracker) route(mux *http.ServeMux, pattern string, admit func(*http.Requ
 		}
 		if !admit(r) {
 			if r.Method == http.MethodGet {
-				http.Error(w, "too many requests", http.StatusTooManyRequests)
+				httpx.TooManyRequests(w, r)
 			} else {
 				w.WriteHeader(http.StatusNoContent)
 			}
@@ -140,10 +141,9 @@ func (t tracker) channel(r *http.Request) (uuid.UUID, bool) {
 }
 
 func (t tracker) config(w http.ResponseWriter, r *http.Request, channelID uuid.UUID) {
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Vary", "X-Channel-Id")
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	_ = json.NewEncoder(w).Encode(t.Lens.IngestConfig(r.Context(), channelID))
+	httpx.WriteJSON(w, r, http.StatusOK, t.Lens.IngestConfig(r.Context(), channelID))
 }
 
 type expVariation struct {
@@ -178,7 +178,7 @@ func (t tracker) experiments(w http.ResponseWriter, r *http.Request, channelID u
 	}
 	exps, err := t.Experiments.Active(r.Context(), channelID)
 	if err != nil {
-		log.Printf("[beacon] experiments for %s: %v", channelID, err)
+		slog.ErrorContext(r.Context(), "beacon: experiments not loaded, answering none", "channel_id", channelID, "err", err)
 		w.Header().Set("Cache-Control", "no-store") // a blip must not stick at the CDN as "no experiments"
 	}
 	out := make([]expOut, 0, len(exps))
@@ -192,7 +192,7 @@ func (t tracker) experiments(w http.ResponseWriter, r *http.Request, channelID u
 		}
 		out = append(out, expOut{Key: e.Key, Coverage: e.Coverage, GoalEvent: e.GoalEvent, Variations: vs})
 	}
-	_ = json.NewEncoder(w).Encode(out)
+	httpx.WriteJSON(w, r, http.StatusOK, out)
 }
 
 func (t tracker) collect(w http.ResponseWriter, r *http.Request, channelID uuid.UUID) {

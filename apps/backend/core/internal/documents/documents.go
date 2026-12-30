@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -76,7 +77,7 @@ type doc struct {
 // Render produces the PDF bytes for one order document
 func Render(in Input) ([]byte, error) {
 	if in.Kind == KindCreditMemo && in.Memo == nil {
-		return nil, fmt.Errorf("credit memo document requires a memo")
+		return nil, apperr.Invalid("credit memo document requires a memo")
 	}
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.AddUTF8FontFromBytes(family, "", fontRegular)

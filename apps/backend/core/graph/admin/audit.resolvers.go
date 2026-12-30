@@ -2,10 +2,10 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -60,12 +60,7 @@ func (r *queryResolver) AuditLog(ctx context.Context, adminID *string, integrati
 			v := row.IntegrationID.String()
 			e.IntegrationID = &v
 		}
-		if len(row.Detail) > 0 {
-			var v any
-			if json.Unmarshal(row.Detail, &v) == nil {
-				e.Detail = v
-			}
-		}
+		e.Detail = modelconv.JSONValue(row.Detail)
 		entries[i] = e
 	}
 	return &model.AuditLogPage{Entries: entries, Total: int32(total)}, nil

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func (s *Service) ListBlocks(ctx context.Context, channelID uuid.UUID) ([]Snippet, error) {
@@ -20,13 +22,13 @@ func (s *Service) GetBlock(ctx context.Context, channelID uuid.UUID, slug string
 // Snippets may nest refs, with a render-time visited-set and depth guard preventing cycles
 func (s *Service) SaveBlock(ctx context.Context, sn Snippet) error {
 	if strings.TrimSpace(sn.Slug) == "" {
-		return fmt.Errorf("block slug is required")
+		return apperr.Invalid("block slug is required")
 	}
 	if isBuiltinType(strings.TrimSpace(sn.Slug)) {
-		return fmt.Errorf("slug %q collides with a built-in block type", sn.Slug)
+		return apperr.Invalidf("slug %q collides with a built-in block type", sn.Slug)
 	}
 	if strings.TrimSpace(sn.Name) == "" {
-		return fmt.Errorf("block name is required")
+		return apperr.Invalid("block name is required")
 	}
 	if err := validateFields(sn.Fields); err != nil {
 		return err

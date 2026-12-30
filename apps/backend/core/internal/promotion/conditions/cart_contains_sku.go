@@ -3,9 +3,9 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // cartContainsSku matches when the cart contains at least one of N listed SKUs (optionally with at least min_qty units
@@ -47,10 +47,10 @@ func (cartContainsSku) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if len(p.SKUs) == 0 {
-		return fmt.Errorf("skus is required and must have at least one entry")
+		return apperr.Invalid("skus is required and must have at least one entry")
 	}
 	if p.MinQty != nil && *p.MinQty <= 0 {
-		return fmt.Errorf("min_qty must be > 0 when set")
+		return apperr.Invalid("min_qty must be > 0 when set")
 	}
 	return nil
 }

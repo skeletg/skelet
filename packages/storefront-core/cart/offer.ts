@@ -7,7 +7,8 @@ import { CartByIdDocument } from "./queries.gql";
 import { decodeOfferSession, OFFER_COOKIE, type OfferSession } from "./offer-cookie";
 import { getCart } from "./read";
 import type { Cart } from "./types";
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { gqlFetch } from "../graphql";
+import { backendErrorCode } from "../errors/read";
 
 export async function getOfferSession(): Promise<OfferSession | null> {
   const store = await request().cookies();
@@ -25,7 +26,7 @@ export const readOffer = perRequest(async (cartId?: string): Promise<OfferRead> 
     const res = await gqlFetch(CartByIdDocument, { id: cartId ?? session!.cartId });
     return res.data.cart?.offer ? { cart: res.data.cart, state: null } : { cart: null, state: "invalid" };
   } catch (err) {
-    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
+    const code = backendErrorCode(err);
     if (code === "CART_OFFER_EXPIRED") return { cart: null, state: "expired" };
     if (code === "CART_OFFER_REVOKED") return { cart: null, state: "revoked" };
     return { cart: null, state: "invalid" };

@@ -18,6 +18,7 @@ import { BlocksTab } from './BlocksTab'
 import { SlotsTab } from './SlotsTab'
 import { LibraryEmailsDocument, SeedPulseStarterContentDocument, TransactionalSlotsDocument } from './Emails.gql'
 import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 const TABS = ['emails', 'blocks', 'slots'] as const
 type TabValue = (typeof TABS)[number]
@@ -67,7 +68,7 @@ export function EmailsHub() {
           : `Added ${plural(r.emails, 'email')}, ${plural(r.flows, 'flow')} and ${plural(r.blocks, 'block')}`,
       )
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(errorText(err)),
   })
 
   // The primary action lives in the page header and follows the active tab - Slots has nothing to create

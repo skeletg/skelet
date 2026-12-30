@@ -149,7 +149,7 @@ export function CmsAttributesPage() {
         columns={columns}
         data={attributes}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(a) => a.id}
         emptyState="No attributes yet."
         searchPlaceholder="Search name or slug…"

@@ -1,10 +1,12 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { reportError } from './reportError'
+import { errorText } from '@/shared/errors/errorText'
 
 // The last resort, wrapping the providers and shell chrome that RouteErrorBoundary's per-tab coverage misses -
 // a throw out there blanks #root with the reason only in the console
 
-// Inline styles and no imports beyond React: a boundary that depends on the app's CSS or providers can fail to
-// render the very error it exists to report
+// Inline styles and no imports beyond React and the reporter, which imports nothing: a boundary that depends on the
+// app's CSS or providers can fail to render the very error it exists to report
 type Props = { children: ReactNode }
 type State = { error: Error | null }
 
@@ -17,6 +19,7 @@ export class AppErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[app error]', error, info.componentStack)
+    reportError(error, { boundary: 'app', componentStack: info.componentStack })
   }
 
   render() {
@@ -27,7 +30,7 @@ export class AppErrorBoundary extends Component<Props, State> {
         <h1 style={{ fontSize: 18, fontWeight: 600, color: '#b91c1c', margin: 0 }}>
           The dashboard failed to start
         </h1>
-        <p style={{ fontSize: 14, lineHeight: 1.5, marginTop: 8 }}>{error.message}</p>
+        <p style={{ fontSize: 14, lineHeight: 1.5, marginTop: 8 }}>{errorText(error)}</p>
         {error.stack ? (
           <pre
             style={{

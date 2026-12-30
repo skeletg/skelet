@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -36,9 +36,9 @@ func (e *Enroller) answered(ctx context.Context, trigger, key string, channelID,
 	n, err := e.enroll(ctx, trigger, key, channelID, customerID, to, payload)
 	switch {
 	case err != nil && n == 0:
-		log.Printf("[flows] %s: %v - core sends its own mail", trigger, err)
+		slog.WarnContext(ctx, "flows: enroll failed, core sends its own mail", "trigger", trigger, "err", err)
 	case err != nil:
-		log.Printf("[flows] %s: %v", trigger, err)
+		slog.ErrorContext(ctx, "flows: enroll failed", "trigger", trigger, "err", err)
 	}
 	return n
 }

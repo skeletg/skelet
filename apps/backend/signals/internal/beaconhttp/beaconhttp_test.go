@@ -166,8 +166,8 @@ func TestAChannelNamingNoActiveStoreIsDropped(t *testing.T) {
 func TestOverTheLimitGetsRefuseHonestlyAndPostsDropQuietly(t *testing.T) {
 	k := newTracker(t, nil, nil)
 	k.limiter.deny, k.ingest.deny = true, true
-	if w := do(k.h, http.MethodGet, "/t/config", activeCh.String(), ""); w.Code != http.StatusTooManyRequests {
-		t.Errorf("over-limit GET = %d, want 429", w.Code)
+	if w := do(k.h, http.MethodGet, "/t/config", activeCh.String(), ""); w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), `"code":"RATE_LIMITED"`) {
+		t.Errorf("over-limit GET = %d %s, want 429 RATE_LIMITED", w.Code, w.Body)
 	}
 	if w := do(k.h, http.MethodPost, "/t/crawl", activeCh.String(), `{"path":"/","ua":"Googlebot/2.1 (+http://www.google.com/bot.html)"}`); w.Code != http.StatusNoContent {
 		t.Errorf("over-limit POST = %d, want 204", w.Code)
@@ -196,6 +196,17 @@ func TestUnknownRoutesAndMethodsAreRefused(t *testing.T) {
 	}
 	if len(k.limiter.asked) != 0 {
 		t.Errorf("an unrouted request minted limiter keys: %v", k.limiter.asked)
+	}
+}
+
+// The two reads a tracker makes before it sends anything answer JSON a browser can parse, whatever they hold
+func TestTheTrackersReadsAnswerJSON(t *testing.T) {
+	k := newTracker(t, []experiment.Experiment{{Key: "open"}}, nil)
+	for _, path := range []string{"/t/config", "/t/experiments"} {
+		w := do(k.h, http.MethodGet, path, activeCh.String(), "")
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" || !json.Valid(w.Body.Bytes()) {
+			t.Errorf("%s answered %d %q %s, want 200 with a JSON body", path, w.Code, w.Header().Get("Content-Type"), w.Body)
+		}
 	}
 }
 
@@ -298,8 +309,8 @@ func TestAClickAlwaysRedirectsAndAForgedOneNever(t *testing.T) {
 	if c.recorded != 1 {
 		t.Errorf("recorded %d clicks, want the over-limit one skipped", c.recorded)
 	}
-	if w := do(h, http.MethodGet, "/e/c/forged", "", ""); w.Code != http.StatusNotFound {
-		t.Errorf("forged click = %d, want 404", w.Code)
+	if w := do(h, http.MethodGet, "/e/c/forged", "", ""); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":"NOT_FOUND"`) {
+		t.Errorf("forged click = %d %s, want 404 NOT_FOUND", w.Code, w.Body)
 	}
 	if w := do(h, http.MethodGet, "/e/o/anything", "", ""); w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/gif" {
 		t.Errorf("over-limit open = %d %q, want the pixel", w.Code, w.Header().Get("Content-Type"))

@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -385,7 +385,7 @@ func (r *Resolver) checkoutModel(ctx context.Context, c cart.Cart) *frontmodel.C
 	// The payment config failing shows the selection as unconfirmed rather than failing the whole cart - nothing is cleared, and placement re-checks
 	paymentOK, err := r.paymentMethodOffered(ctx, c, co, co.PaymentProviderSlug)
 	if err != nil {
-		log.Printf("[checkout] cart %s: the chosen payment method couldn't be re-checked: %v", c.ID, err)
+		slog.ErrorContext(ctx, "checkout: the chosen payment method could not be re-checked", "cart_id", c.ID, "err", err)
 	}
 	if paymentOK {
 		m.PaymentProviderSlug = &co.PaymentProviderSlug
@@ -441,7 +441,7 @@ func (r *Resolver) checkoutTotals(ctx context.Context, v *checkoutView, paymentO
 				ShippingCents: int32(q.ShippingCents), Fees: toOrderFees(q.Fees), TaxCents: int32(q.TaxCents), TotalCents: int32(q.TotalCents),
 			}
 		}
-		problem = quoteProblem(c.ID, err)
+		problem = quoteProblem(ctx, c.ID, err)
 	}
 	// No destination yet, so no shipping or tax - the discounted subtotal, the same figure the cart page shows. The
 	// same figure when pricing failed, with the reason beside it, since on its own it reads as the total
@@ -458,11 +458,11 @@ func (r *Resolver) checkoutTotals(ctx context.Context, v *checkoutView, paymentO
 
 // Why a checkout couldn't be priced, as the shopper may read it: a refusal - a plugin's fee turning the payment method
 // down, a rule on the cart - in its own words, and a fault as a plain line with the cause in the log
-func quoteProblem(cartID uuid.UUID, err error) *string {
+func quoteProblem(ctx context.Context, cartID uuid.UUID, err error) *string {
 	msg := "This order can't be priced right now - try again in a moment."
 	switch apperr.ClassOf(err) {
 	case apperr.ClassUnknown, apperr.ClassInternal, apperr.ClassUnavailable:
-		log.Printf("[checkout] quote for cart %s failed, showing the subtotal only: %v", cartID, err)
+		slog.ErrorContext(ctx, "checkout: quote failed, showing the subtotal only", "cart_id", cartID, "err", err)
 	default:
 		msg = err.Error()
 		if ae, ok := apperr.AsAppError(err); ok && ae.Message != "" {

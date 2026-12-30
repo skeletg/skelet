@@ -37,6 +37,7 @@ const (
 	questionTimeout = 10 * time.Second
 )
 
+//apperr:unclassified wraps ratelimit.ErrLimited, which has the class - a search that meets it goes on without meaning, exactly as when it is paced
 var errProviderResting = fmt.Errorf("embedding: the provider failed a moment ago, resting it: %w", ratelimit.ErrLimited)
 
 // Searcher finds what's close in meaning to a shopper's words. With embeddings off it finds nothing, and search stays on words

@@ -19,6 +19,7 @@ import { AgenticReportDocument, AgenticStatusDocument, type AgenticReportQuery, 
 import { AssistantTiles } from './AssistantTiles'
 import { AuroraStage, Presence, Streamed } from './aurora'
 import { useAssistantName, useStreamed } from './useAssistant'
+import { errorText } from '@/shared/errors/errorText'
 
 type Day = AgenticReportQuery['assistantReport']['daily'][number]
 type Status = AgenticStatusQuery['agenticStatus'][number]
@@ -83,7 +84,7 @@ export function AgenticOverview() {
               {report.error ? (
                 <Alert variant="destructive">
                   <AlertTitle>Couldn't load the numbers</AlertTitle>
-                  <AlertDescription>{report.error.message}</AlertDescription>
+                  <AlertDescription>{errorText(report.error)}</AlertDescription>
                 </Alert>
               ) : !r ? (
                 <LoadingState />
@@ -123,7 +124,7 @@ export function AgenticOverview() {
                 {status.error ? (
                   <Alert variant="destructive">
                     <AlertTitle>Couldn't load the setup</AlertTitle>
-                    <AlertDescription>{status.error.message}</AlertDescription>
+                    <AlertDescription>{errorText(status.error)}</AlertDescription>
                   </Alert>
                 ) : !rows ? (
                   <LoadingState />

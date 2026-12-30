@@ -6,8 +6,8 @@ package signalsgrpc
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -35,7 +35,7 @@ func (s *flowServer) ListFlows(ctx context.Context, req *signalsv1.ListFlowsRequ
 	}
 	list, err := s.svc.List(ctx, cid, req.GetIncludeDeleted())
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.Flow, 0, len(list))
 	for _, f := range list {
@@ -62,7 +62,7 @@ func (s *flowServer) CreateFlow(ctx context.Context, req *signalsv1.CreateFlowRe
 	}
 	f, err := s.svc.Create(ctx, in)
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.CreateFlowResponse{Flow: flowProto(f)}, nil
 }
@@ -79,7 +79,7 @@ func (s *flowServer) UpdateFlow(ctx context.Context, req *signalsv1.UpdateFlowRe
 	in.ChannelID = existing.ChannelID // a flow does not move between channels
 	f, err := s.svc.Update(ctx, existing.ID, in)
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.UpdateFlowResponse{Flow: flowProto(f)}, nil
 }
@@ -90,7 +90,7 @@ func (s *flowServer) DeleteFlow(ctx context.Context, req *signalsv1.DeleteFlowRe
 		return nil, err
 	}
 	if err := s.svc.SoftDelete(ctx, f.ID); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.DeleteFlowResponse{}, nil
 }
@@ -101,7 +101,7 @@ func (s *flowServer) RestoreFlow(ctx context.Context, req *signalsv1.RestoreFlow
 		return nil, err
 	}
 	if err := s.svc.Restore(ctx, f.ID); err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.RestoreFlowResponse{}, nil
 }
@@ -113,7 +113,7 @@ func (s *flowServer) SetFlowStatus(ctx context.Context, req *signalsv1.SetFlowSt
 	}
 	updated, err := s.svc.SetStatus(ctx, f.ID, req.GetStatus())
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SetFlowStatusResponse{Flow: flowProto(updated)}, nil
 }
@@ -136,7 +136,7 @@ func (s *flowServer) ListFlowRuns(ctx context.Context, req *signalsv1.ListFlowRu
 	}
 	runs, err := s.svc.ListRuns(ctx, f.ID, limit)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.FlowRun, 0, len(runs))
 	for _, r := range runs {
@@ -166,7 +166,7 @@ func (s *flowServer) ListCustomerFlowRuns(ctx context.Context, req *signalsv1.Li
 	}
 	runs, err := s.svc.RunsForCustomer(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, grpcErr(ctx, err)
 	}
 	out := make([]*signalsv1.CustomerFlowRun, 0, len(runs))
 	for _, r := range runs {
@@ -189,7 +189,7 @@ func (s *flowServer) SeedStarterContent(ctx context.Context, req *signalsv1.Seed
 	}
 	res, err := s.svc.SeedStarterContent(ctx, channelID)
 	if err != nil {
-		return nil, flowErr(err)
+		return nil, grpcErr(ctx, err)
 	}
 	return &signalsv1.SeedStarterContentResponse{Blocks: int32(res.Blocks), Emails: int32(res.Emails), Flows: int32(res.Flows)}, nil
 }
@@ -212,18 +212,21 @@ func (s *flowServer) Enroll(ctx context.Context, req *signalsv1.EnrollRequest) (
 		payload = json.RawMessage(raw)
 	}
 	n, err := s.svc.EnrollMoment(ctx, req.GetTriggerType(), channelID, customerID, req.GetEmail(), payload, req.GetIdempotencyKey())
-	return enrollAnswer(req.GetTriggerType(), n, err)
+	return enrollAnswer(ctx, req.GetTriggerType(), n, err)
 }
 
-// A flow that took the moment has already sent, so a partial failure still answers the count
-func enrollAnswer(trigger string, n int, err error) (*signalsv1.EnrollResponse, error) {
+// A flow that took the moment has already sent, so a partial failure still answers the count.
+// A moment no flow took answers INTERNAL whatever class the failure has: core reads a refusal as "no flow wanted it" and lets the moment go, and a flow that
+// could not send - its email gone from the library, its provider down - is one core has to offer again
+func enrollAnswer(ctx context.Context, trigger string, n int, err error) (*signalsv1.EnrollResponse, error) {
 	if err == nil {
 		return &signalsv1.EnrollResponse{Enrolled: int32(n)}, nil
 	}
 	if n == 0 {
-		return nil, status.Errorf(codes.Internal, "enroll %s: %v", trigger, err)
+		logFault(ctx, codes.Internal, fmt.Errorf("enroll %s: %w", trigger, err))
+		return nil, status.Error(codes.Internal, internalMessage)
 	}
-	log.Printf("[flow] enroll %s taken by %d flows, the rest failed: %v", trigger, n, err)
+	slog.ErrorContext(ctx, "flow: a moment was taken by some flows and the rest failed", "trigger", trigger, "taken", n, "err", err)
 	return &signalsv1.EnrollResponse{Enrolled: int32(n), Incomplete: true}, nil
 }
 
@@ -238,7 +241,7 @@ func (s *flowServer) load(ctx context.Context, perm, rawID string) (flow.Flow, e
 	}
 	f, ok, err := s.svc.Get(ctx, id)
 	if err != nil {
-		return flow.Flow{}, err
+		return flow.Flow{}, grpcErr(ctx, err)
 	}
 	if !ok {
 		return flow.Flow{}, notFound("flow")
@@ -277,7 +280,7 @@ func flowProto(f flow.Flow) *signalsv1.Flow {
 	if f.Graph.Edges == nil {
 		f.Graph.Edges = []flow.Edge{}
 	}
-	graph, _ := json.Marshal(f.Graph)
+	graph, _ := json.Marshal(f.Graph) //nolint:errcheck // a graph was decoded from JSON when the flow was loaded, so it encodes back
 	tc := "{}"
 	if len(f.TriggerConfig) > 0 {
 		tc = string(f.TriggerConfig)
@@ -301,15 +304,4 @@ func runProto(r flow.FlowRun) *signalsv1.FlowRun {
 		out.ContextJson = string(r.Context)
 	}
 	return out
-}
-
-// The flow service's sentinels as the codes core's resolvers render - anything else is the suite's own failure
-func flowErr(err error) error {
-	switch {
-	case errors.Is(err, flow.ErrNotFound):
-		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, flow.ErrInvalid):
-		return status.Error(codes.InvalidArgument, err.Error())
-	}
-	return err
 }

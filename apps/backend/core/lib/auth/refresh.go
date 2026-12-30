@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 const RefreshTokenTTL = 30 * 24 * time.Hour
@@ -92,7 +95,7 @@ func (s *RefreshStore) Create(ctx context.Context, id uuid.UUID, ip, userAgent s
 func (s *RefreshStore) Validate(ctx context.Context, token string) (uuid.UUID, error) {
 	id, err := s.backend.Get(ctx, hashToken(token))
 	if errors.Is(err, ErrTokenNotFound) {
-		return uuid.Nil, fmt.Errorf("invalid or expired refresh token")
+		return uuid.Nil, apperr.New("INVALID_REFRESH_TOKEN", apperr.ClassAuth, "invalid or expired refresh token")
 	}
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("lookup refresh token: %w", err)
@@ -104,7 +107,7 @@ func (s *RefreshStore) ValidateAndRevoke(ctx context.Context, token string) (uui
 	hash := hashToken(token)
 	id, err := s.backend.Consume(ctx, hash)
 	if errors.Is(err, ErrTokenNotFound) {
-		return uuid.Nil, fmt.Errorf("invalid or expired refresh token")
+		return uuid.Nil, apperr.New("INVALID_REFRESH_TOKEN", apperr.ClassAuth, "invalid or expired refresh token")
 	}
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("consume refresh token: %w", err)
@@ -122,7 +125,7 @@ func (s *RefreshStore) ValidateAndRevoke(ctx context.Context, token string) (uui
 
 func (s *RefreshStore) Rotate(ctx context.Context, oldToken string) (newToken string, ownerID uuid.UUID, err error) { // customer path only, since admin sessions don't rotate - it refuses the admin store
 	if s.prefix == "admin" {
-		return "", uuid.Nil, fmt.Errorf("rotate not supported for admin tokens")
+		return "", uuid.Nil, apperr.Internal("rotate not supported for admin tokens")
 	}
 	raw := make([]byte, 32)
 	if _, err = rand.Read(raw); err != nil {
@@ -139,7 +142,8 @@ func (s *RefreshStore) Rotate(ctx context.Context, oldToken string) (newToken st
 	switch res.Outcome {
 	case RotateWon:
 		ownerID = res.Owner
-		_ = s.backend.MarkRotated(ctx, oldHash, ownerID, ReuseDetectWindow) // so a later post-grace replay reads as reuse rather than an unknown token
+		// So a later post-grace replay reads as reuse rather than an unknown token
+		applog.Survived(ctx, s.backend.MarkRotated(ctx, oldHash, ownerID, ReuseDetectWindow), "rotated refresh token not marked, a replay after the grace window reads as unknown instead of reuse", "subject", s.subject(), "owner_id", ownerID)
 		s.publish(ctx, &RefreshRevoked{Subject: s.subject(), SubjectID: ownerID, Reason: "rotation"})
 		s.publish(ctx, &RefreshIssued{Subject: s.subject(), SubjectID: ownerID})
 		return candidate, ownerID, nil
@@ -148,11 +152,11 @@ func (s *RefreshStore) Rotate(ctx context.Context, oldToken string) (newToken st
 	default: // RotateInvalid
 		if owner, ok := s.backend.RotatedOwner(ctx, oldHash); ok { // a post-grace replay of a token we remember rotating is the stolen-token fingerprint - revoking the family logs out thief and victim, so the victim re-authenticates
 			if err := s.RevokeAll(ctx, owner); err != nil {
-				slog.Error("revoke refresh family after token reuse", "owner", owner, "err", err) // the reuse signal fired and the family survived - a stolen token is still live, so this needs an operator
+				slog.ErrorContext(ctx, "revoke refresh family after token reuse", "owner", owner, "err", err) // the reuse signal fired and the family survived - a stolen token is still live, so this needs an operator
 			}
 			s.publish(ctx, &RefreshRevoked{Subject: s.subject(), SubjectID: owner, Reason: "reuse_detected"})
 		}
-		return "", uuid.Nil, fmt.Errorf("invalid or expired refresh token")
+		return "", uuid.Nil, apperr.New("INVALID_REFRESH_TOKEN", apperr.ClassAuth, "invalid or expired refresh token")
 	}
 }
 

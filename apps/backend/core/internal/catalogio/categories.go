@@ -9,6 +9,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -159,17 +160,17 @@ func (im *categoryImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outc
 	slug := r.Str(colCatSlug)
 	r.Ref = slug
 	if slug == "" {
-		return dataio.OutcomeSkipped, errors.New("missing slug")
+		return dataio.OutcomeSkipped, apperr.Invalid("missing slug")
 	}
 
 	var parentID *uuid.UUID
 	if p := r.Str(colCatParent); p != "" {
 		if p == slug {
-			return dataio.OutcomeSkipped, errors.New("a category cannot be its own parent")
+			return dataio.OutcomeSkipped, apperr.Invalid("a category cannot be its own parent")
 		}
 		id, err := im.resolve(ctx, p)
 		if errors.Is(err, catalog.ErrCategoryNotFound) {
-			return dataio.OutcomeSkipped, dataio.Defer(fmt.Errorf("parent %q not found (not in the catalog or this file)", p))
+			return dataio.OutcomeSkipped, dataio.Defer(apperr.NotFoundf("parent %q not found (not in the catalog or this file)", p))
 		}
 		if err != nil {
 			return dataio.OutcomeSkipped, fmt.Errorf("parent %q: %w", p, err)

@@ -108,7 +108,7 @@ export function MenusList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(m) => m.id}
         emptyState="No menus yet."
         searchPlaceholder="Search name or slug…"

@@ -50,7 +50,7 @@ func (r *mutationResolver) UpdateSignupForm(ctx context.Context, id string, inpu
 	if err != nil {
 		return nil, err
 	}
-	count, _ := r.FormSvc.SubmissionCount(ctx, fid)
+	count := r.signupFormSubmissions(ctx, fid)
 	return formToModel(f, int(count)), nil
 }
 
@@ -89,7 +89,7 @@ func (r *queryResolver) SignupForms(ctx context.Context, channelID string) ([]*m
 	}
 	out := make([]*model.SignupForm, 0, len(forms))
 	for _, f := range forms {
-		count, _ := r.FormSvc.SubmissionCount(ctx, f.ID)
+		count := r.signupFormSubmissions(ctx, f.ID)
 		out = append(out, formToModel(f, int(count)))
 	}
 	return out, nil
@@ -110,7 +110,7 @@ func (r *queryResolver) SignupForm(ctx context.Context, id string) (*model.Signu
 	if err := auth.RequireChannelPermission(ctx, r.AdminSvc, "forms.view", f.ChannelID, nil); err != nil {
 		return nil, err
 	}
-	count, _ := r.FormSvc.SubmissionCount(ctx, fid)
+	count := r.signupFormSubmissions(ctx, fid)
 	return formToModel(f, int(count)), nil
 }
 

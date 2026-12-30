@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/slug"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/phone"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -594,7 +595,7 @@ func (s *Service) publishStockChanged(ctx context.Context, deltaByItem map[uuid.
 		levels, err := s.repo.ListLevelsByItems(ctx, itemIDs)
 		if err != nil {
 			// A read-back blip must not swallow the event - the indexer only needs ProductID
-			log.Printf("[inventory] stock event level read-back: %v", err)
+			slog.ErrorContext(ctx, "inventory: stock event - level not read back", "err", err)
 		} else {
 			haveSalable = true
 			for _, lvl := range levels {
@@ -605,7 +606,7 @@ func (s *Service) publishStockChanged(ctx context.Context, deltaByItem map[uuid.
 	for _, itemID := range itemIDs {
 		item, err := s.repo.GetItemByID(ctx, itemID)
 		if err != nil {
-			log.Printf("[inventory] stock event product for item %s: %v", itemID, err)
+			slog.ErrorContext(ctx, "inventory: stock event - product not read", "item_id", itemID, "err", err)
 			continue
 		}
 		if flat {
@@ -636,7 +637,7 @@ func (s *Service) publishStockChangedForProducts(ctx context.Context, deltaByPro
 	}
 	items, err := s.repo.ListItemsByProductIDs(ctx, productIDs)
 	if err != nil {
-		log.Printf("[inventory] stock event items by product: %v", err)
+		slog.ErrorContext(ctx, "inventory: stock event - items not read", "err", err)
 		return
 	}
 	byItem := make(map[uuid.UUID]float64, len(items))
@@ -861,7 +862,7 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 			routed, known := locationByID[routedID]
 			if !known {
 				// A routed pick outside the channel's locations is a subscriber bug - fail loudly rather than ship from a location the store can't fulfill from
-				return ReservationResult{}, fmt.Errorf("allocation routing for line %s targets location %s outside channel %s", line.OrderLineID, routedID, channelID)
+				return ReservationResult{}, apperr.Internalf("allocation routing for line %s targets location %s outside channel %s", line.OrderLineID, routedID, channelID)
 			}
 			lineLocations = []Location{routed}
 		}

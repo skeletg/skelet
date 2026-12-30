@@ -1,8 +1,9 @@
 -- ==================== Event outbox (internal/outbox relay) ====================
 
 -- name: InsertOutboxEvent :one
-INSERT INTO event_outbox (event_type, payload)
-VALUES ($1, $2)
+-- request_id is the id of the request the event was written in, NULL when there was none
+INSERT INTO event_outbox (event_type, payload, request_id)
+VALUES (sqlc.arg(event_type), sqlc.arg(payload), sqlc.narg(request_id))
 RETURNING *;
 
 -- name: ClaimDueOutboxEvents :many

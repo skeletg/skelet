@@ -322,7 +322,7 @@ func TestProductCandidateKindMatchesAKindCondition(t *testing.T) {
 		if err != nil {
 			t.Fatalf("productCandidateFromModel: %v", err)
 		}
-		if got := promotion.MatchesProduct(rule, cand); got != tc.want {
+		if got := promotion.MatchesProduct(t.Context(), rule, cand); got != tc.want {
 			t.Errorf("a %s product against kinds %s = %v, want %v (candidate kind %q)", tc.kind, tc.ruleKinds, got, tc.want, cand.Kind)
 		}
 	}
@@ -341,13 +341,13 @@ func TestProductCandidateCategoriesMatchACategoryCondition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("productCandidateFromModel: %v", err)
 	}
-	if !promotion.MatchesProduct(rule, hit) {
+	if !promotion.MatchesProduct(t.Context(), rule, hit) {
 		t.Error("a product in the rule's category did not match")
 	}
 
 	miss, _ := productCandidateFromModel(&model.Product{Sku: "B", Kind: model.ProductKindSimple,
 		Categories: []*model.Category{{ID: notInRule.String()}}})
-	if promotion.MatchesProduct(rule, miss) {
+	if promotion.MatchesProduct(t.Context(), rule, miss) {
 		t.Error("a product outside the rule's category matched")
 	}
 }
@@ -368,7 +368,7 @@ func TestProductCandidateAttributesMatchAnAttributeCondition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("productCandidateFromModel: %v", err)
 	}
-	if !promotion.MatchesProduct(rule, multi) {
+	if !promotion.MatchesProduct(t.Context(), rule, multi) {
 		t.Errorf("a product carrying winter among %q did not match", multi.AttributeKVs["season"])
 	}
 
@@ -377,7 +377,7 @@ func TestProductCandidateAttributesMatchAnAttributeCondition(t *testing.T) {
 			Attribute:      &model.Attribute{Slug: "season"},
 			SelectedValues: []*model.AttributeValue{{Slug: "summer"}},
 		}}})
-	if promotion.MatchesProduct(rule, other) {
+	if promotion.MatchesProduct(t.Context(), rule, other) {
 		t.Error("a summer-only product matched a winter rule")
 	}
 }

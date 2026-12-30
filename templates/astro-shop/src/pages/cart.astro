@@ -6,7 +6,7 @@ import { isAdapterExit } from "@skelet/storefront-astro/middleware";
 
 import { bumpBadge, cartAction, forgetCart, rememberCart, setFlash, takeFlash } from "../lib/cart";
 import { getChannel } from "../lib/channel";
-import { GqlError, copyFor, shopperMessage } from "../lib/gql";
+import { actionError, shopperMessage } from "../lib/gql";
 import { CartView } from "../views/CartView";
 
 // Never cached: everything here is one shopper's. Mutations post here and redirect back (post/redirect/get), so no JS is needed
@@ -21,13 +21,13 @@ if (Astro.request.method === "POST") {
       form.set("productSku", action.sku);
       form.set("quantity", String(action.quantity));
       const added = await addSimpleToCart(null, form);
-      if (!added.ok) throw new GqlError(copyFor(added.error ?? "addFailed"), added.code ?? "VALIDATION");
+      if (!added.ok) throw actionError(added);
       cart = added.cart;
     } else if (action.intent === "remove") {
       cart = await removeCartLine(action.lineId);
     } else {
       const edited = await setCartLineQuantity(action.lineId, action.quantity);
-      if (edited.error) throw new GqlError(copyFor(edited.error), "VALIDATION");
+      if (edited.error) throw actionError(edited);
       cart = edited.cart;
     }
     if (cart) rememberCart(Astro.cookies, cart);

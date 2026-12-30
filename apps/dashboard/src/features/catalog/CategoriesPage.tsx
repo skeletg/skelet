@@ -34,6 +34,7 @@ import {
   XIcon,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { ErrorNotice } from '@/shared/errors/ErrorNotice'
 import { Badge } from '@/components/ui/badge'
 import { DetailPageLayout } from '@/components/layout/detail-page'
 import { PluginSections } from '@/plugins/detail-sections'
@@ -96,6 +97,7 @@ import { slugify } from '@/lib/slug'
 import { putToSignedUrl } from '@/lib/upload'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 import { onTreeItemKeyDown } from '@/lib/tree-keys'
+import { errorText } from '@/shared/errors/errorText'
 
 type CategoryDetail = CategoryDetailFieldsFragment
 type CategoryFacetOverride = CategoryDetail['facetOverrides'][number]
@@ -323,7 +325,7 @@ export function CategoriesPage() {
     } catch (err) {
       // The tree stays as it was - say so, rather than leaving the admin wondering why nothing moved
       toast.error(`Could not move ${draggedNode.name}`, {
-        description: err instanceof Error ? err.message : undefined,
+        description: errorText(err, 'The move was not saved.'),
       })
     }
   }
@@ -826,10 +828,7 @@ function CategoryRecordForm({
           )}
           {submitError ? (
             <div className="px-6 py-4">
-              <Alert variant="destructive">
-                <AlertTitle>Create failed</AlertTitle>
-                <AlertDescription>{submitError}</AlertDescription>
-              </Alert>
+              <ErrorNotice error={submitError} fallback="Create failed." />
             </div>
           ) : null}
 
