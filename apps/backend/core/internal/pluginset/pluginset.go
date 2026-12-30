@@ -137,7 +137,7 @@ func Load(root string) (*Set, error) {
 	// a hand-edited slug reaches path joins and generated identifiers, a module string reaches `go list -m` as an argument
 	for slug, e := range s.Plugins {
 		if !SlugPattern.MatchString(slug) || slug == "firstparty" {
-			return nil, fmt.Errorf("%s: slug %q must match %s and not be firstparty", StateFile, slug, SlugPattern)
+			return nil, fmt.Errorf("%s: slug %q must match %s and not be firstparty", StateFile, slug, SlugPattern) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 		if e.Module != "" {
 			if err := module.CheckPath(e.Module); err != nil {
@@ -146,7 +146,7 @@ func Load(root string) (*Set, error) {
 		}
 		for _, spec := range []string{e.Dashboard, e.Storefront} {
 			if spec != "" && !ValidPackageSpec(spec) {
-				return nil, fmt.Errorf("%s: plugin %s names %q, which is not an npm package with an optional @version", StateFile, slug, spec)
+				return nil, fmt.Errorf("%s: plugin %s names %q, which is not an npm package with an optional @version", StateFile, slug, spec) //apperr:unclassified codegen run by the CLI, read by the developer running it
 			}
 		}
 	}
@@ -236,6 +236,7 @@ func Generate(root string) error {
 		}
 	}
 	if len(undeclared) > 0 {
+		//apperr:unclassified codegen run by the CLI, read by the developer running it
 		return fmt.Errorf("%s does not mention %s - run `skelet cli plugin enable|disable <slug>` to decide",
 			StateFile, strings.Join(undeclared, ", "))
 	}
@@ -252,7 +253,7 @@ func Generate(root string) error {
 			continue
 		}
 		if !present[slug] {
-			return fmt.Errorf("%s enables %q, but plugins/%s registers no plugin", StateFile, slug, slug)
+			return fmt.Errorf("%s enables %q, but plugins/%s registers no plugin", StateFile, slug, slug) //apperr:unclassified codegen run by the CLI, read by the developer running it
 		}
 	}
 
@@ -297,7 +298,7 @@ func Park(root, slug string, enabled bool) error {
 		return err
 	}
 	if _, err := os.Stat(to); err == nil {
-		return fmt.Errorf("both %s and %s exist - resolve that by hand", live, parked)
+		return fmt.Errorf("both %s and %s exist - resolve that by hand", live, parked) //apperr:unclassified codegen run by the CLI, read by the developer running it
 	}
 	return os.Rename(from, to)
 }

@@ -33,10 +33,10 @@ const releaseTimeout = 5 * time.Second
 // SubscribeAsyncOnce wraps the handler in a claim/run/release-on-error cycle - a duplicate key is skipped, a handler error or panic releases the claim and goes back to the outbox, which redelivers, and a missing store degrades to at-least-once delivery with the same retry
 func (h *Host) SubscribeAsyncOnce(slug, eventType string, keyFn sdk.DedupKeyFunc, handler sdk.AsyncHandler) error {
 	if keyFn == nil {
-		return errors.New("plugin: SubscribeAsyncOnce requires a key function")
+		return errors.New("plugin: SubscribeAsyncOnce requires a key function") //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	if handler == nil {
-		return errors.New("plugin: SubscribeAsyncOnce requires a handler")
+		return errors.New("plugin: SubscribeAsyncOnce requires a handler") //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	wrapped := func(ctx context.Context, payload json.RawMessage) error {
 		key, err := keyFn(payload)

@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync/atomic"
 
@@ -10,6 +9,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/customer"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -125,7 +125,7 @@ func defaultAddresses(c customer.Customer) (billing, shipping customer.Address, 
 		b = s
 	}
 	if b == nil || s == nil {
-		return customer.Address{}, customer.Address{}, errors.New("the customer has no saved addresses - add one before converting")
+		return customer.Address{}, customer.Address{}, apperr.Conflict("the customer has no saved addresses - add one before converting")
 	}
 	return *b, *s, nil
 }

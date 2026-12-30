@@ -31,10 +31,10 @@ var graphRegistry struct {
 
 func (h *Host) RegisterGraphResolver(slug string, surface sdk.GraphSurface, impl any) error {
 	if impl == nil {
-		return fmt.Errorf("plugin %s: RegisterGraphResolver(%s) called with nil impl", slug, surface)
+		return fmt.Errorf("plugin %s: RegisterGraphResolver(%s) called with nil impl", slug, surface) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	if surface != sdk.GraphAdmin && surface != sdk.GraphFront {
-		return fmt.Errorf("plugin %s: unknown graph surface %q", slug, surface)
+		return fmt.Errorf("plugin %s: unknown graph surface %q", slug, surface) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	key := graphKey{surface: surface, slug: slug}
 	graphRegistry.mu.Lock()
@@ -43,7 +43,7 @@ func (h *Host) RegisterGraphResolver(slug string, surface sdk.GraphSurface, impl
 		graphRegistry.impls = make(map[graphKey]any)
 	}
 	if _, dup := graphRegistry.impls[key]; dup {
-		return fmt.Errorf("plugin %s: duplicate %s graph resolver", slug, surface)
+		return fmt.Errorf("plugin %s: duplicate %s graph resolver", slug, surface) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	graphRegistry.impls[key] = impl
 	return nil
@@ -62,7 +62,7 @@ func do[I any, T any](ctx context.Context, surface sdk.GraphSurface, slug, field
 	}
 	typed, ok := impl.(I)
 	if !ok {
-		return zero, fmt.Errorf("plugin %s: %s resolver does not implement %T (field %s)", slug, surface, *new(I), field)
+		return zero, apperr.Internalf("plugin %s: %s resolver does not implement %T (field %s)", slug, surface, *new(I), field)
 	}
 	ctx, finish, gate := Instrument(ctx, slug, "graph "+string(surface)+"."+field, graphChannelID(ctx), opts...)
 	defer finish(&err)
@@ -107,7 +107,7 @@ func DoBatch[I any, E any](ctx context.Context, surface sdk.GraphSurface, slug, 
 		return make([]E, parents), nil
 	}
 	if err == nil && len(out) != parents {
-		err = fmt.Errorf("plugin %s: %s answered %d values for %d parents", slug, field, len(out), parents)
+		err = apperr.Internalf("plugin %s: %s answered %d values for %d parents", slug, field, len(out), parents)
 	}
 	if err != nil {
 		return make([]E, parents), oncePerBatch(err, parents)
@@ -134,6 +134,7 @@ func RequireGraphResolver[I any](surface sdk.GraphSurface, slug string) error {
 		return nil // not registered - either the plugin dir is gone, or it's out of plugins/firstparty while its SDL is still globbed into generated.go, and Do() answers ErrNoGraphResolver
 	}
 	if _, ok := impl.(I); !ok {
+		//apperr:unclassified registration at boot - the process refuses to start, no request sees it
 		return fmt.Errorf("plugin %s: %s graph resolver %T does not implement %T - its SDL and its Go methods have drifted",
 			slug, surface, impl, *new(I))
 	}

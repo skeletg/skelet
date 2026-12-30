@@ -72,7 +72,7 @@ func moduleDir(root, module string) (string, error) {
 	}
 	dir := strings.TrimSpace(string(out))
 	if dir == "" {
-		return "", fmt.Errorf("module %s has no directory - is it required in go.mod?", module)
+		return "", fmt.Errorf("module %s has no directory - is it required in go.mod?", module) //apperr:unclassified codegen run by the CLI, read by the developer running it
 	}
 	return dir, nil
 }

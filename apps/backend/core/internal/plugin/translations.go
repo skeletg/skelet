@@ -37,7 +37,7 @@ func (h *Host) RegisterAdminTranslations(slug string, reg sdk.AdminTranslationsR
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if prev, ok := r.byLocale[reg.Locale]; ok {
-		return fmt.Errorf("admin translations for %q already registered by plugin %q", reg.Locale, prev.pluginSlug)
+		return fmt.Errorf("admin translations for %q already registered by plugin %q", reg.Locale, prev.pluginSlug) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	dir := reg.Direction
 	if dir == "" {

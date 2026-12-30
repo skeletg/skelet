@@ -2,10 +2,10 @@ package plugin
 
 import (
 	"context"
-	"fmt"
 	"maps"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -50,7 +50,7 @@ func charge(ctx context.Context, r sdk.RegisteredFee, req order.FeeRequest) (cen
 		return 0, translateUserError(err)
 	}
 	if cents < 0 || cents > sdk.MaxFeeCents {
-		return 0, fmt.Errorf("plugin %s: fee %s came to %d, outside 0..%d", r.PluginSlug, r.Fee.Key, cents, int64(sdk.MaxFeeCents))
+		return 0, apperr.Internalf("plugin %s: fee %s came to %d, outside 0..%d", r.PluginSlug, r.Fee.Key, cents, int64(sdk.MaxFeeCents))
 	}
 	return cents, nil
 }

@@ -40,7 +40,7 @@ func (h *Host) RegisterRoute(slug, pattern string, handler sdk.RouteHandler) (er
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = fmt.Errorf("plugin %s: route %q: %v", slug, pattern, rec)
+			err = fmt.Errorf("plugin %s: route %q: %v", slug, pattern, rec) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 		}
 	}()
 	routeRegistry.probe.HandleFunc(qualifyPattern(slug, pattern), func(http.ResponseWriter, *http.Request) {})

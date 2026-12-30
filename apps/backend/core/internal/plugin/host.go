@@ -29,6 +29,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
 	"github.com/skeletg/skelet/apps/backend/core/internal/shipping"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/sdk"
@@ -617,7 +618,7 @@ func (r *pluginConfigReader) Get(ctx context.Context, key string, channelID uuid
 	// a full path through a prefixing reader double-prefixes and reads a path that never exists - the
 	// paypal plugin shipped exactly that and was silently inert, so it fails loudly now
 	if strings.Contains(key, "/") { // a short key never has one, whichever namespace the reader serves
-		return "", fmt.Errorf("plugin config: key %q looks like a full path - this reader already prefixes %q, pass the short key", key, r.prefix)
+		return "", apperr.Internalf("plugin config: key %q looks like a full path - this reader already prefixes %q, pass the short key", key, r.prefix)
 	}
 	if r.host == nil {
 		return "", ErrConfigUnavailable
@@ -680,7 +681,7 @@ func (a *providerAdapter) Authorize(ctx context.Context, req payment.AuthorizeRe
 func (a *providerAdapter) VerifyAuthorization(ctx context.Context, req payment.VerifyAuthorizationRequest) (_ payment.VerifyAuthorizationResult, err error) {
 	verifier, ok := a.p.(sdk.AuthorizationVerifier)
 	if !ok {
-		return payment.VerifyAuthorizationResult{}, fmt.Errorf("provider %q cannot verify pending authorizations", a.providerID)
+		return payment.VerifyAuthorizationResult{}, apperr.Conflictf("provider %q cannot verify pending authorizations", a.providerID)
 	}
 	ctx, finish, err := Instrument(ctx, a.slug, "VerifyAuthorization", req.ChannelID)
 	defer finish(&err)
@@ -710,7 +711,7 @@ func (a *providerAdapter) VerifyAuthorization(ctx context.Context, req payment.V
 func (a *providerAdapter) SyncPayment(ctx context.Context, req payment.SyncPaymentRequest) (_ payment.SyncPaymentResult, err error) {
 	syncer, ok := a.p.(sdk.PaymentSynchronizer)
 	if !ok {
-		return payment.SyncPaymentResult{}, fmt.Errorf("provider %q cannot report payment state", a.providerID)
+		return payment.SyncPaymentResult{}, apperr.Conflictf("provider %q cannot report payment state", a.providerID)
 	}
 	ctx, finish, err := Instrument(ctx, a.slug, "SyncPayment", req.ChannelID)
 	defer finish(&err)
@@ -739,7 +740,7 @@ func (a *providerAdapter) SyncPayment(ctx context.Context, req payment.SyncPayme
 func (a *providerAdapter) VaultPaymentMethod(ctx context.Context, req payment.VaultRequest) (_ payment.VaultedMethod, err error) {
 	vaulter, ok := a.p.(sdk.Vaulter)
 	if !ok {
-		return payment.VaultedMethod{}, fmt.Errorf("provider %q cannot vault payment methods", a.providerID)
+		return payment.VaultedMethod{}, apperr.Conflictf("provider %q cannot vault payment methods", a.providerID)
 	}
 	ctx, finish, err := Instrument(ctx, a.slug, "VaultPaymentMethod", req.ChannelID)
 	defer finish(&err)
@@ -769,7 +770,7 @@ func (a *providerAdapter) VaultPaymentMethod(ctx context.Context, req payment.Va
 func (a *providerAdapter) DeleteVaultedPaymentMethod(ctx context.Context, req payment.VaultDeleteRequest) (err error) {
 	vaulter, ok := a.p.(sdk.Vaulter)
 	if !ok {
-		return fmt.Errorf("provider %q cannot vault payment methods", a.providerID)
+		return apperr.Conflictf("provider %q cannot vault payment methods", a.providerID)
 	}
 	ctx, finish, err := Instrument(ctx, a.slug, "DeleteVaultedPaymentMethod", req.ChannelID)
 	defer finish(&err)
@@ -1076,7 +1077,7 @@ func translateConfigType(t sdk.ConfigFieldType) (config.Type, error) {
 	case sdk.TypeJSON:
 		return config.TypeJSON, nil
 	default:
-		return "", fmt.Errorf("unknown config field type %q (want one of string, int, bool, secret, json)", t)
+		return "", fmt.Errorf("unknown config field type %q (want one of string, int, bool, secret, json)", t) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 }
 
@@ -1108,11 +1109,11 @@ func (h *Host) RegisterPromotionRedemptionHook(pluginSlug string, hook sdk.Promo
 // RegisterDataLoader appends a plugin DataLoader registration (slugs unique across plugins - duplicates panic at boot)
 func (h *Host) RegisterDataLoader(reg sdk.DataLoaderRegistration) error {
 	if reg == nil {
-		return errors.New("plugin: RegisterDataLoader called with nil registration")
+		return errors.New("plugin: RegisterDataLoader called with nil registration") //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	slug := reg.Slug()
 	if slug == "" {
-		return errors.New("plugin: RegisterDataLoader called with empty slug")
+		return errors.New("plugin: RegisterDataLoader called with empty slug") //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	h.dataloaderMu.Lock()
 	defer h.dataloaderMu.Unlock()
@@ -1120,7 +1121,7 @@ func (h *Host) RegisterDataLoader(reg sdk.DataLoaderRegistration) error {
 		h.dataloaderSlugs = make(map[string]struct{})
 	}
 	if _, dup := h.dataloaderSlugs[slug]; dup {
-		return errors.New("plugin: duplicate DataLoader slug " + slug)
+		return errors.New("plugin: duplicate DataLoader slug " + slug) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	h.dataloaderSlugs[slug] = struct{}{}
 	h.dataloaderRegs = append(h.dataloaderRegs, reg)
@@ -1152,7 +1153,7 @@ func (h *Host) RegisterPlugin(m sdk.Manifest) error {
 	}
 	if _, dup := h.manifestBySlug[m.Slug]; dup {
 		h.manifestMu.Unlock()
-		return errors.New("plugin: duplicate slug " + m.Slug)
+		return errors.New("plugin: duplicate slug " + m.Slug) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	h.manifestBySlug[m.Slug] = m
 	h.manifests = append(h.manifests, m)
@@ -1280,7 +1281,7 @@ func ValidateManifests() error {
 		sort.Strings(types)
 		for _, t := range types {
 			if !slices.Contains(m.Consumes, t) {
-				return fmt.Errorf("plugin %q subscribes to %q but its manifest does not list it in Consumes - boot resolves every Consumes entry, so an unlisted subscription could name an event nothing emits", slug, t)
+				return fmt.Errorf("plugin %q subscribes to %q but its manifest does not list it in Consumes - boot resolves every Consumes entry, so an unlisted subscription could name an event nothing emits", slug, t) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 			}
 		}
 	}

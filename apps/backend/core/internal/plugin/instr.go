@@ -282,9 +282,9 @@ func errFromPanic(rec any) error {
 	case error:
 		return v
 	case string:
-		return errors.New(v)
+		return apperr.Internal(v)
 	default:
-		return fmt.Errorf("%v", v)
+		return apperr.Internalf("%v", v)
 	}
 }
 

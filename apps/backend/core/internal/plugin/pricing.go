@@ -24,7 +24,7 @@ var (
 
 func (h *Host) RegisterPriceResolver(pluginSlug string, r sdk.PriceResolver) error {
 	if r == nil {
-		return errors.New("plugin: RegisterPriceResolver called with nil resolver")
+		return errors.New("plugin: RegisterPriceResolver called with nil resolver") //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	priceMu.Lock()
 	defer priceMu.Unlock()

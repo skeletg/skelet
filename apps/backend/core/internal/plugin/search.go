@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -34,16 +35,16 @@ type pendingSearchIndex struct {
 
 func (h *Host) RegisterSearchIndex(pluginSlug string, reg sdk.SearchIndexRegistration) error {
 	if !searchIndexName.MatchString(reg.Name) {
-		return fmt.Errorf("search index name %q: lowercase letters, digits and hyphens only", reg.Name)
+		return fmt.Errorf("search index name %q: lowercase letters, digits and hyphens only", reg.Name) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	if reg.MappingJSON == "" {
-		return fmt.Errorf("search index %s/%s: MappingJSON is required", pluginSlug, reg.Name)
+		return fmt.Errorf("search index %s/%s: MappingJSON is required", pluginSlug, reg.Name) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	h.searchMu.Lock()
 	defer h.searchMu.Unlock()
 	key := searchIndexKey(pluginSlug, reg.Name)
 	if _, dup := h.searchIndexes[key]; dup {
-		return fmt.Errorf("search index %s already registered", key)
+		return fmt.Errorf("search index %s already registered", key) //apperr:unclassified registration at boot - the process refuses to start, no request sees it
 	}
 	if h.searchIndexes == nil {
 		h.searchIndexes = map[string]sdk.SearchIndexRegistration{}
@@ -184,7 +185,7 @@ func (h *Host) searchWriter(ctx context.Context, pluginSlug, name string) (strin
 	disabled := h.searchDisabled
 	h.searchMu.Unlock()
 	if !known {
-		return "", fmt.Errorf("search index %s/%s is not registered", pluginSlug, name)
+		return "", apperr.Internalf("search index %s/%s is not registered", pluginSlug, name)
 	}
 	if disabled || client == nil {
 		return "", sdk.Unavailable("search is not configured (OPENSEARCH_URL unset)")
