@@ -9,13 +9,16 @@ import "slices"
 //
 // The list was built by walking every operation the templates call, from its resolver down through the services it
 // reaches, and keeping the refusals a shopper brought on or can do something about: a coupon that has run out, a
-// quantity past the limit, a password that is too short, a session that has ended. Left off, on purpose:
+// quantity past the limit, a password that is too short, a session that has ended. The assistant's endpoint is not
+// GraphQL, and its four refusals are here because its panel words them. Left off, on purpose:
 //
 //   - the codes many sentences share (INVALID_INPUT, NOT_FOUND, CONFLICT, FORBIDDEN, INVALID_ID, VALIDATION,
 //     CHECKOUT_REJECTED): the sentence is the content, and one translation would replace them all
 //   - what is wrong with the shop and not with the order - a setting that cannot be read, a payment provider that is
 //     not installed, a shipping zone that is gone. The shopper cannot fix it, and the operator reads it in the log
-//   - what only a storefront's own mistake can cause - no cart id, an unknown consent kind, a vote that is not -1, 0 or 1
+//   - what only a storefront's own mistake can cause - no cart id, an unknown consent kind, a vote that is not -1, 0 or 1.
+//     Not what a form that went stale can cause (REVIEW_UNKNOWN_QUESTION, BUNDLE_OPTION_UNKNOWN): the shopper is told to
+//     reload
 //   - a page that is not there (CMS_PAGE_NOT_FOUND, BLOG_POST_NOT_FOUND, CATEGORY_NOT_FOUND): the template answers
 //     with its not-found page, and the refusal is never read
 //
@@ -28,6 +31,10 @@ var shopperCodes = []string{
 	"ADDRESS_NOT_FOUND",
 	"ADDRESS_VALIDATION_UNAVAILABLE", // unavailable-class, and worded all the same: the shopper is told to check the address or try again
 	"ALREADY_REVIEWED",
+	"ASSISTANT_BUSY",
+	"ASSISTANT_MESSAGE_INVALID",
+	"ASSISTANT_RATE_LIMITED",
+	"ASSISTANT_UNAVAILABLE", // unavailable-class: the assistant is off or its model is down, and the panel says so
 	"BUNDLE_CHANGED",
 	"BUNDLE_OPTION_UNKNOWN",
 	"BUNDLE_SELECTION_CARDINALITY",
@@ -172,6 +179,7 @@ var shopperCodes = []string{
 	"RETURN_KIT_WHOLE_ONLY",
 	"RETURN_ORDER_NOT_SHIPPED",
 	"RETURN_POLICY_DENIED",
+	"REVIEW_ANSWER_MISSING",
 	"REVIEW_ANSWER_OUT_OF_RANGE",
 	"REVIEW_FIELD_TOO_LONG",
 	"REVIEW_GUEST_NAME_REQUIRED",
@@ -180,6 +188,7 @@ var shopperCodes = []string{
 	"REVIEW_NOT_PURCHASED",
 	"REVIEW_REQUIRED_ANSWER_MISSING",
 	"REVIEW_TOO_MANY_FILES",
+	"REVIEW_UNKNOWN_QUESTION", // the form was open while the merchant changed its questions
 	"REVIEW_VOTE_AUTH_REQUIRED",
 	"SAVED_ITEM_NOT_FOUND",
 	"SHIPPING_METHOD_UNAVAILABLE",
