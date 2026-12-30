@@ -29,10 +29,28 @@ describe('CurrenciesList delete', () => {
   it('keeps the dialog open and explains a refused delete', async () => {
     const dialog = await confirmDelete({
       request: { query: DeleteCurrencyDocument, variables: { code: 'EUR' } },
-      result: { errors: [{ message: 'CURRENCY_IN_USE: 3 references' }] },
+      // As the backend answers it: the code says why, extensions.references how many - the sentence is not read
+      result: { errors: [{ message: 'currency has references; cannot delete: 3 reference(s)', extensions: { code: 'CURRENCY_IN_USE', class: 'CONFLICT', references: 3 } }] },
     })
     expect(await within(dialog).findByText(/3 references; delete blocked/)).toBeDefined()
     expect(screen.getByRole('alertdialog')).toBe(dialog)
+  })
+
+  it('says the currency is still referenced when the backend did not count', async () => {
+    const dialog = await confirmDelete({
+      request: { query: DeleteCurrencyDocument, variables: { code: 'EUR' } },
+      result: { errors: [{ message: 'currency has references; cannot delete', extensions: { code: 'CURRENCY_IN_USE', class: 'CONFLICT' } }] },
+    })
+    expect(await within(dialog).findByText(/This currency is still referenced/)).toBeDefined()
+  })
+
+  it('does not take a sentence that mentions the code for the refusal', async () => {
+    const dialog = await confirmDelete({
+      request: { query: DeleteCurrencyDocument, variables: { code: 'EUR' } },
+      result: { errors: [{ message: 'CURRENCY_IN_USE: 3 references', extensions: { code: 'INVALID_INPUT', class: 'VALIDATION' } }] },
+    })
+    expect(await within(dialog).findByText('CURRENCY_IN_USE: 3 references')).toBeDefined()
+    expect(within(dialog).queryByText(/delete blocked/)).toBeNull()
   })
 
   it('closes once the delete goes through', async () => {

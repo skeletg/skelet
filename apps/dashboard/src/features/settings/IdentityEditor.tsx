@@ -13,10 +13,11 @@ import {
   type ChannelQuery,
 } from '@/features/channels/Channels.gql'
 import { CurrenciesPickerDocument } from '@/features/currencies/Currencies.gql'
+import { readError } from '@/shared/errors/readError'
 import {
   channelIdentityDiff,
   channelIdentitySchema,
-  friendlyCurrencyError,
+  currencyChangeBlocked,
   toChannelIdentityInput,
   toChannelIdentityValues,
 } from './schemas/channelIdentity'
@@ -92,9 +93,10 @@ function IdentityForm({ channel }: { channel: NonNullable<ChannelQuery['channel'
       try {
         await updateChannel({ variables: { input: toChannelIdentityInput(value, channel) } })
       } catch (err) {
-        // The friendly message replaces an unreadable backend one - keep the original as the cause
-        // so it still reaches the console rather than vanishing
-        throw new Error(friendlyCurrencyError(err instanceof Error ? err.message : 'Save failed.'), { cause: err })
+        // The way out replaces the guard's own sentence, with the original kept as the cause. Any other failure
+        // goes on as it was thrown, so the dialog still has its code and its reference
+        const blocked = currencyChangeBlocked(readError(err))
+        throw blocked ? new Error(blocked, { cause: err }) : err
       }
       form.reset(value)
     },

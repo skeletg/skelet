@@ -3,6 +3,7 @@ import { currencyCode, optionalAbsoluteUrl } from '@/shared/schemas/fields'
 import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
 import { fieldDiff } from '@/shared/saving/diff'
 import type { ChannelQuery } from '@/features/channels/Channels.gql'
+import type { AppError } from '@/shared/errors/readError'
 
 // A channel's identity on the Settings page - THE field list (docs/conventions.md, "Record forms").
 // Slug is fixed after create and the default locale is edited beside the supported locales, so
@@ -69,13 +70,10 @@ export function channelIdentityDiff(original: ChannelIdentityValues, draft: Chan
   )
 }
 
-// The backend's currency guards name a code, not a reason - say what the admin has to fix
-export function friendlyCurrencyError(message: string): string {
-  if (message.includes('STORE_CURRENCY_BLOCKED')) {
-    return 'Some listings inherit price on this channel. Set explicit prices first, then change currency.'
-  }
-  if (message.includes('GLOBAL_CURRENCY_BLOCKED')) {
-    return 'Some inheriting listings would become incoherent under the new global currency. Resolve them first.'
-  }
-  return message
+// The backend's currency guard answers a code, not a way out - say what the admin has to fix. Nothing for any other
+// failure, which is shown as it is
+export function currencyChangeBlocked(error: AppError): string | null {
+  return error.code === 'STORE_CURRENCY_CHANGE_BLOCKED'
+    ? 'Some listings inherit price on this channel. Set explicit prices first, then change currency.'
+    : null
 }

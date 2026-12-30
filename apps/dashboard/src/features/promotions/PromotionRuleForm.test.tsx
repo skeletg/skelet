@@ -334,6 +334,44 @@ describe('PromotionRuleForm', () => {
     expect(onUpdate).not.toHaveBeenCalled()
   })
 
+  // The form's own check works from the schemas it was served. When they do not mark the amount - a plugin's action
+  // type, a dashboard older than the backend - the backend is the one to refuse, and its code and the input it names
+  // put the reason on the same field. The sentence it words the refusal with is not read
+  it('puts the reason on the channel field when the backend is the one to refuse', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, writable: true, value: vi.fn() })
+    const unmarked = typeMocks().map((m) => {
+      const types = m.result.data.promotionActionTypes
+      if (!types) return m
+      return { ...m, result: { data: { promotionActionTypes: types.map((t) => ({ ...t, paramsSchema: { type: 'object', properties: { cents: { type: 'integer', title: 'Discount amount' } } } })) } } }
+    })
+    renderPage({
+      path: '/promotions/r1',
+      adminId: 'admin-1',
+      scope: onChannel(EU),
+      routes: { '/promotions/:id': <PromotionRuleEditPage ruleId="r1" /> },
+      mocks: [
+        meMock(),
+        ...unmarked,
+        { request: { query: PromotionRuleDocument, variables: { id: 'r1' } }, result: { data: { promotionRule: { ...rule, channelId: 'ch-eu', actions: [tenOff] } } }, maxUsageCount: 3 },
+        {
+          request: { query: UpdatePromotionRuleDocument, variables: () => true },
+          result: { errors: [{ message: 'worded however the backend likes', extensions: { code: 'PROMOTION_AMOUNT_NEEDS_CHANNEL', class: 'VALIDATION', field: 'channelId' } }] },
+        },
+        codesMock(),
+      ],
+    })
+
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Channel' }, SLOW))
+    fireEvent.click(await screen.findByRole('option', { name: 'All channels' }))
+    // Nothing on the page objects: the form does not know the amount is money
+    expect(screen.queryByText(/A rule with a money amount needs a channel/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply 1 change/ }))
+    expect(await screen.findByText(/A rule with a money amount needs a channel/, {}, SLOW)).toBeDefined()
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+  })
+
   // A rule made before amounts needed a channel still runs, and is flagged. Pausing or renaming it is not refused -
   // the backend takes an update that leaves its channel, conditions and actions as they were
   it('flags a rule on every channel that holds an amount, and still lets it be paused', async () => {

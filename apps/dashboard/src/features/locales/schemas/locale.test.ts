@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { CombinedGraphQLErrors } from '@apollo/client/errors'
+import { readError } from '@/shared/errors/readError'
 import { localeDiff, localeFieldErrors, localeSchema, toLocaleInput, toLocaleValues } from './locale'
 
 describe('locale schema', () => {
@@ -24,11 +26,31 @@ describe('locale schema', () => {
     expect(toLocaleInput({ ...toLocaleValues(), name: 'German' }).nativeName).toBeUndefined()
   })
 
-  it('routes service messages to their field', () => {
-    expect(localeFieldErrors('hreflang_value does not look like BCP 47')).toEqual({
-      hreflangValue: "Doesn't look like a BCP 47 code.",
+  // The service names the input a refusal is about in extensions.field, and the kind of refusal in its code -
+  // the sentence is never read, so rewording it on the server moves nothing here
+  const refused = (code: string, field: string | null, message = 'worded however the server likes') =>
+    readError(new CombinedGraphQLErrors({ errors: [{ message, extensions: { code, class: 'VALIDATION', ...(field ? { field } : {}) } }] }))
+
+  it('routes a refusal to the field the service names, in the form\'s own words', () => {
+    expect(localeFieldErrors(refused('LOCALE_INVALID_CODE', 'hreflangValue'))).toEqual({ hreflangValue: "Doesn't look like a BCP 47 code." })
+    expect(localeFieldErrors(refused('LOCALE_INVALID_CODE', 'code'))).toEqual({ code: "Doesn't look like a BCP 47 code." })
+    expect(localeFieldErrors(refused('LOCALE_INVALID_FIRST_DAY', 'firstDayOfWeek'))).toEqual({ firstDayOfWeek: 'First day of week must be 0..6.' })
+    expect(localeFieldErrors(refused('LOCALE_INVALID_COUNTRY', 'defaultCountryCode'))).toEqual({
+      defaultCountryCode: 'Must be empty or a 2-letter ISO 3166-1 country code.',
     })
-    expect(localeFieldErrors('locale code already exists')).toEqual({ code: 'A language with this code already exists.' })
-    expect(localeFieldErrors('boom')).toEqual({})
+  })
+
+  it('puts a taken code under Code, which the service names no field for', () => {
+    expect(localeFieldErrors(refused('LOCALE_CODE_TAKEN', null))).toEqual({ code: 'A language with this code already exists.' })
+  })
+
+  it("shows a refusal it has no words for in the service's, under the field it names", () => {
+    expect(localeFieldErrors(refused('LOCALE_NAME_REQUIRED', 'name', 'locale name is required'))).toEqual({ name: 'locale name is required' })
+  })
+
+  it('leaves a refusal general when it names no field, or one the form does not have', () => {
+    expect(localeFieldErrors(refused('LOCALE_INVALID_SEPARATORS', null))).toEqual({})
+    expect(localeFieldErrors(refused('INVALID_INPUT', 'somethingElse'))).toEqual({})
+    expect(localeFieldErrors(readError(new Error('first day of week must be 0..6')))).toEqual({})
   })
 })

@@ -7,6 +7,7 @@ import { useSaveRegistry } from './saveRegistry'
 import { useSaveConfirm } from './useSaveConfirm'
 import { submitForm, useFormSection } from './useFormSection'
 import { usePersistedForm } from './usePersistedForm'
+import { readError, type AppError } from '@/shared/errors/readError'
 
 // One record, one form, one page - the wiring every create/edit page repeats, in one place:
 // the page's save registry, the TanStack form with its zod schema, the stored draft, the section the
@@ -32,8 +33,8 @@ export type RecordFormOptions<T extends object> = {
   submit: (values: T) => Promise<void>
   /** After a successful save - usually navigating back to the list; runs inside duringCommit */
   onSaved?: () => void | Promise<void>
-  /** Routes a server error message to the field it's about - unmatched messages stay general */
-  fieldErrorsFrom?: (message: string) => Partial<Record<keyof T & string, string>>
+  /** Routes a server refusal to the field it is about, by its code and extensions.field - what it returns nothing for stays general */
+  fieldErrorsFrom?: (error: AppError) => Partial<Record<keyof T & string, string>>
 }
 
 export function useRecordForm<T extends object>(opts: RecordFormOptions<T>) {
@@ -92,8 +93,7 @@ export function useRecordForm<T extends object>(opts: RecordFormOptions<T>) {
   // Server-side rejections that name a field show under that field, like a schema error would
   function routeServerError(err: unknown) {
     if (!opts.fieldErrorsFrom) return
-    const message = err instanceof Error ? err.message : String(err)
-    for (const [field, text] of Object.entries(opts.fieldErrorsFrom(message))) {
+    for (const [field, text] of Object.entries(opts.fieldErrorsFrom(readError(err)))) {
       if (!text) continue
       form.setFieldMeta(field as never, (prev) => ({
         ...prev,

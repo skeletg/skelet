@@ -25,7 +25,7 @@ import {
   CurrenciesAdminListDocument,
   DeleteCurrencyDocument,
 } from './Currencies.gql'
-import { parseReferenceCount } from '@/shared/errors/parseReferenceCount'
+import { readError } from '@/shared/errors/readError'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 
 type CurrencyRow = {
@@ -39,14 +39,15 @@ type CurrencyRow = {
   updatedAt: string
 }
 
-function friendlyDeleteError(message: string): string {
-  if (message.includes('CURRENCY_IN_USE') || message.includes('FOREIGN KEY')) {
-    const count = parseReferenceCount(message)
-    return count != null
-      ? `${count} reference${count === 1 ? '' : 's'}; delete blocked. Resolve them first (countries defaulting to this currency, listings using it, channels, etc.).`
-      : 'This currency is still referenced. Resolve those references first, then retry.'
-  }
-  return message
+// What to say when the delete was refused because the currency is still used - the backend answers CURRENCY_IN_USE, with the
+// count in extensions.references when it counted. Anything else is not this function's to word
+function deleteBlocked(err: unknown): string | null {
+  const e = readError(err)
+  if (e.code !== 'CURRENCY_IN_USE') return null
+  const count = e.references
+  return count != null
+    ? `${count} reference${count === 1 ? '' : 's'}; delete blocked. Resolve them first (countries defaulting to this currency, listings using it, channels, etc.).`
+    : 'This currency is still referenced. Resolve those references first, then retry.'
 }
 
 export function CurrenciesList() {
@@ -70,8 +71,9 @@ export function CurrenciesList() {
     try {
       await deleteCurrency({ variables: { code: confirmingDelete.code } })
     } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Delete failed.'
-      throw new Error(friendlyDeleteError(raw), { cause: err })
+      const blocked = deleteBlocked(err)
+      // Any other failure goes on as it was thrown, so whoever shows it still has its code and its reference
+      throw blocked ? new Error(blocked, { cause: err }) : err
     }
   }
 

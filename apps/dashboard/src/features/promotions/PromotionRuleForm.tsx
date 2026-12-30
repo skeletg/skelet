@@ -217,7 +217,7 @@ function RuleEditor({
     schema,
     diff: (original, draft) => ruleDiff(original, draft, channelName),
     // What the backend says when it is the one to refuse
-    fieldErrorsFrom: (message) => (/money amount/i.test(message) ? { channelId: AMOUNT_NEEDS_CHANNEL } : {}),
+    fieldErrorsFrom: (error) => (error.code === 'PROMOTION_AMOUNT_NEEDS_CHANNEL' && error.field === 'channelId' ? { channelId: AMOUNT_NEEDS_CHANNEL } : {}),
     persist: { routeKey: `promotion:${rule?.id ?? 'new'}:${contentLocale}` },
     submit: async (v) => {
       if (!rule) {
