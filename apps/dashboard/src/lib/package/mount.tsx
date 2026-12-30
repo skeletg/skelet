@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from '@/App.tsx'
 import { AppErrorBoundary } from '@/shared/errors/AppErrorBoundary'
+import { expectErrorReporter, setErrorReporter } from '@/shared/errors/reportError'
 import { bootLocale } from '@/lib/i18n'
 import { runtimeConfig } from '@/lib/runtime-config'
 
@@ -29,14 +30,26 @@ export async function mount(el: HTMLElement, options: MountOptions = {}) {
   // Error monitoring is opt-in - with no DSN, the default in dev, the SDK is never downloaded, and
   // the dynamic import keeps @sentry/react out of the main bundle and the dev compile path
   if (runtimeConfig.sentryDsn) {
-    void import('@sentry/react').then((Sentry) => {
-      Sentry.init({
-        dsn: runtimeConfig.sentryDsn,
-        environment: runtimeConfig.environment,
-        integrations: [Sentry.browserTracingIntegration()],
-        tracesSampleRate: 0.05,
+    // A render error caught while the SDK is still downloading is kept for it
+    expectErrorReporter()
+    import('@sentry/react')
+      .then((Sentry) => {
+        Sentry.init({
+          dsn: runtimeConfig.sentryDsn,
+          environment: runtimeConfig.environment,
+          integrations: [Sentry.browserTracingIntegration()],
+          tracesSampleRate: 0.05,
+        })
+        // A boundary swallows the error it catches, so the SDK's own handlers never see it - it is handed over here
+        setErrorReporter(({ error, boundary, route, componentStack }) => {
+          Sentry.captureException(error, { tags: { boundary, route }, extra: { componentStack } })
+        })
       })
-    })
+      .catch((e: unknown) => {
+        // The SDK did not load: the dashboard runs without monitoring, and says so once
+        console.warn('[error monitoring unavailable]', e)
+        setErrorReporter(null)
+      })
   }
 
   createRoot(el).render(

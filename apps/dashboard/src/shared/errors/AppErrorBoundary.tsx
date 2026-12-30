@@ -1,10 +1,11 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { reportError } from './reportError'
 
 // The last resort, wrapping the providers and shell chrome that RouteErrorBoundary's per-tab coverage misses -
 // a throw out there blanks #root with the reason only in the console
 
-// Inline styles and no imports beyond React: a boundary that depends on the app's CSS or providers can fail to
-// render the very error it exists to report
+// Inline styles and no imports beyond React and the reporter, which imports nothing: a boundary that depends on the
+// app's CSS or providers can fail to render the very error it exists to report
 type Props = { children: ReactNode }
 type State = { error: Error | null }
 
@@ -17,6 +18,7 @@ export class AppErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[app error]', error, info.componentStack)
+    reportError(error, { boundary: 'app', componentStack: info.componentStack })
   }
 
   render() {

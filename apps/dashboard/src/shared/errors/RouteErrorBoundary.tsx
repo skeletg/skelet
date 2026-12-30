@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { reportError } from './reportError'
 
 // Stops one page's render error from blanking the whole app, since React unmounts the entire tree on an uncaught render error with no
 // boundary - shows the message and stack instead of a white screen, and is keyed by route path so navigating away resets it
@@ -14,6 +15,7 @@ export class RouteErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[route error]', error, info.componentStack)
+    reportError(error, { boundary: 'route', componentStack: info.componentStack })
   }
 
   render() {
