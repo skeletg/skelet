@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,10 +19,21 @@ func row(t *testing.T, rows []codeRow, code string) codeRow {
 	return codeRow{}
 }
 
+// The directory the backend's modules sit in, found from this package's own. The tests run in a checkout and in the dev
+// container, which mounts the modules side by side under another root - so nothing here names the repository's layout
+func backendDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.ToSlash(dir)
+}
+
 // The table is only as good as what the scan reads. These are codes of each kind it has to get right: a registered
 // sentinel whose text sits in its own package, a code built in a resolver, one many places share, one of the suite's
 func TestErrorCodesReadsTheTree(t *testing.T) {
-	rows, err := errorCodes("../../../../..")
+	rows, err := errorCodesIn(backendDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +81,7 @@ func TestErrorCodesReadsTheTree(t *testing.T) {
 }
 
 func TestReachFollowsImportsAndStopsAtTheModuleEdge(t *testing.T) {
-	seen, err := reach("../../../../../apps/backend", "core/graph/front")
+	seen, err := reach(backendDir(t), "core/graph/front")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +95,7 @@ func TestReachFollowsImportsAndStopsAtTheModuleEdge(t *testing.T) {
 			t.Errorf("%s is in reach of the storefront resolvers - core never imports the suite, and the two resolver trees are separate", dir)
 		}
 	}
-	if _, err := reach("../../../../../apps/backend", "core/graph/nowhere"); err == nil {
+	if _, err := reach(backendDir(t), "core/graph/nowhere"); err == nil {
 		t.Error("a package that is not there has a reach")
 	}
 }

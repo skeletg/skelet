@@ -50,7 +50,12 @@ type codeRow struct {
 
 // errorCodes reads every code the two backend modules can answer with. root is the repository
 func errorCodes(root string) ([]codeRow, error) {
-	backend := path.Clean(filepath.ToSlash(filepath.Join(root, "apps", "backend")))
+	return errorCodesIn(filepath.Join(root, "apps", "backend"))
+}
+
+// errorCodesIn is errorCodes for the directory the backend's modules sit in side by side, wherever that is: the scan needs nothing above it
+func errorCodesIn(dir string) ([]codeRow, error) {
+	backend := path.Clean(filepath.ToSlash(dir))
 	tree, err := errscan.Scan(backend+"/core/internal", backend+"/core/lib", backend+"/core/graph", backend+"/signals/internal")
 	if err != nil {
 		return nil, err
