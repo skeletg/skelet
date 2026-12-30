@@ -22,6 +22,7 @@ import {
   ShippingMethodTranslationsDocument,
   type CheckoutTextFieldsFragment,
 } from './CheckoutText.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // What a translation words - the three things a merchant names at checkout
 export type CheckoutTextSubject =
@@ -147,7 +148,7 @@ function Translations({
   if (error) {
     return (
       <p role="alert" className="text-sm text-destructive">
-        {error.message}
+        {errorText(error)}
       </p>
     )
   }

@@ -37,6 +37,7 @@ import { useConfigScope } from '@/lib/config-scope'
 import { ALL_CHANNELS } from './schemas/rule'
 import { Panel, Tile } from '@/components/layout/panels'
 import { dayEndISO, dayStartISO } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 type HubRow = {
   id: string
@@ -330,7 +331,7 @@ export function PromotionsHome() {
       <DetailPageBody>
         {error ? (
           <p className="mx-6 mt-4 rounded border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
-            {error.message}
+            {errorText(error)}
           </p>
         ) : null}
 
@@ -430,7 +431,7 @@ export function PromotionsHome() {
             columns={columns}
             data={rows}
             loading={loading}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(r) => r.id}
             emptyState="No promotions yet."
             searchPlaceholder="Search name or slug…"

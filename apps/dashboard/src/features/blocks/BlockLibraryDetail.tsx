@@ -59,6 +59,7 @@ import { usePermissions } from '@/shared/auth/usePermissions'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 import { useSaveReview } from '@/shared/saving/useSaveReview'
 import { humanize, structuralDiff } from '@/shared/saving/structuralDiff'
+import { errorText } from '@/shared/errors/errorText'
 
 const MERGE_TAGS = ['store.name', 'store.logoUrl', 'storefront.url', 'customer.firstName', 'customer.email']
 const FIELD_KINDS: CustomFieldKind[] = ['text', 'textarea', 'url', 'color', 'number', 'date', 'image', 'select', 'boolean']
@@ -306,7 +307,7 @@ function Editor({ initial, onSaved, onDeleted }: { initial: Loaded; onSaved: (sl
       if (initial.isNew) onSaved(cleanSlug)
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
       return false
     } finally {
       setSaving(false)

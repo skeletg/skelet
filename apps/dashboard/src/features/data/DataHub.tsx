@@ -18,6 +18,7 @@ import { DataResourcesDocument } from './Data.gql'
 import { ExportPanel } from './ExportPanel'
 import { ImportPanel } from './ImportPanel'
 import { JobHistory } from './JobHistory'
+import { errorText } from '@/shared/errors/errorText'
 
 // The one place bulk data moves in or out. Everything on this page is rendered from the backend's resource
 // registry, so a newly registered resource shows up here with its columns and options and no frontend change
@@ -63,7 +64,7 @@ export function DataHub() {
     return (
       <Alert variant="destructive" className="m-6">
         <AlertTitle>Could not load the transfer surface</AlertTitle>
-        <AlertDescription>{error.message}</AlertDescription>
+        <AlertDescription>{errorText(error)}</AlertDescription>
       </Alert>
     )
   }

@@ -39,6 +39,7 @@ import { MessageContent } from './ChatMessage'
 import { Presence } from '@/features/agentic/aurora'
 import { useTyping } from '@/features/agentic/useAssistant'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string }
 
@@ -283,7 +284,7 @@ export function ChatDock() {
         void persist(full)
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e, 'Something went wrong.'))
     }
   }
 

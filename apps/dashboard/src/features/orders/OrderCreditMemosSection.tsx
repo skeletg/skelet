@@ -36,6 +36,7 @@ import {
   OrderDocument,
   type OrderQuery,
 } from './Orders.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type OrderData = OrderQuery['order']
 
@@ -160,7 +161,7 @@ export function OrderCreditMemosSection({ order }: { order: OrderData }) {
       })
       setOpen(false)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not issue the credit memo.')
+      setError(errorText(e, 'Could not issue the credit memo.'))
     }
   }
 

@@ -15,6 +15,7 @@ import { formatCents, formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { AiInsightsDocument, type AiInsightsQuery } from './AIInsights.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Insights = AiInsightsQuery['aiInsights']
 type Cohort = Insights['chatted']
@@ -76,7 +77,7 @@ export function AIInsights() {
           <DetailPageSection>
             <Alert variant="destructive">
               <AlertTitle>Couldn't load the insights</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           </DetailPageSection>
         ) : !ins ? (

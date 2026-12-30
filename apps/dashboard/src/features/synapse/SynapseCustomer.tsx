@@ -12,6 +12,7 @@ import { CustomerRecordingsSection } from '@/features/lens/SessionList'
 import { CustomerAudiencesDocument, CustomerCommerceDocument, CustomerProfileDocument, CustomerSignalsDocument, SynapseCustomerHeaderDocument } from './Synapse.gql'
 import { Tile } from '@/components/layout/panels'
 import { formatCents, formatDate } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 function humanize(s: string): string {
   return s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
@@ -56,7 +57,7 @@ export function SynapseCustomer() {
         {error && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't load customer profile</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         )}
         <DetailPageSection title="Commerce">
@@ -93,7 +94,7 @@ function CommerceSection({ customerId }: { customerId: string }) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Couldn't load commerce data</AlertTitle>
-        <AlertDescription>{error.message}</AlertDescription>
+        <AlertDescription>{errorText(error)}</AlertDescription>
       </Alert>
     )
   }
@@ -144,7 +145,7 @@ function SignalsSections({ customerId }: { customerId: string }) {
       <DetailPageSection title="Audiences & marketing">
         <Alert variant="destructive">
           <AlertTitle>Couldn't load audiences & marketing</AlertTitle>
-          <AlertDescription>{error.message}</AlertDescription>
+          <AlertDescription>{errorText(error)}</AlertDescription>
         </Alert>
       </DetailPageSection>
     )

@@ -10,6 +10,7 @@ import { OptionTemplatesDocument, ProductTypeDocument, SetProductTypeOptionTempl
 import { AddTemplateMenu } from './product-options/TemplateGroup'
 import { TemplatesDialog } from './product-options/TemplatesDialog'
 import { templatePath } from './product-options/template-path'
+import { errorText } from '@/shared/errors/errorText'
 
 type TemplateRef = { id: string; name: string; description: string; optionCount: number; ruleCount: number }
 
@@ -37,7 +38,7 @@ export function ProductTypeTemplatesSection({
     try {
       await setTemplates({ variables: { productTypeId: productType.id, templateIds: next } })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change the templates.')
+      setError(errorText(e, 'Could not change the templates.'))
       throw e
     }
   }

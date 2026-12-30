@@ -16,6 +16,7 @@ import {
   ConfigSectionsDocument,
   SetConfigValueDocument,
 } from '@/features/settings/Settings.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Per-attribute search tuning edited inline on the Attribute detail page - the data still lives
 // in the central `search/products/attributes` JSON config, so this loads the whole array, edits
@@ -194,7 +195,7 @@ export function AttributeSearchTuningCard({
     return (
       <Alert variant="destructive">
         <AlertTitle>Couldn't load search settings</AlertTitle>
-        <AlertDescription>{error.message}</AlertDescription>
+        <AlertDescription>{errorText(error)}</AlertDescription>
       </Alert>
     )
   }

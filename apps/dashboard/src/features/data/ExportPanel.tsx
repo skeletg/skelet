@@ -17,6 +17,7 @@ import { useConfigScope } from '@/lib/config-scope'
 import { StartDataExportDocument, type DataResourceFieldsFragment } from './Data.gql'
 import { OptionsForm } from './OptionsForm'
 import { missingRequired } from './jobs'
+import { errorText } from '@/shared/errors/errorText'
 
 export function ExportPanel({
   resource,
@@ -57,7 +58,7 @@ export function ExportPanel({
         onQueued(id)
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not queue the export')
+      setError(errorText(e, 'Could not queue the export'))
     }
   }
 

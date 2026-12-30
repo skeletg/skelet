@@ -278,7 +278,8 @@ describe('ProductPickerDialog', () => {
   it.each([
     ['returned error', () => ({ error: 'Try again.' }), 'Try again.'],
     ['thrown error', () => { throw new Error('Network unavailable.') }, 'Network unavailable.'],
-    ['non-Error rejection', () => Promise.reject('offline'), 'Something went wrong.'],
+    ['rejected sentence', () => Promise.reject('The offer is closed.'), 'The offer is closed.'],
+    ['rejection that says nothing', () => Promise.reject(undefined), 'Something went wrong.'],
   ])('keeps selections after a %s and closes after retry succeeds', async (_name, failure, message) => {
     const onConfirm = vi.fn<() => PickerOutcome | Promise<PickerOutcome>>()
       .mockImplementationOnce(failure).mockResolvedValueOnce(undefined)

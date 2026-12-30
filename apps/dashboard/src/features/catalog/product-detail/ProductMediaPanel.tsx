@@ -57,6 +57,7 @@ import { readImageDimensions } from '@/lib/image'
 import { effectiveMediaRoles } from './media-utils'
 import { putToSignedUrl } from '@/lib/upload'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 const MEDIA_ROLE_OPTIONS: Array<{ role: ProductMediaRole; label: string; Icon: LucideIcon; fallbackHint: string }> = [
   { role: 'MAIN', label: 'Main', Icon: StarIcon, fallbackHint: 'Uses the first image until one is chosen' },
@@ -168,7 +169,7 @@ export function ProductMediaPanel({
     setError(null)
     reorderMedia({ variables: { productId, mediaIds: next } }).catch((err: unknown) => {
       setOrderOverride(null)
-      setError(err instanceof Error ? err.message : 'Reorder failed.')
+      setError(errorText(err, 'Reorder failed.'))
     })
   }
 
@@ -177,7 +178,7 @@ export function ProductMediaPanel({
     if (next === null) return
     setError(null)
     updateMedia({ variables: { input: { id: item.id, altText: next } } }).catch((err: unknown) => {
-      setError(err instanceof Error ? err.message : 'Alt text update failed.')
+      setError(errorText(err, 'Alt text update failed.'))
     })
   }
 
@@ -257,7 +258,7 @@ export function ProductMediaPanel({
         setDraftRoleIds((prev) => ({ ...prev, [role]: payload.media.id }))
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Image upload failed.')
+      setError(errorText(err, 'Image upload failed.'))
     } finally {
       setUploading(false)
       setActiveRole(null)
@@ -293,7 +294,7 @@ export function ProductMediaPanel({
       }
       exitSelectMode()
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Image removal failed.', { cause: err })
+      throw new Error(errorText(err, 'Image removal failed.'), { cause: err })
     }
   }
 

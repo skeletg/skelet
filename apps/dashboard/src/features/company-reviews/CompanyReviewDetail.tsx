@@ -36,6 +36,7 @@ import {
   ReplyToCompanyReviewDocument,
 } from './CompanyReviews.gql'
 import { CompanyReviewStatusBadge, Stars } from './CompanyReviewsList'
+import { errorText } from '@/shared/errors/errorText'
 
 const BACK = '/reviews/company'
 
@@ -86,7 +87,7 @@ export function CompanyReviewDetail() {
       setAction(null)
       setNote('')
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed.')
+      setActionError(errorText(err, 'Failed.'))
     }
   }
 
@@ -96,7 +97,7 @@ export function CompanyReviewDetail() {
     try {
       await sendReply({ variables: { id: review.id, reply: text } })
     } catch (err) {
-      setReplyError(err instanceof Error ? err.message : 'Failed.')
+      setReplyError(errorText(err, 'Failed.'))
     }
   }
 

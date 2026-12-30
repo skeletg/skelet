@@ -29,7 +29,7 @@ export function PaymentProvidersPage() {
   const settings = useQuery(ConfigSectionsDocument, { variables: { scope: scopeInput }, skip: !canViewConfig })
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   const installed = (providers.data?.paymentProviders ?? []).filter((p) => p.pluginSlug || !p.isOffline)
   const selected = installed.find((p) => p.slug === params.get('provider')) ?? installed[0]
 
@@ -75,7 +75,7 @@ export function PaymentProvidersPage() {
         onCancel={() => setConfirm(false)} onConfirm={async () => {
           setSaving(true); setError(null)
           try { await registry.saveAll(); await providers.refetch(); setConfirm(false) }
-          catch (e) { setError(e instanceof Error ? e.message : 'Could not save provider setup') }
+          catch (e) { setError(e ?? new Error('')) }
           finally { setSaving(false) }
         }} />
     </SaveRegistryContext.Provider>

@@ -34,7 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { ErrorNotice } from '@/shared/errors/ErrorNotice'
 import { BulkActionsBar, type BulkAction, type BulkScope } from './BulkActions'
 import { DataTablePagination } from './DataTablePagination'
 import { DataTableToolbar, type DataTableFilter } from './DataTableToolbar'
@@ -112,7 +112,8 @@ export function DataTable<TData extends RowData>({
   columns: ColumnDef<TData, unknown>[]
   data: TData[]
   loading?: boolean
-  error?: { message: string } | null
+  /** What the list's query failed with, as it was thrown - shown in place of the table */
+  error?: unknown
   emptyState?: ReactNode
   searchPlaceholder?: string
   filters?: DataTableFilter[]
@@ -344,14 +345,7 @@ export function DataTable<TData extends RowData>({
     columnFilters,
   }
 
-  if (error) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn't load</AlertTitle>
-        <AlertDescription>{error.message}</AlertDescription>
-      </Alert>
-    )
-  }
+  if (error) return <ErrorNotice error={error} title="Couldn't load" fallback="The server returned an error. This is usually transient - try again in a moment." />
 
   return (
     // min-w-0 lets the table shrink within the page wrapper, so it scrolls horizontally inside

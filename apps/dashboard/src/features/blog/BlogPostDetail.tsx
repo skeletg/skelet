@@ -60,6 +60,7 @@ import { POST_LABELS, postChanges, postDiff, postSchema, toPostValues } from './
 import { readImageDimensions } from '@/lib/image'
 import { putToSignedUrl } from '@/lib/upload'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 // The locale the form edits: the header's, or in GLOBAL mode the default locale when the post has
 // content for it. Falling through to allContent[0] alone is alphabetical, which hides recent work
@@ -213,7 +214,7 @@ function PostForm({
     try {
       await fn()
     } catch (err) {
-      setFeedback({ kind: 'err', msg: err instanceof Error ? err.message : failure })
+      setFeedback({ kind: 'err', msg: errorText(err, failure) })
     }
   }
 
@@ -222,7 +223,7 @@ function PostForm({
       await deletePost({ variables: { id: post.id } })
       navigate('/blog/posts', { replace: true })
     } catch (err) {
-      setFeedback({ kind: 'err', msg: err instanceof Error ? err.message : 'Delete failed.' })
+      setFeedback({ kind: 'err', msg: errorText(err, 'Delete failed.') })
     }
   }
 

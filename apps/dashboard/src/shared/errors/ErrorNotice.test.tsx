@@ -16,6 +16,11 @@ describe('ErrorNotice', () => {
     expect(screen.queryByText('Details')).toBeNull()
   })
 
+  it('says what it was that failed, above the reason, when it is given a title', () => {
+    render(<ErrorNotice error={gql('you may not see orders', { code: 'FORBIDDEN', class: 'FORBIDDEN' })} title="Couldn't load" />)
+    expect([...screen.getByRole('alert').querySelectorAll('p')].map((p) => p.textContent)).toEqual(["Couldn't load", 'you may not see orders'])
+  })
+
   it("shows a fault as the caller's sentence and the reference, and keeps the server's words behind Details", () => {
     render(<ErrorNotice error={gql('pq: connection refused', { code: 'INTERNAL', class: 'INTERNAL', request_id: 'req-2' })} fallback="Save failed." />)
     const alert = screen.getByRole('alert')

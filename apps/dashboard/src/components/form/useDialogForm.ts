@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import type { StandardSchemaV1 } from '@tanstack/react-form'
 import { submitForm } from '@/shared/saving/useFormSection'
 import { useAppForm } from './form'
+import { errorText } from '@/shared/errors/errorText'
 
 // A create/edit dialog's form - the CRUD-dialog exception to the single header Save, so it writes
 // on its own submit. Call it from a component rendered INSIDE DialogContent: Radix unmounts the
@@ -36,7 +37,7 @@ export function useDialogForm<T extends object>(opts: {
     try {
       await submitForm(form)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
     }
   }
 

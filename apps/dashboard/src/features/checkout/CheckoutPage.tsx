@@ -23,6 +23,7 @@ import { PointsTab } from './PointsTab'
 import type { GoTo } from './ReadinessList'
 import type { Configuration } from './types'
 import { useCheckoutDraft } from './useCheckoutDraft'
+import { errorText } from '@/shared/errors/errorText'
 
 export function CheckoutPage() {
   const { effectiveChannelId, scopeInput } = useConfigScope()
@@ -34,7 +35,7 @@ export function CheckoutPage() {
   const [version, setVersion] = useState(0)
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   const createdAfterSave = useRef<Map<string, string> | undefined>(undefined)
 
   const canManage = !!effectiveChannelId && canAccessChannelScope('checkout.manage', effectiveChannelId)
@@ -65,7 +66,7 @@ export function CheckoutPage() {
   else if (!result.data)
     body = (
       <p role="alert" className="p-6 text-sm text-destructive">
-        {result.error?.message ?? 'Checkout settings are unavailable.'}
+        {errorText(result.error, 'Checkout settings are unavailable.')}
       </p>
     )
   else {
@@ -118,7 +119,7 @@ export function CheckoutPage() {
             createdAfterSave.current = undefined
             setConfirm(false)
           } catch (e) {
-            setError(e instanceof Error ? e.message : 'Could not save checkout settings')
+            setError(e ?? new Error(''))
           } finally {
             setSaving(false)
           }

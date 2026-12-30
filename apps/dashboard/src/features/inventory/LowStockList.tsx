@@ -150,7 +150,7 @@ export function LowStockList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => `${row.inventoryItemId}:${row.locationId ?? 'no-loc'}`}
         searchPlaceholder="Search products…"
         emptyState={

@@ -65,7 +65,7 @@ export function OptionTemplatesList() {
       columns={columns}
       data={rows}
       loading={loading}
-      error={error ? { message: error.message } : null}
+      error={error}
       getRowId={(row) => row.id}
       emptyState="No configurator templates yet. A template is a set of options and rules you keep once and use on many products."
       searchPlaceholder="Search templates…"

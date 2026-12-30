@@ -26,6 +26,7 @@ import {
   RenameEmailGroupDocument,
 } from './Emails.gql'
 import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 function fmtDate(iso?: string | null): string {
   if (!iso) return '-'
@@ -160,7 +161,7 @@ export function EmailsTab({ channelId, isChannel }: { channelId: string; isChann
           columns={columns}
           data={emails}
           loading={loading}
-          error={error ? { message: error.message } : null}
+          error={error}
           getRowId={(e) => e.id}
           searchPlaceholder="Search name or subject…"
           filters={filters}
@@ -207,7 +208,7 @@ function ManageGroupsDialog({ open, onClose }: { open: boolean; onClose: () => v
     try {
       await fn()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed.')
+      setError(errorText(err, 'Action failed.'))
     }
   }
 

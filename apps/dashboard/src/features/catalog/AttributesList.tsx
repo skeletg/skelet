@@ -166,7 +166,7 @@ export function AttributesList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No attributes yet."
         searchPlaceholder="Search name or slug…"

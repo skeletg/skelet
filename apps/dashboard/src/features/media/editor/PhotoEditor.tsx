@@ -12,6 +12,7 @@ import { useMediaUpload } from '../useImageUpload'
 import { ADJUST_MAX, NEUTRAL, cssFilter, isNeutral, type Adjust } from './adjust'
 import { editedName, renderEdited } from './output'
 import { useOriginal } from './useOriginal'
+import { errorText } from '@/shared/errors/errorText'
 
 type Ratio = { id: string; label: string; value?: number }
 const RATIOS: Ratio[] = [
@@ -105,7 +106,7 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: MediaA
       }
       onSaved(copy.id)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The copy couldn't be saved.")
+      setError(errorText(e, "The copy couldn't be saved."))
       setSaving(false)
     }
   }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { mediaFileUrl } from '@/lib/api-endpoint'
 import { fetchWithSession } from '@/lib/authed-download'
 import { httpError } from '@/shared/errors/httpError'
+import { errorText } from '@/shared/errors/errorText'
 
 type Original = { url: string | null; error: string | null }
 
@@ -22,7 +23,7 @@ export function useOriginal(assetId: string): Original {
         setState({ id: assetId, url, error: null })
       })
       .catch((e: unknown) => {
-        if (!stop.signal.aborted) setState({ id: assetId, url: null, error: e instanceof Error ? e.message : "The picture couldn't be opened." })
+        if (!stop.signal.aborted) setState({ id: assetId, url: null, error: errorText(e, "The picture couldn't be opened.") })
       })
     return () => {
       stop.abort()

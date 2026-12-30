@@ -214,7 +214,7 @@ export function CampaignsList() {
               columns={columns}
               data={campaigns}
               loading={loading}
-              error={error ? { message: error.message } : null}
+              error={error}
               getRowId={(row) => row.id}
               searchPlaceholder="Search campaigns…"
               emptyState={

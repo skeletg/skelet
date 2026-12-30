@@ -22,6 +22,7 @@ import {
   SetDefaultCustomerGroupDocument,
 } from './CustomerGroups.gql'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type GroupRow = ExistingCustomerGroup & {
   isDefault: boolean
@@ -63,7 +64,7 @@ export function CustomerGroupsList() {
     try {
       await setDefault({ variables: { id: row.id } })
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Set default failed.')
+      setActionError(errorText(err, 'Set default failed.'))
     }
   }
 
@@ -181,7 +182,7 @@ export function CustomerGroupsList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No customer groups yet."
         searchPlaceholder="Search name or slug…"

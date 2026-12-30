@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { useConfigScope } from '@/lib/config-scope'
 import { ReviewInsightsDocument } from './Reviews.gql'
 import { dayEndISO, dayStartISO, formatNumber, localDay } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 type Bucket = 'day' | 'week' | 'month'
 
@@ -219,7 +220,7 @@ export function ReviewInsightsContent() {
         <DetailPageSection>
           <Alert variant="destructive">
             <AlertTitle>Couldn't load insights</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         </DetailPageSection>
       ) : null}

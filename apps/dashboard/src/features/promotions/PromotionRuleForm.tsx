@@ -87,6 +87,7 @@ import { PluginSections } from '@/plugins/detail-sections'
 import { FORM_WIDGETS } from './widgets/registry'
 import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
 import { slugify } from '@/lib/slug'
+import { errorText } from '@/shared/errors/errorText'
 
 // ---- Types ----
 
@@ -125,7 +126,7 @@ export function PromotionRuleEditPage({
       </div>
     )
   }
-  if (error) return <p className="px-6 py-6 text-sm text-destructive">{error.message}</p>
+  if (error) return <p className="px-6 py-6 text-sm text-destructive">{errorText(error)}</p>
   if (!data?.promotionRule) return <p className="px-6 py-6 text-sm text-muted-foreground">Promotion not found.</p>
   return (
     <PromotionRuleEditor
@@ -1051,7 +1052,7 @@ function CodesSection({ ruleId }: { ruleId: string }) {
         columns={columns}
         data={codes}
         loading={loading && codes.length === 0}
-        error={error ? { message: error.message } : null}
+        error={error}
         manual={{
           rowCount: data?.promotionRule?.codes.totalCount ?? 0,
           pagination,

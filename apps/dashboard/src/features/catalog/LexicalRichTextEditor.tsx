@@ -60,6 +60,7 @@ import {
   getLexicalBlockToolbarEntries,
   type LexicalBlockToolbarEntry,
 } from './lexical-blocks'
+import { errorText } from '@/shared/errors/errorText'
 
 export type RichTextValue = SerializedEditorState | string | null
 export type RichTextImageUploadResult = {
@@ -454,7 +455,7 @@ function EditorToolbar({
       const uploaded = await onUploadImage(file)
       if (uploaded) insertImage(editor, uploaded)
     } catch (error) {
-      onUploadImageError(error instanceof Error ? error.message : 'Image upload failed.')
+      onUploadImageError(errorText(error, 'Image upload failed.'))
     } finally {
       setUploadingImage(false)
     }

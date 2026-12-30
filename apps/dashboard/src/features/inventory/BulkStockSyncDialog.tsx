@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { SyncProductInventoryBatchDocument } from './Inventory.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type ParsedRow = { productSku: string; quantity: number }
 type ParseError = { line: number; text: string; reason: string }
@@ -82,7 +83,7 @@ export function BulkStockSyncDialog({ onSynced }: { onSynced: () => void }) {
         onSynced()
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sync failed.')
+      setError(errorText(err, 'Sync failed.'))
     }
   }
 

@@ -49,7 +49,7 @@ export function CmsTagsPage() {
   const [renames, setRenames] = useState<Map<string, string>>(new Map())
   const [confirmingSave, setConfirmingSave] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   const diff = tags
     .map((t) => (renames.has(t.slug) ? changed(`Tag · ${t.slug} · name`, t.name, renames.get(t.slug)?.trim()) : null))
     .filter((e): e is SectionDiffEntry => e !== null)
@@ -76,7 +76,7 @@ export function CmsTagsPage() {
       await registry.saveAll()
       setConfirmingSave(false)
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the tags')
+      setSaveError(e ?? new Error(''))
     } finally {
       setSaving(false)
     }

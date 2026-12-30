@@ -185,7 +185,7 @@ export function PrismList() {
               columns={columns}
               data={rows}
               loading={loading && !data}
-              error={error ? { message: error.message } : null}
+              error={error}
               getRowId={(r) => r.id}
               emptyState="No experiments yet."
               searchPlaceholder="Search name or key…"

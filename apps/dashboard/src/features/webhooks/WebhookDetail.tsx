@@ -45,6 +45,7 @@ import {
   WebhooksDocument,
 } from './Webhooks.gql'
 import { PluginAside, PluginSections } from '@/plugins/detail-sections'
+import { errorText } from '@/shared/errors/errorText'
 
 // WebhookDetail is a standalone PDP-style page reached from /webhooks/:id The table list at /webhooks links each row
 // here; the header carries a "Back to webhooks" affordance via DetailPageHeader's backTo
@@ -86,7 +87,7 @@ export function WebhookDetail() {
       await setActive({ variables: { id: webhook.id, active } })
       refetch()
     } catch (err) {
-      setOpError(err instanceof Error ? err.message : 'Toggle failed.')
+      setOpError(errorText(err, 'Toggle failed.'))
     }
   }
 
@@ -117,7 +118,7 @@ export function WebhookDetail() {
       setTimeout(() => setClearedCount(null), 4000)
     } catch (err) {
       // Not rethrown: a failed clear closes the dialog and reports on the page, as it always has
-      setOpError(err instanceof Error ? err.message : 'Clear failed.')
+      setOpError(errorText(err, 'Clear failed.'))
     }
   }
 

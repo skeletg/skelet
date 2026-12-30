@@ -198,7 +198,7 @@ export function LocalesList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.code}
         emptyState="No languages yet."
         searchPlaceholder="Search name or code…"

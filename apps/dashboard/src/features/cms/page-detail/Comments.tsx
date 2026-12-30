@@ -13,6 +13,7 @@ import {
   DeleteCmsPageCommentDocument,
   type CmsPageCommentRowFragment,
 } from '../Cms.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Lists and posts collaboration comments - not part of the staged page save, they write immediately
 export function CmsPageComments({ pageId, canManage }: { pageId: string; canManage: boolean }) {
@@ -33,7 +34,7 @@ export function CmsPageComments({ pageId, canManage }: { pageId: string; canMana
       await fn()
       return true
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : failure)
+      toast.error(errorText(e, failure))
       return false
     }
   }

@@ -191,12 +191,20 @@ describe('AssetPanel', () => {
     expect(screen.queryByRole('button', { name: /Write with AI/ })).toBeNull()
   })
 
-  it('says why a private file could not be downloaded', async () => {
+  // What the file endpoint answers a refusal and a fault with, and what a proxy answers when the backend is not behind it
+  const refused = (status: number, error: Record<string, string>) =>
+    new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } })
+
+  it.each([
+    ['the refusal, in the server\'s words', () => refused(404, { code: 'MEDIA_FILE_GONE', class: 'NOT_FOUND', message: 'that file is no longer in the store', request_id: 'r-1' }), 'that file is no longer in the store'],
+    ['a fault as its own sentence and the reference', () => refused(503, { code: 'OBJECT_STORE_UNAVAILABLE', class: 'UNAVAILABLE', message: 'internal error', request_id: 'r-2' }), "The file couldn't be downloaded. Reference: r-2"],
+    ['a backend that is not there', () => new Response('Bad Gateway', { status: 502 }), /The server could not be reached/],
+  ])('says why a private file could not be downloaded: %s', async (_name, answer, shown) => {
     URL.createObjectURL = vi.fn(() => 'blob:kept')
-    const { saved } = downloadServer((url) => (url.includes('?w=') ? new Response('png') : new Response('the private store is unreachable', { status: 502 })))
+    const { saved } = downloadServer((url) => (url.includes('?w=') ? new Response('png') : answer()))
     rig({ value: asset({ id: 'hidden-2', visibility: 'PRIVATE', url: '', thumbnailUrl: '' }) })
     fireEvent.click(screen.getByRole('button', { name: 'Download' }))
-    expect(await screen.findByText('the private store is unreachable')).toBeDefined()
+    expect(await screen.findByText(shown)).toBeDefined()
     expect(saved).toEqual([])
   })
 

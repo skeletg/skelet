@@ -88,6 +88,7 @@ import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
 import { NotFound } from '@/shared/errors/NotFound'
 import { useSaveReview } from '@/shared/saving/useSaveReview'
 import { humanize, structuralDiff } from '@/shared/saving/structuralDiff'
+import { errorText } from '@/shared/errors/errorText'
 
 // A hot reload restarts the counter, not the open editor - the prefix keeps new ids off old ones, which select together
 const LOAD = Math.random().toString(36).slice(2, 7)
@@ -437,7 +438,7 @@ function Editor({
       languages?.onChanged()
       languages?.onSwitch('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Delete failed.')
+      setError(errorText(err, 'Delete failed.'))
     }
   }
   // hist.present is the live design - the undo stacks around it are not unsaved work
@@ -457,7 +458,7 @@ function Editor({
         languages?.onChanged()
         return true
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Save failed.')
+        setError(errorText(err, 'Save failed.'))
         return false
       } finally {
         setSaving(false)
@@ -484,7 +485,7 @@ function Editor({
       }
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
       return false
     } finally {
       setSaving(false)
@@ -881,7 +882,7 @@ function SubjectAssist({
       const res = await suggest({ variables: { context: buildContext(), count: 5 } })
       setIdeas(res.data?.suggestEmailSubjects ?? [])
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not generate suggestions.')
+      setErr(errorText(e, 'Could not generate suggestions.'))
     } finally {
       setBusy(false)
     }
@@ -1017,7 +1018,7 @@ function SaveAsBlockDialog({
       onClose()
       setName('')
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Save failed.')
+      setErr(errorText(e, 'Save failed.'))
     } finally {
       setSaving(false)
     }

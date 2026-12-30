@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { MediaAssetPicker } from './MediaAssetPicker'
 import { type AssetRef, assetPreviewUrl, isAssetRef } from './asset-ref'
 import { useImageUpload } from './useImageUpload'
+import { errorText } from '@/shared/errors/errorText'
 
 type ImageValue = string | AssetRef | undefined
 
@@ -47,7 +48,7 @@ export function MediaImageInput({
       const asset = await upload(file)
       onChange({ type: 'asset', ...asset, alt: '' })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed.')
+      setError(errorText(e, 'Upload failed.'))
     } finally {
       setUploading(false)
       if (fileRef.current) fileRef.current.value = ''

@@ -46,6 +46,7 @@ import {
   UnpublishCmsPageDocument,
 } from '../Cms.gql'
 import { publishStatus, workflowLabel, type PublishPage } from './shared'
+import { errorText } from '@/shared/errors/errorText'
 
 export function PublishStatus({ page }: { page: PublishPage }) {
   const s = publishStatus(page)
@@ -99,7 +100,7 @@ export function PublishMenu({
       if (done) toast.success(done)
       return true
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Something went wrong.')
+      toast.error(errorText(e, 'Something went wrong.'))
       return false
     } finally {
       setBusy(false)

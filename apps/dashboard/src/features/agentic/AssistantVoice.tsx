@@ -17,6 +17,7 @@ import { AuroraStage, Presence, Streamed } from './aurora'
 import { FieldState, SegmentedRadio, type Field } from './FieldState'
 import { useConfigGroupFields } from './useConfigGroupFields'
 import { useStreamed, useTyping } from './useAssistant'
+import { errorText } from '@/shared/errors/errorText'
 
 const SECTION = 'sales'
 const VOICE_GROUP = 'assistant'
@@ -86,7 +87,7 @@ function VoiceBody({ isDirty, saving, onSave }: { isDirty: boolean; saving: bool
           <DetailPageSection>
             <Alert variant="destructive">
               <AlertTitle>Couldn't load the assistant's settings</AlertTitle>
-              <AlertDescription>{v.error.message}</AlertDescription>
+              <AlertDescription>{errorText(v.error)}</AlertDescription>
             </Alert>
           </DetailPageSection>
         ) : v.noStore ? (

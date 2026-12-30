@@ -15,6 +15,7 @@ import { ConversationTrace } from './ConversationTrace'
 import { Outcome } from './Outcome'
 import { ReplyText } from './ReplyText'
 import { shownFrom, unanswered, type Shown } from './transcript'
+import { errorText } from '@/shared/errors/errorText'
 
 type Detail = NonNullable<AssistantConversationQuery['assistantConversation']>
 type Turn = Detail['turns'][number]
@@ -263,7 +264,7 @@ export function ConversationDetail() {
       <DetailPageBody className="min-h-full shrink-0 bg-muted">
         <DetailPageSection className="px-4 sm:px-10 lg:px-14">
           {error ? (
-            <p className="text-sm text-destructive">{error.message}</p>
+            <p className="text-sm text-destructive">{errorText(error)}</p>
           ) : loading && !detail ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : !detail ? (

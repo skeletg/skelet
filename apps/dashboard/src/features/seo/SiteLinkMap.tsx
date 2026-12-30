@@ -36,6 +36,7 @@ import { LinkMapCanvas, type ColorMode, type MapEdge, type MapNode } from './Lin
 import { HOMEPAGE_COLOR, NODE_COLORS, NODE_LABELS, type MapNodeType } from './link-map-theme'
 import { cn } from '@/lib/utils'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
+import { errorText } from '@/shared/errors/errorText'
 
 const DETAIL_ROUTES: Record<MapNodeType, string | null> = {
   PRODUCT: '/products',
@@ -121,7 +122,7 @@ export function SiteLinkMap() {
       toast.success('Crawl started')
       void crawlsQuery.refetch()
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(errorText(err)),
   })
   const [cancelCrawl] = useMutation(CancelSiteCrawlDocument, {
     onCompleted: () => {

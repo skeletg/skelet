@@ -15,6 +15,7 @@ import {
   type BoardFullFragment,
   type BoardShareTargetsQuery,
 } from './Boards.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // OWN on a row is the admin the board is handed to on Save - it isn't a share, so it never goes to setBoardShares
 type Level = BoardShareLevel | 'OWN'
@@ -190,7 +191,7 @@ export function ShareDialog({ channelId, shop, board, canManage, onClose }: { ch
             {everyone && !wasShop && <p className="text-xs text-muted-foreground">Everyone on {shop} with access to boards will see it, anyone who manages boards here runs it, and its shares go.</p>}
           </div>
         )}
-        {error && <p className="text-sm text-destructive">{error.message}</p>}
+        {error && <p className="text-sm text-destructive">{errorText(error)}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel

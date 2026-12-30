@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CustomerSearch } from '@/features/carts/pickers'
 import { MediaAssetSharesDocument, RevokeMediaShareDocument, ShareMediaAssetDocument, type MediaShareFieldsFragment as Share } from '../MediaLibrary.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Customer = { id: string; email: string; firstName: string; lastName: string }
 
@@ -53,7 +54,7 @@ export function Shares({
       await act()
       await shares.refetch()
     } catch (e) {
-      setError(e instanceof Error ? e.message : "That didn't go through.")
+      setError(errorText(e, "That didn't go through."))
     }
   }
   const send = () =>

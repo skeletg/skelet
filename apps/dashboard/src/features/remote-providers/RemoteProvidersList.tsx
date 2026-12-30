@@ -37,6 +37,7 @@ import {
   RotateRemoteProviderSecretDocument,
   SetRemoteProviderActiveDocument,
 } from './RemoteProviders.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type ProviderRow = ExistingProvider & {
   isActive: boolean
@@ -71,7 +72,7 @@ export function RemoteProvidersList() {
       await setActive({ variables: { id: row.id, active } })
       refetch()
     } catch (err) {
-      setOpError(err instanceof Error ? err.message : 'Toggle failed.')
+      setOpError(errorText(err, 'Toggle failed.'))
     }
   }
 
@@ -247,7 +248,7 @@ export function RemoteProvidersList() {
             columns={columns}
             data={rows}
             loading={loading}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(row) => row.id}
             emptyState="No remote providers yet. Register an endpoint to extend a pluggable role over HTTP."
             searchPlaceholder="Filter providers…"

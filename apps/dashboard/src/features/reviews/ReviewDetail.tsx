@@ -47,6 +47,7 @@ import { ReviewMediaTile } from './ReviewMediaTile'
 import { ReviewModerationBadge, ReviewStatusBadge } from './ReviewsList'
 import { PluginAside, PluginSections } from '@/plugins/detail-sections'
 import { useUnsavedChangesGuard } from '@/lib/unsaved-changes'
+import { errorText } from '@/shared/errors/errorText'
 
 // Per-review moderation page - Uses the shared DetailPage template: sticky header with title + status badges +
 // Approve/Reject actions, body sections for the review text, answers, media, and moderator note
@@ -125,7 +126,7 @@ export function ReviewDetail() {
     try {
       await fn()
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI request failed.')
+      setAiError(errorText(err, 'AI request failed.'))
     }
   }
 
@@ -139,7 +140,7 @@ export function ReviewDetail() {
       setAction(null)
       setNote('')
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : 'Failed.')
+      setMutationError(errorText(err, 'Failed.'))
     }
   }
 

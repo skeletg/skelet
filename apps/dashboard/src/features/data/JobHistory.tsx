@@ -14,6 +14,7 @@ import { JobCounts, JobProgress, JobStatusBadge } from './JobStatus'
 import { formatTimestamp } from '@/lib/format'
 import { isRunning, type DataJob } from './jobs'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
+import { errorText } from '@/shared/errors/errorText'
 
 // While anything is in flight the list re-reads every second - a finished board stops polling entirely,
 // so an idle hub costs nothing
@@ -21,7 +22,7 @@ const ACTIVE_POLL_MS = 1000
 
 // A download the server refuses - the run gone, its file expired from storage - is said in the server's own words
 const download = (job: DataJob) =>
-  void downloadJobArtifact(job.id, job.filename).catch((e: unknown) => toast.error(e instanceof Error ? e.message : "The file couldn't be downloaded"))
+  void downloadJobArtifact(job.id, job.filename).catch((e: unknown) => toast.error(errorText(e, "The file couldn't be downloaded")))
 
 export function JobHistory({
   resourceSlug,

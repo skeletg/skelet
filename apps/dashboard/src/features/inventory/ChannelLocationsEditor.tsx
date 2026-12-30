@@ -21,6 +21,7 @@ import {
   SetChannelLocationsDocument,
   ChannelWithLocationsDocument,
 } from './Inventory.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Assignment = { locationId: string; priority: number }
 
@@ -103,7 +104,7 @@ export function ChannelLocationsEditor({ channelId }: { channelId: string }) {
         variables: { channelId, assignments: normalised },
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
     }
   }
 

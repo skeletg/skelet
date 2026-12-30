@@ -331,7 +331,7 @@ export function ProductsList() {
         columns={columns}
         data={rows}
         loading={loading && !page}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No products yet."
         searchPlaceholder="Search name, slug, or SKU…"

@@ -270,7 +270,7 @@ export function BlogPostsList({ startCreating = false }: { startCreating?: boole
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(r) => r.id}
         emptyState="No blog posts yet."
         searchPlaceholder="Search title or slug…"

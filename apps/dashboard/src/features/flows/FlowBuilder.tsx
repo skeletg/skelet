@@ -53,6 +53,7 @@ import { useSaveReview } from '@/shared/saving/useSaveReview'
 import { structuralDiff } from '@/shared/saving/structuralDiff'
 import { sameJson } from '@/shared/saving/diff'
 import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
+import { errorText } from '@/shared/errors/errorText'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'outline'> = {
   draft: 'outline',
@@ -456,7 +457,7 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
       }
       return nid
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
       return null
     } finally {
       setSaving(false)
@@ -480,7 +481,7 @@ function Builder({ initial, onCreated }: { initial: LoadedFlow; onCreated: (id: 
       const res = await setFlowStatus({ variables: { id: nid, status: next } })
       setStatus(res.data?.setFlowStatus?.status ?? next)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Status change failed.')
+      setError(errorText(err, 'Status change failed.'))
     }
   }
 

@@ -207,7 +207,7 @@ export function CountriesList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.code}
         emptyState="No countries yet."
         searchPlaceholder="Search name or code…"

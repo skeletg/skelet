@@ -65,6 +65,7 @@ import { templatePath } from './product-options/template-path'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { resolveRuleIds, ruleLabel, ruleToInput, rulesDiff, rulesFromQuery, rulesUsing, type OptionRule } from './product-options/rules'
+import { errorText } from '@/shared/errors/errorText'
 
 // The map pulls in the graph library - loaded only when someone opens it
 const OptionsMap = lazy(() => import('./product-options/OptionsMap'))
@@ -520,7 +521,7 @@ export function ConfiguratorSection({ subject, canManage }: { subject: Configura
     try {
       await setTemplatesMutation({ variables: { productId: owner.id, templateIds: ids } })
     } catch (e) {
-      setTemplateError(e instanceof Error ? e.message : 'Could not change the templates.')
+      setTemplateError(errorText(e, 'Could not change the templates.'))
     }
   }
   const dirty = reduced.length > 0 || rulesChanged

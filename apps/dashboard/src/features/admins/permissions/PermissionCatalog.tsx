@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { RolesDocument } from '@/features/admins/roles/Roles.gql'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { PermissionGroupsDocument } from './Permissions.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type RoleRef = { id: string; slug: string; name: string }
 
@@ -57,7 +58,7 @@ export function PermissionCatalog() {
     return <p className="text-sm text-muted-foreground">Loading permissions…</p>
   }
   if (groupsQuery.error) {
-    return <p className="text-sm text-destructive">Error: {groupsQuery.error.message}</p>
+    return <p className="text-sm text-destructive">Error: {errorText(groupsQuery.error)}</p>
   }
 
   const groups = groupsQuery.data?.permissionGroups ?? []

@@ -36,6 +36,7 @@ import {
   OrdersPagedDocument,
 } from './Orders.gql'
 import { paymentRemaining } from './payment-remaining'
+import { errorText } from '@/shared/errors/errorText'
 
 type OrderData = OrderQuery['order']
 
@@ -113,7 +114,7 @@ export function OrderPaymentsSection({ order }: { order: OrderData }) {
       }
       setDialog(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed.')
+      setError(errorText(e, 'Action failed.'))
     }
   }
 
@@ -123,8 +124,8 @@ export function OrderPaymentsSection({ order }: { order: OrderData }) {
       await voidPayment({ variables: { orderId: order.id } })
     } catch (e) {
       // Kept as well as thrown: once the dialog is dismissed the section's own alert still reports it
-      setError(e instanceof Error ? e.message : 'Void failed.')
-      throw new Error(e instanceof Error ? e.message : 'Void failed.', { cause: e })
+      setError(errorText(e, 'Void failed.'))
+      throw new Error(errorText(e, 'Void failed.'), { cause: e })
     }
   }
 
@@ -150,7 +151,7 @@ export function OrderPaymentsSection({ order }: { order: OrderData }) {
       })
       setDialog(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not record payment.')
+      setError(errorText(e, 'Could not record payment.'))
     }
   }
 

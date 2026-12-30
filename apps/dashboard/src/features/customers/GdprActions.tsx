@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AnonymizeCustomerDocument, ExportCustomerDataDocument } from './Customers.gql'
 import { useCustomerAccess } from './useCustomerAccess'
+import { errorText } from '@/shared/errors/errorText'
 
 // GDPR data-subject controls: DSAR JSON export + irreversible
 // anonymize-in-place (typed confirmation required) - both need customers.manage
@@ -51,7 +52,7 @@ export function GdprActions({ customerId, customerName }: { customerId: string; 
       setConfirming(false)
       navigate('/customers')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Anonymization failed.')
+      setError(errorText(e, 'Anonymization failed.'))
     }
   }
 

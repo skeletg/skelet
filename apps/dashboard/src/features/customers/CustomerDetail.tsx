@@ -50,6 +50,7 @@ import {
   type CustomerValues,
 } from './schemas/customer'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type Customer = NonNullable<CustomerQuery['customer']>
 
@@ -501,7 +502,7 @@ function AddressesSection({
       if (type === 'billing') await setDefaultBilling(id)
       else await setDefaultShipping(id)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed to set default.')
+      setErr(errorText(e, 'Failed to set default.'))
     }
   }
 
@@ -510,7 +511,7 @@ function AddressesSection({
     try {
       await onDeleteAddress(id)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed to delete address.')
+      setErr(errorText(e, 'Failed to delete address.'))
     }
   }
 

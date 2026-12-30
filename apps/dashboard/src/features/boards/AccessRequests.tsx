@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import type { BoardShareLevel } from '@/graphql/schema.types'
 import { LEVELS, verb } from './access'
 import { BoardDocument, BoardsDocument, DismissBoardAccessRequestDocument, RequestBoardAccessDocument, SetBoardSharesDocument, type BoardFullFragment } from './Boards.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Signals answers not-found alike for a board that isn't there and one the admin can't open, so an id says nothing
 export const notOpenable = (error: unknown) =>
@@ -28,7 +29,7 @@ export function RequestAccess({ channelId, id }: { channelId: string; id: string
           ))}
         </div>
       )}
-      {error && <p className="text-destructive">{error.message}</p>}
+      {error && <p className="text-destructive">{errorText(error)}</p>}
     </div>
   )
 }

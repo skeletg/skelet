@@ -8,6 +8,7 @@ import {
   SetShippingCarrierWeekendDeliveryDocument,
   ShippingCarriersDocument,
 } from './Shipping.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // The built-in carrier's estimates come from its methods, which each say whether they deliver on weekends
 const BUILTIN = 'builtin'
@@ -63,7 +64,7 @@ export function ShippingCarrierAvailability({ carrierSlug, disabled }: { carrier
       countriesLabel="Ships to"
       items={items}
       loading={loading}
-      error={error?.message}
+      error={error ? errorText(error) : undefined}
       isChannel={isChannel}
       emptyText="No carriers installed."
       disabled={disabled}

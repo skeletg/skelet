@@ -29,6 +29,7 @@ import {
   toCustomerGroupValues,
 } from './schemas/customerGroup'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type MemberRow = {
   id: string
@@ -160,7 +161,7 @@ function CustomerGroupForm({ group }: { group: Group }) {
     try {
       await setDefault({ variables: { id: group.id } })
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Set default failed.')
+      setActionError(errorText(e, 'Set default failed.'))
     }
   }
 
@@ -214,7 +215,7 @@ function CustomerGroupForm({ group }: { group: Group }) {
               columns={memberColumns}
               data={members}
               loading={membersQuery.loading && members.length === 0}
-              error={membersQuery.error ? { message: membersQuery.error.message } : null}
+              error={membersQuery.error}
               getRowId={(row) => row.id}
               emptyState="No customers in this group."
               manual={{

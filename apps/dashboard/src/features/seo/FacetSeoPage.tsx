@@ -57,6 +57,7 @@ import {
   toFacetIndexingValues,
   type FacetIndexingValues,
 } from './schemas/facetIndexing'
+import { errorText } from '@/shared/errors/errorText'
 
 // Facet-indexing SEO console: the seo/facets config group (hidden from the generic
 // settings page, same deal as the search section) plus an overview of which facets and
@@ -350,7 +351,7 @@ function AttributeIndexSection({
                   toast.success('Reindex started')
                   onReindexed()
                 } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Could not start the reindex')
+                  toast.error(errorText(err, 'Could not start the reindex'))
                 }
               }}
             >

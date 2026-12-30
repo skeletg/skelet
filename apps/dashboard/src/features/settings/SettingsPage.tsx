@@ -180,7 +180,7 @@ function SettingsPageBody({ registry }: { registry: PageRegistry }) {
   const { dirtySections, isDirty, saveAll } = registry
   const [confirmingSave, setConfirmingSave] = useState(false)
   const [savingAll, setSavingAll] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   const pendingCount = dirtySections.reduce((n, s) => n + s.diff.length, 0)
 
   async function onConfirmSave() {
@@ -190,7 +190,7 @@ function SettingsPageBody({ registry }: { registry: PageRegistry }) {
       await saveAll()
       setConfirmingSave(false)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Save failed.')
+      setSaveError(err ?? new Error(''))
     } finally {
       setSavingAll(false)
     }

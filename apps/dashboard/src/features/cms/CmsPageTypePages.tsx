@@ -129,7 +129,7 @@ export function PageTypePagesPanel({
       columns={columns}
       data={pages}
       loading={loading}
-      error={error ? { message: error.message } : null}
+      error={error}
       getRowId={(p) => p.id}
       emptyState="No pages of this type yet."
       searchPlaceholder="Search title or URL…"

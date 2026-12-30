@@ -162,7 +162,7 @@ export function ProductTypesList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No product types yet."
         searchPlaceholder="Search name or slug…"

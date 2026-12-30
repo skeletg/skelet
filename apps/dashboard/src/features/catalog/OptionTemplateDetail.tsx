@@ -39,6 +39,7 @@ import {
   toOptionTemplateInput,
   toOptionTemplateValues,
 } from './schemas/optionTemplate'
+import { errorText } from '@/shared/errors/errorText'
 
 type Template = NonNullable<OptionTemplateQuery['optionTemplate']>
 
@@ -70,7 +71,7 @@ export function OptionTemplateDetail({ templateId }: { templateId?: string } = {
   const { contextValue, dirtySections, isDirty, saveAll } = useSaveRegistry()
   const [confirmingSave, setConfirmingSave] = useState(false)
   const [savingAll, setSavingAll] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleteTemplate] = useMutation(DeleteOptionTemplateDocument, { refetchQueries: [{ query: OptionTemplatesDocument }] })
 
@@ -180,7 +181,7 @@ export function OptionTemplateDetail({ templateId }: { templateId?: string } = {
             await saveAll()
             setConfirmingSave(false)
           } catch (e) {
-            setSaveError(e instanceof Error ? e.message : 'Save failed.')
+            setSaveError(e ?? new Error(''))
           } finally {
             setSavingAll(false)
           }
@@ -365,7 +366,7 @@ function UsedBySection({ template, canManage }: { template: Template; canManage:
             try {
               await assign({ variables: { templateId: template.id, productIds: picks.map((p) => p.product.id) } })
             } catch (e) {
-              return { error: e instanceof Error ? e.message : 'Could not add the products.' }
+              return { error: errorText(e, 'Could not add the products.') }
             }
           }}
         />

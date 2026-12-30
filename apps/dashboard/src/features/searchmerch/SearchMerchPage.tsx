@@ -22,6 +22,7 @@ import {
   UpsertSearchPinDocument,
   UpsertSearchRedirectDocument,
 } from './SearchMerch.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 export function SearchMerchPage() {
   const { effectiveChannelId, channels } = useConfigScope()
@@ -66,7 +67,7 @@ export function SearchMerchPage() {
     void fn()
       .then(() => refetch())
       .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : 'Operation failed.'),
+        setError(errorText(err, 'Operation failed.')),
       )
   }
   const submit = (fn: () => Promise<unknown>) => (e: FormEvent<HTMLFormElement>) => {

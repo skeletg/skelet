@@ -10,6 +10,7 @@ import { DeleteMediaAssetDocument, MoveMediaAssetDocument, type MediaAssetFields
 import { isEditable } from '../editor/output'
 import { AssetPanel } from '../picker/AssetPanel'
 import { Shares } from './Shares'
+import { errorText } from '@/shared/errors/errorText'
 
 // Radix refuses an empty value, and the library's root is the empty path
 const ROOT = '__library__'
@@ -113,7 +114,7 @@ function Filing({
       const res = await move({ variables: { id: asset.id, targetPath: folder, filename: filename.trim() } })
       if (res.data?.moveMediaAsset) onChanged(res.data.moveMediaAsset)
     } catch (e) {
-      onError(e instanceof Error ? e.message : "The file couldn't be moved.")
+      onError(errorText(e, "The file couldn't be moved."))
     }
   }
 
@@ -123,7 +124,7 @@ function Filing({
       const res = await move({ variables: { id: asset.id, targetPath: asset.directoryPath, filename: asset.filename, visibility: hidden ? 'PUBLIC' : 'PRIVATE' } })
       if (res.data?.moveMediaAsset) onLeft(res.data.moveMediaAsset)
     } catch (e) {
-      onError(e instanceof Error ? e.message : "The file couldn't be moved.")
+      onError(errorText(e, "The file couldn't be moved."))
     }
   }
 
@@ -133,7 +134,7 @@ function Filing({
       await remove({ variables: { id: asset.id, deleteFromStorage: true } })
       onDeleted(asset)
     } catch (e) {
-      onError(e instanceof Error ? e.message : "The file couldn't be deleted.")
+      onError(errorText(e, "The file couldn't be deleted."))
     }
   }
 

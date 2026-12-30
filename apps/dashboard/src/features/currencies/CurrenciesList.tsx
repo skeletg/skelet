@@ -190,7 +190,7 @@ export function CurrenciesList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.code}
         emptyState="No currencies yet."
         searchPlaceholder="Search name or code…"

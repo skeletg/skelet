@@ -107,7 +107,7 @@ function AspectsEditor({ channel }: { channel: Channel }) {
   const registry = useSaveRegistry(TITLE)
   const [confirming, setConfirming] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
   useSaveSection(
     {
       id: 'aspects',
@@ -129,7 +129,7 @@ function AspectsEditor({ channel }: { channel: Channel }) {
       setConfirming(false)
     } catch (e) {
       // The server's own words: an aspect that has ratings can't be removed, a channel the admin doesn't manage
-      setSaveError(e instanceof Error ? e.message : 'Could not save the aspects')
+      setSaveError(e ?? new Error(''))
     } finally {
       setSaving(false)
     }

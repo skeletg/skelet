@@ -276,7 +276,7 @@ export function AdminsList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         enableRowSelection={(row) => row.original.id !== myId}
         emptyState="No admins yet."

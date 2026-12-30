@@ -19,6 +19,7 @@ import { usePermissions } from '@/shared/auth/usePermissions'
 
 import { CmsBlockTypesDocument, DeleteCmsBlockTypeDocument } from './Cms.gql'
 import { parseCustomFields } from './page-blocks'
+import { errorText } from '@/shared/errors/errorText'
 
 type Row = {
   id: string
@@ -133,7 +134,7 @@ export function CmsBlockTypesPage() {
               toast.success('Block type deleted')
               void refetch()
             })
-            .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Delete failed'))
+            .catch((err: unknown) => toast.error(errorText(err, 'Delete failed')))
         }}
       />
     </DetailPageLayout>

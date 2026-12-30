@@ -29,7 +29,7 @@ export function PrivacyPage() {
   const registry = useSaveRegistry('Privacy')
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null) // the error as it was thrown - the save dialog's ErrorNotice reads it
 
   return (
     <SaveRegistryContext.Provider value={registry.contextValue}>
@@ -75,7 +75,7 @@ export function PrivacyPage() {
             await registry.saveAll()
             setConfirm(false)
           } catch (e) {
-            setError(e instanceof Error ? e.message : 'Could not save privacy settings')
+            setError(e ?? new Error(''))
           } finally {
             setSaving(false)
           }

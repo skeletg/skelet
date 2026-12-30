@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { formatDateTime } from '@/lib/format'
 import { AdminSsoLinkStartDocument, AdminSsoLinksDocument, AdminSsoUnlinkDocument } from './Login.gql'
 import { goToProvider, ssoReturnUrl } from './sso'
+import { errorText } from '@/shared/errors/errorText'
 
 // The signed-in admin's own provider accounts - connecting one is the only way it comes to sign them in, so a provider
 // vouching for an address never reaches an account by itself
@@ -29,13 +30,13 @@ export function SsoLinksCard() {
         setProblem(t`The provider's sign-in address isn't a safe one to open - ask an administrator to check the provider settings.`)
       }
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : t`Couldn't reach the provider.`)
+      setProblem(errorText(e, t`Couldn't reach the provider.`))
     }
   }
 
   async function onDisconnect(id: string) {
     setProblem(null)
-    await unlink({ variables: { id } }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : t`Couldn't disconnect it.`))
+    await unlink({ variables: { id } }).catch((e: unknown) => setProblem(errorText(e, t`Couldn't disconnect it.`)))
   }
 
   return (

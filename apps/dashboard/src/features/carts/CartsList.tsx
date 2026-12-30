@@ -209,7 +209,7 @@ function CartListPage({ kind }: { kind: CartKind }) {
         columns={columns}
         data={rows}
         loading={loading && rows.length === 0}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(r) => r.id}
         emptyState={isOffer ? 'No offers for this filter.' : 'No carts for this filter.'}
         searchPlaceholder={isOffer ? 'Search by recipient…' : 'Search by customer…'}

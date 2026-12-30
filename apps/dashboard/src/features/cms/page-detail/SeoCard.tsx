@@ -8,6 +8,7 @@ import { GenerateCmsPageSeoDocument, type CmsPageRowFragment } from '../Cms.gql'
 import { SeoPanel, type SeoSettings } from '../SeoPanel'
 import type { CmsBlock } from '../page-blocks'
 import type { ContentForm } from './ContentCard'
+import { errorText } from '@/shared/errors/errorText'
 
 // The locale's meta title and description, then the page-level SEO settings. Meta copy is per locale and
 // rides in the content form; the settings are page-wide and save as their own section
@@ -44,7 +45,7 @@ export function SeoCard({
       if (s?.metaTitle) form.setFieldValue('metaTitle', s.metaTitle)
       if (s?.metaDescription) form.setFieldValue('metaDescription', s.metaDescription)
     } catch (e) {
-      setAiErr(e instanceof Error ? e.message : 'AI generation failed.')
+      setAiErr(errorText(e, 'AI generation failed.'))
     }
   }
 

@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import type { CmsBlock } from './page-blocks'
 import { STOREFRONT_ORIGIN } from '@/lib/app-origins'
 import { MintCmsPagePreviewTokenDocument } from './Cms.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Same rationale as BlogPreviewPanel - rendered at this CSS-pixel width then scaled, so the
 // storefront's media queries fire at the real breakpoint
@@ -197,7 +198,7 @@ export function CmsPreviewPanel({ onClose, pageId, locale, blocks, dirty, onSele
         setToken(out.token)
         setExpiresAt(out.expiresAt)
       } catch (err) {
-        setMintError(err instanceof Error ? err.message : 'Failed to mint token')
+        setMintError(errorText(err, 'Failed to mint token'))
       }
     },
     [mintMutation, pageId, locale],

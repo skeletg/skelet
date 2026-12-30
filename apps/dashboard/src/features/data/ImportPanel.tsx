@@ -13,6 +13,7 @@ import { ColumnReference } from './ColumnReference'
 import type { DataResourceFieldsFragment } from './Data.gql'
 import { OptionsForm } from './OptionsForm'
 import { missingRequired } from './jobs'
+import { errorText } from '@/shared/errors/errorText'
 
 export function ImportPanel({
   resource,
@@ -53,7 +54,7 @@ export function ImportPanel({
       toast.success(dryRun ? 'Validating the file - the result appears below' : `Importing ${resource.label.toLowerCase()}`)
       onQueued(id)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start the import')
+      setError(errorText(e, 'Could not start the import'))
     } finally {
       setBusy(false)
     }
@@ -76,7 +77,7 @@ export function ImportPanel({
             size="sm"
             onClick={() =>
               void downloadTemplate(resource.slug, csv.format, csv.extension).catch((e: unknown) =>
-                toast.error(e instanceof Error ? e.message : "The template couldn't be downloaded"),
+                toast.error(errorText(e, "The template couldn't be downloaded")),
               )
             }
           >

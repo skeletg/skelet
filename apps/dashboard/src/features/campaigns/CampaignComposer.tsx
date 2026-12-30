@@ -39,6 +39,7 @@ import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 import { LoadError } from '@/shared/errors/LoadError'
 import { NotFound } from '@/shared/errors/NotFound'
 import { useRefetchWhenShown, useVisiblePollInterval } from '@/lib/visible-poll'
+import { errorText } from '@/shared/errors/errorText'
 
 type Draft = {
   id: string | null
@@ -259,7 +260,7 @@ function ComposerInner({ initial, onCreated }: { initial: Draft; onCreated: (id:
       if (newId) setCampaignId(newId)
       return newId
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
       return null
     } finally {
       setSaving(false)
@@ -287,7 +288,7 @@ function ComposerInner({ initial, onCreated }: { initial: Draft; onCreated: (id:
       setConfirmOpen(false)
       onCreated(savedId)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Schedule failed.')
+      setError(errorText(err, 'Schedule failed.'))
     } finally {
       setScheduling(false)
     }
@@ -308,7 +309,7 @@ function ComposerInner({ initial, onCreated }: { initial: Draft; onCreated: (id:
       await sendTest({ variables: { id: savedId, to: testTo.trim() } })
       setTestMsg(`Sent to ${testTo.trim()}.`)
     } catch (err) {
-      setTestMsg(err instanceof Error ? err.message : 'Send failed.')
+      setTestMsg(errorText(err, 'Send failed.'))
     } finally {
       setSendingTest(false)
     }
@@ -472,7 +473,7 @@ function ComposerInner({ initial, onCreated }: { initial: Draft; onCreated: (id:
             <Landing
               r={rendered}
               subjectB={abEnabled ? subjectB || 'Subject B' : null}
-              empty={renderError ? `The email didn't render: ${renderError.message}` : emailSet ? 'Rendering the email…' : emails.length === 0 ? 'There are no emails in the library yet. Build one, then pick it in the sentence above.' : 'Pick an email in the sentence above, and it shows here the way it lands.'}
+              empty={renderError ? `The email didn't render: ${errorText(renderError)}` : emailSet ? 'Rendering the email…' : emails.length === 0 ? 'There are no emails in the library yet. Build one, then pick it in the sentence above.' : 'Pick an email in the sentence above, and it shows here the way it lands.'}
               action={
                 <Button type="button" variant="ghost" size="sm" onClick={() => setPreviewOpen(true)}>
                   Open full preview
@@ -484,7 +485,7 @@ function ComposerInner({ initial, onCreated }: { initial: Draft; onCreated: (id:
                 total={estimate?.total ?? null}
                 eligible={estimate?.eligible ?? null}
                 split={split}
-                pending={estError ? `The audience couldn't be counted: ${estError.message}` : audienceReady ? 'Counting…' : `Pick ${audienceKind === 'group' ? 'a customer group' : 'a segment'} to see who gets it.`}
+                pending={estError ? `The audience couldn't be counted: ${errorText(estError)}` : audienceReady ? 'Counting…' : `Pick ${audienceKind === 'group' ? 'a customer group' : 'a segment'} to see who gets it.`}
               />
               <Plan steps={plan} />
             </div>
@@ -562,7 +563,7 @@ function ReadOnlyCampaign({ initial }: { initial: Draft }) {
     try {
       await cancelCampaign({ variables: { id: initial.id } })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The send could not be cancelled.')
+      setError(errorText(err, 'The send could not be cancelled.'))
     }
   }
   const { channels } = useConfigScope()

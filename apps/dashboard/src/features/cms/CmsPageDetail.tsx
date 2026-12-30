@@ -62,6 +62,7 @@ import { PublishMenu, PublishStatus } from './page-detail/PublishMenu'
 import { PluginSections } from '@/plugins/detail-sections'
 import { pageContentDiff, pageContentSchema, toPageContentValues } from './schemas/page'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 const parseBlocks = (body: unknown) => parseDocument(body)?.blocks ?? []
 
@@ -212,7 +213,7 @@ function CmsPageEditor({
       const newId = res.data?.cloneCMSPage?.id
       if (newId) navigate(`/cms/pages/${newId}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Duplicate failed.')
+      toast.error(errorText(err, 'Duplicate failed.'))
     }
   }
 

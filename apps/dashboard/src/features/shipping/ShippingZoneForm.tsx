@@ -57,6 +57,7 @@ import {
   type ZoneValues,
 } from './schemas/zone'
 import { useConfirmDialog } from '@/shared/dialogs/useConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 export function ShippingZoneCreatePage() {
   const [params] = useSearchParams()
@@ -295,7 +296,7 @@ function MethodRow({
     try {
       await submitForm(form)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.')
+      setError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -305,7 +306,7 @@ function MethodRow({
       await deleteMethod({ variables: { id: method.id } })
       onChanged?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Delete failed.')
+      setError(errorText(err, 'Delete failed.'))
     }
   }
 

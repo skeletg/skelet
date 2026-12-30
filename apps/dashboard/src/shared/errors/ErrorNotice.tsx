@@ -11,11 +11,14 @@ import { readError } from './readError'
 // A server that could not be reached says so. errorText is the one-line form of the same
 export function ErrorNotice({
   error,
+  title,
   fallback,
   className,
 }: {
   /** Whatever was thrown or handed back - read here, so a caller never touches its message */
   error: unknown
+  /** What it was that failed ("Couldn't load"), where the block stands in for something and a bare refusal would not say */
+  title?: string
   /** The plain sentence for what did not happen, shown when the server failed or said nothing */
   fallback?: string
   className?: string
@@ -30,6 +33,7 @@ export function ErrorNotice({
       data-error-kind={e.kind}
       className={cn('rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-left text-sm text-destructive', className)}
     >
+      {title ? <p className="font-medium">{title}</p> : null}
       <p className="whitespace-pre-line break-words">{sentence}</p>
       {e.kind === 'fault' ? (
         <>

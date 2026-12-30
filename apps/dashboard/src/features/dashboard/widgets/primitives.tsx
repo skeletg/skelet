@@ -5,6 +5,7 @@ import { DetailPageSection } from '@/components/layout/detail-page'
 import { cn } from '@/lib/utils'
 import { Empty } from '@/components/layout/panels'
 import { Skeleton } from '@/components/ui/skeleton'
+import { errorText } from '@/shared/errors/errorText'
 
 // The pieces every dashboard section is built from, so twenty sections don't each invent a panel,
 // an empty state and a loading row - the tile, panel and empty state are shared with the analytics pages
@@ -53,7 +54,7 @@ export function WidgetSection({
       }
     >
       {error ? (
-        <p className="text-sm text-destructive">{error.message}</p>
+        <p className="text-sm text-destructive">{errorText(error)}</p>
       ) : loading ? (
         <div className="grid gap-2" aria-busy>
           <Skeleton className="h-10 w-full" />

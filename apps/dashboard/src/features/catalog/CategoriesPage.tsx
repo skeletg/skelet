@@ -97,6 +97,7 @@ import { slugify } from '@/lib/slug'
 import { putToSignedUrl } from '@/lib/upload'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
 import { onTreeItemKeyDown } from '@/lib/tree-keys'
+import { errorText } from '@/shared/errors/errorText'
 
 type CategoryDetail = CategoryDetailFieldsFragment
 type CategoryFacetOverride = CategoryDetail['facetOverrides'][number]
@@ -324,7 +325,7 @@ export function CategoriesPage() {
     } catch (err) {
       // The tree stays as it was - say so, rather than leaving the admin wondering why nothing moved
       toast.error(`Could not move ${draggedNode.name}`, {
-        description: err instanceof Error ? err.message : undefined,
+        description: errorText(err, 'The move was not saved.'),
       })
     }
   }

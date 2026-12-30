@@ -10,6 +10,7 @@ import type { ConfigScopeInput } from '@/graphql/schema.types'
 import { useUnsavedChangesGuard } from '@/lib/config-scope'
 import { useSaveSection } from '@/shared/saving/saveRegistry'
 import type { SectionDiffEntry } from '@/shared/saving/saveRegistry'
+import { errorText } from '@/shared/errors/errorText'
 
 // Staged config edits belong to the PAGE, not the pane - panes come and go as the sidebar moves
 // between sections, channel editors and filter results, and edits parked in a pane vanish with it,
@@ -86,7 +87,7 @@ export function useConfigDrafts({
         await resetConfigValue({ variables: { path, scope: scopeInput } })
         onFieldChange(path, undefined)
       } catch (e) {
-        setResetError(e instanceof Error ? e.message : 'Reset failed.')
+        setResetError(errorText(e, 'Reset failed.'))
       } finally {
         setResettingPath(null)
       }

@@ -38,6 +38,7 @@ import { PluginSections } from '@/plugins/detail-sections'
 import { usePageTitle } from '@/lib/page-title'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 // RoleDetail is one flowing read-only page: overview, then the GRANTED permissions as a
 // group-rail list (ungranted slugs live in the /admins/permissions catalog, repeating all 84
@@ -143,7 +144,7 @@ export function RoleDetail({ roleId }: { roleId?: string } = {}) {
       const nextSlugs = admin.roles.map((r) => r.slug).filter((s) => s !== role.slug)
       await updateAdmin({ variables: { id: adminId, input: { roleSlugs: nextSlugs } } })
     } catch (err) {
-      setRemoveError(err instanceof Error ? err.message : 'Remove failed.')
+      setRemoveError(errorText(err, 'Remove failed.'))
     } finally {
       setRemoving(null)
     }

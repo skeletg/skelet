@@ -21,6 +21,7 @@ import {
   DeleteCmsAttributeGroupDocument,
   UpdateCmsAttributeGroupDocument,
 } from './Cms.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // Attribute groups are the field-grouping layer for page-type forms: when an attribute is assigned to a page type it can be filed under a
 // group, which is how the page editor lays fields out - The groups themselves are global and had no UI, so groupId was unusable
@@ -52,7 +53,7 @@ export function CmsAttributeGroupsDialog({ trigger }: { trigger: ReactNode }) {
       await fn()
       await refetch()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e, 'Something went wrong.'))
     } finally {
       setBusy(false)
     }

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { reportError } from './reportError'
+import { errorText } from '@/shared/errors/errorText'
 
 // The last resort, wrapping the providers and shell chrome that RouteErrorBoundary's per-tab coverage misses -
 // a throw out there blanks #root with the reason only in the console
@@ -29,7 +30,7 @@ export class AppErrorBoundary extends Component<Props, State> {
         <h1 style={{ fontSize: 18, fontWeight: 600, color: '#b91c1c', margin: 0 }}>
           The dashboard failed to start
         </h1>
-        <p style={{ fontSize: 14, lineHeight: 1.5, marginTop: 8 }}>{error.message}</p>
+        <p style={{ fontSize: 14, lineHeight: 1.5, marginTop: 8 }}>{errorText(error)}</p>
         {error.stack ? (
           <pre
             style={{

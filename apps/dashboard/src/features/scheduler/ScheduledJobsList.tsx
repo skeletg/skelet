@@ -50,6 +50,7 @@ import { useSchedulerPaused } from './scheduler-config'
 import { SchedulerSettings } from './SchedulerSettings'
 import { HeadersEditor, RetryAlertFields, SchedulePicker, type Header } from './SchedulerWidgets'
 import { formatTimestamp } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 type Job = ScheduledJobsQuery['scheduledJobs'][number]
 
@@ -100,7 +101,7 @@ export function ScheduledJobsList() {
       try {
         await runNow({ variables: { id: job.id } })
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Run failed.')
+        setActionError(errorText(err, 'Run failed.'))
       }
     },
     [runNow],
@@ -112,7 +113,7 @@ export function ScheduledJobsList() {
     try {
       await deleteJob({ variables: { id: confirmDelete.id } })
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Delete failed.')
+      setActionError(errorText(err, 'Delete failed.'))
     }
   }
 
@@ -291,7 +292,7 @@ export function ScheduledJobsList() {
             columns={columns}
             data={jobs}
             loading={loading}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(job) => job.id}
             emptyState="No scheduled jobs."
             searchPlaceholder="Search jobs…"
@@ -322,7 +323,7 @@ export function ScheduledJobsList() {
               })
               setEditing(null)
             } catch (err) {
-              setActionError(err instanceof Error ? err.message : 'Save failed.')
+              setActionError(errorText(err, 'Save failed.'))
               throw err
             }
           }}
@@ -339,7 +340,7 @@ export function ScheduledJobsList() {
               await updateWebhook({ variables: { input: { id: editingWebhook.id, ...input } } })
               setEditingWebhook(null)
             } catch (err) {
-              setActionError(err instanceof Error ? err.message : 'Save failed.')
+              setActionError(errorText(err, 'Save failed.'))
               throw err
             }
           }}
@@ -355,7 +356,7 @@ export function ScheduledJobsList() {
               await createWebhook({ variables: { input } })
               setCreating(false)
             } catch (err) {
-              setActionError(err instanceof Error ? err.message : 'Create failed.')
+              setActionError(errorText(err, 'Create failed.'))
               throw err
             }
           }}

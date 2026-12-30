@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AuthHeader } from './AuthShell'
 import { RequestAdminPasswordResetDocument } from './PasswordReset.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 /** Public page: request a password-reset link for an admin account - The
  *  backend is enumeration-safe (it never reveals whether the email exists),
@@ -69,7 +70,7 @@ export function ForgotPassword() {
           {error && (
             <Alert variant="destructive">
               <AlertTitle>Something went wrong</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
+              <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
           )}
           <Button

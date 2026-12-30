@@ -208,7 +208,7 @@ export function ChannelsList() {
         columns={columns}
         data={rows}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No channels yet."
         searchPlaceholder="Search name, slug, currency…"

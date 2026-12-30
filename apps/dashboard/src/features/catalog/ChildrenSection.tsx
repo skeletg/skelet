@@ -40,6 +40,7 @@ import {
   RemoveProductChildDocument,
 } from './Catalog.gql'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type ChildProduct = {
   id: string
@@ -451,7 +452,7 @@ function LinkExistingTab({
               })
               linked++
             } catch (e) {
-              rowErrors[product.id] = e instanceof Error ? e.message : 'Link failed.'
+              rowErrors[product.id] = errorText(e, 'Link failed.')
             }
           }
           const failed = Object.keys(rowErrors).length
@@ -593,7 +594,7 @@ function GenerateVariantsTab({
       })
       onDone()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Generate failed.')
+      setError(errorText(e, 'Generate failed.'))
     }
   }
 

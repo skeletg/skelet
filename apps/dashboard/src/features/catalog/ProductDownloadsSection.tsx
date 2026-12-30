@@ -21,6 +21,7 @@ import {
   type ProductDownloadFieldsFragment,
 } from './Catalog.gql'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type WithDownloads = {
   id: string
@@ -97,7 +98,7 @@ export function ProductDownloadsSection({
       }
       setFormOpen(false)
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : 'Save failed.')
+      setMutationError(errorText(err, 'Save failed.'))
     }
   }
 

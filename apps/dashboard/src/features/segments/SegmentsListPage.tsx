@@ -35,6 +35,7 @@ import { CreateSegmentDocument, DeleteSegmentDocument, SegmentsPageDocument } fr
 import { segmentType, summarizeRules, type Rules } from './rules'
 import { usePermissions } from '@/shared/auth/usePermissions'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type SegmentRow = {
   id: string
@@ -191,7 +192,7 @@ export function SegmentsListPage() {
             columns={columns}
             data={rows}
             loading={loading}
-            error={error ? { message: error.message } : null}
+            error={error}
             getRowId={(row) => row.id}
             emptyState="No segments yet. Create one, then give it rules to compute membership automatically."
             searchPlaceholder="Search name or slug…"
@@ -264,7 +265,7 @@ function CreateSegmentDialog({
       onOpenChange(false)
       if (data) onCreated(data.createCustomerSegment.id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Create failed')
+      setError(errorText(err, 'Create failed'))
     }
   }
 

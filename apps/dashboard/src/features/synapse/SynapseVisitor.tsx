@@ -12,6 +12,7 @@ import { useConfigScope } from '@/lib/config-scope'
 import { ActivityProfile } from './ActivityProfile'
 import { VisitorRecordingsSection } from '@/features/lens/SessionList'
 import { VisitorProfileDocument } from './Synapse.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 // SynapseVisitor is the not-yet-identified counterpart of SynapseCustomer: the behavioural profile of one anonymous
 // visitor (the lens_aid cookie), reached from the Synapse overview's "most active visitors" list
@@ -43,7 +44,7 @@ export function SynapseVisitor() {
         {error && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't load visitor profile</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         )}
         {!isChannel ? (

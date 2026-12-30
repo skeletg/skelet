@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/sheet'
 import { ScheduledJobRunsDocument } from './Scheduler.gql'
 import { formatTimestamp } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 function RunStatusBadge({ status }: { status: string }) {
   if (status === 'success') return <Badge variant="success">success</Badge>
@@ -44,7 +45,7 @@ export function RunHistorySheet({
           {loading && runs.length === 0 ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : error ? (
-            <p className="text-sm text-destructive">{error.message}</p>
+            <p className="text-sm text-destructive">{errorText(error)}</p>
           ) : runs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No runs recorded yet.</p>
           ) : (

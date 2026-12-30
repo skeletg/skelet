@@ -29,6 +29,7 @@ import {
   useProductFilterOptions,
 } from './product-filters'
 import { PickerStateContext, usePickerState, type PickerState } from './product-picker-context'
+import { errorText } from '@/shared/errors/errorText'
 
 // The one "pick products" surface in the catalog - a server-paged, filterable table with ticks
 // that survive paging and search. Callers state what is already taken, any fixed filters, and
@@ -344,7 +345,7 @@ export function ProductPicker<T = null>({
       }
       onDone()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e, 'Something went wrong.'))
     } finally {
       setBusy(false)
     }

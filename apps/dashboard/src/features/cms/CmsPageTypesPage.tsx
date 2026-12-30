@@ -104,7 +104,7 @@ export function CmsPageTypesPage() {
         columns={columns}
         data={types}
         loading={loading}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(t) => t.id}
         emptyState="No page types yet."
         searchPlaceholder="Search name or slug…"

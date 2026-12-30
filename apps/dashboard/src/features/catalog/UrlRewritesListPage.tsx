@@ -58,6 +58,7 @@ import {
 } from './Catalog.gql'
 import { ChannelsDocument } from '@/features/channels/Channels.gql'
 import { ConfirmDialog } from '@/shared/dialogs/ConfirmDialog'
+import { errorText } from '@/shared/errors/errorText'
 
 type UrlRewrite = AllUrlRewritesQuery['urlRewrites']['items'][number]
 type UrlEntityType = UrlRewrite['entityType']
@@ -222,7 +223,7 @@ export function UrlRewritesListPage() {
       })
       setCreateOpen(false)
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : 'Save failed.')
+      setMutationError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -242,7 +243,7 @@ export function UrlRewritesListPage() {
       })
       setEditing(null)
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : 'Save failed.')
+      setMutationError(errorText(err, 'Save failed.'))
     }
   }
 
@@ -269,7 +270,7 @@ export function UrlRewritesListPage() {
       setRedirectTo(null)
       toast.success('Redirect created')
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : 'Could not create the redirect.')
+      setMutationError(errorText(err, 'Could not create the redirect.'))
     }
   }
 
@@ -309,7 +310,7 @@ export function UrlRewritesListPage() {
           })
         } catch (err) {
           // The move already succeeded, so report the missing redirect rather than failing the whole edit
-          redirectFailed = err instanceof Error ? err.message : 'unknown error'
+          redirectFailed = errorText(err, 'unknown error')
         }
       }
       setSyncFor(null)
@@ -319,7 +320,7 @@ export function UrlRewritesListPage() {
         toast.success(oldPath && oldPath !== newPath ? `URL changed - ${oldPath} now redirects here` : 'URL updated')
       }
     } catch (err) {
-      setMutationError(err instanceof Error ? err.message : 'Could not sync the canonical.')
+      setMutationError(errorText(err, 'Could not sync the canonical.'))
     }
   }
 
@@ -334,7 +335,7 @@ export function UrlRewritesListPage() {
       setToPurge(null)
       toast.success(`Removed ${removed} rewrite${removed === 1 ? '' : 's'}`)
     } catch (err) {
-      setPurgeError(err instanceof Error ? err.message : 'Delete failed.')
+      setPurgeError(errorText(err, 'Delete failed.'))
     }
   }
 
@@ -526,7 +527,7 @@ export function UrlRewritesListPage() {
         columns={columns}
         data={rows}
         loading={loading && rows.length === 0}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState="No URL rewrites yet."
         searchPlaceholder="Search by path…"

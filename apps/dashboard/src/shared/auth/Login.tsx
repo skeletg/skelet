@@ -12,6 +12,7 @@ import { AdminLoginDocument, AdminSsoOptionDocument, AdminSsoStartDocument } fro
 import { goToProvider, ssoReturnUrl } from './sso'
 import { markFirstLogin } from '@/features/onboarding/first-login'
 import { graphQLErrorCodes } from '@/lib/auth-errors'
+import { errorText } from '@/shared/errors/errorText'
 
 export function Login() {
   const { t } = useLingui()
@@ -112,7 +113,7 @@ export function Login() {
         {error && !(totpNeeded && !totpCode) && (
           <Alert variant="destructive">
             <AlertTitle><Trans>Sign-in failed</Trans></AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         )}
         <Button
@@ -140,7 +141,7 @@ export function Login() {
             </Button>
             {(ssoStart.error || badProvider) && (
               <Alert variant="destructive">
-                <AlertDescription>{ssoStart.error?.message ?? t`The provider's sign-in address isn't a safe one to open - ask an administrator to check the provider settings.`}</AlertDescription>
+                <AlertDescription>{ssoStart.error ? errorText(ssoStart.error) : t`The provider's sign-in address isn't a safe one to open - ask an administrator to check the provider settings.`}</AlertDescription>
               </Alert>
             )}
           </>

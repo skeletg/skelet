@@ -27,6 +27,7 @@ import { eventLabel } from './eventLabel'
 import { SynapseOverviewDocument, SynapseStickinessDocument } from './Synapse.gql'
 import { Empty, Panel, Tile } from '@/components/layout/panels'
 import { formatCents, formatDate, formatNumber, formatShortDay } from '@/lib/format'
+import { errorText } from '@/shared/errors/errorText'
 
 // The Synapse tools, described so the hub explains what each one is - Boards only for an admin who may see them
 const BOARDS = { to: '/synapse/boards', icon: <LayoutGridIcon className="size-5" />, title: 'Boards', desc: 'Reports saved side by side, shared with the shop.' }
@@ -69,7 +70,7 @@ export function SynapseHome() {
         {error && (
           <Alert variant="destructive">
             <AlertTitle>Couldn't load overview</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
         )}
         <DetailPageSection title="Explore" description="Pick a report. Each works per channel and resolves people across their anonymous + signed-in activity.">

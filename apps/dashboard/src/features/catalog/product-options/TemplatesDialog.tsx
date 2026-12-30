@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { OptionTemplatesDocument } from '../Catalog.gql'
 import { NewTemplateForm } from './NewTemplateForm'
 import { templatePath, usedByLabel } from './template-path'
+import { errorText } from '@/shared/errors/errorText'
 
 // Every configurator template in one place, opened from where they're used - use one here, open one to change it
 // everywhere it reaches, or start a new one. A template page opened from here links back
@@ -51,7 +52,7 @@ export function TemplatesDialog({
     try {
       await onUse(id)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not use the template.')
+      setError(errorText(e, 'Could not use the template.'))
     } finally {
       setBusy(null)
     }

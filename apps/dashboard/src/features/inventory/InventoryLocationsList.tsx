@@ -218,7 +218,7 @@ export function InventoryLocationsList() {
         columns={columns}
         data={rows}
         loading={loading && rows.length === 0}
-        error={error ? { message: error.message } : null}
+        error={error}
         getRowId={(row) => row.id}
         emptyState={search || columnFilters.length ? "No locations match your filters." : "No locations yet."}
         searchPlaceholder="Search name, slug or city…"

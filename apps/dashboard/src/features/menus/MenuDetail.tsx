@@ -55,6 +55,7 @@ import {
   toMenuValues,
   translationChanges,
 } from './schemas/menu'
+import { errorText } from '@/shared/errors/errorText'
 
 type Translation = { locale: string; label: string }
 
@@ -190,7 +191,7 @@ function MenuForm({ menu }: { menu: Menu }) {
       await deleteMenu({ variables: { id: menu.id } })
       navigate('/menus', { replace: true })
     } catch (err) {
-      setDeleteMenuError(err instanceof Error ? err.message : 'Delete failed.')
+      setDeleteMenuError(errorText(err, 'Delete failed.'))
     }
   }
 

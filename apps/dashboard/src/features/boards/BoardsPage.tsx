@@ -18,6 +18,7 @@ import { MeDocument } from '@/shared/auth/Me.gql'
 import { ChannelRequired } from '@/shared/analytics/ChannelRequired'
 import { ACCESS_LABEL } from './access'
 import { BoardsDocument, CreateBoardDocument, CreateStarterBoardsDocument, SetBoardFavouriteDocument, type BoardsQuery } from './Boards.gql'
+import { errorText } from '@/shared/errors/errorText'
 
 type Row = BoardsQuery['boards'][number]
 
@@ -160,7 +161,7 @@ export function BoardsPage() {
                 columns={columns}
                 data={rows}
                 loading={loading && !data}
-                error={error ? { message: error.message } : null}
+                error={error}
                 getRowId={(row) => row.id}
                 emptyState={
                   <div className="space-y-3 py-6 text-center">
@@ -171,7 +172,7 @@ export function BoardsPage() {
                         Add the starter boards
                       </Button>
                     )}
-                    {starters.error && <p className="text-sm text-destructive">{starters.error.message}</p>}
+                    {starters.error && <p className="text-sm text-destructive">{errorText(starters.error)}</p>}
                   </div>
                 }
                 searchPlaceholder="Search boards…"
@@ -219,7 +220,7 @@ function NewBoardButton({ channelId }: { channelId: string }) {
           >
             <Label htmlFor="board-name">Name</Label>
             <Input id="board-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Weekly review" autoFocus />
-            {error && <p className="text-sm text-destructive">{error.message}</p>}
+            {error && <p className="text-sm text-destructive">{errorText(error)}</p>}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel

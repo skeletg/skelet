@@ -9,6 +9,7 @@ import { usePermissions } from '@/shared/auth/usePermissions'
 import { AuroraStage, Presence } from './aurora'
 import { SearchOverviewPreviewDocument, type SearchOverviewPreviewQuery, type SearchOverviewPreviewQueryVariables } from './HybridSearch.gql'
 import { useStreamed } from './useAssistant'
+import { errorText } from '@/shared/errors/errorText'
 
 type Product = SearchOverviewPreviewQuery['searchOverviewPreview']['products'][number]
 
@@ -90,7 +91,7 @@ export function OverviewPreview({ variables, setting }: { variables: SearchOverv
       ) : q.error ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn't write the overview</AlertTitle>
-          <AlertDescription>{q.error.message}</AlertDescription>
+          <AlertDescription>{errorText(q.error)}</AlertDescription>
         </Alert>
       ) : (
         <AuroraStage>

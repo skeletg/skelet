@@ -37,6 +37,7 @@ import { LoadError } from '@/shared/errors/LoadError'
 import { NotFound } from '@/shared/errors/NotFound'
 import { useSaveReview } from '@/shared/saving/useSaveReview'
 import { structuralDiff } from '@/shared/saving/structuralDiff'
+import { errorText } from '@/shared/errors/errorText'
 
 type Variation = { key: string; name: string; weight: number; value: string }
 type Draft = {
@@ -177,7 +178,7 @@ function EditorInner({ initial, onSaved }: { initial: Draft; onSaved: (id: strin
       }
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed')
+      setError(errorText(err, 'Save failed'))
       return false
     } finally {
       setSaving(false)

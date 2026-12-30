@@ -39,6 +39,7 @@ import { AssetGrid } from './picker/AssetGrid'
 import { useUploadQueue } from './picker/useUploadQueue'
 import { useMediaAccess } from './useMediaAccess'
 import { useMediaSearch } from './useMediaSearch'
+import { errorText } from '@/shared/errors/errorText'
 
 const PhotoEditor = lazy(() => import('./editor/PhotoEditor'))
 
@@ -205,7 +206,7 @@ export function MediaLibrary() {
     try {
       await fn()
     } catch (e) {
-      setError(e instanceof Error ? e.message : `${what} failed.`)
+      setError(errorText(e, `${what} failed.`))
     }
   }
 
@@ -255,7 +256,7 @@ export function MediaLibrary() {
         await act(a)
       } catch (e) {
         failed.push(a.id)
-        reason = e instanceof Error ? e.message : ''
+        reason = errorText(e, '')
       }
     }
     if (gone) leave(pickedAssets.filter((a) => !failed.includes(a.id)).map((a) => a.id))
@@ -343,7 +344,7 @@ export function MediaLibrary() {
           {error || loadError ? (
             <Alert variant="destructive">
               <AlertTitle>{error ? "That didn't go through" : "The library couldn't be loaded"}</AlertTitle>
-              <AlertDescription>{error ?? loadError?.message}</AlertDescription>
+              <AlertDescription>{error ?? (loadError ? errorText(loadError) : null)}</AlertDescription>
             </Alert>
           ) : null}
 
