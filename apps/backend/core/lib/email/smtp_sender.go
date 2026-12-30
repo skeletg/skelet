@@ -130,7 +130,7 @@ const (
 // no connection, a handshake or a sign-in it would not complete, a "try later", a line that dropped - is the relay being unavailable, by name, and a later send may go through.
 // A conversation cut by a request that has ended is neither, and keeps the words it had
 func relayErr(ctx context.Context, step string, err error, recipient bool) error {
-	if ctx.Err() != nil {
+	if apperr.Ended(ctx) {
 		return fmt.Errorf("%s: %w", step, err)
 	}
 	if reply, ok := errors.AsType[*textproto.Error](err); ok && recipient && reply.Code >= 500 {

@@ -175,7 +175,7 @@ func (i *Invoker) roundTrip(ctx context.Context, p Provider, body []byte) ([]byt
 // something on the way already classified - the address guard refusing a private address is the registration's fault. Those keep the words they had.
 // An answer that is no use - a 502, a body over the limit - is PROVIDER_BAD_RESPONSE, said where it is read; a caller's failure policy treats all of them alike
 func unanswered(caller context.Context, p Provider, doing string, err error) error {
-	if caller.Err() != nil || apperr.ClassOf(err) != apperr.ClassUnknown {
+	if apperr.Ended(caller) || apperr.ClassOf(err) != apperr.ClassUnknown {
 		return fmt.Errorf("remote provider %s/%s: %s%w", p.Kind, p.Slug, doing, err)
 	}
 	return apperr.Outage(apperr.DepRemoteProvider, string(p.Kind)+"/"+p.Slug, err)

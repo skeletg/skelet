@@ -22,7 +22,7 @@ func init() { apperr.RegisterClassifier(outage) }
 // It is the server being unreachable or refusing connections: a connection that could not be made, one the server closed, one that broke under a query.
 // It is never the server answering a statement - a constraint, a syntax error, a cancelled statement (57014) - and never a context that ended, which Resolve names before it asks here
 func outage(ctx context.Context, err error) (*apperr.Error, bool) {
-	if err == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || apperr.Ended(ctx) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil, false
 	}
 	fault, recorded := applog.FaultFor(ctx, err)

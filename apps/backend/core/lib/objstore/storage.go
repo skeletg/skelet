@@ -461,7 +461,7 @@ func storeErr(ctx context.Context, op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if ctx.Err() == nil && storeDown(err) {
+	if !apperr.Ended(ctx) && storeDown(err) {
 		return apperr.Outage(apperr.DepStorage, "media: "+op, err)
 	}
 	return fmt.Errorf("media: %s: %w", op, err)
@@ -469,7 +469,7 @@ func storeErr(ctx context.Context, op string, err error) error {
 
 // bodyErr is the same for an object whose body broke while it was being read: the store answered and then went away
 func bodyErr(ctx context.Context, err error) error {
-	if _, network := errors.AsType[net.Error](err); ctx.Err() == nil && (network || errors.Is(err, io.ErrUnexpectedEOF) || storeDown(err)) {
+	if _, network := errors.AsType[net.Error](err); !apperr.Ended(ctx) && (network || errors.Is(err, io.ErrUnexpectedEOF) || storeDown(err)) {
 		return apperr.Outage(apperr.DepStorage, "media: read body", err)
 	}
 	return fmt.Errorf("media: read body: %w", err)

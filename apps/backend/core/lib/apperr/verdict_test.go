@@ -254,3 +254,33 @@ func TestAnErrorNobodyClassifiedIsLeftForTheBoundary(t *testing.T) {
 		t.Errorf("stamped INTERNAL it resolved to %+v", v)
 	}
 }
+
+// A context at its deadline whose own timer has not fired yet: Err is still nil, and the clock says its time is up. A driver that put that deadline on its socket
+// fails at this very instant
+type atItsDeadline struct{ context.Context }
+
+func (atItsDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+
+func TestAContextIsEndedWhenItIsDoneOrAtItsDeadline(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	inTime, done := context.WithTimeout(context.Background(), time.Hour)
+	defer done()
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		want bool
+	}{
+		"no deadline, still running":                 {context.Background(), false},
+		"a deadline an hour off":                     {inTime, false},
+		"cancelled":                                  {cancelled, true},
+		"past its deadline":                          {expired(t), true},
+		"at its deadline, before its timer has said": {atItsDeadline{context.Background()}, true},
+	} {
+		if got := apperr.Ended(tc.ctx); got != tc.want {
+			t.Errorf("%s: Ended = %v, want %v", name, got, tc.want)
+		}
+	}
+	if err := (atItsDeadline{context.Background()}).Err(); err != nil {
+		t.Fatalf("the fixture is already done (%v): it proves nothing about the instant before", err)
+	}
+}

@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -84,6 +86,10 @@ func (f *fakeRelay) serve(conn net.Conn) {
 		case "MAIL":
 			say(f.reply("MAIL", "250 2.1.0 ok"))
 		case "RCPT":
+			if f.reply("RCPT", "") == "say nothing" {
+				_, _ = io.Copy(io.Discard, conn) // until the sender gives up
+				return
+			}
 			say(f.reply("RCPT", "250 2.1.5 ok"))
 		case "DATA":
 			answer := f.reply("DATA", "354 go ahead")
@@ -234,6 +240,38 @@ func TestASendCutByItsContextIsNeither(t *testing.T) {
 	}
 	if dep, named := apperr.DependencyOf(err); named {
 		t.Errorf("named an outage of %q", dep)
+	}
+}
+
+// A context at its deadline whose own timer has not fired yet: Err is still nil. The conversation's socket carries the context's deadline, so it fails at this instant
+type atItsDeadline struct{ context.Context }
+
+func (atItsDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+
+// A relay that goes silent, under a send with little time left: the send ran out of time. It is a TIMEOUT every time, and never the relay's outage
+func TestASendCutAtItsDeadlineIsATimeoutNotTheRelaysOutage(t *testing.T) {
+	sender := (&fakeRelay{replies: map[string]string{"RCPT": "say nothing"}}).start(t)
+	for i := range 20 {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		err := sender.Send(ctx, letter)
+		if err == nil {
+			t.Fatal("a silent relay took the mail")
+		}
+		if dep, named := apperr.DependencyOf(err); named {
+			t.Fatalf("attempt %d: named an outage of %q for a send that ran out of time: %v", i, dep, apperr.Describe(err))
+		}
+		if v := apperr.Resolve(ctx, err); v.Code != apperr.CodeTimeout {
+			t.Fatalf("attempt %d: resolved to %s, want %s", i, v.Code, apperr.CodeTimeout)
+		}
+		cancel()
+	}
+
+	timeout := &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+	if _, named := apperr.DependencyOf(relayErr(atItsDeadline{context.Background()}, "smtp rcpt", timeout, aboutTheRecipient)); named {
+		t.Error("the instant before the context's timer fires, the socket's timeout read as the relay's outage")
+	}
+	if _, named := apperr.DependencyOf(relayErr(context.Background(), "smtp rcpt", timeout, aboutTheRecipient)); !named {
+		t.Error("the conversation's own timeout, under a context with time left, is the relay not answering")
 	}
 }
 

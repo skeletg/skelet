@@ -19,7 +19,7 @@ func init() {
 // The client refuses a request without sending it once every node it knows is marked dead, so the round-tripper that names an outage (NewClientWithOptions) never sees
 // that one. It is the same outage
 func noNodeLeft(ctx context.Context, err error) (*apperr.Error, bool) {
-	if ctx.Err() != nil || !errors.Is(err, opensearchtransport.ErrNoConnections) {
+	if apperr.Ended(ctx) || !errors.Is(err, opensearchtransport.ErrNoConnections) {
 		return nil, false
 	}
 	return apperr.Outage(apperr.DepSearch, "", err), true

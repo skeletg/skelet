@@ -139,6 +139,7 @@ func TestOnlyAConnectionThatFailedIsAnOutage(t *testing.T) {
 		"the client closed at shutdown":       {live, redis.ErrClosed, false},
 		"a value that would not encode":       {live, errors.New("redis: can't marshal chan int"), false},
 		"a refused dial under an ended call":  {ended, refused, false},
+		"a read cut as the deadline passes":   {atItsDeadline{live}, &net.OpError{Op: "read", Net: "tcp", Err: errTimeout{}}, false},
 		"somebody's own cancelled context":    {live, fmt.Errorf("get: %w", context.Canceled), false},
 		"an outage that is already named":     {live, apperr.Outage(apperr.DepCache, "get", refused), false},
 		"nothing":                             {live, nil, false},
@@ -150,6 +151,68 @@ func TestOnlyAConnectionThatFailedIsAnOutage(t *testing.T) {
 		if got := unreachable(tc.ctx, tc.err); got != tc.want {
 			t.Errorf("%s: an outage = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// A context at its deadline whose own timer has not fired yet: Err is still nil. go-redis puts the context's deadline on the socket, so its read fails at this instant
+type atItsDeadline struct{ context.Context }
+
+func (atItsDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+
+// A Valkey that takes the connection and never answers. The client gives up at its own read timeout, and what that is depends on the request: one that still has
+// time is told the cache is unavailable, one that has run out in the meantime is told it ran out of time. A client set to put the context's deadline on the socket
+// (ContextTimeoutEnabled) fails at the deadline's very instant, which is the case Ended reads the clock for
+func TestASilentValkeyIsAnOutageOnlyToARequestThatStillHasTime(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() }) // held open and silent
+		}
+	}()
+	silent := func(byContext bool) *redis.Client {
+		c := NameOutages(redis.NewClient(&redis.Options{
+			Addr: ln.Addr().String(), ReadTimeout: 150 * time.Millisecond, MaxRetries: -1, ContextTimeoutEnabled: byContext,
+		}))
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+
+	inTime, done := context.WithTimeout(context.Background(), time.Minute)
+	defer done()
+	err = silent(false).Get(inTime, "k").Err()
+	if v := apperr.Resolve(inTime, err); v.Code != "CACHE_UNAVAILABLE" {
+		t.Errorf("with time left, a silent Valkey resolved to %q: %v", v.Code, err)
+	}
+
+	outOfTime, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	err = silent(false).Get(outOfTime, "k").Err()
+	if dep, named := apperr.DependencyOf(err); named {
+		t.Errorf("named an outage of %q for a request that had run out of time: %v", dep, apperr.Describe(err))
+	}
+	if v := apperr.Resolve(outOfTime, err); v.Code != apperr.CodeTimeout {
+		t.Errorf("out of time, resolved to %q, want %s", v.Code, apperr.CodeTimeout)
+	}
+
+	byContext := silent(true)
+	for i := range 25 {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		err := byContext.Get(ctx, "k").Err()
+		if dep, named := apperr.DependencyOf(err); named {
+			t.Fatalf("attempt %d: named an outage of %q for a read cut at the request's deadline: %v", i, dep, apperr.Describe(err))
+		}
+		if v := apperr.Resolve(ctx, err); v.Code != apperr.CodeTimeout {
+			t.Fatalf("attempt %d: resolved to %q, want %s", i, v.Code, apperr.CodeTimeout)
+		}
+		cancel()
 	}
 }
 

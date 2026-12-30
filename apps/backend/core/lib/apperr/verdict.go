@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Dependency names something the process needs and does not own - what an outage is an outage of. Its value is what a log line and a reporter tag carry
@@ -45,6 +46,18 @@ var (
 	errTimeout   = New("TIMEOUT", ClassUnavailable, "the request took too long")
 	errCancelled = New("REQUEST_CANCELLED", ClassUnavailable, "the request was cancelled")
 )
+
+// Ended reports whether ctx is over: done, or at its deadline. A seam asks it before it names an outage, and names none when it answers true.
+// The deadline is read from the clock as well as from Err because a driver that puts the context's deadline on its socket (go-redis, the ClickHouse client, an SMTP
+// conversation) fails with an i/o timeout at that instant, which can be a moment before the context's own timer has fired: by Err alone the request's own time
+// running out would read, now and then, as the dependency not answering
+func Ended(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	deadline, has := ctx.Deadline()
+	return has && !time.Now().Before(deadline)
+}
 
 // Outage is a dependency that could not be reached, refused the connection or did not answer within the call's own timeout: <DEP>_UNAVAILABLE, class UNAVAILABLE,
 // with extensions.retryable since asking again soon can help. call names what was being asked of it - a query, a command, an endpoint - and becomes the Op; cause is for the log.
@@ -151,6 +164,8 @@ func Resolve(ctx context.Context, err error) Verdict {
 		v := name(errCancelled, err, first)
 		v.Abandoned = true
 		return v
+	case ctxErr == nil && Ended(ctx): // at its deadline, a moment before its timer says so: what failed under it failed for want of time
+		return name(errTimeout, err, first)
 	}
 
 	if o := outageIn(err); o != nil {

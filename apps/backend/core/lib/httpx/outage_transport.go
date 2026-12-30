@@ -31,7 +31,7 @@ func (t outageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err == nil {
 		return resp, nil
 	}
-	if req.Context().Err() != nil || errors.Is(err, context.Canceled) || apperr.ClassOf(err) != apperr.ClassUnknown {
+	if apperr.Ended(req.Context()) || errors.Is(err, context.Canceled) || apperr.ClassOf(err) != apperr.ClassUnknown {
 		return resp, err
 	}
 	return nil, apperr.Outage(t.dep, req.Method+" "+req.URL.Path, err)

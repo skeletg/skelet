@@ -57,7 +57,7 @@ func (outageHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Proc
 }
 
 func unreachable(ctx context.Context, err error) bool {
-	if err == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) {
+	if err == nil || apperr.Ended(ctx) || errors.Is(err, context.Canceled) {
 		return false
 	}
 	if _, named := apperr.DependencyOf(err); named { // already said, by this hook on the way out of a pipeline
