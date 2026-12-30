@@ -102,7 +102,7 @@ func signWith(method jwt.SigningMethod, kid string, key any, claims jwtClaims) (
 	return signed, nil
 }
 
-var errUnknownKey = errors.New("token signed by an unknown key")
+var errUnknownKey = errors.New("token signed by an unknown key") //apperr:unclassified returned inside jwt's key lookup - the parse fails with it, and the caller answers that as an invalid token
 
 // parseAdmin accepts only HS256 tokens for the admin audience, signed by a key in the admin set - an explicit admin type is required too, since a type-less token used to fall through to admin
 func parseAdmin(tokenStr string, keys AdminKeys) (*jwtClaims, error) {

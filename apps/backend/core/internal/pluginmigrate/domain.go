@@ -61,7 +61,7 @@ type Status struct {
 }
 
 // Distinct from "registered but has no migrations yet", which shows up as a Status with HasMigrations=false
-var ErrNamespaceNotRegistered = errors.New("pluginmigrate: namespace not registered")
+var ErrNamespaceNotRegistered = errors.New("pluginmigrate: namespace not registered") //apperr:unclassified an operator's error from the ops CLI and from boot - plugin migrations never run inside a request
 
 type Migration struct {
 	Version  int

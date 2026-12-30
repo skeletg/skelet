@@ -28,7 +28,7 @@ var (
 	ErrActorInactive = errors.New("the account that queued this import is no longer active")
 	ErrNotPermitted  = errors.New("the account that queued this import may no longer run it")
 	// A runner nobody gave the seam refuses rather than running every import as nobody again
-	errNoActors = errors.New("imports can't run here: nothing is set up to check who queued them")
+	errNoActors = apperr.Unavailable("imports can't run here: nothing is set up to check who queued them")
 )
 
 func (s *Service) SetActors(a Actors) { s.actors = a }

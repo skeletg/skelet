@@ -3,7 +3,6 @@ package dataio
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -15,7 +14,7 @@ func init() { registerCodec(jsonlCodec{}) }
 
 const maxJSONLLineBytes = 8 << 20
 
-var errNestedObject = errors.New("a nested object can't be a cell - flatten it into its own columns")
+var errNestedObject = apperr.Invalid("a nested object can't be a cell - flatten it into its own columns")
 
 // One JSON object per line - what a pipeline wants when a spreadsheet isn't in the loop, and the only format that survives a value containing newlines untouched
 type jsonlCodec struct{}

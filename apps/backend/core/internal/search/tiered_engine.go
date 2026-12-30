@@ -16,7 +16,7 @@ type DegradedFunc func(ctx context.Context, op string, cause error)
 
 var ErrFallbackSaturated = errors.New("search: fallback tier at capacity")
 
-var errPrimaryOpen = errors.New("search: primary skipped while its circuit is open")
+var errPrimaryOpen = errors.New("search: primary skipped while its circuit is open") //apperr:unclassified the cause handed to the degraded hook for its log line - the search itself is answered by the fallback
 
 const (
 	defaultFallbackLimit = 4

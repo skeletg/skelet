@@ -34,7 +34,7 @@ const maxImportUpload = 200 << 20 // bigger than any sane spreadsheet, small eno
 
 const multipartOverhead = 1 << 20 // headroom for the part headers and boundaries wrapping the file itself
 
-var errUploadTooLarge = errors.New("upload exceeds the size limit")
+var errUploadTooLarge = apperr.New("FILE_TOO_LARGE", apperr.ClassValidation, "upload exceeds the size limit")
 
 // Fails past the cap rather than truncating - io.LimitReader would hand the importer a file cut mid-row
 func capped(r io.Reader, limit int64) io.Reader {

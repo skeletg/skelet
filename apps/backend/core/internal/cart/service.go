@@ -19,6 +19,7 @@ import (
 	coredb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/pricing"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -42,7 +43,7 @@ const (
 	maxEmailBytes   = 254
 )
 
-var errNoCatalog = errors.New("cart: product resolver is not configured") // nothing to price from, and storing the caller's own price is exactly what the catalog lookup exists to prevent
+var errNoCatalog = apperr.Unavailable("cart: product resolver is not configured") // nothing to price from, and storing the caller's own price is exactly what the catalog lookup exists to prevent
 
 func NewService(repo Repository, txMgr *txrunner.Manager, products ProductResolver) *Service { // products looks up a kind at add time, so non-SIMPLE products are rejected before they reach placement
 	return &Service{repo: repo, tx: txMgr, products: products}
@@ -169,7 +170,7 @@ func (s *Service) SetCartNote(ctx context.Context, cartID uuid.UUID, callerID *u
 const checkoutSaveAttempts = 3
 
 // errCheckoutMoved is one attempt losing the race - UpdateCheckout recomputes the step from the new row
-var errCheckoutMoved = errors.New("checkout moved")
+var errCheckoutMoved = errors.New("checkout moved") //apperr:unclassified one attempt losing a race - updateCheckout tries again and answers ErrCheckoutConflict, so this never leaves the package
 
 // UpdateCheckout saves one checkout step. The step edits c.Checkout, and may set c.Email - the details step saves contact and addresses as one write. The resolvers validate the step against shipping, payment and gift cards inside apply - the cart only stores what it's given
 // apply runs on the cart as loaded, with its lines, and outside any transaction: its quotes, payment eligibility and address checks may wait on a third party and read through the shared pool, so holding the row lock and a pooled connection across them would let a burst of saves exhaust the pool. The commit is a short transaction that re-checks access, writes only when checkout_version hasn't moved since the load, and otherwise recomputes the step

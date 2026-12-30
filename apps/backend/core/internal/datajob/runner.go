@@ -32,7 +32,7 @@ const (
 )
 
 // The lease went to another runner, or the job was cancelled, before this one finished - its result is dropped rather than written over theirs
-var errLostLease = errors.New("data job is no longer held by this runner")
+var errLostLease = errors.New("data job is no longer held by this runner") //apperr:unclassified the runner's own signal that the job went to another runner or was cancelled - it drops its result, and nothing is answered with it
 
 // Run is the claim loop - one process or twenty, SKIP LOCKED keeps them off each other's rows
 func (s *Service) Run(ctx context.Context) {

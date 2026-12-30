@@ -705,7 +705,7 @@ func distinctIDs(ids []uuid.UUID) []uuid.UUID {
 	return out
 }
 
-var errNoMediaFiles = errors.New("review: this service was built without a media library, so a review cannot carry files")
+var errNoMediaFiles = apperr.Unavailable("review: this service was built without a media library, so a review cannot carry files")
 
 // What a submission's files have to pass before any of them is attached. Nobody else's review may hold one: a file on
 // another customer's review, on a guest's, or on a review of another product is not this submission's to name, however

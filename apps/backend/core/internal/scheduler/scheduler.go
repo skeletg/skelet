@@ -38,7 +38,7 @@ const (
 type HandlerFunc func(ctx context.Context) error
 
 // Marks a code job whose handler isn't registered, e.g. the plugin that registered it was removed - such a job is parked with next_run cleared rather than erroring every tick forever
-var errNoHandler = errors.New("no handler registered")
+var errNoHandler = apperr.Internal("no handler registered") // a job row whose code is gone: the code's fault, parked rather than retried
 
 var (
 	ErrJobDisabled       = apperr.New("SCHEDULED_JOB_DISABLED", apperr.ClassValidation, "this job is disabled - enable it to run it")

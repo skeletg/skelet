@@ -139,7 +139,7 @@ func (s *FileStore) PutEmptyObject(ctx context.Context, key string) error {
 	return nil
 }
 
-var errSizeMismatch = errors.New("objstore: body size does not match the signed size")
+var errSizeMismatch = apperr.Invalid("objstore: body size does not match the signed size")
 
 // Lands the body in the reserved tmp tree, then renames it into place, so a reader never sees half an object
 func (s *FileStore) write(key, contentType string, body io.Reader, want int64) error {

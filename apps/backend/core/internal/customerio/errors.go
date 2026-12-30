@@ -1,8 +1,8 @@
 package customerio
 
-import "errors"
+import "github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 
 var (
-	errInvalidEmail    = errors.New("email is missing or malformed")
-	errChannelRequired = errors.New("customers belong to a channel - pick one for this run")
+	errInvalidEmail    = apperr.Invalid("email is missing or malformed")
+	errChannelRequired = apperr.Invalid("customers belong to a channel - pick one for this run")
 )

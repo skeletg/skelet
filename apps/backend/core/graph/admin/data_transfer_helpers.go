@@ -278,11 +278,11 @@ func dataJobError(err error) error {
 	case errors.Is(err, datajob.ErrJobNotFound):
 		return apperr.New("DATA_JOB_NOT_FOUND", apperr.ClassNotFound, "that transfer no longer exists")
 	case errors.Is(err, datajob.ErrNotCancelable):
-		return apperr.New("DATA_JOB_RUNNING", apperr.ClassValidation, "this run has already started")
+		return apperr.New("DATA_JOB_RUNNING", apperr.ClassConflict, "this run has already started")
 	case errors.Is(err, datajob.ErrNoArtifact):
 		return apperr.New("DATA_JOB_NO_FILE", apperr.ClassNotFound, "that file has passed its retention window")
 	case errors.Is(err, datajob.ErrNoStorage):
-		return apperr.New("DATA_STORAGE_MISSING", apperr.ClassValidation, err.Error())
+		return apperr.New("DATA_STORAGE_MISSING", apperr.ClassUnavailable, datajob.ErrNoStorage.Error())
 	case errors.Is(err, dataio.ErrUnknownResource), errors.Is(err, dataio.ErrUnknownFormat),
 		errors.Is(err, dataio.ErrNotImportable), errors.Is(err, dataio.ErrNotExportable):
 		return apperr.New("DATA_UNSUPPORTED", apperr.ClassValidation, err.Error())

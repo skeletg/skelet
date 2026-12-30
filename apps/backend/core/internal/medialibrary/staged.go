@@ -27,7 +27,7 @@ func (s *Service) RequestStagedUpload(ctx context.Context, in StagedUploadInput)
 
 // The object a row names is not in its store. Either it never arrived, or another accept of the same file has just
 // published it and taken it from where it was staged - the row says which
-var errNotInStore = errors.New("the staged object is not in its store")
+var errNotInStore = errors.New("the staged object is not in its store") //apperr:unclassified publish's own signal - Accept looks once more and then answers ErrUploadNotReceived, so this never leaves the package
 
 // AcceptStaged publishes a staged upload: it was staged in this folder, it has arrived, and its bytes are the type it was
 // declared as. Only then is it copied to the media store, given an address and marked ready, with a picture's size as the

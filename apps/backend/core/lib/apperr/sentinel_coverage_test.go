@@ -1,41 +1,37 @@
 package apperr_test
 
 import (
-	"sort"
-	"strings"
+	"path"
 	"testing"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr/errscan"
 )
 
-// Static sweep across internal/ and lib/: once a package registers ANY sentinel with apperr.RegisterSentinel, every `Err* = errors.New(...)` it declares must be registered too - a forgotten one surfaces as extensions.code = INTERNAL on what should be a typed error, which nothing else catches Packages with zero registrations are exempt: their errors never cross the GraphQL edge (or haven't yet - the first registration in a package opts the whole package in)
+// Every package-level error built with errors.New or fmt.Errorf under internal/, lib/ and graph/ has a code and a class - registered by its own package or by another's - or says in an //apperr:unclassified directive why no request is ever answered with it. One with neither surfaces as INTERNAL on what was meant as a typed refusal, and nothing else catches that.
+// A sentinel built with an apperr constructor carries its own and needs neither.
+// It used to hold only a package that already registered something, and only a name starting with Err - which left 72 sentinels a request could meet with no class, the lower-case ones and five packages that registered nothing among them
 func TestSentinelRegistrationCoverage(t *testing.T) {
-	tree, err := errscan.Scan("../../internal", "../../lib")
+	tree, err := errscan.Scan("../../internal", "../../lib", "../../graph")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tree.Dirs) < 50 {
-		t.Fatalf("scanned only %d package dirs, the roots are wrong", len(tree.Dirs))
+	if len(tree.Dirs) < 50 || len(tree.Sentinels) < 500 {
+		t.Fatalf("scanned only %d package dirs and %d sentinels, the roots are wrong", len(tree.Dirs), len(tree.Sentinels))
 	}
-	registered := map[string]map[string]bool{} // package dir -> its own sentinels it registers
+	own := map[string]bool{}     // "dir.Name": a package registering its own sentinel
+	foreign := map[string]bool{} // "pkg.Name": a package registering another's, by the qualifier it wrote
 	for _, r := range tree.Registrations {
-		if registered[r.Dir] == nil {
-			registered[r.Dir] = map[string]bool{}
-		}
 		if r.Pkg == "" {
-			registered[r.Dir][r.Name] = true
+			own[r.Dir+"."+r.Name] = true
+		} else {
+			foreign[r.Pkg+"."+r.Name] = true
 		}
 	}
-	missing := map[string][]string{}
 	for _, s := range tree.Sentinels {
-		names, opted := registered[s.Dir]
-		if !opted || s.Call != "errors.New" || !strings.HasPrefix(s.Name, "Err") || names[s.Name] {
+		if s.Classified() || s.Reason != "" || own[s.Dir+"."+s.Name] || foreign[path.Base(s.Dir)+"."+s.Name] {
 			continue
 		}
-		missing[s.Dir] = append(missing[s.Dir], s.Name)
-	}
-	for dir, names := range missing {
-		sort.Strings(names)
-		t.Errorf("package %s registers sentinels but misses: %s (add them to its RegisterSentinel init)", dir, strings.Join(names, ", "))
+		t.Errorf("%s: %s is built with %s and has no code or class - register it in the package's init with apperr.RegisterSentinel, build it with an apperr constructor, or say with %s <reason> why no request is answered with it",
+			s.Pos, s.Name, s.Call, errscan.DirectivePrefix)
 	}
 }

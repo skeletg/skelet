@@ -25,8 +25,8 @@ const (
 )
 
 var (
-	ErrPrivateIsPublic = errors.New("the private store is the media store, or inside it")
-	ErrPrivateReadable = errors.New("a file in the private store can be read without credentials")
+	ErrPrivateIsPublic = errors.New("the private store is the media store, or inside it")          //apperr:unclassified read at boot - the process refuses to start, no request sees it
+	ErrPrivateReadable = errors.New("a file in the private store can be read without credentials") //apperr:unclassified read at boot - the process refuses to start outside development, no request sees it
 )
 
 const (

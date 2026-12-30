@@ -784,7 +784,7 @@ func (s *Service) appendFreeGiftLines(ctx context.Context, c cart.Cart, channelI
 	return c
 }
 
-var errGiftNotSalable = errors.New("not salable")
+var errGiftNotSalable = errors.New("not salable") //apperr:unclassified why a free gift was left out - placement logs it and goes on without the gift, the cart reads it as "not offered"
 
 // What a gift needs before an order can carry it: the product is listed and purchasable on the channel, and there is stock for the
 // quantity. One answer for placement, which adds the line, and for the cart, which offers the gift - so the two can't disagree

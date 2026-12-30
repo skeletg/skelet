@@ -35,6 +35,7 @@ func init() {
 	apperr.RegisterSentinel(ErrTotpLocked, "TOTP_LOCKED", apperr.ClassAuth)
 	apperr.RegisterSentinel(ErrTotpAlreadyEnabled, "TOTP_ALREADY_ENABLED", apperr.ClassConflict)
 	apperr.RegisterSentinel(ErrTotpCodeInvalid, "TOTP_CODE_INVALID", apperr.ClassValidation)
+	apperr.RegisterSentinel(errNoPendingTotp, "TOTP_NOT_PENDING", apperr.ClassConflict)
 }
 
 const (

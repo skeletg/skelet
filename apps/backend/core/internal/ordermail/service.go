@@ -86,7 +86,7 @@ func NewService(orders OrderReader, channels ChannelReader, render Renderer, sen
 func (s *Service) SetFlowDispatcher(d FlowDispatcher) { s.flows = d }
 
 // A draft, or an order whose contact never resolved - no retry will find an address
-var errNoAddress = errors.New("order has no email address")
+var errNoAddress = errors.New("order has no email address") //apperr:unclassified sendAndRecord logs it and answers nil - an order with nobody to write to is not a failed send
 
 func (s *Service) send(ctx context.Context, ch channel.Channel, o order.Order, messageKey, subject, htmlBody, textBody string) error {
 	if o.Email == "" {
@@ -119,7 +119,7 @@ func (s *Service) context(ctx context.Context, orderID uuid.UUID) (order.Order, 
 	return o, ch, nil
 }
 
-var errSkip = errors.New("skip")
+var errSkip = errors.New("skip") //apperr:unclassified context's own signal that this order gets no mail - read two lines below and never returned
 
 func dropSkip(err error) error {
 	if errors.Is(err, errSkip) {

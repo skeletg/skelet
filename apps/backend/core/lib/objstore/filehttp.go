@@ -48,7 +48,7 @@ func (s *FileStore) sign(payload string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-var errBadGrant = errors.New("objstore: upload URL is invalid or expired")
+var errBadGrant = apperr.New("FORBIDDEN", apperr.ClassForbidden, "objstore: upload URL is invalid or expired")
 
 func (s *FileStore) verify(token string, now time.Time) (uploadGrant, error) {
 	payload, sig, ok := strings.Cut(token, ".")
