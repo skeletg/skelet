@@ -232,6 +232,217 @@ it("leaves no timer behind a call that was answered, or one that failed", async 
   expect(vi.getTimerCount()).toBe(0);
 
   fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-  await gqlFetch(product, {}).catch(() => {});
+  await gqlFetch(applyCoupon, {}).catch(() => {});
   expect(vi.getTimerCount()).toBe(0);
+
+  // A read is tried twice, and leaves nothing behind once the second try has failed too
+  const read = gqlFetch(product, {});
+  await after(1_000, read);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+// Requirements 15.2-15.4: a read that ran into an outage is tried once more, a write never, and a read that was tried
+// twice leaves one line for both tries
+
+const outage = (requestId: string) => refusal({ code: "DEPENDENCY_UNAVAILABLE", class: "UNAVAILABLE", retryable: true, request_id: requestId }, "internal error");
+const timedOut = (requestId: string) => refusal({ code: "TIMEOUT", class: "UNAVAILABLE", request_id: requestId }, "internal error");
+const went = (requestId: string) => answer({ data: { __typename: "Query" } }, { headers: { "X-Request-Id": requestId } });
+// No jitter, so the pause can be read off the clock
+const steady = () => vi.spyOn(Math, "random").mockReturnValue(0);
+
+it("asks a read once more, a quarter of a second later, when the backend could not be reached", async () => {
+  vi.useFakeTimers();
+  const random = steady();
+  fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockImplementationOnce(async () => went("req-second"));
+  const call = gqlFetch(product, {});
+
+  expect(await after(249, call)).toBe("waiting");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(await after(1, call)).toEqual({ data: { data: { __typename: "Query" } } });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+
+  // Each try names itself, so each is found in the backend's log
+  const first = sentHeaders(0)["X-Request-Id"];
+  const sentAgain = fetchMock.mock.calls[1][1].headers["X-Request-Id"] as string;
+  expect(sentAgain).toMatch(/^[A-Za-z0-9._-]{4,64}$/);
+  expect(sentAgain).not.toBe(first);
+  // One line for both tries - a warning, since the shopper got their page
+  expect(error).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn.mock.calls[0][0]).toMatch(
+    /^backend call Product was tried twice: first could not reach \S+: fetch failed code=- class=- request_id=\S+; then went through request_id=req-second$/,
+  );
+  random.mockRestore();
+});
+
+it("stretches the pause by up to a fifth", async () => {
+  vi.useFakeTimers();
+  const random = vi.spyOn(Math, "random").mockReturnValue(1);
+  fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockImplementationOnce(async () => went("req-2"));
+  const call = gqlFetch(product, {});
+
+  expect(await after(299, call)).toBe("waiting");
+  expect(await after(1, call)).not.toBe("waiting");
+  random.mockRestore();
+});
+
+it.each([502, 503, 504])("asks a read once more after a %i", async (status) => {
+  vi.useFakeTimers();
+  fetchMock
+    .mockImplementationOnce(async () => new Response("down", { status, statusText: "Unavailable", headers: { "X-Request-Id": "req-first" } }))
+    .mockImplementationOnce(async () => went("req-second"));
+
+  const out = await after(400, gqlFetch(product, {}));
+
+  expect(out).toEqual({ data: { data: { __typename: "Query" } } });
+  expect(warn.mock.calls[0][0]).toMatch(
+    new RegExp(`^backend call Product was tried twice: first answered HTTP ${status} Unavailable from \\S+ code=- class=- request_id=req-first; then went through request_id=req-second$`),
+  );
+});
+
+it("asks a read once more when the backend marked its error retryable", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementationOnce(async () => answer(outage("req-first"))).mockImplementationOnce(async () => went("req-second"));
+
+  const out = await after(400, gqlFetch(product, {}));
+
+  expect(out).toEqual({ data: { data: { __typename: "Query" } } });
+  expect(warn.mock.calls[0][0]).toBe(
+    "backend call Product was tried twice: first was answered: internal error code=DEPENDENCY_UNAVAILABLE class=UNAVAILABLE request_id=req-first; then went through request_id=req-second",
+  );
+});
+
+it("tries a read twice and no more: the second failure is the one the page gets, and the line has both", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockImplementation(async () => answer(outage("req-second")));
+
+  const out = (await after(5_000, gqlFetch(product, {}))) as { error: InstanceType<typeof GraphQLRequestError> };
+
+  expect(out.error).toBeInstanceOf(GraphQLRequestError);
+  expect(out.error.requestId).toBe("req-second");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(warn).not.toHaveBeenCalled();
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(error.mock.calls[0][0]).toMatch(
+    /^backend call Product was tried twice: first could not reach \S+: fetch failed code=- class=- request_id=\S+; then was answered: internal error code=DEPENDENCY_UNAVAILABLE class=UNAVAILABLE request_id=req-second$/,
+  );
+});
+
+it("says a second try that was refused as the refusal it is", async () => {
+  vi.useFakeTimers();
+  fetchMock
+    .mockImplementationOnce(async () => new Response("down", { status: 503, statusText: "Service Unavailable" }))
+    .mockImplementationOnce(async () => answer(refusal({ code: "PRODUCT_NOT_FOUND", class: "NOT_FOUND", request_id: "req-second" }, "no such product")));
+
+  const out = (await after(400, gqlFetch(product, {}))) as { error: InstanceType<typeof GraphQLRequestError> };
+
+  expect(out.error.message).toBe("no such product");
+  expect(error).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn.mock.calls[0][0]).toMatch(/; then was answered: no such product code=PRODUCT_NOT_FOUND class=NOT_FOUND request_id=req-second$/);
+});
+
+it("never sends a write twice, whatever it failed with", async () => {
+  vi.useFakeTimers();
+  for (const failure of [
+    async () => Promise.reject(new TypeError("fetch failed")),
+    async () => new Response("down", { status: 503, statusText: "Service Unavailable" }),
+    async () => answer(outage("req-1")),
+  ]) {
+    fetchMock.mockReset();
+    error.mockClear();
+    fetchMock.mockImplementation(failure);
+
+    const out = await after(5_000, gqlFetch(applyCoupon, {}));
+
+    expect(out).toHaveProperty("error");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).not.toMatch(/tried twice/);
+  }
+});
+
+it("does not ask again for a TIMEOUT, a refusal, a fault nobody marked, or a status that is not a gateway's", async () => {
+  vi.useFakeTimers();
+  for (const failure of [
+    async () => answer(timedOut("req-1")),
+    // One part of the answer timing out is enough, even beside a part marked retryable
+    async () => answer({ errors: [...outage("req-1").errors, ...timedOut("req-1").errors] }),
+    async () => answer(refusal({ code: "PRODUCT_NOT_FOUND", class: "NOT_FOUND" })),
+    async () => answer(refusal({ code: "INTERNAL", class: "INTERNAL" }, "internal error")),
+    async () => new Response("boom", { status: 500, statusText: "Internal Server Error" }),
+    async () => new Response("slow down", { status: 429, statusText: "Too Many Requests" }),
+  ]) {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(failure);
+
+    const out = await after(5_000, gqlFetch(product, {}));
+
+    expect(out).toHaveProperty("error");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  }
+});
+
+it("does not ask again once the caller has left, during the first try or during the pause", async () => {
+  vi.useFakeTimers();
+  const left = new DOMException("the shopper left", "AbortError");
+
+  fetchMock.mockImplementation(neverAnswers);
+  const during = new AbortController();
+  const first = gqlFetch(product, {}, { signal: during.signal });
+  await after(100, first);
+  during.abort(left);
+  expect(await after(5_000, first)).toEqual({ error: left });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  fetchMock.mockReset();
+  fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+  const pausing = new AbortController();
+  const second = gqlFetch(product, {}, { signal: pausing.signal });
+  expect(await after(100, second)).toBe("waiting"); // in the pause
+  pausing.abort(left);
+  expect(await after(5_000, second)).toEqual({ error: left });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(error).not.toHaveBeenCalled();
+  expect(warn).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("holds both tries and the pause to the one deadline", async () => {
+  vi.useFakeTimers();
+  // The first try fails at once, the second is never answered: the page waits ten seconds in all, not ten more
+  fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockImplementation(neverAnswers);
+  const call = gqlFetch(product, {});
+
+  expect(await after(9_999, call)).toBe("waiting");
+  const out = (await after(1, call)) as { error: unknown };
+
+  expect(out.error).toBeInstanceOf(BackendUnavailableError);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(error.mock.calls[0][0]).toMatch(/was tried twice: first could not reach .*; then gave up after 10000 ms waiting for \S+ code=- class=- request_id=\S+$/);
+});
+
+it("does not start a second try the deadline leaves no time for", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementation(async () => new Response("down", { status: 503, statusText: "Service Unavailable", headers: { "X-Request-Id": "req-first" } }));
+
+  const out = (await after(1_000, gqlFetch(product, {}, { timeoutMs: 100 }))) as { error: unknown };
+
+  expect(out.error).toBeInstanceOf(BackendUnavailableError);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(error.mock.calls[0][0]).toMatch(/was tried twice: first answered HTTP 503 .* request_id=req-first; then gave up after 100 ms waiting for \S+ code=- class=- request_id=-$/);
+});
+
+it("tries a read the framework caches again too, still without an id of its own", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockImplementationOnce(async () => went("req-named-by-the-backend"));
+
+  const out = await after(400, gqlFetch(product, {}, { cache: "force-cache", tags: ["product:p1"] }));
+
+  expect(out).toHaveProperty("data");
+  expect(sentHeaders(0)).not.toHaveProperty("X-Request-Id");
+  expect(sentHeaders(1)).not.toHaveProperty("X-Request-Id");
+  expect(warn.mock.calls[0][0]).toMatch(/first could not reach \S+: fetch failed code=- class=- request_id=-; then went through request_id=req-named-by-the-backend$/);
 });

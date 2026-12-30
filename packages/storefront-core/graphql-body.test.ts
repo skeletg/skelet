@@ -31,16 +31,28 @@ it("sends no operationName for an unnamed document", async () => {
   expect(body()).not.toHaveProperty("operationName");
 });
 
+// A read is asked a second time before it fails (graphql.test.ts), so the outage here lasts through both tries
 it("turns a transport failure or a bad status into the backend-unavailable error", async () => {
   const { BackendUnavailableError } = await import("./graphql");
   const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-  fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
-  await expect(gqlFetch(ProductDocument, { id: "p1" })).rejects.toBeInstanceOf(BackendUnavailableError);
-  fetchMock.mockResolvedValueOnce(new Response("down", { status: 502 }));
-  const err = await gqlFetch(ProductDocument, { id: "p1" }).catch((e: unknown) => e);
-  expect(err).toBeInstanceOf(BackendUnavailableError);
-  expect((err as Error).message).not.toMatch(/Product|8080|http/);
-  quiet.mockRestore();
+  vi.useFakeTimers();
+  try {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    const unreachable = gqlFetch(ProductDocument, { id: "p1" }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await unreachable).toBeInstanceOf(BackendUnavailableError);
+
+    fetchMock.mockReset().mockImplementation(async () => new Response("down", { status: 502 }));
+    const refused = gqlFetch(ProductDocument, { id: "p1" }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(400);
+    const err = await refused;
+    expect(err).toBeInstanceOf(BackendUnavailableError);
+    expect((err as Error).message).not.toMatch(/Product|8080|http/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    quiet.mockRestore();
+  }
 });
 
 it("sends no session with a read asked for as public", async () => {
