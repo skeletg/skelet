@@ -59,6 +59,13 @@ func (h *Hub) Subscribe() (<-chan Notification, func()) {
 	}
 }
 
+// Listeners is how many streams are subscribed in this process right now
+func (h *Hub) Listeners() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs)
+}
+
 func (h *Hub) fanOut(n Notification) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

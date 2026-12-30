@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 const (
@@ -194,18 +196,13 @@ func (s *mediaService) DeleteProductMediaBulk(ctx context.Context, productID uui
 }
 
 func (s *mediaService) asyncDeleteS3(key string) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), s3DeleteTimeout)
+	safego.Go(applog.With(context.Background(), "key", key), "media: async s3 delete", func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, s3DeleteTimeout)
 		defer cancel()
-		defer func() {
-			if rec := recover(); rec != nil {
-				slog.ErrorContext(ctx, "media: async s3 delete panicked", "key", key, "panic", fmt.Sprint(rec))
-			}
-		}()
 		if err := s.media.Delete(ctx, key); err != nil {
 			slog.ErrorContext(ctx, "media: orphan s3 object after db delete", "key", key, "err", err)
 		}
-	}()
+	})
 }
 
 // ListProductMediaByProductIDs batch-fetches media for multiple products, returning a map keyed by product ID - Used by list resolvers to avoid N+1
@@ -249,11 +246,7 @@ func (s *mediaService) CleanupPendingMedia(ctx context.Context, olderThan time.D
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			defer func() {
-				if rec := recover(); rec != nil {
-					slog.ErrorContext(ctx, "media: prune delete panicked", "key", key, "panic", fmt.Sprint(rec))
-				}
-			}()
+			defer safego.Recover(applog.With(ctx, "key", key), "media: prune delete")
 			// Detach from the ticker ctx's cancellation so an in-flight delete finishes, but keep its values and bound it with a hard timeout
 			delCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s3DeleteTimeout)
 			defer cancel()

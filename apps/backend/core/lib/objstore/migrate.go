@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // MigrateOptions tunes a Migrate run - Zero value = copy everything,
@@ -77,6 +79,7 @@ func Migrate(ctx context.Context, src, dst Storage, opts MigrateOptions) (Migrat
 
 	for range workers {
 		wg.Go(func() {
+			defer safego.Recover(ctx, "media: migrate worker")
 			for item := range work {
 				copied, err := migrateOne(ctx, src, dst, item, opts)
 				if err != nil {

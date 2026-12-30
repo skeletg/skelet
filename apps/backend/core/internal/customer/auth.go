@@ -19,6 +19,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // The group a customer.registering plugin routed the account into, or nil for the default - a group deleted since the
@@ -318,6 +319,7 @@ const mailSendTimeout = 30 * time.Second
 // Account mail leaves the request path, so whether an address has an account never shows in the response time
 func (s *Service) sendAsync(ctx context.Context, what string, send func(context.Context) error) {
 	s.mail.Go(func() {
+		defer safego.Recover(context.WithoutCancel(ctx), "account mail: "+what)
 		mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mailSendTimeout)
 		defer cancel()
 		if err := send(mctx); err != nil {

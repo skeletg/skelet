@@ -9,7 +9,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Rate sources implemented as merchant HTTP endpoints (remoteprovider kind=shipping_carrier) rather than registry entries, so a merchant can plug in a 3PL or negotiated-rate service without a Go plugin QuoteAll consults them alongside registered carriers and PriceSelected re-quotes at placement Wire contract: request {channelId, currency, subtotalCents, destination, items, parcels}, response {rates: [{code, name, amountCents, currency, etaDays}]} - etaDays counts weekdays unless the provider's config sets "deliversOnWeekends" A provider that errors, times out or trips its circuit is skipped, so a flaky rate API never blanks checkout
@@ -147,8 +149,7 @@ func (r *remoteRateSource) Quotes(ctx context.Context, req RateRequest) ([]Rated
 			// same posture as the plugin-carrier fan-out in carriers.go - a misbehaving provider must
 			// not crash checkout
 			defer func() {
-				if rec := recover(); rec != nil {
-					slog.ErrorContext(ctx, "shipping: remote carrier quote panicked, the carrier is skipped", "provider", p.Slug, "panic", rec)
+				if safego.Caught(applog.With(ctx, "provider", p.Slug), "shipping: remote carrier quote, the carrier is skipped", recover()) {
 					fail(p.Slug)
 				}
 			}()

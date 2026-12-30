@@ -9,6 +9,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 const baseChangeRefreshTimeout = time.Minute
@@ -89,13 +90,13 @@ func registerBaseCurrencyRefresh(cfg configChangeNotifier, reader baseCurrencyRe
 		if def.Path != config.BaseCurrencyPath {
 			return
 		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), baseChangeRefreshTimeout)
+		safego.Go(context.WithoutCancel(ctx), "currency: rate refresh after a base change", func(ctx context.Context) {
+			ctx, cancel := context.WithTimeout(ctx, baseChangeRefreshTimeout)
 			defer cancel()
 			if err := refreshCurrencyRates(ctx, reader, rates); err != nil {
 				slog.ErrorContext(ctx, "currency: rate refresh after a base change failed", "err", err)
 			}
-		}()
+		})
 	})
 }
 

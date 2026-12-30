@@ -39,6 +39,7 @@ func Serve(ctx context.Context, stop context.CancelFunc, port string, handler ht
 	}
 
 	serveErr := make(chan error, 1) // goroutine so we can also block on the signal ctx - whichever fires first starts the shutdown
+	//safego:recovered only waits on the listener, and net/http recovers each request it serves
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
@@ -102,6 +103,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 	slog.InfoContext(ctx, "worker health endpoint", "url", fmt.Sprintf("http://localhost:%s/healthz", port))
 
 	serveErr := make(chan error, 1)
+	//safego:recovered only waits on the health listener, and net/http recovers each request it serves
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
@@ -133,6 +135,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 // Shared by both roles so the guarantee holds identically: nothing mid-write when the pool closes run
 func drainBackground(bg *sync.WaitGroup, bus *events.Bus) {
 	bgDone := make(chan struct{}) // they exit on the signal ctx themselves - waiting is what keeps them off a closed pool
+	//safego:recovered only waits on the background loops and closes a channel
 	go func() {
 		bg.Wait()
 		close(bgDone)

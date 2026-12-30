@@ -18,6 +18,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 const (
@@ -99,10 +100,10 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 	var cancelled atomic.Bool
 	var processed, total atomic.Int64
 	beatDone := make(chan struct{})
-	go func() {
+	safego.Go(runCtx, "data job heartbeat", func(ctx context.Context) {
 		defer close(beatDone)
-		s.heartbeat(runCtx, job.ID, &processed, &total, stop, &cancelled)
-	}()
+		s.heartbeat(ctx, job.ID, &processed, &total, stop, &cancelled)
+	})
 
 	run := dataio.Run{
 		Resource: job.Resource,
@@ -192,6 +193,7 @@ func (s *Service) runExport(ctx context.Context, job Job, run dataio.Run) error 
 		err error
 	}
 	done := make(chan outcome, 1)
+	//safego:recovered the export runs under its own recover just below, which fails the run and poisons the pipe
 	go func() {
 		var res dataio.ExportResult
 		var err error

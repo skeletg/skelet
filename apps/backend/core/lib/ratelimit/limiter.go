@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // ErrLimited is a caller past its limit - the work goes on without what was limited, or is refused
@@ -50,7 +52,7 @@ return n
 `
 	fb := NewMemory(rate, window)
 	// Sweep for the process lifetime so the fallback map can't grow unbounded - a nil stop never fires, and one goroutine per limiter is negligible
-	go fb.Sweep(nil)
+	safego.Go(context.Background(), "rate limiter: sweep of the in-memory fallback", func(context.Context) { fb.Sweep(nil) })
 	return &RedisLimiter{
 		client:   client,
 		rate:     rate,

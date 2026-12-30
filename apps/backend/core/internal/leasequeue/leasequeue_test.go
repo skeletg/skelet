@@ -74,7 +74,7 @@ func TestEachClaimedRowIsARunOfItsOwn(t *testing.T) {
 
 	r.RunOnce(context.Background())
 
-	sending, panicked := log.Named("sending"), log.Named("queue send panicked")
+	sending, panicked := log.Named("sending"), log.Named("goroutine panicked")
 	if len(sending) != 2 || len(panicked) != 1 {
 		t.Fatalf("want two sends and one panic, got:\n%s", log)
 	}
@@ -87,6 +87,9 @@ func TestEachClaimedRowIsARunOfItsOwn(t *testing.T) {
 	}
 	if panicked[0].Text("run_id") != second.Text("run_id") || panicked[0].Level != slog.LevelError {
 		t.Fatalf("the panic is not logged under the run it happened in: %+v", panicked[0])
+	}
+	if panicked[0].Text("what") != "queue send: tracking" || panicked[0].Text("panic") != "mapping bug" || panicked[0].Text("stack") == "" {
+		t.Fatalf("the panic does not say which queue, what was said and where: %+v", panicked[0])
 	}
 }
 

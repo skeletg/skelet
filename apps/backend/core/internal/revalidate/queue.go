@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Tuning for the rebuild worker - conservative by default, so a big backlog drains steadily instead of stampeding the renderer
@@ -118,12 +118,8 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 		go func(t db.CacheRebuildTask) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer safego.Recover(taskScope(ctx, t), "revalidate: warm task") // the task's scope, so the record says which
 			ctx, warmCtx := taskScope(ctx, t), taskScope(warmCtx, t)
-			defer func() {
-				if rec := recover(); rec != nil {
-					slog.ErrorContext(ctx, "revalidate: warm task panicked", "task_id", t.ID, "panic", rec)
-				}
-			}()
 			record := func(err error, what string) {
 				if err == nil {
 					return

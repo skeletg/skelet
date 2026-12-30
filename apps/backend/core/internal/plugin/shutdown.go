@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/sdk"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Without this, init() is the whole plugin lifecycle and anything a plugin STARTS - a pool, a queue consumer, the goroutines the manifest's "long-running" capability describes - leaks through every restart
@@ -47,6 +49,7 @@ func Shutdown(ctx context.Context) {
 	for _, hk := range hooks {
 		go func() {
 			defer wg.Done()
+			defer safego.Recover(ctx, "plugin shutdown hook: "+hk.slug)
 			hookCtx, cancel := context.WithTimeout(ctx, shutdownTimeout)
 			defer cancel()
 			if err := safeShutdown(hookCtx, hk.fn); err != nil {

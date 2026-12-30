@@ -26,6 +26,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
 )
 
@@ -153,11 +154,11 @@ func (s *Sink) secret(ctx context.Context) string {
 
 func (s *Sink) swap(tp *sdktrace.TracerProvider, sig string) {
 	if old := s.tp; old != nil && old != tp {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		safego.Go(context.Background(), "ai trace: flush of the replaced exporter", func(ctx context.Context) {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			applog.Survived(ctx, old.Shutdown(ctx), "ai trace: the replaced exporter did not flush, spans it still held are lost")
-		}()
+		})
 	}
 	s.tp, s.built = tp, sig
 	if tp == nil {
@@ -427,9 +428,8 @@ func (s *Sink) score(ctx context.Context, traceID string, outcomes []Outcome) {
 		return
 	}
 	s.pending.Add(1)
-	go func() {
+	safego.Go(context.WithoutCancel(ctx), "ai trace: score sent to Langfuse", func(ctx context.Context) {
 		defer func() { <-s.scoring; s.pending.Done() }()
-		ctx := context.WithoutCancel(ctx)
 		status := s.post(ctx, host+scoresPath, auth, body)
 		// a Langfuse older than the batch endpoint takes one score a request
 		if status >= 400 && status < 500 && len(body) > 1 {
@@ -440,7 +440,7 @@ func (s *Sink) score(ctx context.Context, traceID string, outcomes []Outcome) {
 		if status >= 300 {
 			slog.WarnContext(ctx, "aitrace: Langfuse refused a score", "trace", traceID, "status", status)
 		}
-	}()
+	})
 }
 
 func (s *Sink) post(ctx context.Context, url, auth string, body any) int {

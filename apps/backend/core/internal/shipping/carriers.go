@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 // Returned by Track when the carrier exists but implements no Tracker, as with the built-in
@@ -158,8 +160,7 @@ func (s *Service) QuoteCarriers(ctx context.Context, req RateRequest) (QuoteResu
 			defer wg.Done()
 			// A misbehaving carrier, especially a plugin, must not crash checkout
 			defer func() {
-				if r := recover(); r != nil {
-					slog.ErrorContext(ctx, "shipping: carrier quote panicked, the carrier is skipped", "carrier", a.reg.Slug, "panic", r)
+				if safego.Caught(applog.With(ctx, "carrier", a.reg.Slug), "shipping: carrier quote, the carrier is skipped", recover()) {
 					fail(a.reg.Slug)
 				}
 			}()
@@ -188,6 +189,7 @@ func (s *Service) QuoteCarriers(ctx context.Context, req RateRequest) (QuoteResu
 	// Remote providers quote alongside the registered carriers on the same budget, failing open inside Quotes
 	if s.remoteRates != nil {
 		wg.Go(func() {
+			defer safego.Recover(ctx, "shipping: remote carrier quotes")
 			remote, remoteFailed := s.remoteRates.Quotes(qctx, req)
 			mu.Lock()
 			out = append(out, remote...)

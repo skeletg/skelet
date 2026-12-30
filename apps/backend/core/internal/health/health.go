@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 type Status string
@@ -137,6 +139,7 @@ func (r *Registry) run(ctx context.Context, now time.Time) Report {
 	var wg sync.WaitGroup
 	for i, c := range checks {
 		wg.Go(func() {
+			defer safego.Recover(ctx, "health check: "+c.Key)
 			results[i] = runOne(ctx, c)
 		})
 	}
@@ -177,7 +180,7 @@ func runOne(ctx context.Context, c Check) Result {
 	done := make(chan Result, 1)
 	go func() {
 		defer func() {
-			if p := recover(); p != nil {
+			if p := recover(); safego.Caught(pctx, "health probe: "+c.Key, p) {
 				done <- Bad("probe panicked", fmt.Sprintf("%v - this is a bug in the %s check, not necessarily in the subsystem", p, c.Key))
 			}
 		}()

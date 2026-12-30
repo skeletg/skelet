@@ -255,7 +255,7 @@ type marketingDeps struct {
 func drainSendReportsOnStop(lc fx.Lifecycle, s *mailsend.Sender) {
 	lc.Append(fx.Hook{OnStop: func(ctx context.Context) error {
 		done := make(chan struct{})
-		go func() { s.Wait(); close(done) }()
+		go func() { s.Wait(); close(done) }() //safego:recovered only waits on the send reports and closes a channel
 		select {
 		case <-done:
 			return nil

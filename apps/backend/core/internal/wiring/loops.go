@@ -68,6 +68,7 @@ func parkLoops(lc fx.Lifecycle, rc RootContext, bg BackgroundWaitGroup, what str
 				run := loop
 				own.Add(1) // Both Adds before the spawn
 				bg.Add(1)
+				//safego:recovered SuperviseLoop recovers the loop it runs
 				go func() {
 					defer own.Done()
 					defer bg.Done()
@@ -80,7 +81,7 @@ func parkLoops(lc fx.Lifecycle, rc RootContext, bg BackgroundWaitGroup, what str
 		OnStop: func(stopCtx context.Context) error {
 			cancel()
 			done := make(chan struct{})
-			go func() { own.Wait(); close(done) }()
+			go func() { own.Wait(); close(done) }() //safego:recovered only waits on the loops and closes a channel
 			select {
 			case <-done:
 			case <-stopCtx.Done():

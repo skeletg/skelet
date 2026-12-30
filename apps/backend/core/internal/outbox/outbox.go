@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"sync"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
+	"github.com/skeletg/skelet/apps/backend/core/lib/safego"
 )
 
 const (
@@ -175,18 +175,14 @@ func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan stru
 			}
 			wg.Add(1)
 			dispatched++
+			scoped := rowScope(ctx, row)
 			go func(row db.EventOutbox) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				ctx := rowScope(ctx, row)
 				// handler panics are recovered by the bus - this covers dispatchRow's own decode and
 				// bookkeeping; the claim lease expires and the row redelivers
-				defer func() {
-					if rec := recover(); rec != nil {
-						slog.ErrorContext(ctx, "outbox: dispatch panicked", "panic", rec, "stack", string(debug.Stack()))
-					}
-				}()
-				o.dispatchRow(ctx, row)
+				defer safego.Recover(scoped, "outbox: dispatch of a row")
+				o.dispatchRow(scoped, row)
 			}(row)
 		}
 		if len(rows) < claimBatchSize {

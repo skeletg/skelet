@@ -267,7 +267,7 @@ func (s *Service) tick(ctx context.Context) {
 		}
 		for _, row := range rows {
 			s.sem <- struct{}{}
-			s.runWG.Go(func() {
+			s.runWG.Go(func() { //safego:recovered runOne recovers the handler and its own bookkeeping, and records the outcome either way
 				defer func() { <-s.sem }()
 				s.runOne(ctx, row)
 			})
