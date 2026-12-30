@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/otelx"
 	"github.com/skeletg/skelet/apps/backend/core/signalsapi"
@@ -74,8 +75,8 @@ func New(addr string, tr Transport, keys auth.ServiceKeys, ttl time.Duration, gr
 	conn, err := grpc.NewClient("dns:///"+addr,
 		grpc.WithTransportCredentials(creds),
 		grpc.WithDefaultServiceConfig(`{"loadBalancingConfig":[{"round_robin":{}}]}`),
-		grpc.WithChainUnaryInterceptor(deadlineUnary()),
-		grpc.WithChainStreamInterceptor(deadlineStream()),
+		grpc.WithChainUnaryInterceptor(requestIDUnary(), deadlineUnary()),
+		grpc.WithChainStreamInterceptor(requestIDStream(), deadlineStream()),
 		otelx.GRPCClient(),
 	)
 	if err != nil {
@@ -99,6 +100,31 @@ func New(addr string, tr Transport, keys auth.ServiceKeys, ttl time.Duration, gr
 		Campaigns:    signalsv1.NewCampaignServiceClient(conn),
 		Builder:      signalsv1.NewEmailBuilderServiceClient(conn),
 	}, nil
+}
+
+// requestIDUnary sends the id this call is made under, so the suite logs with the id core does and one search finds both halves
+func requestIDUnary() grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		return invoker(withRequestID(ctx), method, req, reply, cc, opts...)
+	}
+}
+
+func requestIDStream() grpc.StreamClientInterceptor {
+	return func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+		return streamer(withRequestID(ctx), desc, cc, method, opts...)
+	}
+}
+
+// The request's id, or the run's for a job or a worker pass no request started. A call with neither sends none, and the suite gives it one of its own
+func withRequestID(ctx context.Context) context.Context {
+	id := applog.RequestID(ctx)
+	if id == "" {
+		id = applog.Value(ctx, "run_id")
+	}
+	if id == "" {
+		return ctx
+	}
+	return metadata.AppendToOutgoingContext(ctx, signalsapi.RequestIDMetadata, id)
 }
 
 // The deadline a call gets when its caller set none - a hung suite must not hang a password reset, and a dump

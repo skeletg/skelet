@@ -24,6 +24,15 @@ func TestSignalsErrCodes(t *testing.T) {
 		{status.Error(codes.Internal, "x"), "SIGNALS_INTERNAL", apperr.ClassInternal},
 		{status.Error(codes.Unavailable, "dial tcp"), "SIGNALS_UNAVAILABLE", apperr.ClassUnavailable},
 		{status.Error(codes.DeadlineExceeded, "x"), "SIGNALS_UNAVAILABLE", apperr.ClassUnavailable},
+		// Every class the suite answers travels as one status, and comes back as that class
+		{status.Error(codes.Unauthenticated, "x"), "SIGNALS_UNAUTHENTICATED", apperr.ClassAuth},
+		{status.Error(codes.Aborted, "x"), "SIGNALS_ABORTED", apperr.ClassConflict},
+		{status.Error(codes.AlreadyExists, "x"), "SIGNALS_ALREADY_EXISTS", apperr.ClassConflict},
+		{status.Error(codes.FailedPrecondition, "x"), "SIGNALS_FAILED_PRECONDITION", apperr.ClassValidation},
+		{status.Error(codes.ResourceExhausted, "x"), "SIGNALS_RESOURCE_EXHAUSTED", apperr.ClassRateLimited},
+		// What the suite's net answers for an error its handler did not map: a fault, and never the caller's to correct
+		{status.Error(codes.Internal, "internal error"), "SIGNALS_INTERNAL", apperr.ClassInternal},
+		{status.Error(codes.Unknown, "x"), "SIGNALS_UNKNOWN", apperr.ClassInternal},
 	}
 	for _, c := range cases {
 		got := signalsErr(c.err)

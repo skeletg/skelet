@@ -17,11 +17,14 @@ const HeaderRequestID = "X-Request-Id"
 // inject arbitrary bytes into every log line and the response header
 var requestIDShape = regexp.MustCompile(`^[A-Za-z0-9._-]{4,64}$`)
 
+// ValidRequestID reports whether an id a caller sent may be used as the request's id. The gRPC surface asks the same question of its metadata
+func ValidRequestID(id string) bool { return requestIDShape.MatchString(id) }
+
 // Assigns each request an id, read from X-Request-Id when present and valid and generated otherwise, echoes it in the response header, and opens the request's log scope with it - every line logged with the request's context carries the id from here on
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get(HeaderRequestID)
-		if !requestIDShape.MatchString(id) {
+		if !ValidRequestID(id) {
 			id = uuid.NewString()
 		}
 		w.Header().Set(HeaderRequestID, id)
