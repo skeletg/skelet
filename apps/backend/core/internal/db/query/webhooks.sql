@@ -52,9 +52,9 @@ SELECT signing_secret FROM webhooks WHERE id = $1;
 INSERT INTO webhook_deliveries (
     webhook_id, event_type, url, request_body, request_headers,
     response_status, response_body, response_headers, duration_ms,
-    success, error_message, attempt
+    success, error_message, attempt, request_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, sqlc.narg(request_id))
 RETURNING *;
 
 -- name: ListWebhookDeliveries :many
@@ -88,8 +88,9 @@ DELETE FROM webhook_deliveries WHERE created_at < $1;
 SELECT * FROM webhook_deliveries WHERE id = $1;
 
 -- name: EnqueueWebhookDelivery :one
-INSERT INTO webhook_queue (webhook_id, event_type, payload)
-VALUES ($1, $2, $3)
+-- request_id is the id of the request behind the event, NULL when there was none
+INSERT INTO webhook_queue (webhook_id, event_type, payload, request_id)
+VALUES ($1, $2, $3, sqlc.narg(request_id))
 RETURNING *;
 
 -- name: EnqueueWebhookDeliveryOnce :many
@@ -100,8 +101,8 @@ WITH claimed AS (
     ON CONFLICT DO NOTHING
     RETURNING webhook_id
 )
-INSERT INTO webhook_queue (webhook_id, event_type, payload)
-SELECT claimed.webhook_id, sqlc.arg(event_type)::text, sqlc.arg(payload)::text FROM claimed
+INSERT INTO webhook_queue (webhook_id, event_type, payload, request_id)
+SELECT claimed.webhook_id, sqlc.arg(event_type)::text, sqlc.arg(payload)::text, sqlc.narg(request_id)::text FROM claimed
 RETURNING *;
 
 -- name: PruneWebhookEnqueueDedup :execrows

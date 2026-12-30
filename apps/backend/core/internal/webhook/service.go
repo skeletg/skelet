@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -168,7 +169,11 @@ func (s *Service) GetSigningSecret(ctx context.Context, id uuid.UUID) (string, e
 	return s.repo.GetSigningSecret(ctx, id)
 }
 
+// The record keeps the id of the request behind the attempt: the live request's for a sync webhook, the queue row's for an async one - the worker has put it on ctx
 func (s *Service) RecordDelivery(ctx context.Context, d Delivery) (Delivery, error) {
+	if d.RequestID == "" {
+		d.RequestID = applog.RequestID(ctx)
+	}
 	return s.repo.CreateDelivery(ctx, d)
 }
 

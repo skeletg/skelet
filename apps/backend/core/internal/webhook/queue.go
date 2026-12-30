@@ -71,7 +71,8 @@ func (w *QueueWorker) prepare(ctx context.Context, items []QueueItem) func(conte
 		}
 	}
 	return func(ctx context.Context, item QueueItem) {
-		ctx = applog.With(ctx, "queue_item", item.ID, "webhook_id", item.WebhookID, "event_type", item.EventType, "attempt", item.Attempts)
+		// The attempt is logged, and recorded, under the request that raised the event
+		ctx = applog.With(applog.WithRequestID(ctx, item.RequestID), "item_id", item.ID, "webhook_id", item.WebhookID, "event_type", item.EventType, "attempt", item.Attempts)
 		wh, ok := webhooks[item.WebhookID]
 		if !ok {
 			// The webhook row is gone - the FK cascade should have removed the queue row, but be defensive and drop the item

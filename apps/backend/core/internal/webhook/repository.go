@@ -13,6 +13,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
@@ -277,6 +278,7 @@ func (r *postgresRepository) CreateDelivery(ctx context.Context, d Delivery) (De
 		DurationMs:      d.DurationMs,
 		Success:         d.Success,
 		Attempt:         d.Attempt,
+		RequestID:       sql.NullString{String: d.RequestID, Valid: d.RequestID != ""},
 	}
 	if d.ResponseStatus != nil {
 		params.ResponseStatus = sql.NullInt32{Int32: *d.ResponseStatus, Valid: true}
@@ -348,13 +350,17 @@ func (r *postgresRepository) GetDelivery(ctx context.Context, id uuid.UUID) (Del
 	return toDelivery(ctx, row), nil
 }
 
+// The row keeps the id of the request ctx is serving - the request that raised the event, or the outbox row's when the relay is replaying it
 func (r *postgresRepository) Enqueue(ctx context.Context, webhookID uuid.UUID, eventType, payload, dedupeKey string) (QueueItem, error) {
+	requestID := applog.RequestID(ctx)
+	behind := sql.NullString{String: requestID, Valid: requestID != ""}
 	if dedupeKey != "" {
 		rows, err := r.queries.EnqueueWebhookDeliveryOnce(ctx, db.EnqueueWebhookDeliveryOnceParams{
 			WebhookID: webhookID,
 			EventType: eventType,
 			Payload:   payload,
 			DedupeKey: dedupeKey,
+			RequestID: behind,
 		})
 		if err != nil {
 			return QueueItem{}, fmt.Errorf("enqueue delivery: %w", err)
@@ -368,6 +374,7 @@ func (r *postgresRepository) Enqueue(ctx context.Context, webhookID uuid.UUID, e
 		WebhookID: webhookID,
 		EventType: eventType,
 		Payload:   payload,
+		RequestID: behind,
 	})
 	if err != nil {
 		return QueueItem{}, fmt.Errorf("enqueue delivery: %w", err)
@@ -460,6 +467,7 @@ func toQueueItem(row db.WebhookQueue) QueueItem {
 		Status:        QueueStatus(row.Status),
 		Attempts:      row.Attempts,
 		NextAttemptAt: row.NextAttemptAt,
+		RequestID:     row.RequestID.String,
 		CreatedAt:     row.CreatedAt,
 		UpdatedAt:     row.UpdatedAt,
 	}
@@ -547,6 +555,7 @@ func toDelivery(ctx context.Context, row db.WebhookDelivery) Delivery {
 		DurationMs:      row.DurationMs,
 		Success:         row.Success,
 		Attempt:         row.Attempt,
+		RequestID:       row.RequestID.String,
 		CreatedAt:       row.CreatedAt,
 	}
 	if row.ResponseStatus.Valid {

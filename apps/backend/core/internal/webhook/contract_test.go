@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/circuit"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // --- fakes ---
@@ -665,5 +666,25 @@ func TestValidateDeliverySettings(t *testing.T) {
 	}
 	if err := validateDeliverySettings("", 0, map[string]string{"Content-Type": "text/plain"}); !errors.Is(err, ErrReservedHeader) {
 		t.Fatalf("content-type: %v", err)
+	}
+}
+
+// A sync webhook is called while the request waits, so its record carries the id of the request it is part of
+func TestASyncDeliveryIsRecordedUnderTheRequestItIsPartOf(t *testing.T) {
+	resetCircuits()
+	defer resetCircuits()
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	wh := syncWebhook(srv.URL, FailClosed, 0)
+	d, repo := dispatcherFor(wh)
+
+	if err := d.dispatchSync(applog.WithRequestID(context.Background(), "req-sync"), &plainEvent{wh.EventTypes[0]}); err != nil {
+		t.Fatal(err)
+	}
+
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if len(repo.deliveries) != 1 || repo.deliveries[0].RequestID != "req-sync" {
+		t.Fatalf("want one delivery recorded under req-sync, got %+v", repo.deliveries)
 	}
 }
