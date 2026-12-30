@@ -75,7 +75,7 @@ func (s *Service) RefreshRates(ctx context.Context, base string) error {
 		Rates map[string]float64 `json:"rates"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRatesResponseBytes)).Decode(&payload); err != nil {
-		return fmt.Errorf("refresh rates: decode: %w", err)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "refresh rates: the provider's answer is not JSON").Because(err)
 	}
 	if normalizeCode(payload.Base) != base {
 		return fmt.Errorf("refresh rates: %w: asked %s, got %q", ErrRateBaseMismatch, base, payload.Base)

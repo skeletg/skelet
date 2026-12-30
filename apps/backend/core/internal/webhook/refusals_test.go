@@ -44,3 +44,22 @@ func TestAnIntegratorsVetoIsStillUnclassified(t *testing.T) {
 		t.Errorf("the veto answered %s/%v - classifying it shows the integrator's reason to shoppers, which nobody has decided", apperr.CodeOf(err), apperr.ClassOf(err))
 	}
 }
+
+// A fail-closed endpoint that answers 200 with a body the event cannot read is the endpoint misbehaving, whatever the event's own reader said about it - one class for every event, and the reader's error kept for the log
+func TestAFailClosedWebhookAnsweringNonsenseIsABadResponse(t *testing.T) {
+	resetCircuits()
+	defer resetCircuits()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<html>it works</html>`))
+	}))
+	defer srv.Close()
+
+	d, _ := dispatcherFor(syncWebhook(srv.URL, FailClosed, 0))
+	err := d.dispatchSync(context.Background(), &testEvent{eventType: "test.eventing"})
+	if apperr.CodeOf(err) != "PROVIDER_BAD_RESPONSE" || apperr.ClassOf(err) != apperr.ClassUnavailable {
+		t.Fatalf("answered %s/%v (%v)", apperr.CodeOf(err), apperr.ClassOf(err), err)
+	}
+	if strings.Contains(err.Error(), "invalid character") || !strings.Contains(apperr.Describe(err), "invalid character") {
+		t.Errorf("the reader's error belongs in the log, not the message: message %q, log %q", err.Error(), apperr.Describe(err))
+	}
+}

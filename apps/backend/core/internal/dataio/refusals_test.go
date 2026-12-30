@@ -30,3 +30,22 @@ func TestAResourceRegisteredWrongIsAFault(t *testing.T) {
 		t.Errorf("answered %s/%v (%v), want INTERNAL", apperr.CodeOf(err), apperr.ClassOf(err), err)
 	}
 }
+
+// A line of an uploaded JSONL file that is not JSON is the uploader's to fix, and says which line
+func TestAJSONLLineThatIsNotJSONIsInput(t *testing.T) {
+	codec, err := CodecFor(FormatJSONL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := codec.Reader(strings.NewReader("{\"sku\":\"A\"}\n{\"sku\":\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Next(); err != nil {
+		t.Fatalf("the first line is fine: %v", err)
+	}
+	_, err = r.Next()
+	if apperr.CodeOf(err) != "INVALID_INPUT" || apperr.ClassOf(err) != apperr.ClassValidation || !strings.HasPrefix(err.Error(), "line 2: ") {
+		t.Errorf("answered %s/%v (%v)", apperr.CodeOf(err), apperr.ClassOf(err), err)
+	}
+}

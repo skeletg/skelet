@@ -56,3 +56,28 @@ func TestAnAIProviderErrorIsAnsweredWithoutItsCause(t *testing.T) {
 		t.Errorf("the cause was lost: %q", apperr.Describe(err))
 	}
 }
+
+// An id an admin's client sent that does not parse is the client's mistake. parseID wrapped the parser's error with %w, so the 440 resolvers that call it answered INTERNAL - logged at Error and reported - for a mistyped id
+func TestAnIDThatDoesNotParseIsRefusedAsInput(t *testing.T) {
+	bad := "not-a-uuid"
+	cases := map[string]func() error{
+		"parseID":                 func() error { _, err := parseID(bad, "order"); return err },
+		"parseUUIDs":              func() error { _, err := parseUUIDs([]string{bad}); return err },
+		"parseOptionalUUIDStrict": func() error { _, err := parseOptionalUUIDStrict(&bad); return err },
+		"optionalUUID":            func() error { _, err := optionalUUID(&bad); return err },
+	}
+	for name, call := range cases {
+		err := call()
+		if apperr.CodeOf(err) != "INVALID_ID" || apperr.ClassOf(err) != apperr.ClassValidation {
+			t.Errorf("%s answered %s/%v (%v)", name, apperr.CodeOf(err), apperr.ClassOf(err), err)
+			continue
+		}
+		ae, _ := apperr.AsAppError(err)
+		if file, _ := ae.Source(); filepath.Base(file) != "errors_helpers_test.go" {
+			t.Errorf("%s: origin is in %s, want the file that called the helper", name, filepath.Base(file))
+		}
+	}
+	if err := cases["parseID"](); !strings.HasPrefix(err.Error(), "invalid order id: ") {
+		t.Errorf("parseID's sentence changed: %q", err.Error())
+	}
+}

@@ -6,7 +6,9 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 )
@@ -107,7 +109,7 @@ func (r *mutationResolver) AssignCustomersToSegment(ctx context.Context, segment
 	}
 	for _, raw := range customerIds {
 		if _, err := uuid.Parse(raw); err != nil {
-			return false, fmt.Errorf("invalid customerId %q: %w", raw, err)
+			return false, apperr.New("INVALID_ID", apperr.ClassValidation, fmt.Sprintf("invalid customerId %q: %s", raw, apperr.Quote(err)))
 		}
 	}
 	if _, err := r.SignalsAPI.Segments.AssignCustomers(authed, &signalsv1.AssignCustomersRequest{

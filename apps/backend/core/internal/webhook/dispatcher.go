@@ -212,7 +212,8 @@ func (d *Dispatcher) deliverSyncOne(ctx context.Context, wh Webhook, e events.Ev
 				log.Printf("[webhook] sync webhook %q invalid response for %s: %v (fail_open, ignoring)", wh.Name, e.Type(), err)
 				return nil
 			}
-			return fmt.Errorf("webhook %q invalid response: %w", wh.Name, err)
+			// Whatever the applier found wrong - a body that is not JSON, a price no line can have, a status that is not one - is the endpoint misbehaving, and is named so here, once for every event
+			return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("webhook %q invalid response", wh.Name)).Because(err)
 		}
 		if reject {
 			if reason == "" {

@@ -324,7 +324,7 @@ func coerceFieldValue(t InputType, v any) (any, error) {
 			return nil, apperr.Invalid("expected asset id (uuid string)")
 		}
 		if _, err := uuid.Parse(s); err != nil {
-			return nil, fmt.Errorf("invalid asset id: %w", err)
+			return nil, apperr.Invalidf("invalid asset id: %s", apperr.Quote(err))
 		}
 		return s, nil
 	case InputAssets:
@@ -339,7 +339,7 @@ func coerceFieldValue(t InputType, v any) (any, error) {
 				return nil, apperr.Invalid("expected uuid string in array")
 			}
 			if _, err := uuid.Parse(s); err != nil {
-				return nil, fmt.Errorf("invalid asset id: %w", err)
+				return nil, apperr.Invalidf("invalid asset id: %s", apperr.Quote(err))
 			}
 			ids = append(ids, s)
 		}

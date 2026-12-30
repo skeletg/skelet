@@ -47,7 +47,7 @@ func ValidateTargetURL(raw string, allowPrivate bool) error {
 func CheckShape(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("invalid target url: %w", err)
+		return nil, apperr.Invalidf("invalid target url: %s", apperr.Quote(err))
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, apperr.Invalid("target url must use http or https")

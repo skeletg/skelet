@@ -3,7 +3,6 @@ package conditions
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -84,7 +83,7 @@ func (schedule) ValidateParams(raw json.RawMessage) error {
 	}
 	if p.Timezone != "" {
 		if _, err := time.LoadLocation(p.Timezone); err != nil {
-			return fmt.Errorf("timezone: %w", err)
+			return apperr.Invalidf("timezone: %s", apperr.Quote(err))
 		}
 	}
 	return nil

@@ -31,7 +31,7 @@ func parseRemoteTypeParams(raw json.RawMessage) (remoteTypeParams, error) {
 	var p remoteTypeParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
-			return p, err
+			return p, apperr.Invalidf("decode params: %s", apperr.Quote(err))
 		}
 	}
 	if p.Provider == "" {

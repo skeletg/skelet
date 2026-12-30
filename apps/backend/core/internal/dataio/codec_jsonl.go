@@ -91,7 +91,7 @@ func (r *jsonlReader) Next() (*Row, error) {
 		dec := json.NewDecoder(strings.NewReader(raw))
 		dec.UseNumber() // a numeric SKU or a large minor-unit amount must not round through float64
 		if err := dec.Decode(&obj); err != nil {
-			return nil, fmt.Errorf("line %d: %w", r.line, err)
+			return nil, apperr.Invalidf("line %d: %s", r.line, apperr.Quote(err)) // the file's line is not JSON: the uploader's to fix
 		}
 		// An object's keys are the file's columns, and nothing but the line length bounds how many one line can name
 		if len(obj) > MaxImportColumns {

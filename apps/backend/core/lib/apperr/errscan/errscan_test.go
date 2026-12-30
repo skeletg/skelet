@@ -140,6 +140,34 @@ func TestStaleNamesADirectiveOnNothingOrWithNoReason(t *testing.T) {
 	same(t, "stale directives", got, []string{"[nothing is built below this]", "[]"})
 }
 
+// The list a person reads to find input errors that answer as server faults: every place a parser's verdict leaves a function with no class
+func TestScanFindsParserErrorsHandedOnWithoutAClass(t *testing.T) {
+	var got []string
+	for _, p := range scan(t).Parses {
+		if p.Line == 0 || p.Dir != "testdata/tree/shop" || path.Base(p.File) != "parse.go" {
+			t.Errorf("parse %+v has no line or the wrong file", p)
+		}
+		how := "wrapped"
+		switch {
+		case p.Bare:
+			how = "bare"
+		case p.Sentinel:
+			how = "beside a sentinel"
+		}
+		got = append(got, p.Func+" "+p.Parser+" "+how)
+	}
+	same(t, "parses", got, []string{
+		"quantity strconv.Atoi wrapped",
+		"productID uuid.Parse bare",
+		"orderID uuid.Parse bare",
+		"settings json.Unmarshal beside a sentinel",
+		"body json.Decode wrapped",
+		"body json.Decode bare", // json.NewDecoder(r).Decode(into), returned straight through
+		"token base64.DecodeString wrapped",
+		// classified adds none: an error given a class, another error bound to the same name, a swallowed one, a branch that is not the failure
+	})
+}
+
 func TestScanOfAMissingRootFails(t *testing.T) {
 	if _, err := errscan.Scan("testdata/no-such-tree"); err == nil {
 		t.Fatal("a root that does not exist scanned clean")

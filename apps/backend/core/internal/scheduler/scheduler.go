@@ -89,7 +89,7 @@ func parseInTZ(spec, tz string) (cron.Schedule, error) {
 	spec = strings.TrimSpace(spec)
 	if tz != "" {
 		if _, err := time.LoadLocation(tz); err != nil {
-			return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
+			return nil, apperr.Invalidf("invalid timezone %q: %s", tz, apperr.Quote(err))
 		}
 		// @descriptors ignore CRON_TZ, so only prefix real cron expressions
 		if !strings.HasPrefix(spec, "@") {

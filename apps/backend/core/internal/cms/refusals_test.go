@@ -17,6 +17,8 @@ func TestAFieldValueOfTheWrongShapeIsInput(t *testing.T) {
 		{"words where a number goes", InputNumber, "twelve"},
 		{"a list where a number goes", InputNumber, []any{1}},
 		{"text where a yes or no goes", InputBoolean, "maybe"},
+		{"an asset id that is not one", InputAsset, "hero.png"},
+		{"a list with an asset id that is not one", InputAssets, []any{"hero.png"}},
 	}
 	for _, tc := range cases {
 		_, err := coerceFieldValue(tc.t, tc.v)

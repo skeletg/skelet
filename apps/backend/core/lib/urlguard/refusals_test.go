@@ -10,6 +10,7 @@ import (
 func TestATargetURLIsRefusedAsInput(t *testing.T) {
 	for _, raw := range []string{
 		"ftp://example.com/hook",
+		"http://[::1/hook", // does not parse at all: the parser's own error used to be handed on with no class
 		"https:///no-host",
 		"https://user:pass@example.com/hook",
 		"http://127.0.0.1/hook",

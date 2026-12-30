@@ -360,7 +360,7 @@ func (s *Service) anthropicComplete(ctx context.Context, pc providerCfg, model, 
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return "", fmt.Errorf("ai: decode: %w", err)
+		return "", apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
 	}
 	if err := anthropicStop(out.StopReason); err != nil {
 		return "", err
@@ -419,7 +419,7 @@ func openaiText(data []byte) (string, error) {
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return "", fmt.Errorf("ai: decode: %w", err)
+		return "", apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
 	}
 	if len(out.Choices) == 0 {
 		return "", apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: empty response")
@@ -549,7 +549,7 @@ func (s *Service) Translate(ctx context.Context, sourceLocale, targetLocale stri
 	}
 	var out []string
 	if err := json.Unmarshal([]byte(stripFences(raw)), &out); err != nil {
-		return nil, fmt.Errorf("ai: translate parse: %w", err)
+		return nil, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the translation did not come back as a JSON list").Because(err)
 	}
 	if len(out) != len(items) {
 		return nil, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("ai: translate returned %d items, expected %d", len(out), len(items)))
@@ -627,7 +627,7 @@ func (s *Service) anthropicChat(ctx context.Context, pc providerCfg, system stri
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return "", fmt.Errorf("ai: decode: %w", err)
+		return "", apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
 	}
 	if err := anthropicStop(out.StopReason); err != nil {
 		return "", err

@@ -76,9 +76,20 @@ type Directive struct {
 	alone  bool
 }
 
+// A Parse is a parser's verdict on a value, handed on with no class: returned as it came, or wrapped with %w. Whether that is a hole depends on whose value it was - the caller's, and the refusal answers INTERNAL; the system's own (a stored row, a provider's reply), and INTERNAL is right - which no scan can tell. So this is a list to read, not a gate
+type Parse struct {
+	Pos
+	Dir      string
+	Func     string // the enclosing function or method
+	Parser   string // "strconv.ParseInt", "uuid.Parse", "json.Unmarshal", ...
+	Bare     bool   // returned as it came, rather than wrapped with %w
+	Sentinel bool   // wrapped together with something else (two %w): what it answers as is the other thing's to say
+}
+
 type Tree struct {
 	Dirs          []string // every package directory that had a file to read
 	Sites         []Site
+	Parses        []Parse
 	Sentinels     []Sentinel
 	Registrations []Registration
 	Codes         []Code
@@ -154,6 +165,20 @@ func isGenerated(src []byte) bool {
 	return false
 }
 
+// What reads a value somebody typed or sent, by import path. A Decode on a json.Decoder is matched apart, by where the decoder came from
+var parsers = map[string][]string{
+	"strconv":                {"Atoi", "ParseInt", "ParseUint", "ParseFloat", "ParseBool", "Unquote"},
+	"github.com/google/uuid": {"Parse", "ParseBytes"},
+	"encoding/json":          {"Unmarshal"},
+	"time":                   {"Parse", "ParseInLocation", "ParseDuration", "LoadLocation"},
+	"net/url":                {"Parse", "ParseRequestURI", "ParseQuery"},
+	"net/mail":               {"ParseAddress"},
+	"net/netip":              {"ParseAddr", "ParsePrefix", "ParseAddrPort"},
+	"net":                    {"ParseCIDR", "SplitHostPort"},
+	"regexp":                 {"Compile"},
+	"encoding/hex":           {"DecodeString"},
+}
+
 type fileScan struct {
 	t       *Tree
 	fset    *token.FileSet
@@ -194,6 +219,7 @@ func (t *Tree) readFile(fset *token.FileSet, file string, f *ast.File, src []byt
 			}
 			packageInit := d.Recv == nil && (d.Name.Name == "init" || d.Name.Name == "main")
 			s.walk(d.Body, d.Name.Name, !packageInit)
+			s.parses(d.Body, d.Name.Name)
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
 				vs, ok := spec.(*ast.ValueSpec)
@@ -358,6 +384,158 @@ func (s *fileScan) claim(line int) string {
 		}
 	}
 	return ""
+}
+
+// parses records where a function hands a parser's error on. Three shapes: `if err := parse(v); err != nil { return ... }`, `x, err := parse(v)` with the check on the next line, and `return parse(v)`
+func (s *fileScan) parses(body *ast.BlockStmt, fn string) {
+	decoders := map[string]bool{} // names bound to json.NewDecoder(...) in this function
+	ast.Inspect(body, func(n ast.Node) bool {
+		if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == 1 && len(as.Rhs) == 1 {
+			if call, ok := as.Rhs[0].(*ast.CallExpr); ok && s.isCall(call, "encoding/json", "NewDecoder") {
+				if id, ok := as.Lhs[0].(*ast.Ident); ok {
+					decoders[id.Name] = true
+				}
+			}
+		}
+		return true
+	})
+	ast.Inspect(body, func(n ast.Node) bool {
+		var list []ast.Stmt
+		switch x := n.(type) {
+		case *ast.BlockStmt:
+			list = x.List
+		case *ast.CaseClause:
+			list = x.Body
+		case *ast.CommClause:
+			list = x.Body
+		case *ast.ReturnStmt:
+			if len(x.Results) == 1 {
+				if call, ok := x.Results[0].(*ast.CallExpr); ok {
+					if name := s.parser(call, decoders); name != "" {
+						s.t.Parses = append(s.t.Parses, Parse{Pos: s.pos(x.Pos()), Dir: s.dir, Func: fn, Parser: name, Bare: true})
+					}
+				}
+			}
+		}
+		for i, stmt := range list {
+			switch x := stmt.(type) {
+			case *ast.IfStmt:
+				if as, ok := x.Init.(*ast.AssignStmt); ok {
+					if name, errName := s.parsed(as, decoders); name != "" {
+						s.handedOn(x.Body, errName, name, fn)
+					}
+				}
+			case *ast.AssignStmt:
+				name, errName := s.parsed(x, decoders)
+				if name == "" || i+1 >= len(list) {
+					continue
+				}
+				if next, ok := list[i+1].(*ast.IfStmt); ok && next.Init == nil && notNil(next.Cond, errName) {
+					s.handedOn(next.Body, errName, name, fn)
+				}
+			}
+		}
+		return true
+	})
+}
+
+// The parser an assignment calls and the name its error is bound to, "" when it calls none
+func (s *fileScan) parsed(as *ast.AssignStmt, decoders map[string]bool) (parser, errName string) {
+	if len(as.Rhs) != 1 || len(as.Lhs) == 0 {
+		return "", ""
+	}
+	call, ok := as.Rhs[0].(*ast.CallExpr)
+	if !ok {
+		return "", ""
+	}
+	id, ok := as.Lhs[len(as.Lhs)-1].(*ast.Ident)
+	if !ok || id.Name == "_" {
+		return "", ""
+	}
+	return s.parser(call, decoders), id.Name
+}
+
+func (s *fileScan) parser(call *ast.CallExpr, decoders map[string]bool) string {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	switch x := sel.X.(type) {
+	case *ast.Ident:
+		if sel.Sel.Name == "Decode" && decoders[x.Name] {
+			return "json.Decode"
+		}
+		for _, name := range parsers[s.imports[x.Name]] {
+			if name == sel.Sel.Name {
+				return path.Base(s.imports[x.Name]) + "." + name
+			}
+		}
+	case *ast.CallExpr: // json.NewDecoder(r).Decode(&v)
+		if sel.Sel.Name == "Decode" && s.isCall(x, "encoding/json", "NewDecoder") {
+			return "json.Decode"
+		}
+	case *ast.SelectorExpr: // base64.StdEncoding.DecodeString(v)
+		if q, ok := x.X.(*ast.Ident); ok && sel.Sel.Name == "DecodeString" && s.imports[q.Name] == "encoding/base64" {
+			return "base64.DecodeString"
+		}
+	}
+	return ""
+}
+
+// handedOn records each return in a failed parse's branch that passes the error on as it came or behind %w. A function literal is another function, and a nested statement that binds the name again is another error
+func (s *fileScan) handedOn(body *ast.BlockStmt, errName, parser, fn string) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.IfStmt:
+			if as, ok := x.Init.(*ast.AssignStmt); ok && binds(as, errName) {
+				return false
+			}
+		case *ast.ReturnStmt:
+			for _, r := range x.Results {
+				if isIdent(r, errName) {
+					s.t.Parses = append(s.t.Parses, Parse{Pos: s.pos(x.Pos()), Dir: s.dir, Func: fn, Parser: parser, Bare: true})
+					continue
+				}
+				call, ok := r.(*ast.CallExpr)
+				if !ok || !s.isCall(call, "fmt", "Errorf") || len(call.Args) < 2 {
+					continue
+				}
+				wraps := strings.Count(stringLit(call.Args[0]), "%w")
+				if wraps == 0 {
+					continue
+				}
+				for _, a := range call.Args[1:] {
+					if isIdent(a, errName) {
+						s.t.Parses = append(s.t.Parses, Parse{Pos: s.pos(x.Pos()), Dir: s.dir, Func: fn, Parser: parser, Sentinel: wraps > 1})
+						break
+					}
+				}
+			}
+		}
+		return true
+	})
+}
+
+func isIdent(x ast.Expr, name string) bool {
+	id, ok := x.(*ast.Ident)
+	return ok && id.Name == name
+}
+
+func binds(as *ast.AssignStmt, name string) bool {
+	for _, l := range as.Lhs {
+		if isIdent(l, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// cond is `name != nil`
+func notNil(cond ast.Expr, name string) bool {
+	b, ok := cond.(*ast.BinaryExpr)
+	return ok && b.Op == token.NEQ && isIdent(b.X, name) && isIdent(b.Y, "nil")
 }
 
 func (s *fileScan) pos(p token.Pos) Pos {

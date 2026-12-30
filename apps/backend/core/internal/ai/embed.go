@@ -202,7 +202,7 @@ func (e *Embedder) post(ctx context.Context, c embedCfg, purpose Purpose, input 
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(payload, &out); err != nil {
-		return nil, 0, res.StatusCode, fmt.Errorf("ai: embeddings answer from %s isn't JSON: %w", hostOf(c.base), err)
+		return nil, 0, res.StatusCode, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("ai: embeddings answer from %s isn't JSON", hostOf(c.base))).Because(err)
 	}
 	if len(out.Data) != len(input) {
 		return nil, 0, res.StatusCode, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("ai: asked for %d embeddings, got %d", len(input), len(out.Data)))

@@ -5,7 +5,6 @@ package ai
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
@@ -225,7 +224,7 @@ func (s *Service) anthropicChatTools(ctx context.Context, pc providerCfg, system
 		Usage anthropicUsage `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return ChatTurn{}, fmt.Errorf("ai: decode: %w", err)
+		return ChatTurn{}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
 	}
 	if err := anthropicStop(out.StopReason); err != nil {
 		return ChatTurn{Usage: out.Usage.usage()}, err
@@ -351,7 +350,7 @@ func (s *Service) openaiChatTools(ctx context.Context, pc providerCfg, system st
 		Usage openaiUsage `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return ChatTurn{}, fmt.Errorf("ai: decode: %w", err)
+		return ChatTurn{}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
 	}
 	if len(out.Choices) == 0 {
 		return ChatTurn{Usage: out.Usage.usage()}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: empty response")

@@ -141,7 +141,7 @@ func New(opts Options) (*Crawler, error) {
 	}
 	base, err := url.Parse(strings.TrimSpace(opts.BaseURL))
 	if err != nil {
-		return nil, err
+		return nil, apperr.Invalidf("base url: %s", apperr.Quote(err))
 	}
 	if base.Scheme != "http" && base.Scheme != "https" {
 		return nil, apperr.Invalid("base url must be http or https")

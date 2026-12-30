@@ -291,7 +291,7 @@ func (r *Resolver) notifyBoardAccessRequest(ctx context.Context, channelID, boar
 	}
 	cid, err := uuid.Parse(channelID)
 	if err != nil {
-		return err
+		return errInvalidID("channelId", err)
 	}
 	claims, err := auth.RequireAdmin(ctx)
 	if err != nil {

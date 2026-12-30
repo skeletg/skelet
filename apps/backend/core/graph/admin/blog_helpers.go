@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/internal/blog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func parseUUIDs(in []string) ([]uuid.UUID, error) {
@@ -22,7 +23,7 @@ func parseUUIDs(in []string) ([]uuid.UUID, error) {
 	for i, s := range in {
 		u, err := uuid.Parse(s)
 		if err != nil {
-			return nil, fmt.Errorf("invalid uuid %q: %w", s, err)
+			return nil, apperr.New("INVALID_ID", apperr.ClassValidation, fmt.Sprintf("invalid uuid %q: %s", s, apperr.Quote(err))).At(1)
 		}
 		out[i] = u
 	}
