@@ -94,6 +94,24 @@ func (q *Queries) DeleteDeliveredOutboxBefore(ctx context.Context, dollar_1 time
 	return result.RowsAffected()
 }
 
+const getOutboxEventState = `-- name: GetOutboxEventState :one
+SELECT id, delivered_at, dead_at FROM event_outbox WHERE id = $1
+`
+
+type GetOutboxEventStateRow struct {
+	ID          uuid.UUID    `json:"id"`
+	DeliveredAt sql.NullTime `json:"delivered_at"`
+	DeadAt      sql.NullTime `json:"dead_at"`
+}
+
+// Whether a row is there and what state it is in, to tell "not dead" from "no such event"
+func (q *Queries) GetOutboxEventState(ctx context.Context, id uuid.UUID) (GetOutboxEventStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getOutboxEventState, id)
+	var i GetOutboxEventStateRow
+	err := row.Scan(&i.ID, &i.DeliveredAt, &i.DeadAt)
+	return i, err
+}
+
 const insertOutboxEvent = `-- name: InsertOutboxEvent :one
 
 INSERT INTO event_outbox (event_type, payload, request_id)
@@ -127,6 +145,56 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	return i, err
 }
 
+const listDeadOutboxEvents = `-- name: ListDeadOutboxEvents :many
+SELECT id, event_type, attempts, created_at, dead_at, last_error, request_id
+FROM event_outbox
+WHERE dead_at IS NOT NULL
+ORDER BY dead_at DESC, id DESC
+LIMIT $1
+`
+
+type ListDeadOutboxEventsRow struct {
+	ID        uuid.UUID      `json:"id"`
+	EventType string         `json:"event_type"`
+	Attempts  int32          `json:"attempts"`
+	CreatedAt time.Time      `json:"created_at"`
+	DeadAt    sql.NullTime   `json:"dead_at"`
+	LastError sql.NullString `json:"last_error"`
+	RequestID sql.NullString `json:"request_id"`
+}
+
+// The most recently dead first. Never the payload: it holds what the event was about, and this is read to see why it failed
+func (q *Queries) ListDeadOutboxEvents(ctx context.Context, rowLimit int32) ([]ListDeadOutboxEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeadOutboxEvents, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeadOutboxEventsRow{}
+	for rows.Next() {
+		var i ListDeadOutboxEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventType,
+			&i.Attempts,
+			&i.CreatedAt,
+			&i.DeadAt,
+			&i.LastError,
+			&i.RequestID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markOutboxDead = `-- name: MarkOutboxDead :exec
 UPDATE event_outbox
 SET dead_at = NOW(),
@@ -154,6 +222,24 @@ WHERE id = $1
 func (q *Queries) MarkOutboxDelivered(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, markOutboxDelivered, id)
 	return err
+}
+
+const requeueDeadOutboxEvent = `-- name: RequeueDeadOutboxEvent :one
+UPDATE event_outbox
+SET dead_at = NULL,
+    attempts = 0,
+    next_attempt_at = NOW()
+WHERE id = $1 AND dead_at IS NOT NULL
+RETURNING event_type
+`
+
+// Back to the queue with its attempts reset, due now. Only a dead row: one being delivered is the relay's, and a delivered one is done.
+// last_error stays until the next attempt replaces it, so the row still says what it died of
+func (q *Queries) RequeueDeadOutboxEvent(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, requeueDeadOutboxEvent, id)
+	var event_type string
+	err := row.Scan(&event_type)
+	return event_type, err
 }
 
 const rescheduleOutboxEvent = `-- name: RescheduleOutboxEvent :exec

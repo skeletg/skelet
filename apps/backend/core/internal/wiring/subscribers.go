@@ -132,7 +132,7 @@ func RegisterDomainSubscribers(d subscriberDeps) {
 			RequiredPermission: notification.PermSystem,
 			EntityType:         "outbox_event",
 			EntityID:           rowID.String(),
-			DedupeKey:          "outbox_drop:" + rowID.String(),
+			DedupeKey:          "outbox_dead:" + rowID.String() + ":" + time.Now().UTC().Format("2006-01-02T15"), // by the hour: an event run again that dies again is told again, and a death told twice in one hour is told once
 		}); err != nil {
 			slog.ErrorContext(ctx, "outbox: alert for a dead event not sent", "event_type", eventType, "outbox_row", rowID, "err", err)
 		}

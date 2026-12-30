@@ -47,3 +47,25 @@ WHERE id = sqlc.arg(id) AND delivered_at IS NULL;
 -- name: DeleteDeadOutboxBefore :execrows
 DELETE FROM event_outbox
 WHERE dead_at IS NOT NULL AND dead_at < $1::timestamptz;
+
+-- name: ListDeadOutboxEvents :many
+-- The most recently dead first. Never the payload: it holds what the event was about, and this is read to see why it failed
+SELECT id, event_type, attempts, created_at, dead_at, last_error, request_id
+FROM event_outbox
+WHERE dead_at IS NOT NULL
+ORDER BY dead_at DESC, id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: GetOutboxEventState :one
+-- Whether a row is there and what state it is in, to tell "not dead" from "no such event"
+SELECT id, delivered_at, dead_at FROM event_outbox WHERE id = $1;
+
+-- name: RequeueDeadOutboxEvent :one
+-- Back to the queue with its attempts reset, due now. Only a dead row: one being delivered is the relay's, and a delivered one is done.
+-- last_error stays until the next attempt replaces it, so the row still says what it died of
+UPDATE event_outbox
+SET dead_at = NULL,
+    attempts = 0,
+    next_attempt_at = NOW()
+WHERE id = $1 AND dead_at IS NOT NULL
+RETURNING event_type;
