@@ -118,7 +118,7 @@ export function MediaLibrary() {
   const { refetch: refetchDirectory } = directory
   const { refetch: refetchDirs } = dirs
   const refresh = useCallback(async () => {
-    await Promise.all([refetchResults(), refetchCounts(), refetchDirectory(), refetchDirs()].map((p) => p.catch(() => {})))
+    await Promise.all([refetchResults(), refetchCounts(), refetchDirectory(), refetchDirs()].map((p) => p.catch(() => {}))) // each of the four shows its own failed load
   }, [refetchResults, refetchCounts, refetchDirectory, refetchDirs])
 
   function navigateTo(next: string) {
@@ -241,7 +241,7 @@ export function MediaLibrary() {
   function leave(ids: string[]) {
     if (ids.length === 0) return
     drop(ids)
-    void refetchCounts().catch(() => {})
+    void refetchCounts().catch(() => {}) // on the side - the counts catch up at the next load
   }
 
   // One at a time, so a failure names how many made it and the rest stay picked. gone says whether a file left the wall

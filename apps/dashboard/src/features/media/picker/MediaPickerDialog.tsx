@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
+import { toast } from 'sonner'
 import {
   FolderPlusIcon,
   ImagesIcon,
@@ -16,6 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { MediaAssetSort, MediaMimeGroup } from '@/graphql/schema.types'
 import { usePermissions } from '@/shared/auth/usePermissions'
+import { errorText } from '@/shared/errors/errorText'
 import { useDebounced } from '@/shared/hooks/useDebounced'
 import { buildDirectoryTree } from '../directory-paths'
 import { DirectoryTree, RootRow } from '../directory-tree'
@@ -160,10 +162,10 @@ function PickerBody({ onOpenChange, onSelect, multiple = false, onSelectMany, ac
     useCallback(
       async (ids: string[]) => {
         // The list and folders refresh on the side - a failed refresh, or the picker closing, mustn't lose the pick
-        void refetch().catch(() => {})
-        void refetchDirs().catch(() => {})
+        void refetch().catch(() => {}) // on the side - the list shows its own failed load
+        void refetchDirs().catch(() => {}) // on the side - the folders show their own failed load
         const fetched = await Promise.all(
-          ids.map((id) => client.query({ query: MediaAssetByIdDocument, variables: { id }, fetchPolicy: 'network-only' }).catch(() => null)),
+          ids.map((id) => client.query({ query: MediaAssetByIdDocument, variables: { id }, fetchPolicy: 'network-only' }).catch(() => null)), // an upload that cannot be read back is in the library all the same - it is just not picked for the admin
         )
         const assets = fetched.map((r) => r?.data?.mediaAsset).filter((a): a is MediaAsset => !!a)
         remember(assets)
@@ -201,9 +203,14 @@ function PickerBody({ onOpenChange, onSelect, multiple = false, onSelectMany, ac
   const submitFolder = async () => {
     const name = newFolder?.trim()
     if (!name) return setNewFolder(null)
-    const res = await createDir({ variables: { path: folder, name } }).catch(() => null)
-    setNewFolder(null)
-    if (res?.data?.createMediaDirectory) setFolder(res.data.createMediaDirectory.path)
+    try {
+      const res = await createDir({ variables: { path: folder, name } })
+      setNewFolder(null)
+      if (res.data?.createMediaDirectory) setFolder(res.data.createMediaDirectory.path)
+    } catch (e) {
+      // The name stays in the box, so a taken or refused one can be changed and sent again
+      toast.error(errorText(e, 'The folder could not be created.'))
+    }
   }
 
   const focused = focusedId ? byId[focusedId] ?? null : null

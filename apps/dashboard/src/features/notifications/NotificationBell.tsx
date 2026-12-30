@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useSubscription } from '@apollo/client/react'
 import { BellIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorText } from '@/shared/errors/errorText'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -111,7 +112,7 @@ export function NotificationBell() {
           n={n}
           onOpen={() => {
             toast.dismiss(t)
-            void markRead({ variables: { id: n.id } }).catch(() => {})
+            void markRead({ variables: { id: n.id } }).catch(() => {}) // opening it is what was asked - one that could not be marked stays unread, which says so
             refresh()
             if (n.actionUrl) navigate(n.actionUrl)
           }}
@@ -127,14 +128,14 @@ export function NotificationBell() {
 
   const open = async (n: Row) => {
     if (!n.read) {
-      await markRead({ variables: { id: n.id } }).catch(() => {})
+      await markRead({ variables: { id: n.id } }).catch(() => {}) // opening it is what was asked - one that could not be marked stays unread, which says so
       refresh()
     }
     if (n.actionUrl) navigate(n.actionUrl)
   }
 
   const onMarkAll = async () => {
-    await markAll().catch(() => {})
+    await markAll().catch((e: unknown) => toast.error(errorText(e, 'The notifications could not be marked as read.')))
     refresh()
   }
 

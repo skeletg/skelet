@@ -283,8 +283,8 @@ function TryIt({ channelId, mode, strictness, overview }: { channelId: string; m
       setAsked(next)
       return
     }
-    if (opened.page) page.refetch().catch(() => {})
-    if (opened.assistant) assistant.refetch().catch(() => {})
+    if (opened.page) page.refetch().catch(() => {}) // the panel shows its own failed load
+    if (opened.assistant) assistant.refetch().catch(() => {}) // the panel shows its own failed load
   }
 
   return (

@@ -145,5 +145,5 @@ export const apolloClient = new ApolloClient({
 // The cache holds what the admin before could see: a sign-out empties it, someone else signing in reloads the tab
 onAdminChange((before, now) => {
   if (before && now) window.location.reload()
-  else void apolloClient.clearStore().catch(() => {})
+  else void apolloClient.clearStore().catch(() => {}) // signed out: a query still in flight makes this reject, and the sign-in page has nothing to show it on
 })

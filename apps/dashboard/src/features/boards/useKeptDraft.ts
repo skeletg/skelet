@@ -34,8 +34,8 @@ export function useKeptDraft({ channelId, board, active, staged, dirty, changesK
     if (!active || !board || !base) return
     const t = setTimeout(() => {
       const draft = { name: staged.name, reports: staged.reports.map(({ key: _key, from, ...report }) => ({ from, report })) }
-      if (dirty) void keep({ variables: { channelId, id: board.id, draft, baseUpdatedAt: base } }).catch(() => {})
-      else if (restoredAt || board.draft) void drop({ variables: { channelId, id: board.id } }).catch(() => {})
+      if (dirty) void keep({ variables: { channelId, id: board.id, draft, baseUpdatedAt: base } }).catch(() => {}) // kept on a timer, not asked for - the next edit tries again, and Save does not depend on it
+      else if (restoredAt || board.draft) void drop({ variables: { channelId, id: board.id } }).catch(() => {}) // the same: a kept draft that outlives its edits is offered again, and discarded there
     }, KEEP_AFTER_MS)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps

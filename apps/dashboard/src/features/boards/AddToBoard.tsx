@@ -75,7 +75,7 @@ export function AddToBoard({ channelId, title, definition }: { channelId: string
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault()
-              void submit().catch(() => {})
+              void submit().catch(() => {}) // the mutation's error is shown under the form
             }}
           >
             <div className="space-y-1">

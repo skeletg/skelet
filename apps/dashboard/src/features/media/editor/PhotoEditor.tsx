@@ -101,7 +101,7 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: MediaA
       const blob = await renderEdited(canvas, adjust, asset.mimeType)
       const copy = await upload(new File([blob], editedName(asset.filename), { type: blob.type }))
       if (asset.title || asset.altText || asset.caption) {
-        await updateAsset({ variables: { input: { id: copy.id, title: asset.title, altText: asset.altText, caption: asset.caption } } }).catch(() => {})
+        await updateAsset({ variables: { input: { id: copy.id, title: asset.title, altText: asset.altText, caption: asset.caption } } }).catch(() => {}) // the copy is saved either way - texts that did not carry over are typed on it like any other's
       }
       onSaved(copy.id)
     } catch (e) {

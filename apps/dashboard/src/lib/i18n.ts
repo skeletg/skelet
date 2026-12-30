@@ -1,6 +1,7 @@
 import { i18n } from '@lingui/core'
 import { compileMessage } from '@lingui/message-utils/compileMessage'
 import { API_ORIGIN } from '@/lib/api-endpoint'
+import { httpError } from '@/shared/errors/httpError'
 
 // Admin-UI languages. English is inlined in the bundle by the Lingui macro (stripMessageField
 // stays false in vite.config.ts), so it needs no catalog; every other language is a pack
@@ -45,7 +46,8 @@ const loadedCatalogs = new Set<string>([SOURCE_LOCALE])
 export async function activateLocale(locale: string): Promise<void> {
   if (locale !== SOURCE_LOCALE && !loadedCatalogs.has(locale)) {
     const res = await fetch(`${API_ORIGIN}/api/admin-ui/i18n/catalog/${encodeURIComponent(locale)}`)
-    if (!res.ok) throw new Error(`catalog for ${locale}: HTTP ${res.status}`)
+    // Now that the picker shows this to the admin, it is the endpoint's own refusal, or a reference - not a status code
+    if (!res.ok) throw await httpError(res, 'That language could not be loaded.')
     const raw = (await res.json()) as Record<string, string>
     i18n.load(
       locale,

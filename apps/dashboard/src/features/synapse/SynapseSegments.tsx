@@ -110,7 +110,7 @@ export function SynapseSegments() {
         cell: ({ row }) => (
           <button
             type="button"
-            onClick={() => void refresh({ variables: { segmentId: row.original.id } }).catch(() => {})}
+            onClick={() => void refresh({ variables: { segmentId: row.original.id } }).catch(() => {}) /* shown above the table, as refreshError */}
             disabled={refreshing}
             className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
           >

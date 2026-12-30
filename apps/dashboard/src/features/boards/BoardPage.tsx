@@ -192,7 +192,7 @@ export function BoardPage() {
   // A copy of the board as saved is the caller's own, private like any new board - its shares and requests stay behind
   async function duplicateBoard() {
     if (!board) return
-    const res = await createBoard({ variables: { channelId, name: copyName(board.name), reports: saved } }).catch(() => null)
+    const res = await createBoard({ variables: { channelId, name: copyName(board.name), reports: saved } }).catch(() => null) // shown on the page, as duplicating.error
     const copy = res?.data?.createBoard.id
     if (copy) navigate(`/synapse/boards/${copy}`)
   }

@@ -23,7 +23,7 @@ export function useMediaUpload(path: string, visibility?: MediaVisibility) {
         if (visibility === 'PRIVATE') body.append('visibility', 'private')
         const res = await fetchWithSession(ADMIN_MEDIA_SVG_ENDPOINT, { method: 'POST', body })
         if (!res.ok) throw await httpError(res, `Upload failed (HTTP ${res.status}).`)
-        const payload = (await res.json().catch(() => null)) as { id?: string; url?: string } | null
+        const payload = (await res.json().catch(() => null)) as { id?: string; url?: string } | null // a body that is not JSON has no id, which the check below reports
         // a private file comes back with no address, and that isn't a failure
         const url = payload?.url ?? ''
         if (!payload?.id || (!url && visibility !== 'PRIVATE')) throw new Error(`Upload failed (HTTP ${res.status}).`)

@@ -22,7 +22,7 @@ function drop(key: string) {
   if (!kept) return
   held.delete(key)
   total -= kept.bytes
-  void kept.url.then((url) => URL.revokeObjectURL(url)).catch(() => {})
+  void kept.url.then((url) => URL.revokeObjectURL(url)).catch(() => {}) // a picture that never loaded has no address to release
 }
 
 onAdminChange(() => {

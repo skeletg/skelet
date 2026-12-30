@@ -214,7 +214,7 @@ function NewBoardButton({ channelId }: { channelId: string }) {
             className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault()
-              if (name.trim()) void submit().catch(() => {})
+              if (name.trim()) void submit().catch(() => {}) // the mutation's error is shown under the name
             }}
           >
             <Label htmlFor="board-name">Name</Label>

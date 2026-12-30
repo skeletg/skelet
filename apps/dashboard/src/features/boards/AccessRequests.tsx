@@ -22,7 +22,7 @@ export function RequestAccess({ channelId, id }: { channelId: string; id: string
       ) : (
         <div className="flex gap-2">
           {LEVELS.map((level) => (
-            <Button key={level} size="sm" variant="outline" disabled={loading} onClick={() => void ask({ variables: { channelId, id, level } }).catch(() => {})}>
+            <Button key={level} size="sm" variant="outline" disabled={loading} onClick={() => void ask({ variables: { channelId, id, level } }).catch(() => {}) /* shown under the buttons, as the mutation's error */}>
               Ask to {verb(level)} it
             </Button>
           ))}
@@ -54,10 +54,10 @@ export function AccessRequestList({ channelId, board }: { channelId: string; boa
             <span className="flex-1">
               {r.name} wants to {verb(r.level)} it <span className="text-xs text-muted-foreground">· {new Date(r.requestedAt).toLocaleString()}</span>
             </span>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void grant(r.adminId, r.level).catch(() => {})}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void grant(r.adminId, r.level).catch(() => {}) /* shown under the list, as sharing.error */}>
               Let them {verb(r.level)}
             </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void dismiss({ variables: { channelId, id: board.id, adminId: r.adminId } }).catch(() => {})}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void dismiss({ variables: { channelId, id: board.id, adminId: r.adminId } }).catch(() => {}) /* shown under the list, as dismissing.error */}>
               Dismiss
             </Button>
           </li>
