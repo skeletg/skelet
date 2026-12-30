@@ -184,7 +184,7 @@ func (q *Queue) Run(ctx context.Context, inner analytics.SpineStore) {
 		if time.Since(started) > attachRetryMax {
 			wait = attachRetryMin // it ran for a while, so this is a new failure, not the same one again
 		}
-		slog.Error("signals queue consumer stopped - attaching again", "err", err, "in", wait)
+		slog.ErrorContext(ctx, "signals queue consumer stopped - attaching again", "err", err, "in", wait)
 		select {
 		case <-ctx.Done():
 			return
@@ -228,7 +228,7 @@ func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			slog.Error("signals queue fetch", "err", err)
+			slog.ErrorContext(ctx, "signals queue fetch", "err", err)
 			// A consumer deleted under it never comes back on its own - attach again rather than fetch from nothing forever
 			if errors.Is(err, jetstream.ErrConsumerNotFound) || errors.Is(err, jetstream.ErrConsumerDeleted) || errors.Is(err, jetstream.ErrStreamNotFound) {
 				return err
@@ -245,14 +245,14 @@ func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
 		for msg := range batch.Messages() {
 			var e analytics.SpineEvent
 			if err := json.Unmarshal(msg.Data(), &e); err != nil {
-				_ = msg.Term() // malformed never gets better
+				_ = msg.Term() //nolint:errcheck // malformed never gets better, and a Term that does not land is a redelivery, which meets this same line
 				continue
 			}
 			pending = append(pending, msg)
 			events = append(events, e)
 		}
 		if err := batch.Error(); err != nil {
-			slog.Error("signals queue batch", "err", err) // partial fetch - the missing messages just redeliver
+			slog.ErrorContext(ctx, "signals queue batch", "err", err) // partial fetch - the missing messages just redeliver
 			reached = len(pending) > 0
 			if errors.Is(err, jetstream.ErrConsumerDeleted) || errors.Is(err, jetstream.ErrConsumerNotFound) {
 				nakAll(pending)
@@ -266,20 +266,20 @@ func (q *Queue) Consume(ctx context.Context, inner analytics.SpineStore) error {
 			continue
 		}
 		if err := inner.AppendEvents(ctx, events); err != nil {
-			slog.Error("signals queue append", "err", err)
+			slog.ErrorContext(ctx, "signals queue append", "err", err)
 			nakAll(pending)
 			continue
 		}
 		if flusher != nil {
 			if err := flusher.Flush(ctx); err != nil {
 				// the engine re-buffered (or shed and forgot the keys), so redeliver - duplicates collapse
-				slog.Error("signals queue flush", "err", err)
+				slog.ErrorContext(ctx, "signals queue flush", "err", err)
 				nakAll(pending)
 				continue
 			}
 		}
 		for _, m := range pending {
-			_ = m.Ack()
+			_ = m.Ack() //nolint:errcheck // an ack that does not land is a redelivery, which the dedupe key absorbs
 		}
 	}
 	return nil
@@ -291,6 +291,6 @@ func nakAll(msgs []jetstream.Msg) {
 		if md, err := m.Metadata(); err == nil {
 			delay = min(time.Duration(md.NumDelivered)*nakBaseDelay, nakMaxDelay)
 		}
-		_ = m.NakWithDelay(delay)
+		_ = m.NakWithDelay(delay) //nolint:errcheck // a nak that does not land leaves the message to its ack wait, which redelivers it anyway
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"strings"
 
@@ -245,7 +245,7 @@ func (s *Service) RefreshDynamic(ctx context.Context, id uuid.UUID) (int, error)
 		return 0, err
 	}
 	if err := s.repo.RecordDailySnapshot(ctx, id); err != nil {
-		log.Printf("[segment] daily snapshot %s: %v", seg.Slug, err) // it only feeds the growth chart
+		slog.WarnContext(ctx, "segment: daily snapshot not recorded", "slug", seg.Slug, "err", err) // it only feeds the growth chart
 	}
 	return matched, nil
 }

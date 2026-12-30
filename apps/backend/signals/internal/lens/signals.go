@@ -267,7 +267,7 @@ func (s *Service) SessionSignals(ctx context.Context, channelID uuid.UUID, sessi
 			if _, ok := vital[m]; !ok {
 				order = append(order, m)
 			}
-			vital[m], _ = strconv.ParseFloat(asString(r.Value), 64)
+			vital[m], _ = strconv.ParseFloat(asString(r.Value), 64) //nolint:errcheck // a value that is not a number reads as 0, the way a missing one does
 		}
 	}
 	for _, m := range order {

@@ -78,7 +78,7 @@ func Build(ctx context.Context, o Options) (*Stack, error) {
 		st.cleanups = append(st.cleanups, q.Close)
 		if o.WrapQueue {
 			rec.WrapSpine(q.WrapSpine) // last, so every append the Recorder makes goes through the queue
-			slog.Info("signals ingest queue enabled", "url", qURL)
+			slog.InfoContext(ctx, "signals ingest queue enabled", "url", qURL)
 		}
 	}
 	return st, nil

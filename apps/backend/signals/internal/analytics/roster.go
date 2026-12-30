@@ -59,7 +59,7 @@ func consentsJSON(m map[string]bool) string {
 	if len(m) == 0 {
 		return "{}"
 	}
-	b, _ := json.Marshal(m)
+	b, _ := json.Marshal(m) //nolint:errcheck // a map of strings always encodes
 	return string(b)
 }
 

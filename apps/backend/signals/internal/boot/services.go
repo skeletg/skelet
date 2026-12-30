@@ -2,7 +2,7 @@ package boot
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -213,8 +213,8 @@ func newBounces(list *suppression.Service, settings *config.Service) *suppressio
 func newGeo() *geo.Resolver { // a bad GEOIP_DB_PATH is logged rather than fatal - geo just stops appearing on profiles
 	resolver, err := geo.Open(os.Getenv("GEOIP_DB_PATH"))
 	if err != nil {
-		log.Printf("[geo] disabled - could not open GEOIP_DB_PATH: %v", err)
-		resolver, _ = geo.Open("")
+		slog.Warn("geo: disabled, GEOIP_DB_PATH could not be opened", "err", err)
+		resolver, _ = geo.Open("") //nolint:errcheck // with no path Open builds the resolver that answers nothing, and cannot fail
 	}
 	return resolver
 }

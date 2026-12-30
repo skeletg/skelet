@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"math/rand"
 	"net/url"
 	"strings"
@@ -206,7 +206,7 @@ func nz(p *uuid.UUID) uuid.UUID { // zero UUID is the "none" sentinel in the CH 
 }
 
 // Buffers and returns immediately, so the event lives in memory until the flusher writes it (on chFlushBatch or every chFlushEvery) and a crash loses the unflushed tail - the standard throughput-for-durability trade of a batching analytics client The outbox only re-delivers commerce events on a crash or lease expiry BEFORE the row is marked delivered, never after a successful dispatch, so spine appends are best-effort past that point - Close drains on graceful shutdown, and a sustained outage caps the buffer at chMaxBuffer and sheds with a loud log rather than growing unbounded The bool means "genuinely new" and callers turn it into commerce writes - RecordOpen gates the send's first_open_at stamp on it, which COALESCE makes idempotent, so an optimistic answer just repeats harmless work It is the last chRecentKeys keys THIS process saw - enough for a repeat tracking pixel in its minute bucket or an outbox replay seconds later, but not for a duplicate landing on another replica or after a restart, which still collapses in storage
-func (s *Store) AppendEvent(_ context.Context, e analytics.SpineEvent) (bool, error) {
+func (s *Store) AppendEvent(ctx context.Context, e analytics.SpineEvent) (bool, error) {
 	raw, err := json.Marshal(e.Props)
 	if err != nil {
 		return false, err
@@ -214,7 +214,7 @@ func (s *Store) AppendEvent(_ context.Context, e analytics.SpineEvent) (bool, er
 	s.mu.Lock()
 	if len(s.buf) >= chMaxBuffer {
 		s.mu.Unlock()
-		log.Printf("[spinech] ingest buffer full (%d), shedding event %q", chMaxBuffer, e.EventName)
+		slog.WarnContext(ctx, "spinech: ingest buffer full, event shed", "buffer", chMaxBuffer, "event", e.EventName)
 		return false, errBufferFull
 	}
 	if e.DedupeKey != "" && !s.markSeen(e.DedupeKey) {
@@ -261,7 +261,7 @@ func (s *Store) flushLoop() { // writes buffered events in batches until Close
 
 func (s *Store) logFlush() {
 	if err := s.flush(context.Background()); err != nil { // detached - buffered events outlive their request
-		log.Printf("[spinech] %v", err)
+		slog.Error("spinech: flush failed", "err", err)
 	}
 }
 
@@ -270,7 +270,7 @@ func (s *Store) flush(ctx context.Context) error {
 	defer s.flushMu.Unlock()
 	// Only the events gate the result - the queue acks on it, and identifies are not on the stream
 	if err := s.flushIdentities(ctx); err != nil {
-		log.Printf("[spinech] %v", err)
+		slog.ErrorContext(ctx, "spinech: identities not flushed", "err", err)
 	}
 	return s.flushEvents(ctx)
 }
@@ -373,7 +373,7 @@ func (s *Store) writeBatch(ctx context.Context, events []bufEvent) error {
 	for _, ev := range events {
 		e := ev.e
 		if err := b.Append(e.EventName, e.OccurredAt, nz(e.ChannelID), nz(e.CustomerID), e.AnonID, e.Source, nz(e.SendID), ev.props, e.DedupeKey); err != nil {
-			_ = b.Abort() // an abandoned batch never returns its pooled connection
+			_ = b.Abort() //nolint:errcheck // the append's error is the one returned - Abort is only here because an abandoned batch never returns its pooled connection
 			return err
 		}
 	}
@@ -527,7 +527,7 @@ func (s *Store) writeIdentities(ctx context.Context, pending map[string]pendingI
 			p = st.absorb(p)
 		}
 		if err := b.Append(anon, p.customerID, p.channelID, p.firstSeen, now); err != nil {
-			_ = b.Abort()
+			_ = b.Abort() //nolint:errcheck // the append's error is the one returned - Abort is only here to hand the connection back
 			return err
 		}
 	}
@@ -625,7 +625,7 @@ func (s *Store) PurgeSeed(ctx context.Context, keyPrefix, anonPrefix string, cha
 
 func (s *Store) RefreshIdentities(ctx context.Context) { // refreshIdentities fully reloads the identity dictionary so reads stop resolving erased mappings - best-effort and node-local (incremental refreshes never see deletes, so cluster replicas need their own reload, see the prod overlay header)
 	if err := s.conn.Exec(ctx, "SYSTEM RELOAD DICTIONARY "+identityDictName); err != nil {
-		log.Printf("[spinech] reload %s after identity erasure: %v", identityDictName, err)
+		slog.ErrorContext(ctx, "spinech: identity dictionary not reloaded after an erasure", "dictionary", identityDictName, "err", err)
 	}
 }
 

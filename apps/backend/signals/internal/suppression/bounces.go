@@ -2,7 +2,7 @@ package suppression
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"unicode/utf8"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
@@ -28,7 +28,7 @@ func (b *Bounces) Capture(ctx context.Context, addr string, sendErr error) {
 	if b == nil || b.list == nil || b.cfg == nil || sendErr == nil {
 		return
 	}
-	if on, _ := b.cfg.GetBool(ctx, "signals/deliverability/auto_suppress", config.DefaultScope); !on {
+	if !config.Bool(ctx, b.cfg, "signals/deliverability/auto_suppress", config.DefaultScope) { // a setting that cannot be read is logged there, and reads as off
 		return
 	}
 	permanent, matched := email.ClassifyBounce(sendErr)
@@ -38,16 +38,16 @@ func (b *Bounces) Capture(ctx context.Context, addr string, sendErr error) {
 	detail := truncate(sendErr.Error(), bounceDetailMax)
 	if permanent {
 		if err := b.list.Suppress(ctx, addr, "hard_bounce", detail); err != nil {
-			log.Printf("[suppression] suppress hard bounce for %s: %v", addr, err) // dropping it silently keeps mailing a dead address, which costs sender reputation
+			slog.ErrorContext(ctx, "suppression: hard bounce not suppressed", "address", addr, "err", err) // dropping it silently keeps mailing a dead address, which costs sender reputation
 		}
 		return
 	}
 	threshold := defaultSoftBounceThreshold
-	if n, err := b.cfg.GetInt(ctx, "signals/deliverability/soft_bounce_threshold", config.DefaultScope); err == nil && n > 0 {
+	if n := config.Int(ctx, b.cfg, "signals/deliverability/soft_bounce_threshold", config.DefaultScope); n > 0 {
 		threshold = int(n)
 	}
 	if _, _, err := b.list.RecordSoftBounce(ctx, addr, detail, threshold); err != nil {
-		log.Printf("[suppression] record soft bounce for %s: %v", addr, err)
+		slog.ErrorContext(ctx, "suppression: soft bounce not recorded", "address", addr, "err", err)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/behavioralsegment"
@@ -254,7 +255,8 @@ func (s *synapseServer) ListTrackedAttributes(ctx context.Context, req *signalsv
 	attrs := trackedAttrs(req.GetAttributes())
 	out := make([]*signalsv1.TrackedAttribute, 0, len(attrs))
 	for _, a := range attrs {
-		vals, _ := s.rec.AffinityValueCounts(ctx, cid, a.Slug, since(0, 90), 20)
+		vals, err := s.rec.AffinityValueCounts(ctx, cid, a.Slug, since(0, 90), 20)
+		applog.Survived(ctx, err, "synapse: values of a tracked attribute not read, shown empty", "channel_id", cid, "attribute", a.Slug)
 		names := make([]string, 0, len(vals))
 		for _, v := range vals {
 			names = append(names, v.Value)

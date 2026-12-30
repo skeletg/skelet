@@ -5,7 +5,7 @@ package analytics
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -50,9 +50,9 @@ func (r *Recorder) ArchivePrune(ctx context.Context, before time.Time) (int64, e
 		return 0, ErrNoArchiveSink
 	}
 	if n, err := r.spine.PruneIdentities(ctx, before); err != nil {
-		log.Printf("[analytics] prune identities: %v", err)
+		slog.ErrorContext(ctx, "analytics: stale identity mappings not pruned", "err", err)
 	} else if n > 0 {
-		log.Printf("[analytics] pruned %d stale identity mappings", n)
+		slog.InfoContext(ctx, "analytics: stale identity mappings pruned", "count", n)
 	}
 	return r.spine.ArchiveEvents(ctx, "", before, r.openArchive(ctx, "spine"))
 }

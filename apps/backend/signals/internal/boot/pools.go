@@ -85,7 +85,7 @@ func migrateDatabases(rc RootContext, cfg Config) error {
 	return migrate.WithLock(rc.Context, conn, "spine", func(ctx context.Context) error {
 		applied, err := spinech.Migrate(ctx, dsn)
 		if len(applied) > 0 {
-			slog.Info("spine schema migrated", "applied", applied)
+			slog.InfoContext(ctx, "spine schema migrated", "applied", applied)
 		}
 		if err != nil {
 			return fmt.Errorf("migrate the clickhouse spine: %w", err)

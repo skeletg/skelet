@@ -3,7 +3,7 @@ package emailtemplate
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -96,8 +96,8 @@ var reLiquidRange = regexp.MustCompile(`\(\s*(-?\d+)\s*\.\.\s*(-?\d+)\s*\)`)
 func checkScripted(sn Snippet) error {
 	for _, src := range []string{sn.HTMLTemplate, sn.TextTemplate} {
 		for _, m := range reLiquidRange.FindAllStringSubmatch(src, -1) {
-			lo, _ := strconv.Atoi(m[1])
-			hi, _ := strconv.Atoi(m[2])
+			lo, _ := strconv.Atoi(m[1]) //nolint:errcheck // the pattern lets digits through and nothing else, and a number past an int comes back as the largest one
+			hi, _ := strconv.Atoi(m[2]) //nolint:errcheck // the pattern lets digits through and nothing else, and a number past an int comes back as the largest one, which the cap refuses
 			if hi-lo >= maxScriptedRange {
 				return apperr.Invalidf("scripted block loops over %s, the most one loop may run is %d", m[0], maxScriptedRange)
 			}
@@ -139,7 +139,7 @@ func (s *Service) renderScriptedHTML(snip Snippet, vars map[string]string, rc re
 	if err != nil {
 		// A template error must never break the email - it falls back to the plainly interpolated body, and the reason goes to the
 		// log, never into the customer's mail
-		log.Printf("[emailtemplate] scripted block %s: %v", snip.Slug, err)
+		slog.Error("emailtemplate: scripted block did not render, sent as plain interpolation", "slug", snip.Slug, "err", err)
 		out = interpolateEscaped(snip.HTMLTemplate, vars)
 	}
 	htmlOut = sanitizeHTML(out)

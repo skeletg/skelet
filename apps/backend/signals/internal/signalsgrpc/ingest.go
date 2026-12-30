@@ -374,7 +374,7 @@ func (s *ingestServer) SyncChannels(ctx context.Context, req *signalsv1.SyncChan
 		})
 	}
 	if !complete {
-		slog.Warn("channel push without is_active - applied without pruning, since the deactivated channels it leaves out are not deleted ones", "channels", len(channels))
+		slog.WarnContext(ctx, "channel push without is_active - applied without pruning, since the deactivated channels it leaves out are not deleted ones", "channels", len(channels))
 		synced, err := s.channels.UpsertChannels(ctx, channels)
 		if err != nil {
 			return nil, grpcErr(ctx, err)

@@ -7,7 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -226,7 +226,7 @@ func enrollAnswer(ctx context.Context, trigger string, n int, err error) (*signa
 		logFault(ctx, codes.Internal, fmt.Errorf("enroll %s: %w", trigger, err))
 		return nil, status.Error(codes.Internal, internalMessage)
 	}
-	log.Printf("[flow] enroll %s taken by %d flows, the rest failed: %v", trigger, n, err)
+	slog.ErrorContext(ctx, "flow: a moment was taken by some flows and the rest failed", "trigger", trigger, "taken", n, "err", err)
 	return &signalsv1.EnrollResponse{Enrolled: int32(n), Incomplete: true}, nil
 }
 
@@ -280,7 +280,7 @@ func flowProto(f flow.Flow) *signalsv1.Flow {
 	if f.Graph.Edges == nil {
 		f.Graph.Edges = []flow.Edge{}
 	}
-	graph, _ := json.Marshal(f.Graph)
+	graph, _ := json.Marshal(f.Graph) //nolint:errcheck // a graph was decoded from JSON when the flow was loaded, so it encodes back
 	tc := "{}"
 	if len(f.TriggerConfig) > 0 {
 		tc = string(f.TriggerConfig)

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	db "github.com/skeletg/skelet/apps/backend/signals/internal/db/sqlc"
 )
 
@@ -101,7 +102,7 @@ func (s *Service) RestoreRevision(ctx context.Context, revisionID uuid.UUID, adm
 	if _, err := s.repo.UpdateLibraryEmail(ctx, e); err != nil {
 		return LibraryEmail{}, err
 	}
-	_ = s.Snapshot(ctx, e, adminID)
+	applog.Survived(ctx, s.Snapshot(ctx, e, adminID), "emailtemplate: restored email not added to its history", "email_id", e.ID)
 	got, _, err := s.repo.GetLibraryEmail(ctx, e.ID)
 	return got, err
 }

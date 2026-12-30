@@ -71,12 +71,12 @@ func blocksJSON(blocks []emailtemplate.Block) string {
 	if blocks == nil {
 		blocks = []emailtemplate.Block{}
 	}
-	raw, _ := json.Marshal(blocks)
+	raw, _ := json.Marshal(blocks) //nolint:errcheck // blocks were decoded from JSON when the email was loaded, so they encode back
 	return string(raw)
 }
 
 func stylesJSON(st emailtemplate.EmailStyles) string {
-	raw, _ := json.Marshal(st)
+	raw, _ := json.Marshal(st) //nolint:errcheck // a struct of strings and integers always encodes
 	return string(raw)
 }
 

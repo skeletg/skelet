@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	emailpkg "github.com/skeletg/skelet/apps/backend/core/lib/email"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/emailtemplate"
@@ -86,8 +87,8 @@ func (s *builderServer) SaveLibraryEmail(ctx context.Context, req *signalsv1.Sav
 			return nil, grpcErr(ctx, err)
 		}
 	}
-	// Snapshot the saved state into version history (best-effort)
-	_ = s.svc.Snapshot(ctx, saved, callingAdmin(ctx))
+	// The saved state goes into version history - the save stands without it
+	applog.Survived(ctx, s.svc.Snapshot(ctx, saved, callingAdmin(ctx)), "builder: saved email not added to its history", "email_id", saved.ID)
 	return &signalsv1.SaveLibraryEmailResponse{Email: libraryEmailProto(saved)}, nil
 }
 
@@ -164,7 +165,8 @@ func (s *builderServer) ListEmailGroups(ctx context.Context, _ *signalsv1.ListEm
 	}
 	out := make([]*signalsv1.EmailGroup, 0, len(groups))
 	for _, g := range groups {
-		count, _ := s.svc.CountEmailsInGroup(ctx, g.ID)
+		count, err := s.svc.CountEmailsInGroup(ctx, g.ID)
+		applog.Survived(ctx, err, "builder: emails of a group not counted, shown as 0", "group_id", g.ID)
 		out = append(out, groupProto(g, count))
 	}
 	return &signalsv1.ListEmailGroupsResponse{Groups: out}, nil
@@ -219,7 +221,9 @@ func (s *builderServer) ListTransactionalSlots(ctx context.Context, req *signals
 	out := make([]*signalsv1.TransactionalSlot, 0, len(emailtemplate.TransactionalSlots))
 	for _, slot := range emailtemplate.TransactionalSlots {
 		ts := &signalsv1.TransactionalSlot{Slot: slot, Label: emailtemplate.SlotLabel(slot)}
-		if e, ok, _ := s.svc.SlotEmail(ctx, cid, slot); ok {
+		e, ok, err := s.svc.SlotEmail(ctx, cid, slot)
+		applog.Survived(ctx, err, "builder: email of a transactional slot not read, shown as unassigned", "channel_id", cid, "slot", slot)
+		if ok {
 			id := e.ID.String()
 			ts.EmailId = &id
 			ts.EmailName = e.Name
@@ -515,7 +519,7 @@ func snippetProto(sn emailtemplate.Snippet) *signalsv1.EmailBlock {
 	if fields == nil {
 		fields = []emailtemplate.FieldDef{}
 	}
-	rawFields, _ := json.Marshal(fields)
+	rawFields, _ := json.Marshal(fields) //nolint:errcheck // a list of structs of strings and bools always encodes
 	return &signalsv1.EmailBlock{
 		ChannelId: sn.ChannelID.String(), Slug: sn.Slug, Name: sn.Name, Icon: sn.Icon, FieldsJson: string(rawFields),
 		BlocksJson: blocksJSON(sn.Blocks), HtmlTemplate: sn.HTMLTemplate, TextTemplate: sn.TextTemplate, Css: sn.CSS, Scripted: sn.Scripted,

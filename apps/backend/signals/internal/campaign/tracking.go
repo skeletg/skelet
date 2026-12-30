@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/emailtrack"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 )
@@ -30,7 +31,7 @@ func (s *Service) RecordOpen(ctx context.Context, token string, h analytics.Hit)
 	send := eng.Send
 	if send.RecipientID != nil {
 		if first, err := s.repo.RecordOpen(ctx, *send.RecipientID); err == nil && first && send.CampaignID != nil {
-			_ = s.repo.BumpOpened(ctx, *send.CampaignID)
+			applog.Survived(ctx, s.repo.BumpOpened(ctx, *send.CampaignID), "campaign: first open not counted", "campaign_id", *send.CampaignID)
 		}
 	}
 	if send.CustomerID != nil {
@@ -64,7 +65,7 @@ func (s *Service) RecordClick(ctx context.Context, token string, h analytics.Hit
 	send := eng.Send
 	if send.RecipientID != nil {
 		if first, err := s.repo.RecordClick(ctx, *send.RecipientID); err == nil && first && send.CampaignID != nil {
-			_ = s.repo.BumpClicked(ctx, *send.CampaignID)
+			applog.Survived(ctx, s.repo.BumpClicked(ctx, *send.CampaignID), "campaign: first click not counted", "campaign_id", *send.CampaignID)
 		}
 	}
 	if send.CustomerID != nil {

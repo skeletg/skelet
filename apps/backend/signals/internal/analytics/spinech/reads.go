@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 )
 
@@ -189,11 +190,13 @@ func (s *Store) Insights(ctx context.Context, channelID uuid.UUID, event, breakd
 
 	// window-level measures (headline + prior equal-length window) - errors are swallowed, since the series is the primary result
 	window := " " + from + " WHERE e.channel_id = ? AND e.occurred_at >= ? AND e.occurred_at < ? AND " + notBot + evCond
-	_ = s.conn.QueryRow(ctx, "SELECT toInt64(count()), "+uniq+", toInt64(countIf(e.source = 'aggregate'))"+window,
-		append([]any{channelID, since, now}, evArg...)...).Scan(&out.Total, &out.Uniques, &out.Aggregate)
+	applog.Survived(ctx, s.conn.QueryRow(ctx, "SELECT toInt64(count()), "+uniq+", toInt64(countIf(e.source = 'aggregate'))"+window,
+		append([]any{channelID, since, now}, evArg...)...).Scan(&out.Total, &out.Uniques, &out.Aggregate),
+		"spinech: insight totals not read, the series stands without its headline", "channel_id", channelID)
 	prevStart := since.Add(-now.Sub(since))
-	_ = s.conn.QueryRow(ctx, "SELECT toInt64(count()), "+uniq+window,
-		append([]any{channelID, prevStart, since}, evArg...)...).Scan(&out.PrevTotal, &out.PrevUniques)
+	applog.Survived(ctx, s.conn.QueryRow(ctx, "SELECT toInt64(count()), "+uniq+window,
+		append([]any{channelID, prevStart, since}, evArg...)...).Scan(&out.PrevTotal, &out.PrevUniques),
+		"spinech: insight totals of the earlier window not read, the series stands without its comparison", "channel_id", channelID)
 	return out, nil
 }
 
@@ -631,16 +634,21 @@ func (s *Store) profileFor(ctx context.Context, who person, since time.Time) (an
 	}
 
 	// context dimensions (reuse topValues)
-	p.Devices, _ = s.topValues(ctx, "device", who, since)
-	p.Browsers, _ = s.topValues(ctx, "client", who, since)
-	p.Referrers, _ = s.topValues(ctx, "referrer", who, since)
-	p.IPs, _ = s.topValues(ctx, "ip", who, since)
-	p.OSes, _ = s.topValues(ctx, "os", who, since)
-	p.Screens, _ = s.topValues(ctx, "viewport", who, since)
-	p.Countries, _ = s.topValues(ctx, "country", who, since)
-	p.Sources, _ = s.topValues(ctx, "utm_source", who, since)
-	p.Campaigns, _ = s.topValues(ctx, "utm_campaign", who, since)
-	p.Searches, _ = s.topValues(ctx, "search_query", who, since)
+	top := func(key string) []analytics.ValueCount { // a dimension that cannot be read is shown empty, and the profile still answers
+		vals, err := s.topValues(ctx, key, who, since)
+		applog.Survived(ctx, err, "spinech: profile dimension not read, shown empty", "dimension", key)
+		return vals
+	}
+	p.Devices = top("device")
+	p.Browsers = top("client")
+	p.Referrers = top("referrer")
+	p.IPs = top("ip")
+	p.OSes = top("os")
+	p.Screens = top("viewport")
+	p.Countries = top("country")
+	p.Sources = top("utm_source")
+	p.Campaigns = top("utm_campaign")
+	p.Searches = top("search_query")
 	p.TopPages, p.PagesViewedTotal = s.topPages(ctx, pf, base())
 	p.TopProducts = s.topProducts(ctx, pf, base())
 
@@ -650,9 +658,11 @@ func (s *Store) profileFor(ctx context.Context, who person, since time.Time) (an
 			SELECT toUnixTimestamp64Milli(occurred_at) AS ts,
 			       lagInFrame(toUnixTimestamp64Milli(occurred_at), 1, toInt64(-1)) OVER (ORDER BY occurred_at ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS prev
 			FROM analytics_events FINAL WHERE `+pf+` AND occurred_at >= ?
-		) WHERE prev = -1 OR (ts - prev) > 1800000`, base()...); err == nil {
+		) WHERE prev = -1 OR (ts - prev) > 1800000`, base()...); err != nil {
+		applog.Survived(ctx, err, "spinech: profile session count not read, shown as 0")
+	} else {
 		if rows.Next() {
-			_ = rows.Scan(&p.Sessions)
+			applog.Survived(ctx, rows.Scan(&p.Sessions), "spinech: profile session count not read, shown as 0")
 		}
 		rows.Close()
 	}
@@ -819,7 +829,8 @@ func (s *Store) VisitorAffinities(ctx context.Context, channelID uuid.UUID, anon
 	if anonID == "" || channelID == uuid.Nil || len(attrs) == 0 {
 		return nil
 	}
-	out, _ := s.affinities(ctx, person{channel: channelID, anon: []string{anonID}}, since, attrs)
+	out, err := s.affinities(ctx, person{channel: channelID, anon: []string{anonID}}, since, attrs)
+	applog.Survived(ctx, err, "spinech: visitor affinities not read, shown empty", "channel_id", channelID, "anon_id", anonID)
 	return out
 }
 

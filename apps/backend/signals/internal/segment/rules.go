@@ -132,7 +132,7 @@ func (c RuleCondition) money() bool {
 }
 
 func (c RuleCondition) channel() uuid.UUID {
-	id, _ := uuid.Parse(c.ChannelID)
+	id, _ := uuid.Parse(c.ChannelID) //nolint:errcheck // validate refuses a channelId that does not parse, and the nil id this would answer belongs to no channel
 	return id
 }
 

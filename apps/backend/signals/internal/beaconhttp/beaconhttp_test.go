@@ -199,6 +199,17 @@ func TestUnknownRoutesAndMethodsAreRefused(t *testing.T) {
 	}
 }
 
+// The two reads a tracker makes before it sends anything answer JSON a browser can parse, whatever they hold
+func TestTheTrackersReadsAnswerJSON(t *testing.T) {
+	k := newTracker(t, []experiment.Experiment{{Key: "open"}}, nil)
+	for _, path := range []string{"/t/config", "/t/experiments"} {
+		w := do(k.h, http.MethodGet, path, activeCh.String(), "")
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" || !json.Valid(w.Body.Bytes()) {
+			t.Errorf("%s answered %d %q %s, want 200 with a JSON body", path, w.Code, w.Header().Get("Content-Type"), w.Body)
+		}
+	}
+}
+
 // Both reads answer per store, so a shared cache keyed on the URL alone would hand one store's answer to another
 func TestPerChannelReadsVaryOnTheChannel(t *testing.T) {
 	k := newTracker(t, nil, nil)

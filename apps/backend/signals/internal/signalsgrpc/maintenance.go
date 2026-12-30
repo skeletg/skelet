@@ -311,7 +311,7 @@ func (s *maintenanceServer) RefreshBehavioralSegments(ctx context.Context, req *
 	if s.flows != nil {
 		day := now.UTC().Format(time.DateOnly)
 		for _, e := range entered {
-			payload, _ := json.Marshal(map[string]string{signalsapi.PayloadSegmentSlug: e.Slug})
+			payload, _ := json.Marshal(map[string]string{signalsapi.PayloadSegmentSlug: e.Slug}) //nolint:errcheck // a map of strings always encodes
 			// Keyed per segment, customer and day, so a retried sweep never starts a second run for the same entry
 			key := "segment_entered:" + e.SegmentID.String() + ":" + e.CustomerID.String() + ":" + day
 			s.flows.Enroll(ctx, signalsapi.TriggerSegmentEntered, e.ChannelID, e.CustomerID, "", payload, key)

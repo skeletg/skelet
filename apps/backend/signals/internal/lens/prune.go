@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/aiactivity"
 	"github.com/skeletg/skelet/apps/backend/signals/internal/analytics"
 )
@@ -84,6 +85,6 @@ func (s *Service) PruneReplayUsage(ctx context.Context, keepDays int) (int64, er
 // Best-effort - a failed delete just leaves an orphan for a later sweep or lifecycle rule to reap
 func (s *Service) deleteObjects(ctx context.Context, keys []string) {
 	for _, k := range keys {
-		_ = s.blobs.Delete(ctx, k)
+		applog.Survived(ctx, s.blobs.Delete(ctx, k), "lens: pruned object not deleted, left for a later sweep", "key", k)
 	}
 }

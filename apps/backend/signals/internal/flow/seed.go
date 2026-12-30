@@ -63,7 +63,7 @@ func (s *Service) SeedTransactionalFlows(ctx context.Context, channelID uuid.UUI
 		seen[f.TriggerType] = true
 	}
 
-	tc, _ := json.Marshal(TriggerConfig{Transactional: true})
+	tc, _ := json.Marshal(TriggerConfig{Transactional: true}) //nolint:errcheck // a struct of one bool always encodes
 	created := 0
 	for _, spec := range transactionalFlowSpecs {
 		if seen[spec.Trigger] {

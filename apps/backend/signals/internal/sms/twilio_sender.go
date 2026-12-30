@@ -43,7 +43,7 @@ func (t TwilioSender) Send(ctx context.Context, to, body string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512)) //nolint:errcheck // the status is the answer - the body only words it
 		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("sms: twilio status %d: %s", resp.StatusCode, strings.TrimSpace(string(b))))
 	}
 	return nil
