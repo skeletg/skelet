@@ -43,7 +43,7 @@ func Register(bus *events.Bus, q *db.Queries, client *signalsclient.Client, jobs
 			FirstName: row.FirstName, Phone: row.Phone, IsActive: row.IsActive, Locale: row.Locale,
 			GroupID:          uuid.NullUUID{UUID: row.CustomerGroupID, Valid: row.CustomerGroupID != uuid.Nil},
 			GroupSlug:        row.CustomerGroupSlug,
-			Consents:         signalsclient.ConsentsFromJSON(row.Consents),
+			Consents:         signalsclient.ConsentsFromJSON(ctx, row.CustomerID, row.Consents),
 			MarketingOptedIn: row.MarketingOptedIn, SMSOptedIn: row.SmsOptedIn, ReadAt: row.ReadAt,
 			OrderCount: row.OrderCount, MonetaryCents: row.MonetaryCents,
 			FirstOrderAt: signalsclient.TimeFromAny(row.FirstOrderAt), LastOrderAt: signalsclient.TimeFromAny(row.LastOrderAt),

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cms"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
 )
@@ -374,11 +375,7 @@ func toCMSPageCommentModels(cs []cms.PageComment) []*model.CMSPageComment {
 func toCMSPageVariantModels(vs []cms.PageVariant) []*model.CMSPageVariant {
 	out := make([]*model.CMSPageVariant, len(vs))
 	for i, v := range vs {
-		var body any
-		if len(v.Body) > 0 {
-			_ = json.Unmarshal(v.Body, &body)
-		}
-		out[i] = &model.CMSPageVariant{VariantKey: v.VariantKey, Body: body}
+		out[i] = &model.CMSPageVariant{VariantKey: v.VariantKey, Body: modelconv.JSONValue(v.Body)}
 	}
 	return out
 }

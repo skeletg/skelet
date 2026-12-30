@@ -368,7 +368,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 						FirstName: c.FirstName, Phone: c.Phone, IsActive: c.IsActive, Locale: c.Locale,
 						GroupID:          uuid.NullUUID{UUID: c.CustomerGroupID, Valid: c.CustomerGroupID != uuid.Nil},
 						GroupSlug:        c.CustomerGroupSlug,
-						Consents:         signalsclient.ConsentsFromJSON(c.Consents),
+						Consents:         signalsclient.ConsentsFromJSON(ctx, c.CustomerID, c.Consents),
 						MarketingOptedIn: c.MarketingOptedIn, SMSOptedIn: c.SmsOptedIn, ReadAt: c.ReadAt,
 						OrderCount: c.OrderCount, MonetaryCents: c.MonetaryCents,
 						FirstOrderAt: signalsclient.TimeFromAny(c.FirstOrderAt), LastOrderAt: signalsclient.TimeFromAny(c.LastOrderAt),

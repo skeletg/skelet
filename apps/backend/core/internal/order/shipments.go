@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	shippingpkg "github.com/skeletg/skelet/apps/backend/core/internal/shipping"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -243,7 +244,7 @@ func (r *postgresRepository) ListShipments(ctx context.Context, orderID uuid.UUI
 		if row.Point.Valid {
 			sh.Point = row.Point.RawMessage
 		}
-		_ = json.Unmarshal(row.Lines, &sh.Lines)
+		dbconn.DecodeJSON(ctx, "order_shipments.lines", row.ID, row.Lines, &sh.Lines)
 		out = append(out, sh)
 	}
 	return out, nil

@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
@@ -72,12 +72,7 @@ func toInventoryLocationModel(l inventory.Location) *model.InventoryLocation {
 		v := *l.Longitude
 		lng = &v
 	}
-	hours := l.Hours
-	if len(hours) == 0 {
-		hours = json.RawMessage(`{}`)
-	}
-	var hoursAny any
-	_ = json.Unmarshal(hours, &hoursAny)
+	hoursAny := modelconv.JSONValue(l.Hours)
 	if hoursAny == nil {
 		hoursAny = map[string]any{}
 	}

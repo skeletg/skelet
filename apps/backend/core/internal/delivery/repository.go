@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
@@ -49,7 +50,7 @@ func (r *postgresRepository) ListOptions(ctx context.Context, channelID uuid.UUI
 	}
 	out := make([]Option, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toOption(row))
+		out = append(out, toOption(ctx, row))
 	}
 	return out, nil
 }
@@ -62,7 +63,7 @@ func (r *postgresRepository) GetOption(ctx context.Context, id uuid.UUID) (Optio
 	if err != nil {
 		return Option{}, err
 	}
-	return toOption(row), nil
+	return toOption(ctx, row), nil
 }
 
 func (r *postgresRepository) CreateOption(ctx context.Context, channelID uuid.UUID, in SaveOptionInput) (Option, error) {
@@ -77,7 +78,7 @@ func (r *postgresRepository) CreateOption(ctx context.Context, channelID uuid.UU
 	if err != nil {
 		return Option{}, err
 	}
-	return toOption(row), nil
+	return toOption(ctx, row), nil
 }
 
 // AdoptOptions saves the given options under their own ids in one transaction - unless the channel already has options of its own
@@ -122,7 +123,7 @@ func (r *postgresRepository) UpdateOption(ctx context.Context, id uuid.UUID, in 
 	if err != nil {
 		return Option{}, err
 	}
-	return toOption(row), nil
+	return toOption(ctx, row), nil
 }
 
 func (r *postgresRepository) DeleteOption(ctx context.Context, id uuid.UUID) error {
@@ -221,13 +222,13 @@ func (r *postgresRepository) ReplacePoints(ctx context.Context, channelID uuid.U
 	return r.ListPoints(ctx, channelID)
 }
 
-func toOption(row db.DeliveryOption) Option {
+func toOption(ctx context.Context, row db.DeliveryOption) Option {
 	o := Option{
 		ID: row.ID, ChannelID: row.ChannelID, Kind: row.Kind, Name: row.Name, Description: row.Description,
 		Enabled: row.Enabled, SortOrder: row.SortOrder, PointSource: row.PointSource, CarrierSlug: row.CarrierSlug,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, BlockModes: map[string]Mode{},
 	}
-	_ = json.Unmarshal(row.BlockModes, &o.BlockModes)
+	dbconn.DecodeJSON(ctx, "delivery_options.block_modes", row.ID, row.BlockModes, &o.BlockModes)
 	return o
 }
 

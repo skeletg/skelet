@@ -3,12 +3,13 @@ package linkgraph
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // Thresholds Google's own guidance and every crawler settle around - short enough to render, long enough to say something
@@ -118,9 +119,7 @@ func (s *Service) Audit(ctx context.Context, channelID uuid.UUID, crawlID *uuid.
 			p.EntityID = r.EntityID.UUID
 		}
 		var outline []Heading
-		if len(r.Headings) > 0 {
-			_ = json.Unmarshal(r.Headings, &outline)
-		}
+		dbconn.DecodeJSON(ctx, "seo_crawl_pages.headings", crawl.ID.String()+" "+r.Path, r.Headings, &outline)
 		p.Headings = outline
 		p.HeadingCounts = make([]int, 6)
 		for _, h := range outline {

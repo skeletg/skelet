@@ -143,8 +143,8 @@ func frontResponseCache(c *cachepkg.Cache, epochs frontRespEpochs, ttl time.Dura
 			var env struct {
 				OperationName string `json:"operationName"`
 			}
-			_ = json.Unmarshal(body, &env)
-			if !frontCacheableOps[env.OperationName] {
+			// A body that is not a GraphQL request is not cacheable either: the handler behind this one answers it
+			if err := json.Unmarshal(body, &env); err != nil || !frontCacheableOps[env.OperationName] {
 				next.ServeHTTP(w, r)
 				return
 			}

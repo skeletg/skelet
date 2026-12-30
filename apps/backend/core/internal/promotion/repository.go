@@ -15,6 +15,7 @@ import (
 	pgdb "github.com/skeletg/skelet/apps/backend/core/internal/db"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 var (
@@ -783,9 +784,7 @@ func (r *postgresRepository) PromotionLineAttrs(ctx context.Context, skus []stri
 	for _, row := range rows {
 		kvs := map[string]string{}
 		var scalars map[string]any
-		if len(row.ScalarAttrs) > 0 {
-			_ = json.Unmarshal(row.ScalarAttrs, &scalars)
-		}
+		dbconn.DecodeJSON(ctx, "catalog_products.attributes", row.Sku, row.ScalarAttrs, &scalars)
 		for slug, v := range scalars {
 			if v == nil {
 				continue
@@ -794,9 +793,7 @@ func (r *postgresRepository) PromotionLineAttrs(ctx context.Context, skus []stri
 		}
 		// Selectable values overwrite a same-slug scalar - an attribute is one or the other, and the join tables are the authority
 		var selectable map[string]string
-		if len(row.SelectableAttrs) > 0 {
-			_ = json.Unmarshal(row.SelectableAttrs, &selectable)
-		}
+		dbconn.DecodeJSON(ctx, "GetPromotionLineAttrsBySKUs.selectable_attrs", row.Sku, row.SelectableAttrs, &selectable)
 		maps.Copy(kvs, selectable)
 		out[row.Sku] = LineProductAttrs{
 			ProductID:    row.ProductID,

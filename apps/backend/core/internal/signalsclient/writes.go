@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 	signalsv1 "github.com/skeletg/skelet/apps/backend/core/signalsapi/v1"
 )
 
@@ -314,7 +315,7 @@ func TimeFromAny(v any) *time.Time {
 }
 
 // ConsentsFromJSON reads the roster query's jsonb_object_agg of kind -> opted_in, which sqlc hands over untyped
-func ConsentsFromJSON(v any) map[string]bool {
+func ConsentsFromJSON(ctx context.Context, customerID uuid.UUID, v any) map[string]bool {
 	out := map[string]bool{}
 	var raw []byte
 	switch x := v.(type) {
@@ -325,9 +326,7 @@ func ConsentsFromJSON(v any) map[string]bool {
 	case json.RawMessage:
 		raw = x
 	}
-	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &out)
-	}
+	dbconn.DecodeJSON(ctx, "customer roster.consents", customerID, raw, &out)
 	return out
 }
 

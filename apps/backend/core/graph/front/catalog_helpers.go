@@ -17,7 +17,6 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/search"
 
 	"github.com/google/uuid"
-
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
 	"github.com/skeletg/skelet/apps/backend/core/graph/front/dataloaders"
 	model1 "github.com/skeletg/skelet/apps/backend/core/graph/front/model"
@@ -469,17 +468,9 @@ func toProductBaseModel(p catalog.Product) *model.Product {
 	}
 	if p.Content != nil { // inline locale-resolved content fields, nil when that locale has none
 		m.Name = &p.Content.Name
-		if len(p.Content.ShortDescription) > 0 {
-			var v any
-			_ = json.Unmarshal(p.Content.ShortDescription, &v)
-			m.ShortDescription = v
-		}
-		if len(p.Content.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(p.Content.Description, &v)
-			m.Description = v
-			m.DescriptionRichText = v
-		}
+		m.ShortDescription = modelconv.JSONValue(p.Content.ShortDescription)
+		m.Description = modelconv.JSONValue(p.Content.Description)
+		m.DescriptionRichText = m.Description
 		m.MetaTitle = p.Content.MetaTitle
 		m.MetaDescription = p.Content.MetaDescription
 		m.MetaKeywords = p.Content.MetaKeywords
@@ -1025,11 +1016,7 @@ func toCollectionModel(c catalog.Collection) *model.Collection {
 	}
 	if c.Content != nil {
 		m.Name = &c.Content.Name
-		if len(c.Content.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(c.Content.Description, &v)
-			m.Description = v
-		}
+		m.Description = modelconv.JSONValue(c.Content.Description)
 		m.MetaTitle = c.Content.MetaTitle
 		m.MetaDescription = c.Content.MetaDescription
 		m.MetaKeywords = c.Content.MetaKeywords

@@ -90,7 +90,7 @@ func (c *conversation) announce(tc ai.ToolCall) {
 		Country string   `json:"country"`
 		Order   string   `json:"order"`
 	}
-	_ = json.Unmarshal(tc.Input, &a)
+	_ = json.Unmarshal(tc.Input, &a) //nolint:errcheck // this only words the progress line; the tool itself refuses input it cannot read
 	if a.ID == "" && len(a.IDs) == 1 {
 		a.ID = a.IDs[0]
 	}

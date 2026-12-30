@@ -229,7 +229,9 @@ func (s *Service) anthropicChatTools(ctx context.Context, pc providerCfg, system
 	if err := anthropicStop(out.StopReason); err != nil {
 		return ChatTurn{Usage: out.Usage.usage()}, err
 	}
-	_ = json.Unmarshal(data, &raw)
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return ChatTurn{}, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, "ai: the provider's answer is not JSON").Because(err)
+	}
 	turn := ChatTurn{blocks: raw.Content, Usage: out.Usage.usage()}
 	var sb strings.Builder
 	var thoughts []string

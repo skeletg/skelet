@@ -3,13 +3,13 @@ package shipping
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"log"
 	"strings"
 	"sync"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 // Rate sources implemented as merchant HTTP endpoints (remoteprovider kind=shipping_carrier) rather than registry entries, so a merchant can plug in a 3PL or negotiated-rate service without a Go plugin QuoteAll consults them alongside registered carriers and PriceSelected re-quotes at placement Wire contract: request {channelId, currency, subtotalCents, destination, items, parcels}, response {rates: [{code, name, amountCents, currency, etaDays}]} - etaDays counts weekdays unless the provider's config sets "deliversOnWeekends" A provider that errors, times out or trips its circuit is skipped, so a flaky rate API never blanks checkout
@@ -155,7 +155,7 @@ func (r *remoteRateSource) Quotes(ctx context.Context, req RateRequest) ([]Rated
 			var cfg struct {
 				DeliversOnWeekends bool `json:"deliversOnWeekends"`
 			}
-			_ = json.Unmarshal(p.Config, &cfg)
+			dbconn.DecodeJSON(ctx, "remote_providers.config", p.ID, p.Config, &cfg)
 			var resp remoteRateResponse
 			if err := r.invoker.Invoke(ctx, p, payload, &resp); err != nil {
 				// Fail-open - a broken rate endpoint never blanks checkout
@@ -194,7 +194,7 @@ func (r *remoteRateSource) Kinds(ctx context.Context, channelID uuid.UUID) map[s
 		var cfg struct {
 			DeliveryKinds []string `json:"deliveryKinds"`
 		}
-		_ = json.Unmarshal(p.Config, &cfg)
+		dbconn.DecodeJSON(ctx, "remote_providers.config", p.ID, p.Config, &cfg)
 		if len(cfg.DeliveryKinds) == 0 {
 			cfg.DeliveryKinds = []string{DefaultKind}
 		}

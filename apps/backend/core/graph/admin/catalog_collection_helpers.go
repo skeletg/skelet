@@ -1,9 +1,8 @@
 package admin
 
 import (
-	"encoding/json"
-
 	"github.com/skeletg/skelet/apps/backend/core/graph/admin/model"
+	"github.com/skeletg/skelet/apps/backend/core/graph/modelconv"
 	"github.com/skeletg/skelet/apps/backend/core/internal/catalog"
 )
 
@@ -23,11 +22,7 @@ func toCollectionModel(c catalog.Collection) *model.Collection {
 	}
 	if c.Content != nil {
 		m.Name = &c.Content.Name
-		if len(c.Content.Description) > 0 {
-			var v any
-			_ = json.Unmarshal(c.Content.Description, &v)
-			m.Description = v
-		}
+		m.Description = modelconv.JSONValue(c.Content.Description)
 		m.MetaTitle = c.Content.MetaTitle
 		m.MetaDescription = c.Content.MetaDescription
 		m.MetaKeywords = c.Content.MetaKeywords

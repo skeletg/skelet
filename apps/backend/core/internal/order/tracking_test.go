@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 )
 
@@ -21,12 +23,12 @@ func shopRequest(consent string) context.Context {
 
 func TestTrackingRoundTripsThroughMetadata(t *testing.T) {
 	in := auth.ShopperFromContext(shopRequest("v2:a1.d1.p0"))
-	out, _ := decodeMetadata(orderMetadataJSON(in, nil))
+	out, _ := decodeMetadata(t.Context(), uuid.Nil, orderMetadataJSON(in, nil))
 	if out == nil || out.Consent != in.Consent || out.AnonID != in.AnonID || out.IP != in.IP || out.UserAgent != in.UserAgent || !maps.Equal(out.ClickIDs, in.ClickIDs) {
 		t.Fatalf("round trip: %+v, want %+v", out, in)
 	}
-	empty, _ := decodeMetadata([]byte("{}"))
-	garbage, _ := decodeMetadata([]byte("garbage"))
+	empty, _ := decodeMetadata(t.Context(), uuid.Nil, []byte("{}"))
+	garbage, _ := decodeMetadata(t.Context(), uuid.Nil, []byte("garbage"))
 	if string(orderMetadataJSON(nil, nil)) != "{}" || empty != nil || garbage != nil {
 		t.Fatal("an order a shop didn't place must store and read no snapshot")
 	}
@@ -50,7 +52,7 @@ func TestPluginMetadataSitsBesideTheTrackingSnapshot(t *testing.T) {
 	}
 	shopper := auth.ShopperFromContext(shopRequest("v2:a1.d1.p0"))
 	raw := orderMetadataJSON(shopper, p.Metadata)
-	if kept, got := decodeMetadata(raw); !maps.Equal(got, map[string]string{"acme.slot": "morning"}) || kept == nil {
+	if kept, got := decodeMetadata(t.Context(), uuid.Nil, raw); !maps.Equal(got, map[string]string{"acme.slot": "morning"}) || kept == nil {
 		t.Errorf("metadata %v, tracking kept %v - want both, apart", got, kept != nil)
 	}
 }

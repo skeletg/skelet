@@ -29,6 +29,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/consentkind"
+	"github.com/skeletg/skelet/apps/backend/core/lib/dbconn"
 )
 
 const EventSubmitted = "signupform.submitted"
@@ -161,9 +162,9 @@ type SaveInput struct {
 	Display         DisplayConfig
 }
 
-func toForm(r db.SignupForm) Form {
+func toForm(ctx context.Context, r db.SignupForm) Form {
 	var dc DisplayConfig
-	_ = json.Unmarshal(r.DisplayConfig, &dc)
+	dbconn.DecodeJSON(ctx, "signup_forms.display_config", r.ID, r.DisplayConfig, &dc)
 	f := Form{
 		ID: r.ID, ChannelID: r.ChannelID, Slug: r.Slug, Name: r.Name, Status: r.Status, Type: r.FormType,
 		Heading: r.Heading, Body: r.Body, ButtonLabel: r.ButtonLabel, SuccessMessage: r.SuccessMessage,
@@ -221,7 +222,7 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
 // The slug stays as created - the storefront and saved embeds address the form by it
@@ -247,7 +248,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in SaveInput) (Form,
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Form, error) {
@@ -258,7 +259,7 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
@@ -270,7 +271,7 @@ func (s *Service) List(ctx context.Context, channelID uuid.UUID) ([]Form, error)
 	if err != nil {
 		return nil, err
 	}
-	return mapForms(rows), nil
+	return mapForms(ctx, rows), nil
 }
 
 // Active returns the channel's active forms - the storefront widget's feed
@@ -279,7 +280,7 @@ func (s *Service) Active(ctx context.Context, channelID uuid.UUID) ([]Form, erro
 	if err != nil {
 		return nil, err
 	}
-	return mapForms(rows), nil
+	return mapForms(ctx, rows), nil
 }
 
 // SubmissionCount / recent submissions back the dashboard reporting
@@ -448,13 +449,13 @@ func (s *Service) resolveActive(ctx context.Context, channelID uuid.UUID, slugOr
 	if err != nil {
 		return Form{}, err
 	}
-	return toForm(row), nil
+	return toForm(ctx, row), nil
 }
 
-func mapForms(rows []db.SignupForm) []Form {
+func mapForms(ctx context.Context, rows []db.SignupForm) []Form {
 	out := make([]Form, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toForm(r))
+		out = append(out, toForm(ctx, r))
 	}
 	return out
 }
