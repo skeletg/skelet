@@ -17,6 +17,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
 	"github.com/skeletg/skelet/apps/backend/core/internal/tracking"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 )
@@ -40,6 +41,8 @@ type healthDeps struct {
 	Embeddings    *embedding.Indexer
 }
 
+// A check that fails says why with apperr.Describe, not err.Error(): an outage named at its seam keeps the refused dial out of its message, which is what a caller is answered,
+// and this panel is the operator's - it shows what the log shows
 func newHealthRegistry(d healthDeps) *health.Registry {
 	r := health.NewRegistry()
 	registerDatastoreChecks(r, d)
@@ -63,7 +66,7 @@ func registerDatastoreChecks(r *health.Registry, d healthDeps) {
 				return health.Off("not configured", "Auth tokens fall back to Postgres and rate limits to per-process state, so they stop being shared across pods")
 			}
 			if err := d.Infra.Valkey.Ping(ctx).Err(); err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			return health.OK("reachable")
 		}})
@@ -73,7 +76,7 @@ func registerDatastoreChecks(r *health.Registry, d healthDeps) {
 		r.Register(health.Check{Group: "datastores", Key: "cache_evictable", Label: "Valkey (cache)", Order: 4,
 			Run: func(ctx context.Context) health.Result {
 				if err := d.Infra.Cache.Client.Ping(ctx).Err(); err != nil {
-					return health.Bad("unreachable", err.Error()) // fail-open at runtime - caches and rate limits degrade rather than erroring so this is informational not a readiness gate
+					return health.Bad("unreachable", apperr.Describe(err)) // fail-open at runtime - caches and rate limits degrade rather than erroring so this is informational not a readiness gate
 				}
 				return health.OK("reachable")
 			}})
@@ -85,7 +88,7 @@ func registerDatastoreChecks(r *health.Registry, d healthDeps) {
 				return health.Bad("not configured", "Media has no filesystem driver - every image read and upload fails without a bucket")
 			}
 			if _, _, _, err := d.MediaStorage.Head(ctx, ".skelet-health-probe"); err != nil { // a reachable bucket answers "absent" without error, so this proves connection + credentials without writing
-				return health.Bad("unreachable", fmt.Sprintf("bucket %q: %v", d.MediaStorage.Bucket(), err))
+				return health.Bad("unreachable", fmt.Sprintf("bucket %q: %s", d.MediaStorage.Bucket(), apperr.Describe(err)))
 			}
 			return health.OK(fmt.Sprintf("bucket %q reachable", d.MediaStorage.Bucket()))
 		}})
@@ -98,7 +101,7 @@ func pingPool(ctx context.Context, pool *sql.DB, label string) health.Result {
 		return health.Bad("not configured", "No connection pool was wired"+label)
 	}
 	if err := pool.PingContext(ctx); err != nil {
-		return health.Bad("unreachable", err.Error())
+		return health.Bad("unreachable", apperr.Describe(err))
 	}
 	s := pool.Stats()
 	detail := fmt.Sprintf("reachable - %d/%d connections in use", s.InUse, s.MaxOpenConnections)
@@ -134,7 +137,7 @@ func registerSearchChecks(r *health.Registry, d healthDeps) {
 					"Browse and search run on the Postgres tier: ts_rank relevance, no stemming, no merchandising boosts, and facets on selectable attributes only")
 			}
 			if err := d.SearchTier.Client.Ping(ctx); err != nil {
-				return health.Bad("unreachable", err.Error()+" - listings are being served from the Postgres tier, so results and facets are degraded but the store is still shoppable")
+				return health.Bad("unreachable", apperr.Describe(err)+" - listings are being served from the Postgres tier, so results and facets are degraded but the store is still shoppable")
 			}
 			return health.OK("reachable")
 		}})
@@ -150,7 +153,7 @@ func registerBackgroundChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			jobs, err := d.Scheduler.List(ctx)
 			if err != nil {
-				return health.Bad("unreadable", err.Error())
+				return health.Bad("unreadable", apperr.Describe(err))
 			}
 			enabled, overdue, failing := 0, 0, 0
 			var worstName string
@@ -195,7 +198,7 @@ func registerDeliveryChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			hooks, err := d.Webhook.List(ctx)
 			if err != nil {
-				return health.Bad("unreadable", err.Error())
+				return health.Bad("unreadable", apperr.Describe(err))
 			}
 			active, failing := 0, 0
 			var worst string
@@ -229,7 +232,7 @@ func registerDeliveryChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			p, err := d.Tracking.Pipeline(ctx)
 			if err != nil {
-				return health.Bad("unreadable", err.Error())
+				return health.Bad("unreadable", apperr.Describe(err))
 			}
 			return trackingHealth(p)
 		}})
@@ -276,7 +279,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 				if errors.Is(err, errSignalsOff) {
 					return health.Off("disabled", "SIGNALS_ENABLED is false, so nothing here runs")
 				}
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			return health.OK("reachable")
 		}})
@@ -285,7 +288,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			if h.SpineError != "" {
 				return health.Bad(h.SpineEngine+" unreachable", h.SpineError)
@@ -297,7 +300,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			if h.SpineError != "" {
 				return health.Bad("unknown", h.SpineError)
@@ -332,7 +335,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			q := h.Queue
 			if !q.Configured {
@@ -362,7 +365,7 @@ func registerSignalsChecks(r *health.Registry, d healthDeps) {
 		Run: func(ctx context.Context) health.Result {
 			h, err := suite(ctx)
 			if err != nil {
-				return health.Bad("unreachable", err.Error())
+				return health.Bad("unreachable", apperr.Describe(err))
 			}
 			if h.ErasuresError != "" {
 				return health.Bad("unreadable", h.ErasuresError)
