@@ -3,17 +3,19 @@
 
 import { revalidatePublicPath } from "../revalidate";
 
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { gqlFetch } from "../graphql";
 import { ReorderDocument, RequestReturnDocument } from "../checkout/operations.gql";
 import { returnRequestSchema } from "./schemas";
 import { parseForm, replyReset, type FormResult } from "../forms/schema";
-import { replyError } from "../forms/reply";
+import { errorWords, replyError } from "../forms/reply";
 
 export type ReorderResult = {
   ok: boolean;
   added?: number;
   skipped?: Array<{ name: string; sku: string; reason: string }>;
   error?: string;
+  // The request id to quote, when the failure was the shop's and not the shopper's
+  ref?: string;
 };
 
 export async function reorderAction(
@@ -27,13 +29,8 @@ export async function reorderAction(
     const r = res.data.reorder;
     return { ok: true, added: r.added, skipped: r.skipped };
   } catch (err) {
-    return {
-      ok: false,
-      error:
-        err instanceof GraphQLRequestError
-          ? err.message
-          : "reorderFailed",
-    };
+    const { text, ref } = errorWords(err, "reorderFailed");
+    return { ok: false, error: text, ref };
   }
 }
 

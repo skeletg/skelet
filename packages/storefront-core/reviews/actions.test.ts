@@ -2,10 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTestRequest } from "../testing";
 
 const mocks = vi.hoisted(() => ({ gqlFetch: vi.fn() }));
-vi.mock("../graphql", () => ({
-  gqlFetch: mocks.gqlFetch,
-  GraphQLRequestError: class extends Error { constructor(message: string, readonly errors: unknown[]) { super(message); } },
-}));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch: mocks.gqlFetch }));
 useTestRequest({});
 vi.mock("../auth/session", () => ({ getAccessToken: async () => null }));
 vi.mock("../catalog/read", () => ({ getProduct: vi.fn() }));
@@ -18,7 +15,7 @@ const { GraphQLRequestError } = await import("../graphql");
 const ask = () =>
   requestReviewMediaUploadAction({ productId: "p1", filename: "photo.jpg", mimeType: "image/jpeg", sizeBytes: 10 });
 const refuse = (code: string | undefined, message: string) =>
-  mocks.gqlFetch.mockRejectedValue(new GraphQLRequestError(message, [{ message, extensions: code ? { code } : {} }]));
+  mocks.gqlFetch.mockRejectedValue(new GraphQLRequestError(message, [{ message, extensions: { ...(code ? { code } : {}), class: "VALIDATION" } }]));
 
 beforeEach(() => {
   vi.clearAllMocks();

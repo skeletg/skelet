@@ -4,7 +4,7 @@ const { gqlFetch } = vi.hoisted(() => ({ gqlFetch: vi.fn() }));
 vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch }));
 vi.mock("../config/read", () => ({ surfaceCacheOpts: async () => ({}) }));
 
-const { GraphQLRequestError } = await import("../graphql");
+const { BackendUnavailableError, GraphQLRequestError } = await import("../graphql");
 const { useTestRequest } = await import("../testing");
 const { SubmitCompanyReviewDocument } = await import("./operations.gql");
 const { loadCompanyReviewForm, loadCompanyReviewsPage, submitCompanyReview } = await import("./actions");
@@ -34,7 +34,7 @@ describe("submitCompanyReview", () => {
 
   it("answers with the backend's code when it refuses", async () => {
     gqlFetch.mockRejectedValue(
-      new GraphQLRequestError("a required aspect has no rating", [{ message: "a required aspect has no rating", extensions: { code: "COMPANY_REVIEW_ASPECT_REQUIRED" } }]),
+      new GraphQLRequestError("a required aspect has no rating", [{ message: "a required aspect has no rating", extensions: { code: "COMPANY_REVIEW_ASPECT_REQUIRED", class: "VALIDATION" } }]),
     );
     expect(await submitCompanyReview(input)).toEqual({ ok: false, code: "COMPANY_REVIEW_ASPECT_REQUIRED" });
   });
@@ -44,6 +44,16 @@ describe("submitCompanyReview", () => {
     expect(await submitCompanyReview(input)).toEqual({ ok: false, code: "COMPANY_REVIEW_FAILED" });
     gqlFetch.mockRejectedValue(new Error("We couldn't reach the store just now."));
     expect(await submitCompanyReview(input)).toEqual({ ok: false, code: "COMPANY_REVIEW_FAILED" });
+  });
+
+  // INTERNAL is a code the form has no words for, and its sentence is "internal error"
+  it("answers a fault with its own code and the request id to quote", async () => {
+    gqlFetch.mockRejectedValue(
+      new GraphQLRequestError("internal error", [{ message: "internal error", extensions: { code: "INTERNAL", class: "INTERNAL", request_id: "req-3" } }]),
+    );
+    expect(await submitCompanyReview(input)).toEqual({ ok: false, code: "COMPANY_REVIEW_FAILED", ref: "req-3" });
+    gqlFetch.mockRejectedValue(new BackendUnavailableError("down", "req-4"));
+    expect(await submitCompanyReview(input)).toEqual({ ok: false, code: "COMPANY_REVIEW_FAILED", ref: "req-4" });
   });
 
   it("sends nothing that the backend would refuse anyway", async () => {

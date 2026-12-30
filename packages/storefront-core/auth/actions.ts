@@ -28,7 +28,8 @@ import {
 } from "./session";
 import { SIGNED_OUT_COOKIE } from "../analytics/session";
 import { CART_MERGE_FLAG, CART_MERGE_FAILED } from "../cart/merge-flag";
-import { GraphQLRequestError, gqlFetch, logUnlessBackend } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
+import { backendErrorCode } from "../errors/read";
 import { safeReturnTo, withFlag } from "./return-to";
 import {
   addressSchema,
@@ -114,7 +115,7 @@ export async function loginAction(
     await setSessionCookies(payload.accessToken, payload.refreshToken);
   } catch (err) {
     // The form offers a fresh confirmation link off this key, since the gate keeps the shopper from the signed-in resend
-    if (err instanceof GraphQLRequestError && err.errors[0]?.extensions?.code === "EMAIL_NOT_VERIFIED") {
+    if (backendErrorCode(err) === "EMAIL_NOT_VERIFIED") {
       return submission.reply({ formErrors: ["emailNotVerified"], hideFields: PASSWORD_FIELDS });
     }
     return replyError(submission, err, "signInFailed", PASSWORD_FIELDS);

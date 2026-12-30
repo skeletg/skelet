@@ -4,7 +4,7 @@
 // can do nothing with
 
 // A file the server would not take, or could not use once it had read it
-export const FILE_CODE_KEYS: Record<string, string> = {
+export const FILE_CODE_KEYS: Readonly<Record<string, string>> = {
   // Its bytes are not the type it was uploaded as - a picture saved under the wrong extension, most often
   MEDIA_TYPE_MISMATCH: "fileTypeMismatch",
   // Not an upload made for this review or this option, or one already used
@@ -17,15 +17,15 @@ export const FILE_CODE_KEYS: Record<string, string> = {
 
 // Asking for an upload has a budget of its own per visitor. Only there: the same code from any other request is not
 // about uploads
-const REQUEST_CODE_KEYS: Record<string, string> = {
+export const UPLOAD_REQUEST_CODE_KEYS: Readonly<Record<string, string>> = {
   ...FILE_CODE_KEYS,
   RATE_LIMITED: "tooManyUploads",
 };
 
 // Every key a template needs wording for, each once
-export const UPLOAD_CODE_MESSAGE_KEYS: readonly string[] = [...new Set(Object.values(REQUEST_CODE_KEYS))];
+export const UPLOAD_CODE_MESSAGE_KEYS: readonly string[] = [...new Set(Object.values(UPLOAD_REQUEST_CODE_KEYS))];
 
 // The message key for a refusal of a request to upload, undefined for a code the storefront leaves to the backend's text
 export function uploadRequestCodeKey(code: unknown): string | undefined {
-  return typeof code === "string" ? REQUEST_CODE_KEYS[code] : undefined;
+  return typeof code === "string" ? UPLOAD_REQUEST_CODE_KEYS[code] : undefined;
 }

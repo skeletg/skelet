@@ -1,7 +1,7 @@
 // Backend codes whose message is better said by the storefront, in the shopper's language: each names the message key a
 // template keeps its wording under. On its own, apart from the actions, so the page can say a requirement's message the
 // way a refused step says the same code - a client component can't import the server's actions for it
-const CODE_KEYS: Record<string, string> = {
+export const CHECKOUT_CODE_KEYS: Readonly<Record<string, string>> = {
   CHECKOUT_DESTINATION_REQUIRED: "checkoutDestinationRequired",
   CHECKOUT_POSTAL_CODE_REQUIRED: "postalCodeRequired",
   CHECKOUT_EMAIL_REQUIRED: "checkoutEmailRequired",
@@ -50,5 +50,5 @@ const CODE_KEYS: Record<string, string> = {
 
 // The message key for a backend code, undefined for one the storefront leaves to the backend's own text
 export function checkoutCodeKey(code: string | null | undefined): string | undefined {
-  return code ? CODE_KEYS[code] : undefined;
+  return code ? CHECKOUT_CODE_KEYS[code] : undefined;
 }

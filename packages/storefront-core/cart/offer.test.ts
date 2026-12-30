@@ -5,7 +5,7 @@ import { useTestRequest } from "../testing";
 const mocks = vi.hoisted(() => ({ getCart: vi.fn(), gqlFetch: vi.fn() }));
 useTestRequest({ cookies: async () => ({ get: (name: string) => ({ value: name === "storefront_checkout_offer" ? "1" : JSON.stringify({ cartId: "offer-other", token: "other-token" }) }) }) });
 vi.mock("./read", () => ({ getCart: mocks.getCart }));
-vi.mock("../graphql", () => ({ gqlFetch: mocks.gqlFetch, GraphQLRequestError: class extends Error {} }));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch: mocks.gqlFetch }));
 beforeEach(() => { vi.clearAllMocks(); mocks.getCart.mockResolvedValue({ id: "shopper" }); });
 
 it("plain checkout stays on the shopper cart despite another tab's offer cookies", async () => {

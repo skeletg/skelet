@@ -119,6 +119,12 @@ export function loadErrorMessage(
 
 const FAULT_CLASSES = new Set(["INTERNAL", "UNAVAILABLE"]);
 
+// Whether a class says the shop is at fault and not the shopper. An answer with no class at all is not one of the
+// backend's refusals - a proxy's, an older backend's - and nothing in it was written for a shopper to read
+export function isFaultClass(cls: string | null | undefined): boolean {
+  return !cls || FAULT_CLASSES.has(cls);
+}
+
 const extension = (errors: GraphQLError[], key: string): string | undefined => {
   for (const e of errors) {
     const v = e.extensions?.[key];
@@ -259,7 +265,7 @@ export async function gqlFetch<TData, TVariables>(
     const requestId = extension(body.errors, "request_id") ?? answeredId;
     const cls = extension(body.errors, "class");
     const message = body.errors.map((e) => e.message).join("; ");
-    logFailedCall(cls && !FAULT_CLASSES.has(cls) ? "warn" : "error", opName, `was answered: ${message}`, {
+    logFailedCall(isFaultClass(cls) ? "error" : "warn", opName, `was answered: ${message}`, {
       code: extension(body.errors, "code"),
       class: cls,
       requestId,

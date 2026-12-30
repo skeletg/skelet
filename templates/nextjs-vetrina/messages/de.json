@@ -38,7 +38,9 @@
       "couponAutoApply": "Dieser Code kann nicht von Hand eingegeben werden.",
       "couponAlreadyUsed": "Sie haben diesen Code bereits verwendet.",
       "couponEmailRestricted": "Dieser Code ist für eine andere E-Mail-Adresse reserviert.",
-      "couponFailed": "Der Code konnte nicht eingelöst werden."
+      "couponFailed": "Der Code konnte nicht eingelöst werden.",
+      "serverFault": "Bei uns ist etwas schiefgelaufen. Bitte versuchen Sie es gleich noch einmal.",
+      "storeUnreachable": "Der Shop ist gerade nicht erreichbar. Bitte versuchen Sie es gleich noch einmal."
     }
   },
   "common": {

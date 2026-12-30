@@ -11,26 +11,24 @@ import { REVIEW_VOTER_COOKIE } from "./voter-cookie";
 import { getAccessToken } from "../auth/session";
 import { getProduct } from "../catalog/read";
 import { parseForm, type FormResult } from "../forms/schema";
-import { errorMessage } from "../forms/reply";
-import { reviewCodeKey } from "./codes";
-import { uploadRequestCodeKey } from "../uploads/codes";
+import { errorList, errorWords } from "../forms/reply";
+import { REVIEW_CODE_KEYS } from "./codes";
+import { UPLOAD_REQUEST_CODE_KEYS } from "../uploads/codes";
 import { reviewMediaIds, reviewSchema } from "./schemas";
 import { signVoterToken } from "./voter-token";
 import { productHref } from "../entity-href";
 import type { ReviewAnswerInput } from "../graphql/schema.types";
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { gqlFetch } from "../graphql";
 import {
   RequestReviewMediaUploadDocument,
   SubmitProductReviewDocument,
   VoteReviewDocument,
 } from "./operations.gql";
 
-// A refusal the storefront has its own words for comes back as that message's key, which the form translates;
-// anything else keeps the backend's text - a plugin's reason for turning a review away, say
-function reviewError(err: unknown, fallbackKey: string): string {
-  const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-  return (typeof code === "string" ? reviewCodeKey(code) : undefined) ?? errorMessage(err, fallbackKey);
-}
+
+// What a request to upload a review's photo is refused with: the review form's own words, and over them the upload
+// budget's - only here is a rate limit about uploads
+const REVIEW_UPLOAD_CODE_KEYS = { ...REVIEW_CODE_KEYS, ...UPLOAD_REQUEST_CODE_KEYS };
 
 // Signed anon-voter token `<uuid>.<hmac>` - the HMAC ties it to a secret both sides hold, so copying a UUID can't mint a valid one.
 // httpOnly, 1 year: same browser means same token means one vote, enforced by the unique index on (review_id, voter_token)
@@ -64,7 +62,7 @@ export async function requestReviewMediaUploadAction(input: {
 
 }): Promise<
   | { ok: true; assetId: string; uploadUrl: string; expiresAt: string }
-  | { ok: false; error: string }
+  | { ok: false; error: string; ref?: string }
 > {
   try {
     const res = await gqlFetch(RequestReviewMediaUploadDocument, {
@@ -80,8 +78,8 @@ export async function requestReviewMediaUploadAction(input: {
       expiresAt: res.data.requestReviewMediaUpload.expiresAt as string,
     };
   } catch (err) {
-    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
-    return { ok: false, error: uploadRequestCodeKey(code) ?? reviewError(err, "uploadFailed") };
+    const { text, ref } = errorWords(err, "uploadFailed", REVIEW_UPLOAD_CODE_KEYS);
+    return { ok: false, error: text, ref };
   }
 }
 
@@ -159,7 +157,9 @@ export async function submitReviewAction(
   try {
     await gqlFetch(SubmitProductReviewDocument, { input: { productId, ...review } });
   } catch (err) {
-    return submission.reply({ formErrors: [reviewError(err, "reviewFailed")] });
+    // A refusal the storefront has its own words for comes back as that message's key, which the form translates;
+    // anything else keeps the backend's text - a plugin's reason for turning a review away, say
+    return submission.reply({ formErrors: errorList(err, "reviewFailed", REVIEW_CODE_KEYS) });
   }
   // Redirect + revalidate the product's pretty URL - the catch-all renders it; the
   // /products/<id> route was removed

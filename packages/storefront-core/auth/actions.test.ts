@@ -4,7 +4,7 @@ import { useTestRequest } from "../testing";
 const mocks = vi.hoisted(() => ({ gqlFetch: vi.fn(), redirect: vi.fn((to: string) => { throw new Error(`redirect:${to}`); }) }));
 useTestRequest({ redirect: mocks.redirect, cookies: async () => ({ get: () => undefined, set: vi.fn(), delete: vi.fn() }) });
 vi.mock("../revalidate", () => ({ revalidateAccount: vi.fn() }));
-vi.mock("../graphql", () => ({ gqlFetch: mocks.gqlFetch, GraphQLRequestError: class extends Error {} }));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch: mocks.gqlFetch }));
 vi.mock("../locale/read", () => ({
   getCurrentLocale: async () => "de",
   getCurrentChannelLocales: async () => ({ codes: ["en", "de"], defaultLocale: "en" }),

@@ -1,5 +1,6 @@
 import { request, rethrowControlFlow } from "../request";
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { gqlFetch } from "../graphql";
+import { backendErrorCode } from "../errors/read";
 import { setCartCookie } from "./actions";
 import { CART_COOKIE } from "./read";
 import { RedeemCartHandoffDocument } from "./handoff.gql";
@@ -17,7 +18,7 @@ export async function redeemHandoff(rawToken: string): Promise<HandoffState> {
     return "ok";
   } catch (err) {
     rethrowControlFlow(err);
-    const code = err instanceof GraphQLRequestError ? err.errors[0]?.extensions?.code : undefined;
+    const code = backendErrorCode(err);
     if (code === "CART_HANDOFF_EXPIRED") return "expired";
     return code === "CART_HANDOFF_INVALID" ? "invalid" : "failed";
   }

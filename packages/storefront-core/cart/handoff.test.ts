@@ -5,17 +5,7 @@ const mocks = vi.hoisted(() => ({
   gqlFetch: vi.fn(),
   jar: new Map<string, string>(),
 }));
-vi.mock("../graphql", () => ({
-  gqlFetch: mocks.gqlFetch,
-  GraphQLRequestError: class extends Error {
-    constructor(
-      message: string,
-      readonly errors: unknown[],
-    ) {
-      super(message);
-    }
-  },
-}));
+vi.mock("../graphql", async (original) => ({ ...(await original<typeof import("../graphql")>()), gqlFetch: mocks.gqlFetch }));
 vi.mock("../auth/session", () => ({ getAccessToken: async () => null }));
 vi.mock("../config/read", () => ({ surfaceCacheOpts: vi.fn(), NAV_SURFACE: "nav", NAV_TAG: "nav" }));
 vi.mock("../catalog/read", () => ({ getCartRecommendations: vi.fn() }));
@@ -60,7 +50,7 @@ describe("redeemHandoff", () => {
     ["CART_HANDOFF_INVALID", "invalid"],
     ["INTERNAL", "failed"],
   ])("answers %s as %s", async (code, state) => {
-    mocks.gqlFetch.mockRejectedValue(new (GraphQLRequestError as unknown as new (m: string, e: unknown[]) => Error)("x", [{ extensions: { code } }]));
+    mocks.gqlFetch.mockRejectedValue(new GraphQLRequestError("x", [{ message: "x", extensions: { code } }]));
     expect(await redeemHandoff("tok")).toBe(state);
     expect(mocks.jar.has(CART_COOKIE)).toBe(false);
   });

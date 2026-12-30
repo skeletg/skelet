@@ -114,7 +114,9 @@
       "fileInvalid": "That file can't be used here. Upload it again.",
       "uploadNotReceived": "The upload didn't finish. Upload the file again.",
       "fileTypeNotAllowed": "That type of file isn't accepted here.",
-      "tooManyUploads": "Too many uploads from your connection. Try again later."
+      "tooManyUploads": "Too many uploads from your connection. Try again later.",
+      "serverFault": "Something went wrong on our side. Please try again in a moment.",
+      "storeUnreachable": "We couldn't reach the store just now. Please try again in a moment."
     },
     "fields": {
       "email": "Email",
