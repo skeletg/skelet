@@ -13,6 +13,7 @@ import { CompareProductsDocument, ProductsByIdsDocument, type CompareProductsQue
 import type { ProductSummary } from "../catalog/read";
 import { AssistantPageDocument } from "./assistant.gql";
 import { ndjson } from "./ndjson";
+import { ASSISTANT_PROBLEMS } from "./problems";
 import { isStorePath, pageForAssistant } from "./page";
 import { cleanMessages, cleanStep, type AssistantDetail, type AssistantLink, type AssistantNotes, type AssistantPage, type AssistantProblem, type AssistantSpec, type AssistantStep, type KeptCart, type StreamedAnswer } from "./types";
 
@@ -23,14 +24,6 @@ const MAX_SPECS = 8;
 function plainLink(l: Omit<AssistantLink, "count"> & { count?: number | null }): AssistantLink {
   return { label: l.label, path: l.path, query: l.query, filters: l.filters.map((f) => ({ slug: f.slug, values: [...f.values] })), sort: l.sort, count: l.count ?? null };
 }
-
-const PROBLEMS: Record<string, AssistantProblem> = {
-  ASSISTANT_UNAVAILABLE: "unavailable",
-  ASSISTANT_BUSY: "busy",
-  ASSISTANT_RATE_LIMITED: "limited",
-  RATE_LIMITED: "limited",
-  ASSISTANT_MESSAGE_INVALID: "invalid",
-};
 
 class Refused extends Error {
   constructor(readonly code: string) {
@@ -111,7 +104,7 @@ export async function askAssistant(input: {
     return answer;
   } catch (err) {
     rethrowControlFlow(err);
-    return { ok: false, problem: (err instanceof Refused && PROBLEMS[err.code]) || "failed" };
+    return { ok: false, problem: (err instanceof Refused && ASSISTANT_PROBLEMS[err.code]) || "failed" };
   }
 }
 

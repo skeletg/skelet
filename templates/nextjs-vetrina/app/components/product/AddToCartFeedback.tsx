@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { useErrorText } from "@/app/components/account/AccountUI";
+import { ErrorReference, useErrorText } from "@/app/components/account/AccountUI";
 import { useCartUI } from "@/app/components/CartUIProvider";
 import { useCartStore } from "@skelet/storefront-next/cart/store";
 import type { AddToCartResult } from "@skelet/storefront-next/cart/actions";
@@ -30,6 +30,7 @@ export function AddToCartFeedback({ state }: { state: AddToCartResult | null }) 
     return (
       <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
         {errorText(state.error)}
+        <ErrorReference id={state.ref} />
       </p>
     );
   }

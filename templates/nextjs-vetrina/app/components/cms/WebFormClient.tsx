@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { ErrorReference } from "@/app/components/account/AccountUI";
 import { responseRefusalMessage } from "@skelet/storefront-core/errors/http";
 import {
   presignWebFormUploadAction,
@@ -253,7 +254,12 @@ export function WebFormClient({ form }: { form: InlineForm }) {
         />
       )}
 
-      {formError && <p className="text-sm text-red-600">{formError}</p>}
+      {formError && (
+        <p className="text-sm text-red-600">
+          {formError}
+          <ErrorReference id={result?.ref} />
+        </p>
+      )}
 
       <button
         type="submit"

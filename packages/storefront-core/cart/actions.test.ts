@@ -192,10 +192,10 @@ describe("a product option's file the backend refuses", () => {
     await expect(addConfiguredToCart(null, form)).resolves.toMatchObject({ ok: false, error: key });
   });
 
-  // An add is not an upload: over the general limit it keeps the backend's sentence
+  // An add is not an upload: over the general limit it says so, and not that there were too many uploads
   it("does not call a rate-limited add too many uploads", async () => {
     refuse("RATE_LIMITED", "too many requests");
-    await expect(add()).resolves.toMatchObject({ ok: false, error: "too many requests" });
+    await expect(add()).resolves.toMatchObject({ ok: false, error: "tooManyRequests" });
   });
 });
 

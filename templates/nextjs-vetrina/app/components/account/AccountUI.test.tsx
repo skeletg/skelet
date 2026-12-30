@@ -1,8 +1,8 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Field, FormErrors } from "@/app/components/account/AccountUI";
-import { renderWithIntl } from "@/app/test/render";
+import { Field, FieldErrors, FormErrors } from "@/app/components/account/AccountUI";
+import { renderInGerman, renderWithIntl } from "@/app/test/render";
 
 const meta = (over: Partial<Parameters<typeof Field>[0]["field"] & object> = {}) => ({
   id: "f-email",
@@ -50,5 +50,40 @@ describe("FormErrors", () => {
   it("renders nothing without errors", () => {
     const { container } = renderWithIntl(<FormErrors errors={[]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // A failure that was the store's arrives as its sentence and "ref:<request id>": the id is what the shopper quotes
+  it("shows a fault's sentence with its reference, and never the reference as a message", () => {
+    renderWithIntl(<FormErrors errors={["serverFault", "ref:01JH30C5V2W9K7D4"]} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Something went wrong on our side. Please try again in a moment.");
+    expect(screen.getByTestId("error-reference")).toHaveTextContent("ref: 01JH30C5V2W9K7D4");
+    expect(alert).not.toHaveTextContent("ref:01JH30C5V2W9K7D4");
+  });
+
+  it("shows no reference line for a refusal", () => {
+    renderWithIntl(<FormErrors errors={["couponExpired"]} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("This code has expired.");
+    expect(screen.queryByTestId("error-reference")).toBeNull();
+  });
+
+  it("says a refusal in German on a German page", () => {
+    renderInGerman(<FormErrors errors={["invalidCredentials"]} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("E-Mail-Adresse oder Passwort ist falsch.");
+  });
+});
+
+describe("FieldErrors", () => {
+  // The coupon box: a refused code is the field's error, and a fault there carries its reference too
+  it("shows a field's fault with its reference", () => {
+    renderWithIntl(<FieldErrors id="code-error" errors={["storeUnreachable", "ref:req-9"]} />);
+    expect(screen.getByText("We couldn't reach the store just now. Please try again in a moment.")).toBeInTheDocument();
+    expect(screen.getByTestId("error-reference")).toHaveTextContent("ref: req-9");
+  });
+
+  it("shows the first message of a field with several", () => {
+    renderWithIntl(<FieldErrors errors={["required", "email"]} />);
+    expect(screen.getByText("This field is required.")).toBeInTheDocument();
+    expect(screen.queryByTestId("error-reference")).toBeNull();
   });
 });

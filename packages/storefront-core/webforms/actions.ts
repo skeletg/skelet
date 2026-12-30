@@ -21,12 +21,12 @@ export type WebFormSubmitResult = {
 };
 
 // A web form answers in sentences, not keys: its fields and their messages are the merchant's. So a refusal is the
-// backend's own sentence, and a fault - whose sentence is "internal error" - is the caller's
-function refusalOr(context: string, err: unknown, fallback: string): { message: string; ref?: string } {
+// backend's own sentence. A fault has none to show - its own is "internal error" - and answers with the reference alone
+function refusal(context: string, err: unknown): { message?: string; ref?: string } {
   logUnlessBackend(context, err);
   const failure = readBackendError(err);
   if (failure && !failure.fault && failure.message) return { message: failure.message };
-  return { message: fallback, ref: failure?.requestId };
+  return { ref: failure?.requestId };
 }
 
 export async function submitWebFormAction(args: {
@@ -54,8 +54,9 @@ export async function submitWebFormAction(args: {
       errors: r.errors ?? [],
     };
   } catch (err) {
-    const { message, ref } = refusalOr("web form submit failed", err, "Something went wrong. Please try again.");
-    return { ok: false, errors: [{ field: "", message }], ref };
+    // No errors at all is the form's own "could not be sent", which it says in the page's language
+    const { message, ref } = refusal("web form submit failed", err);
+    return { ok: false, errors: message ? [{ field: "", message }] : [], ref };
   }
 }
 
@@ -70,7 +71,7 @@ export async function presignWebFormUploadAction(args: {
     const res = await gqlFetch(PresignWebFormUploadDocument, args);
     return { url: res.data.presignWebFormUpload.url, objectKey: res.data.presignWebFormUpload.objectKey };
   } catch (err) {
-    const { message, ref } = refusalOr("web form upload request failed", err, "Upload could not be prepared.");
-    return { error: message, ref };
+    const { message, ref } = refusal("web form upload request failed", err);
+    return { error: message ?? "Upload could not be prepared.", ref };
   }
 }

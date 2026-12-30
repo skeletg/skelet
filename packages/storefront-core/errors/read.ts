@@ -48,5 +48,10 @@ export function backendErrorCode(err: unknown): string | undefined {
 
 // One more field a refusal carries beside its code - the new total on CHECKOUT_TOTAL_CHANGED, say
 export function backendErrorExtension(err: unknown, key: string): unknown {
-  return err instanceof GraphQLRequestError ? acted(err)?.extensions?.[key] : undefined;
+  return backendErrorExtensions(err)[key];
+}
+
+// Everything the refusal carries, for a caller that hands it on whole
+export function backendErrorExtensions(err: unknown): Record<string, unknown> {
+  return (err instanceof GraphQLRequestError ? acted(err)?.extensions : undefined) ?? {};
 }

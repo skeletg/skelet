@@ -91,6 +91,8 @@ export type AddToCartResult = {
   error?: string;
   // The request id to quote, when the failure was the shop's and not the shopper's
   ref?: string;
+  // The backend's own sentence for a refusal, whatever key error holds - for a template with no message file
+  backendText?: string;
   // Backend error code (e.g. PRODUCT_OPTIONS_REQUIRED) so clients can branch on the
   // typed failure instead of parsing the message
   code?: string;
@@ -99,9 +101,10 @@ export type AddToCartResult = {
 // Why an add or a change to the cart was refused: the key its code is said by - a bundle's choices, whose own text
 // carries option and selection ids, a file option's upload, read when the item is added - else the backend's sentence
 // without the prefix it puts on a refused add
-function addError(err: unknown): { error: string; ref?: string } {
-  const { text, ref } = errorWords(err, "addFailed");
-  return { error: text.replace(/^add to cart(?: rejected)?:\s*/i, ""), ref };
+function addError(err: unknown): { error: string; ref?: string; backendText?: string } {
+  const { text, ref, backendText } = errorWords(err, "addFailed");
+  const bare = (sentence: string) => sentence.replace(/^add to cart(?: rejected)?:\s*/i, "");
+  return { error: bare(text), ref, backendText: backendText === undefined ? undefined : bare(backendText) };
 }
 
 export async function addSimpleToCart(
@@ -295,7 +298,7 @@ export async function addGroupedToCart(
 }
 // Line edits reconcile to server truth on failure but also carry the rejection
 // message - a bounds/forced-qty snap-back with zero feedback reads as a broken stepper
-export type CartLineEditResult = { cart: Cart | null; error?: string; ref?: string };
+export type CartLineEditResult = { cart: Cart | null; error?: string; ref?: string; backendText?: string };
 
 export async function setCartLineQuantity(
   lineId: string,

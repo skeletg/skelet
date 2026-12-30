@@ -32,6 +32,18 @@ test.describe("cart", () => {
     await expect(code).toHaveValue("NO-SUCH-CODE-E2E");
   });
 
+  // The refusal is looked up by its code and said in the page's language - on a German cart it used to read English
+  // for any code the form had no German for. The dev channel sells in en and de, and de is the prefixed one
+  test("an unknown coupon is refused in German on a German cart", async ({ page }) => {
+    await addToCart(page);
+    await open(page, "/de/cart");
+    const code = main(page).getByLabel("Gutscheincode");
+    await code.fill("NO-SUCH-CODE-E2E");
+    await main(page).getByRole("button", { name: "Einlösen" }).click();
+    await expect(code).toHaveAccessibleDescription("Dieser Code ist nicht gültig.");
+    await expect(code).toHaveValue("NO-SUCH-CODE-E2E");
+  });
+
   test("a guest cart merged at sign-in stays editable without a cart cookie", async ({ browser }) => {
     const setup = await browser.newContext();
     const { email, password } = await registerCustomer(await setup.newPage());

@@ -19,7 +19,11 @@ const answered = (code: string, cls: string, message: string, requestId?: string
 describe("errorWords", () => {
   // Requirement 9.1: a code the storefront has words for is said by its key, in the page's language
   it("says a refusal by the key its code maps to", () => {
-    expect(errorWords(answered("PROMOTION_CODE_EXPIRED", "VALIDATION", "promotion: code has expired", "req-1"), "couponFailed")).toEqual({ text: "couponExpired" });
+    expect(errorWords(answered("PROMOTION_CODE_EXPIRED", "VALIDATION", "promotion: code has expired", "req-1"), "couponFailed")).toEqual({
+      text: "couponExpired",
+      // For a template with no message file, which shows the backend's sentence as it is
+      backendText: "promotion: code has expired",
+    });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -52,6 +56,7 @@ describe("errorWords", () => {
   it("shows the backend's own sentence for a code with no key, and warns naming the code", () => {
     expect(errorWords(answered("ACME_AGE_CHECK_REQUIRED", "VALIDATION", "you must be 18 to order this", "req-6"), "placeOrderFailed")).toEqual({
       text: "you must be 18 to order this",
+      backendText: "you must be 18 to order this",
     });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain("ACME_AGE_CHECK_REQUIRED");
@@ -68,6 +73,13 @@ describe("errorWords", () => {
     expect(errorWords(bug, "addressSaveFailed")).toEqual({ text: "addressSaveFailed" });
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0][1]).toBe(bug);
+  });
+
+  // "internal error" is nobody's to read, with or without a message file
+  it("never hands on a fault's sentence", () => {
+    expect(errorWords(answered("INTERNAL", "INTERNAL", "internal error", "req-3"), "profileSaveFailed").backendText).toBeUndefined();
+    expect(errorWords(answered("ADDRESS_VALIDATION_UNAVAILABLE", "UNAVAILABLE", "internal error"), "checkoutSaveFailed").backendText).toBeUndefined();
+    expect(errorWords(new BackendUnavailableError("fetch failed"), "profileSaveFailed").backendText).toBeUndefined();
   });
 
   it("does not log a backend failure again", () => {

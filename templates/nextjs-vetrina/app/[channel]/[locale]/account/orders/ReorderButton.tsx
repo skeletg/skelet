@@ -4,7 +4,7 @@ import { Link } from "@/app/components/LocaleLink";
 import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 
-import { useErrorText } from "@/app/components/account/AccountUI";
+import { ErrorReference, useErrorText } from "@/app/components/account/AccountUI";
 import { reorderAction, type ReorderResult } from "@skelet/storefront-next/account/actions";
 
 export function ReorderButton({ orderId }: { orderId: string }) {
@@ -51,6 +51,7 @@ export function ReorderButton({ orderId }: { orderId: string }) {
       {state && !state.ok && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {errorText(state.error ?? "reorderFailed")}
+          <ErrorReference id={state.ref} />
         </p>
       )}
     </div>

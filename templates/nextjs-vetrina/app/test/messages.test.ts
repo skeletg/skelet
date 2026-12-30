@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
 import { COMPANY_REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/company-reviews/codes";
+import { CODE_MESSAGE_KEYS, wordingOf } from "@skelet/storefront-core/errors/codes";
+import { SHOPPER_CODES } from "@skelet/storefront-core/errors/codes.gen";
 import { INVALIDATED_MESSAGE_KEYS } from "@skelet/storefront-core/promotions/applied-code";
 import { REVIEW_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/reviews/codes";
 import { UPLOAD_CODE_MESSAGE_KEYS } from "@skelet/storefront-core/uploads/codes";
@@ -36,6 +38,35 @@ describe("messages", () => {
       expect(keys(at(de, namespace)).sort()).toEqual(keys(at(en, namespace)).sort());
     },
   );
+
+  // Every code the backend lists as one a shopper can be answered with is said here, in each language the template
+  // ships. One with no words would be read as its key, and one with no German as English on a German page. A company
+  // review's refusals and the assistant's are worded by their own forms, under their own names
+  const NAMESPACE = { form: "forms.errors", companyReview: "companyReviews.errors", assistant: "assistant.problems" } as const;
+  it.each(["en", "de"] as const)("has %s words for every code a shopper can be answered with", (locale) => {
+    const messages = locale === "en" ? en : de;
+    expect(SHOPPER_CODES.length).toBeGreaterThan(150);
+    const unworded = SHOPPER_CODES.flatMap((code) => {
+      const wording = wordingOf(code);
+      if (!wording) return [`${code}: no key in the storefront's table`];
+      return typeof at(messages, NAMESPACE[wording.said])[wording.key] === "string" ? [] : [`${code}: ${NAMESPACE[wording.said]}.${wording.key} is not in ${locale}.json`];
+    });
+    expect(unworded).toEqual([]);
+  });
+
+  // The same from the table's side: a key it names, for a code that is the checkout's own or a plugin's, has words too
+  it.each(["en", "de"] as const)("has %s words for every key the code table names", (locale) => {
+    const errors = at(locale === "en" ? en : de, "forms.errors");
+    expect(CODE_MESSAGE_KEYS.filter((key) => typeof errors[key] !== "string")).toEqual([]);
+  });
+
+  // What a shopper reads when the failure is the shop's, and the line the reference to quote is shown on
+  it.each(["en", "de"] as const)("says a fault and an unreachable store in %s", (locale) => {
+    const errors = at(locale === "en" ? en : de, "forms.errors");
+    expect(typeof errors.serverFault).toBe("string");
+    expect(typeof errors.storeUnreachable).toBe("string");
+    expect(String(at(en, "errors").ref)).toContain("{digest}");
+  });
 
   // The review form says a backend refusal by the key its code maps to. One with no message prints the key itself,
   // and one with no German prints English under a German form

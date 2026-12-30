@@ -8,6 +8,7 @@ import { characterCount, COMPANY_REVIEW_LIMITS, companyReviewIssue } from "@skel
 import { submitCompanyReview } from "@skelet/storefront-next/company-reviews/actions";
 import type { CompanyReviewAspect, CompanyReviewOrder, MyCompanyReview } from "@skelet/storefront-next/company-reviews/read";
 
+import { ErrorReference } from "@/app/components/account/AccountUI";
 import { CompanyReviewStars } from "./CompanyReviewStars";
 import { useRefusalText } from "./refusal";
 
@@ -53,6 +54,8 @@ export function CompanyReviewForm({
   const [aspectRatings, setAspectRatings] = useState<Record<string, number>>(() => startingAspectRatings(editing, aspects));
   const [comment, setComment] = useState(editing?.comment ?? "");
   const [code, setCode] = useState<string | null>(null);
+  // The request id to quote, when the review could not be saved and the shopper did nothing wrong
+  const [reference, setReference] = useState<string | undefined>(undefined);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -70,6 +73,7 @@ export function CompanyReviewForm({
       locale,
     };
     setSaved(false);
+    setReference(undefined);
     const issue = companyReviewIssue(values, aspects);
     if (issue) {
       setCode(issue);
@@ -83,6 +87,7 @@ export function CompanyReviewForm({
         setSaved(true);
       } else {
         setCode(res.code);
+        setReference(res.ref);
       }
     });
   }
@@ -184,6 +189,7 @@ export function CompanyReviewForm({
         {code ? (
           <p role="alert" className="text-sm text-red-600">
             {refusalText(code)}
+            <ErrorReference id={reference} />
           </p>
         ) : null}
 

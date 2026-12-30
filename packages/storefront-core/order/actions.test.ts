@@ -59,11 +59,11 @@ it("says the order wasn't found when nothing matched", async () => {
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
 
-it("passes the backend's rate-limit message through", async () => {
+it("says the rate limit by its key", async () => {
   const message = "too many requests; please try again later";
   mocks.gqlFetch.mockRejectedValue(new GraphQLRequestError(message, [{ message, extensions: { code: "RATE_LIMITED", class: "TOO_MANY_REQUESTS" } }]));
   const result = await trackOrderAction(undefined, form());
-  expect(result.error?.[""]).toEqual(["too many requests; please try again later"]);
+  expect(result.error?.[""]).toEqual(["tooManyRequests"]);
 });
 
 it("refuses blank and malformed fields without asking the backend", async () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CHECKOUT_CODE_KEYS } from "../checkout/codes";
 import { REVIEW_CODE_KEYS } from "../reviews/codes";
 import { UPLOAD_REQUEST_CODE_KEYS } from "../uploads/codes";
-import { CODE_MESSAGE_KEYS, codeKey, WORDED_CODES } from "./codes";
+import { CODE_MESSAGE_KEYS, codeKey, wordingOf, WORDED_CODES } from "./codes";
 import { SHOPPER_CODES } from "./codes.gen";
 
 describe("codeKey", () => {
@@ -60,6 +60,23 @@ describe("codeKey", () => {
 });
 
 describe("the table", () => {
+  // Requirement 9.1: a shopper is answered in their own language for every code the backend lists as theirs. One
+  // without words here would be read in the backend's English on every locale
+  it("has words for every code the backend lists as a shopper's", () => {
+    expect(SHOPPER_CODES.length).toBeGreaterThan(150);
+    expect(SHOPPER_CODES.filter((code) => !wordingOf(code))).toEqual([]);
+  });
+
+  // A company review and the assistant are worded by their own forms, from their own tables
+  it("says where a code gets its words", () => {
+    expect(wordingOf("PROMOTION_CODE_EXPIRED")).toEqual({ said: "form", key: "couponExpired" });
+    expect(wordingOf("COMPANY_REVIEW_RATING_REQUIRED")).toEqual({ said: "companyReview", key: "ratingRequired" });
+    expect(wordingOf("ASSISTANT_BUSY")).toEqual({ said: "assistant", key: "busy" });
+    // The general limit is a form's error first; the assistant's panel words it from its own table
+    expect(wordingOf("RATE_LIMITED")).toEqual({ said: "form", key: "tooManyRequests" });
+    expect(wordingOf("ACME_AGE_CHECK_REQUIRED")).toBeUndefined();
+  });
+
   // A code nothing declares any more, or one a shopper cannot be answered with, is a row that says nothing
   it("holds only codes the backend lists as a shopper's", () => {
     const listed = new Set<string>(SHOPPER_CODES);
