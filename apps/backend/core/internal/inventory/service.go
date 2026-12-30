@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
@@ -595,7 +595,7 @@ func (s *Service) publishStockChanged(ctx context.Context, deltaByItem map[uuid.
 		levels, err := s.repo.ListLevelsByItems(ctx, itemIDs)
 		if err != nil {
 			// A read-back blip must not swallow the event - the indexer only needs ProductID
-			log.Printf("[inventory] stock event level read-back: %v", err)
+			slog.ErrorContext(ctx, "inventory: stock event - level not read back", "err", err)
 		} else {
 			haveSalable = true
 			for _, lvl := range levels {
@@ -606,7 +606,7 @@ func (s *Service) publishStockChanged(ctx context.Context, deltaByItem map[uuid.
 	for _, itemID := range itemIDs {
 		item, err := s.repo.GetItemByID(ctx, itemID)
 		if err != nil {
-			log.Printf("[inventory] stock event product for item %s: %v", itemID, err)
+			slog.ErrorContext(ctx, "inventory: stock event - product not read", "item_id", itemID, "err", err)
 			continue
 		}
 		if flat {
@@ -637,7 +637,7 @@ func (s *Service) publishStockChangedForProducts(ctx context.Context, deltaByPro
 	}
 	items, err := s.repo.ListItemsByProductIDs(ctx, productIDs)
 	if err != nil {
-		log.Printf("[inventory] stock event items by product: %v", err)
+		slog.ErrorContext(ctx, "inventory: stock event - items not read", "err", err)
 		return
 	}
 	byItem := make(map[uuid.UUID]float64, len(items))

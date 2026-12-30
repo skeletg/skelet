@@ -2,7 +2,7 @@ package search
 
 import (
 	"context"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
@@ -56,7 +56,7 @@ func NewRemoteSearchSource(svc *remoteprovider.Service, invoker *remoteprovider.
 func (r *remoteSearchSource) provider(ctx context.Context, channelID uuid.UUID) (remoteprovider.Provider, bool) {
 	p, ok, err := r.svc.ActiveFor(ctx, remoteprovider.KindSearch, &channelID)
 	if err != nil {
-		log.Printf("[search] resolve remote search provider: %v", err)
+		slog.ErrorContext(ctx, "search: remote search provider not resolved", "err", err)
 	}
 	return p, ok && err == nil
 }
@@ -70,7 +70,7 @@ func (r *remoteSearchSource) Search(ctx context.Context, query string, channelID
 	req := remoteSearchRequest{Query: query, ChannelID: channelID.String(), Locale: locale, Limit: limit, Offset: offset}
 	var resp remoteSearchResponse
 	if err := r.invoker.Invoke(ctx, p, req, &resp); err != nil {
-		log.Printf("[search] remote search %q failed (OpenSearch fallback): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "search: remote search failed, OpenSearch answers", "provider", p.Slug, "err", err)
 		return nil, 0, false
 	}
 	hits := make([]ProductHit, 0, len(resp.Hits))
@@ -142,7 +142,7 @@ func (r *remoteSearchSource) Browse(ctx context.Context, channelID uuid.UUID, lo
 	}
 	var resp remoteBrowseResponse
 	if err := r.invoker.Invoke(ctx, p, req, &resp); err != nil {
-		log.Printf("[search] remote browse %q failed (OpenSearch fallback): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "search: remote browse failed, OpenSearch answers", "provider", p.Slug, "err", err)
 		return BrowseResult{}, false
 	}
 	out := BrowseResult{Total: resp.Total}

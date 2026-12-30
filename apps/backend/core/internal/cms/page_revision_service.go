@@ -2,7 +2,7 @@ package cms
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,7 +55,7 @@ func (s *pageService) PromoteDuePages(ctx context.Context) (int, error) {
 	for _, p := range due {
 		// Held back by the gate or a hook - it stays scheduled and gets asked again next run
 		if err := s.admitPublish(ctx, p, gate); err != nil {
-			log.Printf("[cms-publish] skipping due page %s (workflow_state=%s): %v", p.ID, p.WorkflowState, err)
+			slog.WarnContext(ctx, "cms: due page skipped by the scheduled publish", "page_id", p.ID, "workflow_state", p.WorkflowState, "err", err)
 			continue
 		}
 		if p.ScheduledAt == nil {

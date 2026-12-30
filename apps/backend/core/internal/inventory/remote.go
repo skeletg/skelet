@@ -2,7 +2,7 @@ package inventory
 
 import (
 	"context"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
@@ -49,7 +49,7 @@ func (r *remoteAvailabilitySource) Salable(ctx context.Context, productIDs []uui
 	}
 	var resp remoteAvailResponse
 	if err := r.invoker.Invoke(ctx, p, remoteAvailRequest{ProductIDs: ids, ChannelID: channelID.String()}, &resp); err != nil {
-		log.Printf("[inventory] remote availability %q failed (native fallback): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "inventory: remote availability failed, the native one answers", "provider", p.Slug, "err", err)
 		return nil, false
 	}
 	if len(resp.Salable) == 0 {

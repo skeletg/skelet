@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -255,7 +255,7 @@ func (s *Service) SearchPoints(ctx context.Context, o Option, q PointQuery) ([]P
 	pts, err := src.Search(ctx, q)
 	if err != nil {
 		// The source's own error can carry a provider's URL or response body - it is logged, and the shopper hears only that points are unavailable
-		log.Printf("[delivery] search points for option %s: %v", o.ID, err)
+		slog.ErrorContext(ctx, "delivery: points not searched", "option_id", o.ID, "err", err)
 		return nil, ErrSourceUnavailable
 	}
 	if len(pts) > q.Limit {
@@ -276,7 +276,7 @@ func (s *Service) GetPoint(ctx context.Context, o Option, id string) (Point, err
 		return Point{}, ErrPointNotFound
 	case err != nil:
 		// A source that couldn't answer says nothing about the point - the shopper tries again rather than picking another that fails the same way
-		log.Printf("[delivery] get point %q for option %s: %v", id, o.ID, err)
+		slog.ErrorContext(ctx, "delivery: point not read", "point_id", id, "option_id", o.ID, "err", err)
 		return Point{}, ErrSourceUnavailable
 	}
 	return p, nil

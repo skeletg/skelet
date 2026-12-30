@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -163,7 +163,7 @@ func (c *Client) resolveTargets(ctx context.Context) []target {
 	}
 	chs, err := c.channels.StorefrontChannels(ctx)
 	if err != nil {
-		log.Printf("[revalidate] list channels: %v", err)
+		slog.ErrorContext(ctx, "revalidate: channels not listed", "err", err)
 		if c.targets != nil {
 			return c.targets
 		}
@@ -196,12 +196,12 @@ func (c *Client) send(ctx context.Context, surface string, tags, paths, warm []s
 	}
 	if c.store != nil {
 		if err := c.store.Record(ctx, LogEntry{Surface: surface, Tags: tags, Paths: paths, Reason: reason, ActorID: actor}); err != nil {
-			log.Printf("[revalidate] record: %v", err)
+			slog.ErrorContext(ctx, "revalidate: activity line not recorded", "err", err)
 		}
 	}
 	c.notePurge(ctx, surface)
 	if _, err := c.purgeThenWarm(ctx, tags, paths, warm); err != nil {
-		log.Printf("[revalidate] %v", err)
+		slog.ErrorContext(ctx, "revalidate failed", "err", err)
 	}
 }
 

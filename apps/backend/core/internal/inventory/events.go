@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -306,7 +306,7 @@ func (s *Service) linesFromCart(ctx context.Context, c cart.Cart) ([]ReserveLine
 		productID, err := s.products.GetProductIDBySKU(ctx, line.ProductSku)
 		if err != nil {
 			// Don't fail placement on a missing SKU - the cart asserted it at add-time
-			log.Printf("[inventory] resolve sku %q: %v", line.ProductSku, err)
+			slog.ErrorContext(ctx, "inventory: sku not resolved", "sku", line.ProductSku, "err", err)
 			continue
 		}
 		// Kit lines expand into their components, which own the stock, with quantities multiplied by the line quantity - non-kit products reserve as a single unit
@@ -346,7 +346,7 @@ func (s *Service) onOrderPlaced(ctx context.Context, e events.Event) error {
 	}
 	rows, err := s.repo.ListReservationsForOrder(ctx, evt.OrderID)
 	if err != nil {
-		log.Printf("[inventory] stock event reservations for order %s: %v", evt.OrderID, err)
+		slog.ErrorContext(ctx, "inventory: stock event - reservations not read", "order_id", evt.OrderID, "err", err)
 		return err
 	}
 	// Placement holds only - a fulfillment or cancel racing this must not fold its compensations into the placement delta
@@ -368,7 +368,7 @@ func (s *Service) publishFlatPlacementStock(ctx context.Context, orderID uuid.UU
 	}
 	lines, err := s.orders.GetOrderLines(ctx, orderID)
 	if err != nil {
-		log.Printf("[inventory] stock event order lines for %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "inventory: stock event - order lines not read", "order_id", orderID, "err", err)
 		return
 	}
 	byProduct := make(map[uuid.UUID]float64, len(lines))
@@ -397,8 +397,7 @@ func (s *Service) onOrderStatusChanged(ctx context.Context, e events.Event) erro
 	// Release and fulfill are idempotent, since ledger chains net to zero, so they're retry-safe here and replay-safe under the outbox
 	// This is the last line of defense for inventory accuracy, so it retries rather than log-and-drop a transient failure
 	if err := retryWithBackoff(ctx, 5, 100*time.Millisecond, op); err != nil {
-		log.Printf("[inventory] %s compensation for order %s FAILED after retries (stock may be inconsistent): %v",
-			change.ToStatus, change.OrderID, err)
+		slog.ErrorContext(ctx, "inventory: compensation failed after retries, stock may be inconsistent", "to_status", change.ToStatus, "order_id", change.OrderID, "err", err)
 		return err
 	}
 	return nil
@@ -425,8 +424,7 @@ func (s *Service) onFulfillmentCreated(ctx context.Context, e events.Event) erro
 	}
 	op := func(ctx context.Context) error { return s.FulfillLines(ctx, evt.OrderID, lines) }
 	if err := retryWithBackoff(ctx, 5, 100*time.Millisecond, op); err != nil {
-		log.Printf("[inventory] fulfillment finalize for order %s FAILED after retries (stock may be inconsistent): %v",
-			evt.OrderID, err)
+		slog.ErrorContext(ctx, "inventory: fulfillment finalize failed after retries, stock may be inconsistent", "order_id", evt.OrderID, "err", err)
 		return err
 	}
 	return nil
@@ -448,8 +446,7 @@ func (s *Service) onReturnReceived(ctx context.Context, e events.Event) error {
 	}
 	op := func(ctx context.Context) error { return s.RestockReturn(ctx, evt.OrderID, evt.ReturnID, lines) }
 	if err := retryWithBackoff(ctx, 5, 100*time.Millisecond, op); err != nil {
-		log.Printf("[inventory] return restock for order %s FAILED after retries (stock may be inconsistent): %v",
-			evt.OrderID, err)
+		slog.ErrorContext(ctx, "inventory: return restock failed after retries, stock may be inconsistent", "order_id", evt.OrderID, "err", err)
 		return err
 	}
 	return nil

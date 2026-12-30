@@ -3,7 +3,7 @@ package subscription
 import (
 	"context"
 	"database/sql"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -133,14 +133,14 @@ func (s *Service) onOrderPlaced(ctx context.Context, e events.Event) error {
 	}
 	// Idempotency - OrderPlaced is at-least-once, so subscriptions that already exist mean a replay
 	if existing, err := s.repo.ListByOrder(ctx, placed.OrderID); err != nil {
-		log.Printf("[subscription] check subs for order %s: %v", placed.OrderID, err)
+		slog.ErrorContext(ctx, "subscription: could not check what an order already started", "order_id", placed.OrderID, "err", err)
 		return err
 	} else if len(existing) > 0 {
 		return nil
 	}
 	lines, err := s.orders.SubscriptionsForOrder(ctx, placed.OrderID)
 	if err != nil {
-		log.Printf("[subscription] resolve subs for order %s: %v", placed.OrderID, err)
+		slog.ErrorContext(ctx, "subscription: an order's subscriptions not resolved", "order_id", placed.OrderID, "err", err)
 		return err
 	}
 	if len(lines) == 0 {
@@ -189,7 +189,7 @@ func (s *Service) onOrderPlaced(ctx context.Context, e events.Event) error {
 		return nil
 	})
 	if err != nil {
-		log.Printf("[subscription] start for order %s failed (will retry on replay): %v", placed.OrderID, err)
+		slog.ErrorContext(ctx, "subscription: start failed, it is retried on replay", "order_id", placed.OrderID, "err", err)
 		return err
 	}
 	for _, sub := range createdSubs {

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"math"
 	"time"
 
@@ -102,7 +102,7 @@ func (s *Service) ProcessDue(ctx context.Context, now time.Time) (int, error) {
 	for _, d := range due {
 		advanced, err := s.billOne(ctx, d.ID, now)
 		if err != nil {
-			log.Printf("[subscription] bill %s: %v", d.ID, err)
+			slog.ErrorContext(ctx, "subscription: not billed", "subscription_id", d.ID, "err", err)
 		}
 		if advanced {
 			billed++
@@ -180,7 +180,7 @@ type renewalPlan struct {
 func (s *Service) planRenewal(ctx context.Context, sub Subscription, count int64, now time.Time) (renewalPlan, error) {
 	periods, start, end, next := planBilling(sub, now, count)
 	if len(periods) == maxCatchUpPeriods {
-		log.Printf("[subscription] %s is more than %d periods behind - billing the rest on the next runs", sub.ID, maxCatchUpPeriods)
+		slog.WarnContext(ctx, "subscription is many periods behind, the rest is billed on the next runs", "subscription_id", sub.ID, "max_catch_up", maxCatchUpPeriods)
 	}
 	plan := renewalPlan{start: start, end: end, next: next, anchor: sub.BillingAnchor}
 	seq := int32(count)

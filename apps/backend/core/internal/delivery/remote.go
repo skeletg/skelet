@@ -2,7 +2,7 @@ package delivery
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -35,7 +35,7 @@ func (r *remoteSources) list(ctx context.Context, kind remoteprovider.Kind, chan
 	ch := channelID
 	ps, err := r.svc.ListActiveByKind(ctx, kind, &ch)
 	if err != nil {
-		log.Printf("[delivery] list remote %s providers: %v", kind, err)
+		slog.ErrorContext(ctx, "delivery: remote providers not listed", "kind", kind, "err", err)
 		return nil
 	}
 	return ps

@@ -3,7 +3,7 @@ package events
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"runtime/debug"
 	"sort"
 	"sync"
@@ -106,11 +106,11 @@ func (b *Bus) runDetached(ctx context.Context, e Event, handlers []AsyncHandler)
 		hctx, cancel := context.WithTimeout(ctx, b.handlerTimeout)
 		err := runAsyncWithRecover(hctx, e, h)
 		if errors.Is(hctx.Err(), context.DeadlineExceeded) {
-			log.Printf("[events] async handler for %q ran past %s and was cancelled", e.Type(), b.handlerTimeout)
+			slog.ErrorContext(ctx, "events: async handler ran past its deadline and was cancelled", "event_type", e.Type(), "timeout", b.handlerTimeout)
 		}
 		cancel()
 		if err != nil {
-			log.Printf("[events] async handler for %q failed (fire-and-forget path, no retry): %v", e.Type(), err)
+			slog.ErrorContext(ctx, "events: async handler failed (fire and forget, no retry)", "event_type", e.Type(), "err", err)
 		}
 	}
 }
@@ -205,7 +205,7 @@ func (b *Bus) PublishSync(ctx context.Context, e Event) error {
 func callSyncWithRecover(ctx context.Context, e Event, h SyncHandler) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("[events:panic] sync handler for %q: %v\n%s", e.Type(), r, debug.Stack())
+			slog.ErrorContext(ctx, "events: sync handler panicked", "event_type", e.Type(), "panic", r, "stack", string(debug.Stack()))
 			err = apperr.Internalf("sync handler for %q panicked: %v", e.Type(), r)
 		}
 	}()
@@ -215,7 +215,7 @@ func callSyncWithRecover(ctx context.Context, e Event, h SyncHandler) (err error
 func runAsyncWithRecover(ctx context.Context, e Event, h AsyncHandler) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("[events:panic] async handler for %q: %v\n%s", e.Type(), r, debug.Stack())
+			slog.ErrorContext(ctx, "events: async handler panicked", "event_type", e.Type(), "panic", r, "stack", string(debug.Stack()))
 			err = apperr.Internalf("async handler for %q panicked: %v", e.Type(), r)
 		}
 	}()

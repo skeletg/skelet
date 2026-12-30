@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"path"
@@ -60,7 +60,7 @@ func (s *Service) Handler(files FileStore, allow func(*http.Request) bool) http.
 		// Opened before the use is spent, so a missing file doesn't cost the buyer one of their downloads
 		body, size, contentType, err := files.Open(r.Context(), key)
 		if err != nil {
-			log.Printf("[download] open %s for grant %s: %v", key, grant.ID, err)
+			slog.ErrorContext(r.Context(), "download: file not opened", "key", key, "grant_id", grant.ID, "err", err)
 			http.Error(w, "file unavailable", http.StatusBadGateway)
 			return
 		}
@@ -81,7 +81,7 @@ func (s *Service) Handler(files FileStore, allow func(*http.Request) bool) http.
 			h.Set("Content-Length", strconv.FormatInt(size, 10))
 		}
 		if _, err := io.Copy(w, body); err != nil {
-			log.Printf("[download] stream grant %s: %v", grant.ID, err)
+			slog.WarnContext(r.Context(), "download: stream cut short", "grant_id", grant.ID, "err", err)
 		}
 	})
 }
@@ -94,7 +94,7 @@ func (s *Service) serveSharedAsset(w http.ResponseWriter, r *http.Request, files
 	}
 	body, filename, contentType, err := files.OpenAsset(r.Context(), *grant.AssetID)
 	if err != nil {
-		log.Printf("[download] open asset %s for grant %s: %v", *grant.AssetID, grant.ID, err)
+		slog.ErrorContext(r.Context(), "download: asset not opened", "asset_id", *grant.AssetID, "grant_id", grant.ID, "err", err)
 		http.Error(w, "file unavailable", http.StatusBadGateway)
 		return
 	}
@@ -112,7 +112,7 @@ func (s *Service) serveSharedAsset(w http.ResponseWriter, r *http.Request, files
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "private, no-store")
 	if _, err := io.Copy(w, body); err != nil {
-		log.Printf("[download] stream grant %s: %v", grant.ID, err)
+		slog.WarnContext(r.Context(), "download: stream cut short", "grant_id", grant.ID, "err", err)
 	}
 }
 
@@ -123,7 +123,7 @@ func writeGrantError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrExpired) || errors.Is(err, ErrLimitReached):
 		http.Error(w, err.Error(), http.StatusGone)
 	default:
-		log.Printf("[download] %v", err)
+		slog.ErrorContext(r.Context(), "download failed", "err", err)
 		http.Error(w, "download error", http.StatusInternalServerError)
 	}
 }

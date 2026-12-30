@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
 	"log/slog"
 	"math"
 
@@ -544,7 +543,7 @@ func (s *Service) ReceiveReturn(ctx context.Context, returnID uuid.UUID) (OrderR
 	// a loud timeline event to retry manually rather than rolling back the receipt of physical goods
 	if ret.Resolution == ResolutionExchange && ret.ExchangeOrderID == nil {
 		if exch, xerr := s.createExchangeDraft(ctx, o, ret); xerr != nil {
-			log.Printf("[order] exchange draft for return %s failed: %v", ret.RMANumber, xerr)
+			slog.ErrorContext(ctx, "order: exchange draft not created for a return", "rma", ret.RMANumber, "err", xerr)
 			s.noteOnTimeline(ctx, OrderEvent{
 				OrderID: o.ID,
 				Type:    "exchange_draft_failed",
@@ -840,7 +839,7 @@ func (s *Service) publishRefundedWithoutOutbox(ctx context.Context, o Order, mem
 	}
 	evt, err := s.buildRefunded(ctx, s.repo, o, memoID)
 	if err != nil {
-		log.Printf("[order] build order.refunded for %s: %v", o.ID, err)
+		slog.ErrorContext(ctx, "order: order.refunded not built", "order_id", o.ID, "err", err)
 		return
 	}
 	s.bus.Publish(ctx, evt)

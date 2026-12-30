@@ -3,7 +3,7 @@ package shipping
 import (
 	"cmp"
 	"context"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -116,7 +116,7 @@ func (r *remoteRateSource) providers(ctx context.Context, channelID uuid.UUID) [
 	ch := channelID
 	providers, err := r.svc.ListActiveByKind(ctx, remoteprovider.KindShippingCarrier, &ch)
 	if err != nil {
-		log.Printf("[shipping] list remote carriers: %v", err)
+		slog.ErrorContext(ctx, "shipping: remote carriers not listed", "err", err)
 		return nil
 	}
 	return providers
@@ -148,7 +148,7 @@ func (r *remoteRateSource) Quotes(ctx context.Context, req RateRequest) ([]Rated
 			// not crash checkout
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Printf("[shipping] remote carrier %q quote panicked (skipped): %v", p.Slug, rec)
+					slog.ErrorContext(ctx, "shipping: remote carrier quote panicked, the carrier is skipped", "provider", p.Slug, "panic", rec)
 					fail(p.Slug)
 				}
 			}()
@@ -159,14 +159,14 @@ func (r *remoteRateSource) Quotes(ctx context.Context, req RateRequest) ([]Rated
 			var resp remoteRateResponse
 			if err := r.invoker.Invoke(ctx, p, payload, &resp); err != nil {
 				// Fail-open - a broken rate endpoint never blanks checkout
-				log.Printf("[shipping] remote carrier %q quote failed (skipped): %v", p.Slug, err)
+				slog.ErrorContext(ctx, "shipping: remote carrier quote failed, the carrier is skipped", "provider", p.Slug, "err", err)
 				fail(p.Slug)
 				return
 			}
 			mu.Lock()
 			for _, rate := range resp.Rates {
 				if !usableRate(rate, req.CurrencyCode) {
-					log.Printf("[shipping] remote carrier %q rate %q is negative or in another currency (skipped)", p.Slug, rate.Code)
+					slog.WarnContext(ctx, "shipping: remote carrier rate is negative or in another currency, the rate is skipped", "provider", p.Slug, "rate", rate.Code)
 					continue
 				}
 				out = append(out, RatedQuote{

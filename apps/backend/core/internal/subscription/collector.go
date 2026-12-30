@@ -3,7 +3,7 @@ package subscription
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 )
 
@@ -38,7 +38,7 @@ func (s *Service) CollectDue(ctx context.Context, now time.Time) (int, error) {
 	for _, inv := range invoices {
 		ok, err := s.collectOne(ctx, inv, now)
 		if err != nil {
-			log.Printf("[subscription] collect invoice %s: %v", inv.ID, err)
+			slog.ErrorContext(ctx, "subscription: invoice not collected", "invoice_id", inv.ID, "err", err)
 			continue
 		}
 		if ok {
@@ -90,7 +90,7 @@ func (s *Service) collectOne(ctx context.Context, inv Invoice, now time.Time) (b
 		}
 		s.publishPaymentFailed(ctx, sub, inv, attempt+1, nil, true, chargeErr.Error())
 		s.publishLifecycle(ctx, EventCanceled, sub)
-		log.Printf("[subscription] %s canceled after %d failed charges", sub.ID, attempt+1)
+		slog.WarnContext(ctx, "subscription cancelled after failed charges", "subscription_id", sub.ID, "failed_charges", attempt+1)
 		return false, nil
 	}
 	next := now.Add(ladder[attempt])

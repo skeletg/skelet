@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"strings"
 	"time"
@@ -29,7 +28,7 @@ func (s *Service) registeringGroup(ctx context.Context, ing *CustomerRegistering
 		return nil
 	}
 	if _, err := s.repo.GetGroupByID(ctx, *ing.GroupID); err != nil {
-		log.Printf("[registration:warn] customer group %s picked by a customer.registering subscriber is missing, using the default: %v", *ing.GroupID, err)
+		slog.WarnContext(ctx, "registration: the customer group a subscriber picked is missing, the default stands in", "group_id", *ing.GroupID, "err", err)
 		return nil
 	}
 	return ing.GroupID
@@ -101,7 +100,7 @@ func (s *Service) Register(ctx context.Context, channelID uuid.UUID, emailAddr, 
 	if optIn != nil {
 		if _, cerr := s.consentSvc.SetConsent(ctx, c.ID, consentkind.MarketingEmail, *optIn, source); cerr != nil {
 			// Non-fatal - the account exists, consent stays at the registry default
-			log.Printf("[consent:error] record marketing opt-in for customer %s: %v", c.ID, cerr)
+			slog.ErrorContext(ctx, "consent: marketing opt-in not recorded", "customer_id", c.ID, "err", cerr)
 		}
 	}
 	return c, nil
@@ -304,7 +303,7 @@ func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, currentPassw
 	}
 	// Same as ResetPassword - changing the password is how someone evicts an attacker, so every other session has to die with it or a stolen 30-day refresh token just keeps rotating
 	if err := s.customerRefresh.RevokeAll(ctx, id); err != nil {
-		log.Printf("[auth:warn] revoke customer %s sessions after password change: %v", id, err)
+		slog.WarnContext(ctx, "customer sessions not revoked after a password change", "customer_id", id, "err", err)
 	}
 	s.revokeResetLinks(ctx, id)
 	if s.bus != nil {
@@ -354,7 +353,7 @@ func (s *Service) sendAccountExists(ctx context.Context, channelID uuid.UUID, ad
 		return nil
 	}
 	if s.authFallback == nil {
-		log.Printf("[email:warn] account exists: no flow handled it and no fallback wired; not sent to customer %s", c.ID)
+		slog.WarnContext(ctx, "email not sent: account exists - no flow handled it and no fallback is wired", "customer_id", c.ID)
 		return nil
 	}
 	return s.authFallback.SendAccountExists(ctx, channelID, store.fromHeader(), c.Email, storefront, email.AccountExistsEmailData{
@@ -365,14 +364,14 @@ func (s *Service) sendAccountExists(ctx context.Context, channelID uuid.UUID, ad
 // Best-effort - a failure leaves links that still expire on their own
 func (s *Service) revokeResetLinks(ctx context.Context, id uuid.UUID) {
 	if err := s.resetStore.RevokeAll(ctx, id); err != nil {
-		log.Printf("[auth:warn] revoke customer %s reset links: %v", id, err)
+		slog.WarnContext(ctx, "customer's reset links not revoked", "customer_id", id, "err", err)
 	}
 }
 
 // A changed address makes every link mailed to the old one stale
 func (s *Service) revokeEmailLinks(ctx context.Context, id uuid.UUID) {
 	if err := s.verifyStore.RevokeAll(ctx, id); err != nil {
-		log.Printf("[auth:warn] revoke customer %s verification links: %v", id, err)
+		slog.WarnContext(ctx, "customer's verification links not revoked", "customer_id", id, "err", err)
 	}
 	s.revokeResetLinks(ctx, id)
 }
@@ -396,7 +395,7 @@ func (s *Service) sendVerificationEmail(ctx context.Context, c Customer) error {
 	}
 	// Nothing handled it - send directly rather than let a missing or paused flow silently swallow a verification
 	if s.authFallback == nil {
-		log.Printf("[email:warn] verification: no flow handled it and no fallback wired; not sent to customer %s", c.ID)
+		slog.WarnContext(ctx, "email not sent: verification - no flow handled it and no fallback is wired", "customer_id", c.ID)
 		return nil
 	}
 	return s.authFallback.SendVerification(ctx, c.ChannelID, store.fromHeader(), c.Email, storefront, email.VerificationEmailData{
@@ -454,7 +453,7 @@ func (s *Service) VerifyEmail(ctx context.Context, token string) error {
 func (s *Service) revokeVerifyToken(ctx context.Context, token string) {
 	if err := s.verifyStore.Revoke(ctx, token); err != nil {
 		// A live token does no harm here and the main key TTLs out in 24h, so log rather than fail
-		log.Printf("[email:warn] revoke verification token after use: %v", err)
+		slog.WarnContext(ctx, "verification token not revoked after use", "err", err)
 	}
 }
 
@@ -518,7 +517,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, channelID uuid.UUID,
 			IP:        ip,
 			ChannelID: c.ChannelID,
 		}); err != nil {
-			log.Printf("[auth] password reset vetoed for customer %s: %v", c.ID, err)
+			slog.InfoContext(ctx, "password reset vetoed for a customer", "customer_id", c.ID, "err", err)
 			return nil
 		}
 	}
@@ -545,7 +544,7 @@ func (s *Service) sendPasswordReset(ctx context.Context, c Customer) error {
 	}
 	// Nothing handled it - send directly, or a paused flow locks the customer out of their own account
 	if s.authFallback == nil {
-		log.Printf("[email:warn] password reset: no flow handled it and no fallback wired; not sent to customer %s", c.ID)
+		slog.WarnContext(ctx, "email not sent: password reset - no flow handled it and no fallback is wired", "customer_id", c.ID)
 		return nil
 	}
 	return s.authFallback.SendPasswordReset(ctx, c.ChannelID, store.fromHeader(), c.Email, storefront, email.PasswordResetEmailData{
@@ -585,13 +584,13 @@ func (s *Service) ResetPassword(ctx context.Context, channelID uuid.UUID, token,
 	}
 	if err := s.customerRefresh.RevokeAll(ctx, customerID); err != nil {
 		// Log but don't fail - the password is already changed
-		log.Printf("[auth:warn] revoke customer %s sessions after password reset: %v", customerID, err)
+		slog.WarnContext(ctx, "customer sessions not revoked after a password reset", "customer_id", customerID, "err", err)
 	}
 	s.revokeResetLinks(ctx, customerID)
 	// The link reached the inbox, which is all a verification link proves
 	if !c.IsEmailVerified {
 		if err := s.markEmailVerified(ctx, c); err != nil {
-			log.Printf("[auth:warn] mark customer %s verified after password reset: %v", customerID, err)
+			slog.WarnContext(ctx, "customer not marked verified after a password reset", "customer_id", customerID, "err", err)
 		}
 	}
 	// Distinct from customer.password_changed, which is the logged-in self-service change - subscribers here send "your password was changed" notices and revoke downstream sessions

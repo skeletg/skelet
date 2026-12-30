@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -159,13 +159,13 @@ func (s *Service) QuoteCarriers(ctx context.Context, req RateRequest) (QuoteResu
 			// A misbehaving carrier, especially a plugin, must not crash checkout
 			defer func() {
 				if r := recover(); r != nil {
-					log.Printf("[shipping] carrier %q quote panicked (skipped): %v", a.reg.Slug, r)
+					slog.ErrorContext(ctx, "shipping: carrier quote panicked, the carrier is skipped", "carrier", a.reg.Slug, "panic", r)
 					fail(a.reg.Slug)
 				}
 			}()
 			methods, err := a.reg.Carrier.Quote(qctx, req)
 			if err != nil {
-				log.Printf("[shipping] carrier %q quote failed (skipped): %v", a.reg.Slug, err)
+				slog.ErrorContext(ctx, "shipping: carrier quote failed, the carrier is skipped", "carrier", a.reg.Slug, "err", err)
 				fail(a.reg.Slug)
 				return
 			}
@@ -173,7 +173,7 @@ func (s *Service) QuoteCarriers(ctx context.Context, req RateRequest) (QuoteResu
 			mu.Lock()
 			for _, m := range methods {
 				if m.PriceCents < 0 {
-					log.Printf("[shipping] carrier %q quoted %q below zero (skipped)", a.reg.Slug, m.Code)
+					slog.WarnContext(ctx, "shipping: carrier quoted below zero, the method is skipped", "carrier", a.reg.Slug, "method", m.Code)
 					continue
 				}
 				// The built-in carrier's methods say for themselves; any other carrier follows its channel row
@@ -511,13 +511,13 @@ func (s *Service) withParcels(ctx context.Context, req RateRequest) RateRequest 
 	}
 	// Weights only shape the parcels an external carrier sees - it prices them itself, so a lookup failure packs what the cart says
 	if withDims, err := s.withDimensions(ctx, req); err != nil {
-		log.Printf("[shipping] product dimensions for cartonization: %v", err)
+		slog.ErrorContext(ctx, "shipping: product dimensions not read for cartonization", "err", err)
 	} else {
 		req = withDims
 	}
 	boxes, err := s.repo.ListActiveBoxesByChannel(ctx, req.ChannelID)
 	if err != nil {
-		log.Printf("[shipping] list boxes for cartonization: %v", err)
+		slog.ErrorContext(ctx, "shipping: boxes not listed for cartonization", "err", err)
 		return req
 	}
 	req.Parcels = Pack(req.Items, boxes)

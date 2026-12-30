@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -222,7 +222,7 @@ func (i *ProductIndexer) routing(channelID uuid.UUID) string {
 func (i *ProductIndexer) detectRouting(ctx context.Context) {
 	routed, err := i.client.RoutingRequired(ctx, ProductIndex)
 	if err != nil {
-		log.Printf("[search] read %s routing: %v", ProductIndex, err)
+		slog.ErrorContext(ctx, "search: index routing not read", "index", ProductIndex, "err", err)
 		return
 	}
 	i.routed.Store(routed)
@@ -321,7 +321,7 @@ func (i *ProductIndexer) estimateDocs(ctx context.Context) int64 {
 	}
 	listings, err := counter.CountProductChannelListingsByChannel(ctx)
 	if err != nil {
-		log.Printf("[search] count listings for shard sizing: %v", err)
+		slog.WarnContext(ctx, "search: listings not counted for shard sizing", "err", err)
 		return 0
 	}
 	channels, err := i.channel.List(ctx)
@@ -679,9 +679,9 @@ func (i *ProductIndexer) reindexAllInto(ctx context.Context, target string) (int
 			if firstErr == nil {
 				firstErr = perr
 			}
-			log.Printf("[search] reindex: page %d-%d partially failed: %v", start, end, perr)
+			slog.ErrorContext(ctx, "search: reindex page partially failed", "from", start, "to", end, "err", perr)
 		}
-		log.Printf("[search] reindex: %d/%d products", done, len(all))
+		slog.InfoContext(ctx, "search: reindex progress", "done", done, "total", len(all))
 	}
 	if firstErr != nil {
 		return done, fmt.Errorf("reindexed %d/%d products, %d failed - first error: %w", done, len(all), failed, firstErr)
@@ -769,7 +769,7 @@ func (i *ProductIndexer) reindexPage(
 			salable, serr := i.inventory.SalableByProductIDs(ctx, ids, chID)
 			if serr != nil {
 				// Soft-degrade to in-stock, same as the single-product path
-				log.Printf("[search] salable for channel %s: %v (indexing page as in-stock)", chID, serr)
+				slog.WarnContext(ctx, "search: salable quantities not read, the page is indexed as in stock", "channel_id", chID, "err", serr)
 				continue
 			}
 			inStockByChannel[chID] = salable
@@ -838,7 +838,7 @@ func (i *ProductIndexer) pageSalesVelocity(ctx context.Context, skus []string) m
 		if m, err := batch.SalesVelocity30dBySKUs(ctx, skus); err == nil {
 			return m
 		} else {
-			log.Printf("[search] batched sales velocity failed, falling back to per-SKU: %v", err)
+			slog.WarnContext(ctx, "search: batched sales velocity failed, falling back to per SKU", "err", err)
 		}
 	}
 	for _, sku := range skus {
@@ -856,7 +856,7 @@ func (i *ProductIndexer) productInStock(ctx context.Context, productID, channelI
 	}
 	salable, err := i.inventory.SalableByProductIDs(ctx, []uuid.UUID{productID}, channelID)
 	if err != nil {
-		log.Printf("[search] salable for %s on channel %s: %v (indexing as in-stock)", productID, channelID, err)
+		slog.WarnContext(ctx, "search: salable quantity not read, the product is indexed as in stock", "product_id", productID, "channel_id", channelID, "err", err)
 		return true
 	}
 	return salable[productID] != 0

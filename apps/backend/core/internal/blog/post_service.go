@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -525,12 +525,12 @@ func (s *postService) PromoteDuePosts(ctx context.Context) (int, error) { // fli
 		// A vetoed post stays scheduled and gets asked again next run
 		if s.bus != nil {
 			if err := s.bus.PublishSync(ctx, &PostPublishing{PostID: p.ID, Slug: p.Slug, AuthorID: p.AuthorID}); err != nil {
-				log.Printf("[blog] promote post %s: publishing hook refused: %v", p.ID, err)
+				slog.WarnContext(ctx, "blog: scheduled post not published, the publishing hook refused", "post_id", p.ID, "err", err)
 				continue
 			}
 		}
 		if _, err := s.repo.SetPostStatus(ctx, p.ID, PostStatusPublished, p.PublishedAt); err != nil {
-			log.Printf("[blog] promote post %s: %v", p.ID, err)
+			slog.ErrorContext(ctx, "blog: scheduled post not published", "post_id", p.ID, "err", err)
 			continue
 		}
 		count++

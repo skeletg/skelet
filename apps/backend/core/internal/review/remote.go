@@ -2,7 +2,7 @@ package review
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"maps"
 
 	"github.com/google/uuid"
@@ -94,7 +94,7 @@ func (r *remoteAggregateSource) Aggregates(ctx context.Context, channelID *uuid.
 	}
 	var resp remoteReviewResponse
 	if err := r.invoker.Invoke(ctx, p, remoteReviewRequest{ProductIDs: ids}, &resp); err != nil {
-		log.Printf("[review] remote reviews %q failed (native fallback): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "review: remote reviews failed, the native ones answer", "provider", p.Slug, "err", err)
 		return nil, false
 	}
 	out := make(map[uuid.UUID]Aggregates, len(resp.Aggregates))

@@ -2,7 +2,7 @@ package wiring
 
 import (
 	"context"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -43,7 +43,7 @@ func (r *remoteSegmentSource) Slugs(ctx context.Context, customerID uuid.UUID) (
 	p := providers[0]
 	var resp remoteSegmentResponse
 	if err := r.invoker.Invoke(ctx, p, remoteSegmentRequest{CustomerID: customerID.String()}, &resp); err != nil {
-		log.Printf("[segment] remote segments %q failed (native only): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "segment: remote segments failed, native ones only", "provider", p.Slug, "err", err)
 		return nil, false
 	}
 	return resp.Segments, true

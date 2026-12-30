@@ -68,6 +68,18 @@ linters:
           deny:
             - pkg: github.com/skeletg/skelet/apps/backend/core/internal
               desc: lib/ is plumbing shared with the Signals module - a package here that needs the domain belongs under internal/, or the piece it needs belongs here
+        # The standard log package writes a line with no level, no request id and no way to the error reporter, so a
+        # failure logged through it is one nobody is told about. A command's own terminal output lives under cmd/ and stays free
+        no-standard-log:
+          files:
+            - "**/internal/**"
+            - "**/lib/**"
+            - "**/graph/**"
+            - "**/plugins/**"
+            - "!$test"
+          deny:
+            - pkg: log$
+              desc: log through log/slog with the context (slog.ErrorContext, slog.WarnContext) - the line then carries its level and the request's id, and an Error reaches the reporter
     modernize:
       # newexpr rewrites ptr(x) helpers onto Go 1.26's new(expr), which then makes govet's
       # inline check want every call site rewritten too - a cascade of churn for no behaviour

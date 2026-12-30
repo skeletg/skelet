@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -261,7 +261,7 @@ func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, currentPassw
 		return err
 	}
 	if err := s.revokeSessions(ctx, id); err != nil { // matches the reset path - every session ends, the one that made the change included, or it doesn't actually lock anyone out
-		log.Printf("[auth:warn] revoke admin %s sessions after password change: %v", id, err)
+		slog.WarnContext(ctx, "admin sessions not revoked after a password change", "admin_id", id, "err", err)
 	}
 	return nil
 }

@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -147,7 +147,7 @@ func (s *Service) publishDurable(ctx context.Context, e events.Event) {
 		if err == nil {
 			return
 		}
-		log.Printf("[order] outbox enqueue %s failed, falling back to bus: %v", e.Type(), err)
+		slog.ErrorContext(ctx, "order: outbox enqueue failed, falling back to the bus", "event_type", e.Type(), "err", err)
 	}
 	if s.bus != nil {
 		s.bus.Publish(ctx, e)
@@ -345,7 +345,7 @@ func (s *Service) HoldOrder(ctx context.Context, orderID uuid.UUID, reason strin
 		msg = "Order placed on hold: " + reason
 	}
 	if _, err := s.repo.AddOrderEvent(ctx, OrderEvent{OrderID: orderID, Type: "hold", Message: msg}); err != nil {
-		log.Printf("[order] record hold event for order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "order event not recorded: hold", "order_id", orderID, "err", err)
 	}
 	return updated, nil
 }
@@ -367,7 +367,7 @@ func (s *Service) ReleaseOrder(ctx context.Context, orderID uuid.UUID) (Order, e
 		Type:    "hold_released",
 		Message: fmt.Sprintf("Hold released - order returned to %s.", updated.Status),
 	}); err != nil {
-		log.Printf("[order] record hold-release event for order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "order event not recorded: hold release", "order_id", orderID, "err", err)
 	}
 	return updated, nil
 }
@@ -857,10 +857,10 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (Order, er
 					Type:    "risk_hold",
 					Message: fmt.Sprintf("Order held for review: risk score %d >= threshold %d", placing.RiskScore, threshold),
 				}); evErr != nil {
-					log.Printf("[order] record risk-hold event for order %s: %v", placed.ID, evErr)
+					slog.ErrorContext(ctx, "order event not recorded: risk hold", "order_id", placed.ID, "err", evErr)
 				}
 			} else {
-				log.Printf("[order] risk-hold transition for order %s: %v", placed.ID, herr)
+				slog.ErrorContext(ctx, "order: risk-hold transition failed", "order_id", placed.ID, "err", herr)
 			}
 		}
 	}

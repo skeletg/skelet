@@ -3,7 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -396,7 +396,7 @@ func (r *mutationResolver) MasqueradeCustomer(ctx context.Context, customerID st
 	}
 	// Loud trail: masquerade hands an operator the customer's storefront powers, and the order
 	// timeline is not enough on its own - anything they do arrives looking like the customer did it
-	log.Printf("[masquerade] admin %s (%s) minted a session for customer %s", claims.AdminID, claims.Email, cust.ID)
+	slog.InfoContext(ctx, "masquerade: an admin minted a session for a customer", "admin_id", claims.AdminID, "admin_email", claims.Email, "customer_id", cust.ID)
 	path := "/masquerade?token=" + token
 	fullURL := ""
 	if ch, chErr := r.ChannelSvc.GetByID(ctx, cust.ChannelID); chErr == nil && ch.PublicURL != "" {

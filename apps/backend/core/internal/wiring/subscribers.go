@@ -2,7 +2,7 @@ package wiring
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/sso"
@@ -134,7 +134,7 @@ func RegisterDomainSubscribers(d subscriberDeps) {
 			EntityID:           rowID.String(),
 			DedupeKey:          "outbox_drop:" + rowID.String(),
 		}); err != nil {
-			log.Printf("[outbox] drop alert for %s (%s): %v", eventType, rowID, err)
+			slog.ErrorContext(ctx, "outbox: alert for a dropped event not sent", "event_type", eventType, "outbox_row", rowID, "err", err)
 		}
 	})
 
@@ -213,7 +213,7 @@ func subscribeOrderReactors(d subscriberDeps) {
 func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispatcher, orderSvc *order.Service) {
 	bus.Subscribe(customer.EventRegistered, func(ctx context.Context, e events.Event) error { // async demo: log every new customer - fires post-commit, cannot abort
 		evt := e.(*customer.CustomerRegistered)
-		log.Printf("[events] customer.registered id=%s source=%s tags=%v", evt.CustomerID, evt.Source, evt.Tags)
+		slog.InfoContext(ctx, "customer.registered", "customer_id", evt.CustomerID, "source", evt.Source, "tags", evt.Tags)
 		return nil
 	})
 
@@ -222,19 +222,18 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 		evt := e.(*customer.CustomerEmailVerified)
 		n, err := orderSvc.ClaimGuestOrdersByEmail(ctx, evt.CustomerID, evt.Email, evt.ChannelID)
 		if err != nil {
-			log.Printf("[events] guest-order claim failed for %s: %v", evt.CustomerID, err)
+			slog.ErrorContext(ctx, "guest orders not claimed for a verified customer", "customer_id", evt.CustomerID, "err", err)
 			return err // claim-by-email is idempotent, so the outbox replay just picks up whatever is still unclaimed
 		}
 		if n > 0 {
-			log.Printf("[events] claimed %d guest orders for verified customer %s", n, evt.CustomerID)
+			slog.InfoContext(ctx, "guest orders claimed for a verified customer", "count", n, "customer_id", evt.CustomerID)
 		}
 		return nil
 	})
 
 	bus.Subscribe(customer.EventUpdated, func(ctx context.Context, e events.Event) error { // Async demo: log every admin customer update
 		evt := e.(*customer.CustomerUpdated)
-		log.Printf("[events] customer.updated id=%s changed=%v source=%s tags=%v",
-			evt.CustomerID, evt.ChangedFields, evt.Source, evt.Tags)
+		slog.InfoContext(ctx, "customer.updated", "customer_id", evt.CustomerID, "changed", evt.ChangedFields, "source", evt.Source, "tags", evt.Tags)
 		return nil
 	})
 
@@ -244,8 +243,7 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 		if evt.CustomerID != nil {
 			customer = evt.CustomerID.String()
 		}
-		log.Printf("[events] order.placed id=%s number=%s customer=%s total=%d %s",
-			evt.OrderID, evt.OrderNumber, customer, evt.TotalCents, evt.Currency)
+		slog.InfoContext(ctx, "order.placed", "order_id", evt.OrderID, "number", evt.OrderNumber, "customer", customer, "total_cents", evt.TotalCents, "currency", evt.Currency)
 		return nil
 	})
 
@@ -255,7 +253,7 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 			return nil
 		}
 		if _, err := orderSvc.SettlePayment(ctx, orderID, status, ref); err != nil {
-			log.Printf("[events] settle payment for order %s (%s): %v", orderID, status, err)
+			slog.ErrorContext(ctx, "payment not settled for an order", "order_id", orderID, "status", status, "err", err)
 			return err
 		}
 		return nil
@@ -266,7 +264,7 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 			return nil
 		}
 		if err := orderSvc.EnsureAuthorization(ctx, orderID, amount, slug, ref); err != nil {
-			log.Printf("[events] record authorization for order %s: %v", orderID, err)
+			slog.ErrorContext(ctx, "authorization not recorded for an order", "order_id", orderID, "err", err)
 			return err
 		}
 		return settle(ctx, orderID, order.PaymentAuthorized, ref)
@@ -288,7 +286,7 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 			return settle(ctx, orderID, fallback, ref)
 		}
 		if _, err := orderSvc.SettleGatewayAmount(ctx, orderID, kind, amount, slug, ref); err != nil {
-			log.Printf("[events] settle gateway %s for order %s: %v", kind, orderID, err)
+			slog.ErrorContext(ctx, "gateway settlement failed for an order", "kind", kind, "order_id", orderID, "err", err)
 			return err
 		}
 		return nil
@@ -324,8 +322,7 @@ func registerEventSubscribers(bus *events.Bus, webhookDispatcher *webhook.Dispat
 		if evt.CustomerID != nil {
 			customer = evt.CustomerID.String()
 		}
-		log.Printf("[events] order.placing customer=%s subtotal=%d lines=%d",
-			customer, evt.Subtotal, len(evt.Cart.Lines))
+		slog.InfoContext(ctx, "order.placing", "customer", customer, "subtotal", evt.Subtotal, "lines", len(evt.Cart.Lines))
 		return nil
 	})
 

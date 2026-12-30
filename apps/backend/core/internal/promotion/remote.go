@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -173,7 +172,7 @@ func (c *remoteCondition) Evaluate(ctx context.Context, env Environment, raw jso
 		if p.FailurePolicy == remoteprovider.FailClosed {
 			return false, fmt.Errorf("remote condition %q: %w", p.Slug, err)
 		}
-		log.Printf("[promotion] remote condition %q failed (no match): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "promotion: remote condition failed, it counts as no match", "provider", p.Slug, "err", err)
 		return false, nil
 	}
 	return resp.Match, nil

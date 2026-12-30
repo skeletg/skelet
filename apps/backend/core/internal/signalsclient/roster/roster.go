@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -53,7 +53,7 @@ func Register(bus *events.Bus, q *db.Queries, client *signalsclient.Client, jobs
 		}
 		if behind && jobs != nil {
 			if err := jobs.RunNowByName(ctx, "customer-roster-push"); err != nil {
-				log.Printf("[roster] full sync requested but could not be scheduled: %v", err)
+				slog.ErrorContext(ctx, "roster: full sync asked for and not scheduled", "err", err)
 			}
 		}
 		return nil
@@ -153,13 +153,13 @@ func ResyncIfBehind(ctx context.Context, client *signalsclient.Client, jobs Resy
 	defer cancel()
 	behind, err := client.RosterNeedsFullSync(ctx)
 	if err != nil {
-		log.Printf("[roster] status: %v", err)
+		slog.ErrorContext(ctx, "roster: status not read", "err", err)
 		return
 	}
 	if !behind {
 		return
 	}
 	if err := jobs.RunNowByName(ctx, "customer-roster-push"); err != nil {
-		log.Printf("[roster] full sync requested but could not be scheduled: %v", err)
+		slog.ErrorContext(ctx, "roster: full sync asked for and not scheduled", "err", err)
 	}
 }

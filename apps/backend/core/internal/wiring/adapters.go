@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/url"
 	"sort"
 	"strings"
@@ -779,7 +779,7 @@ func (l OrderLineLookup) GetOrderLines(ctx context.Context, orderID uuid.UUID) (
 			p, err = l.catalogSvc.GetProductBySKU(ctx, line.ProductSku)
 			if err != nil {
 				// Best-effort: log and skip so a stale SKU doesn't strand a cancellation - same posture as the Reserve-time linesFromCart
-				log.Printf("[inventory] resolve sku %q for order %s release: %v", line.ProductSku, orderID, err)
+				slog.ErrorContext(ctx, "inventory: sku not resolved for an order's stock release", "sku", line.ProductSku, "order_id", orderID, "err", err)
 				continue
 			}
 			// Orders placed before kit lines were snapshotted took today's recipe, the best record there is
@@ -808,7 +808,7 @@ func (l OrderLineLookup) GetOrderLines(ctx context.Context, orderID uuid.UUID) (
 		}
 		if p.ID == uuid.Nil {
 			if p, err = l.catalogSvc.GetProductBySKU(ctx, line.ProductSku); err != nil {
-				log.Printf("[inventory] resolve sku %q for order %s release: %v", line.ProductSku, orderID, err)
+				slog.ErrorContext(ctx, "inventory: sku not resolved for an order's stock release", "sku", line.ProductSku, "order_id", orderID, "err", err)
 				continue
 			}
 		}
@@ -1099,7 +1099,7 @@ func (l SubscriptionOrderLookup) SubscriptionsForOrder(ctx context.Context, orde
 		}
 		terms, err := l.catalogSvc.GetSubscriptionTerms(ctx, p.ID)
 		if errors.Is(err, catalog.ErrSubscriptionTermsNotFound) {
-			log.Printf("[subscription] no terms for product %s (order %s) - can't start a subscription, skipping", p.ID, orderID)
+			slog.WarnContext(ctx, "subscription not started: the product has no terms", "product_id", p.ID, "order_id", orderID)
 			continue
 		}
 		if err != nil {

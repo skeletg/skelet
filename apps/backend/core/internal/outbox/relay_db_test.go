@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 
 	dbsqlc "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
 
@@ -408,5 +412,63 @@ func TestRetryDelayDoublesUpToTheLease(t *testing.T) {
 		if got := retryDelay(attempts); got != want {
 			t.Errorf("retryDelay(%d) = %s, want %s", attempts, got, want)
 		}
+	}
+}
+
+// The relay is the only witness when a subscriber of a committed event fails: the line has to say which event, which
+// row and which attempt, at Error, so the reporter hears of it before the row is dropped
+func TestAFailedSubscriberIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	failing := "outbox.failing." + uuid.NewString()
+	r.RegisterType(failing, func() events.Event { return &dbProbe{} })
+	r.bus.Subscribe(failing, func(context.Context, events.Event) error { return errors.New("smtp down") })
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, failing) })
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(context.Background(), tx, &dbProbe{Kind: failing}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	r.DrainPending(context.Background())
+
+	var row uuid.UUID
+	var attempts int
+	if err := conn.QueryRow(`SELECT id, attempts FROM event_outbox WHERE event_type = $1`, failing).Scan(&row, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	recs := log.Named("outbox: subscriber failed, the event is replayed")
+	if len(recs) != 1 {
+		t.Fatalf("want one line, got:\n%s", log)
+	}
+	rec := recs[0]
+	if rec.Level != slog.LevelError || rec.Text("event_type") != failing || rec.Text("outbox_row") != row.String() || rec.Text("attempt") != strconv.Itoa(attempts) || !strings.Contains(rec.Text("err"), "smtp down") {
+		t.Fatalf("the line does not say which event, row and attempt failed, and why (row %s, attempt %d): %+v", row, attempts, rec)
+	}
+}
+
+// A row dropped after its last attempt is a committed event whose side effects are abandoned
+func TestADroppedRowIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	unknown := "outbox.nodecoder." + uuid.NewString()
+	id := r.insertRaw(t, unknown, `{}`, maxAttempts)
+
+	r.DrainPending(context.Background())
+
+	recs := log.Named("outbox: event dropped after its last attempt")
+	if len(recs) != 1 {
+		t.Fatalf("want one line, got:\n%s", log)
+	}
+	rec := recs[0]
+	if rec.Level != slog.LevelError || rec.Text("event_type") != unknown || rec.Text("outbox_row") != id.String() || rec.Text("attempt") == "" || rec.Text("reason") != "undecodable payload" {
+		t.Fatalf("the line does not say which event and row were dropped, after which attempt, and why: %+v", rec)
 	}
 }

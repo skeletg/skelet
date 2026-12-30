@@ -12,7 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -322,7 +322,7 @@ func (s *Service) Submit(ctx context.Context, channelID uuid.UUID, formSlugOrID,
 	if err := s.q.RecordSignupSubmission(ctx, db.RecordSignupSubmissionParams{
 		FormID: f.ID, ChannelID: channelID, Email: em,
 	}); err != nil {
-		log.Printf("[form] record signup submission for %s: %v", f.Slug, err)
+		slog.ErrorContext(ctx, "signup form: submission not recorded", "form", f.Slug, "err", err)
 	}
 	if s.bus != nil {
 		key := sha256.Sum256([]byte(f.ID.String() + ":" + em))
@@ -372,26 +372,26 @@ func (s *Service) Confirm(ctx context.Context, token string) error {
 	custID, err := s.subscribe(ctx, row)
 	if err != nil {
 		if rerr := s.q.ReleaseSignupConfirmation(context.WithoutCancel(ctx), row.ID); rerr != nil {
-			log.Printf("[form] release signup confirmation %s: %v", row.ID, rerr)
+			slog.ErrorContext(ctx, "signup form: confirmation not released for another try", "confirmation_id", row.ID, "err", rerr)
 		}
 		return err
 	}
 	if err := s.q.SetSignupConfirmationCustomer(ctx, db.SetSignupConfirmationCustomerParams{CustomerID: sqlnull.UUIDValueNonZero(custID), ID: row.ID}); err != nil {
-		log.Printf("[form] link signup confirmation %s to customer %s: %v", row.ID, custID, err)
+		slog.ErrorContext(ctx, "signup form: confirmation not linked to its customer", "confirmation_id", row.ID, "customer_id", custID, "err", err)
 	}
 	if err := s.q.RecordSignupSubmission(ctx, db.RecordSignupSubmissionParams{
 		FormID: row.FormID, ChannelID: row.ChannelID, Email: row.Email, CustomerID: sqlnull.UUIDValueNonZero(custID),
 	}); err != nil {
-		log.Printf("[form] link signup submission to customer %s: %v", custID, err)
+		slog.ErrorContext(ctx, "signup form: submission not linked to its customer", "customer_id", custID, "err", err)
 	}
 	f, err := s.Get(ctx, row.FormID)
 	if err != nil {
-		log.Printf("[form] load form %s after confirmation: %v", row.FormID, err)
+		slog.ErrorContext(ctx, "signup form: form not loaded after confirmation", "form_id", row.FormID, "err", err)
 		return nil
 	}
 	if s.segment != nil && f.TargetSegmentID != nil {
 		if err := s.segment.AssignCustomers(ctx, *f.TargetSegmentID, []uuid.UUID{custID}); err != nil {
-			log.Printf("[form] assign customer %s to segment %s: %v", custID, *f.TargetSegmentID, err)
+			slog.ErrorContext(ctx, "signup form: customer not added to the form's segment", "customer_id", custID, "segment_id", *f.TargetSegmentID, "err", err)
 		}
 	}
 	if s.flows != nil && f.TriggerFlow {

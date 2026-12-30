@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"slices"
 	"strings"
@@ -1196,12 +1195,12 @@ func (s *Service) RefreshDueSummaries(ctx context.Context, batch int32) (int, er
 		}
 		if locales != nil && !slices.Contains(locales, normalizeLocale(k.Locale)) {
 			if err := s.repo.DeleteProductSummary(ctx, k); err != nil {
-				log.Printf("[review] drop summary %s on %s in %s: %v", k.ProductID, k.ChannelID, k.Locale, err)
+				slog.ErrorContext(ctx, "review: summary not dropped", "product_id", k.ProductID, "channel_id", k.ChannelID, "locale", k.Locale, "err", err)
 			}
 			continue
 		}
 		if _, err := s.GenerateProductSummary(ctx, k); err != nil {
-			log.Printf("[review] refresh summary %s on %s in %s: %v", k.ProductID, k.ChannelID, k.Locale, err)
+			slog.ErrorContext(ctx, "review: summary not refreshed", "product_id", k.ProductID, "channel_id", k.ChannelID, "locale", k.Locale, "err", err)
 			continue
 		}
 		n++

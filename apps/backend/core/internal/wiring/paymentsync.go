@@ -3,7 +3,7 @@ package wiring
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
@@ -60,11 +60,11 @@ func SweepUnsettledPayments(ctx context.Context, orders *order.Service, payments
 			if errors.Is(err, paymentpkg.ErrSyncUnsupported) {
 				continue // the provider has no synchronizer - webhooks are its only settlement path
 			}
-			log.Printf("[payment-sync] order %s via %s: %v", o.ID, o.PaymentProvider, err)
+			slog.ErrorContext(ctx, "payment sync: provider could not be asked about an order", "order_id", o.ID, "provider", o.PaymentProvider, "err", err)
 			continue // one gateway outage must not stall the rest of the batch
 		}
 		if err := applyPaymentSync(ctx, orders, o, res); err != nil {
-			log.Printf("[payment-sync] settle order %s: %v", o.ID, err)
+			slog.ErrorContext(ctx, "payment sync: order not settled", "order_id", o.ID, "err", err)
 		}
 	}
 	return nil

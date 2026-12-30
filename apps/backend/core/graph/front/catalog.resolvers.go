@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -768,7 +768,7 @@ func (r *queryResolver) SearchProducts(ctx context.Context, query string, limit 
 	if err != nil {
 		// Every tier failed - an empty result is indistinguishable from "no matches", so say so loudly
 		if !errors.Is(err, search.ErrFallbackSaturated) { // the tier reports its own shedding in batches
-			log.Printf("[search:error] product search failed on every tier for store %s: %v", *storeID, err)
+			slog.ErrorContext(ctx, "search: product search failed on every tier", "channel_id", *storeID, "err", err)
 		}
 		graphqlx.MarkUncacheable(ctx)
 		return empty, nil
@@ -848,7 +848,7 @@ func (r *queryResolver) BrowseProducts(ctx context.Context, query *string, filte
 		Query: typed, Words: queryStr, Filter: indexerFilter, Sort: sortSlug, Limit: lim, Offset: off, Boosts: browseBoosts})
 	if err != nil {
 		if !errors.Is(err, search.ErrFallbackSaturated) {
-			log.Printf("[search:error] browse failed on every tier for store %s: %v", *storeID, err)
+			slog.ErrorContext(ctx, "search: browse failed on every tier", "channel_id", *storeID, "err", err)
 		}
 		graphqlx.MarkUncacheable(ctx)
 		return empty, nil

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -106,7 +106,7 @@ func (s *Service) send(ctx context.Context, ch channel.Channel, o order.Order, m
 func (s *Service) context(ctx context.Context, orderID uuid.UUID) (order.Order, channel.Channel, error) {
 	o, err := s.orders.GetByID(ctx, orderID)
 	if errors.Is(err, order.ErrOrderNotFound) {
-		log.Printf("[ordermail] order %s is gone, no mail", orderID)
+		slog.WarnContext(ctx, "order mail: the order is gone, no mail", "order_id", orderID)
 		return order.Order{}, channel.Channel{}, errSkip
 	}
 	if err != nil {

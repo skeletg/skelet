@@ -3,7 +3,7 @@ package order
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -141,7 +141,7 @@ func (r *remoteTaxSource) Tax(ctx context.Context, in RemoteTaxInput) (int64, bo
 		if p.FailurePolicy == remoteprovider.FailClosed {
 			return 0, false, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("tax provider %q response has no taxCents field", p.Slug))
 		}
-		log.Printf("[tax] provider %q returned no taxCents field - falling back to core tax", p.Slug)
+		slog.WarnContext(ctx, "tax: provider returned no taxCents field, falling back to core tax", "provider", p.Slug)
 		return 0, false, nil
 	}
 	if *resp.TaxCents < 0 {

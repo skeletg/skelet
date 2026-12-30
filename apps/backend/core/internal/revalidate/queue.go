@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -108,7 +108,7 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 			defer func() { <-sem }()
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Printf("[revalidate] warm task %s panicked: %v", t.ID, rec)
+					slog.ErrorContext(ctx, "revalidate: warm task panicked", "task_id", t.ID, "panic", rec)
 				}
 			}()
 			record := func(err error, what string) {

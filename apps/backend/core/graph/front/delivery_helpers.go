@@ -5,7 +5,7 @@ package front
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -265,7 +265,7 @@ func (r *Resolver) groupChoices(ctx context.Context, cartID uuid.UUID, sv *chann
 		}
 		res, err := cachedShippingQuotes(ctx, req, func() (shipping.QuoteResult, error) { return r.ShippingSvc.QuoteCarriers(ctx, req) })
 		if err != nil {
-			log.Printf("[checkout] quoting shipping for cart %s failed: %v", cartID, err)
+			slog.ErrorContext(ctx, "checkout: shipping not quoted", "cart_id", cartID, "err", err)
 			gv.quoteErr = true
 			return nil
 		}

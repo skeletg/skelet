@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -125,7 +125,7 @@ func (s *Service) Save(ctx context.Context, customerID uuid.UUID, email, provide
 	if err != nil {
 		// The gateway already holds the card - left there with no row, it's chargeable and nobody can see or remove it
 		if derr := s.payments.DeleteVaulted(ctx, providerSlug, payment.VaultDeleteRequest{ProviderToken: vaulted.ProviderToken, ChannelID: channelID}); derr != nil {
-			log.Printf("[paymentvault] remove unrecorded vault token at %s: %v", providerSlug, derr)
+			slog.ErrorContext(ctx, "payment vault: unrecorded token not removed at the provider", "provider", providerSlug, "err", derr)
 		}
 		return Method{}, fmt.Errorf("record payment method: %w", err)
 	}

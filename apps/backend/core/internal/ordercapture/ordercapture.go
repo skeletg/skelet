@@ -3,7 +3,7 @@ package ordercapture
 
 import (
 	"context"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -36,7 +36,7 @@ func Register(bus *events.Bus, orders Orders, payments Payments) {
 		}
 		o, err := orders.GetByID(ctx, evt.OrderID)
 		if err != nil {
-			log.Printf("[payment] capture-on-fulfill load order %s: %v", evt.OrderID, err)
+			slog.ErrorContext(ctx, "capture on fulfill: order not loaded", "order_id", evt.OrderID, "err", err)
 			return err // outbox replays - the status guard makes the retry a no-op once someone else captured
 		}
 		if o.PaymentStatus != order.PaymentAuthorized || o.PaymentProvider == "" || o.PaymentReference == "" {
@@ -50,7 +50,7 @@ func Register(bus *events.Bus, orders Orders, payments Payments) {
 		// The same key reaches the gateway, so resuming can't charge twice
 		txn, err := orders.RecordCaptureIntentKeyed(ctx, o.ID, amountDue, o.PaymentProvider, "capture on fulfillment", captureKey(o.ID))
 		if err != nil {
-			log.Printf("[payment] capture-on-fulfill record intent for order %s: %v", o.ID, err)
+			slog.ErrorContext(ctx, "capture on fulfill: intent not recorded", "order_id", o.ID, "err", err)
 			// Loud either way - goods are shipping and the money isn't collected - but a refusal (over-capture, nothing authorized) won't change on replay, so only an infrastructure failure is retried
 			if permanent(err) {
 				orders.RecordCaptureFailure(ctx, o.ID, o.PaymentProvider, err)
@@ -73,11 +73,11 @@ func Register(bus *events.Bus, orders Orders, payments Payments) {
 			ref = res.ProviderReference
 		}
 		if _, err := orders.FinalizePaymentTransaction(ctx, txn.ID, capErr == nil, ref); err != nil {
-			log.Printf("[payment] capture-on-fulfill finalize for order %s: %v", o.ID, err)
+			slog.ErrorContext(ctx, "capture on fulfill: not finalized", "order_id", o.ID, "err", err)
 			return err // money may have moved at the gateway with the ledger row still pending - replay until the ledger agrees
 		}
 		if capErr != nil {
-			log.Printf("[payment] capture on fulfill for order %s (%s): %v", o.ID, o.PaymentProvider, capErr)
+			slog.ErrorContext(ctx, "capture on fulfill: capture failed", "order_id", o.ID, "provider", o.PaymentProvider, "err", capErr)
 			orders.RecordCaptureFailure(ctx, o.ID, o.PaymentProvider, capErr)
 		}
 		return nil // a gateway decline is finalized + surfaced to the operator - replaying would just re-decline

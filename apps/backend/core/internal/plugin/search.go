@@ -6,7 +6,7 @@ package plugin
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
 	"time"
 
@@ -78,7 +78,7 @@ func (h *Host) setSearchTier(registry *search.IndexRegistry, client *search.Clie
 	}
 	if client == nil {
 		for _, p := range h.pendingSearch {
-			log.Printf("[plugin] search index %s/%s dropped: OPENSEARCH_URL is not set", p.slug, p.reg.Name)
+			slog.Warn("plugin: search index dropped, OPENSEARCH_URL is not set", "plugin", p.slug, "index", p.reg.Name)
 		}
 		h.pendingSearch = nil
 		h.searchDisabled = true
@@ -88,7 +88,7 @@ func (h *Host) setSearchTier(registry *search.IndexRegistry, client *search.Clie
 	h.searchClient = client
 	for _, p := range h.pendingSearch {
 		if err := h.wireSearchIndex(p.slug, p.reg); err != nil {
-			log.Printf("[plugin] search index %s/%s: %v", p.slug, p.reg.Name, err)
+			slog.Error("plugin: search index not registered", "plugin", p.slug, "index", p.reg.Name, "err", err)
 		}
 	}
 	h.pendingSearch = nil
@@ -115,7 +115,7 @@ func (h *Host) wireSearchIndex(pluginSlug string, reg sdk.SearchIndexRegistratio
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := life.EnsureIndex(ctx); err != nil {
-		log.Printf("[plugin] search index %s ensure failed: %v", life.index, err)
+		slog.ErrorContext(ctx, "plugin: search index not ensured", "index", life.index, "err", err)
 	}
 	return nil
 }

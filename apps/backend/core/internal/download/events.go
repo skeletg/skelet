@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -131,7 +131,7 @@ func (s *Service) grantForOrder(ctx context.Context, orderID uuid.UUID) error {
 	}
 	o, err := s.orders.DownloadsForOrder(ctx, orderID)
 	if err != nil {
-		log.Printf("[download] resolve downloads for order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "download: an order's downloads not resolved", "order_id", orderID, "err", err)
 		return err
 	}
 	if len(o.Items) == 0 || o.Status == order.OrderStatusCancelled || !order.PaidFor(o.PaymentStatus) {
@@ -161,7 +161,7 @@ func (s *Service) grantForOrder(ctx context.Context, orderID uuid.UUID) error {
 		return nil
 	})
 	if err != nil {
-		log.Printf("[download] grant for order %s failed (will retry on replay): %v", orderID, err)
+		slog.ErrorContext(ctx, "download: grant failed, it is retried on replay", "order_id", orderID, "err", err)
 	}
 	return err
 }

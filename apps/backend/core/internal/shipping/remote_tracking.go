@@ -2,7 +2,7 @@ package shipping
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,7 +79,7 @@ func (r *remoteTrackingSource) Track(ctx context.Context, carrierSlug, trackingN
 
 	var resp remoteTrackResponse
 	if err := r.invoker.Invoke(ctx, p, remoteTrackRequest{CarrierSlug: carrierSlug, TrackingNumber: trackingNumber}, &resp); err != nil {
-		log.Printf("[shipping] remote tracking %q failed (carrier fallback): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "shipping: remote tracking failed, the carrier's own answers", "provider", p.Slug, "err", err)
 		return TrackResult{}, false
 	}
 	if resp.Status == "" && resp.URL == "" && len(resp.Events) == 0 {

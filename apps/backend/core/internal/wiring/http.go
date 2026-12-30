@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -63,7 +62,8 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 	// Resolved once: a slug typo must surface here, not as a dashboard that 404s
 	adminPath, frontPath, pathErr := APIPaths(os.Getenv)
 	if pathErr != nil {
-		log.Fatalf("api path: %v", pathErr)
+		slog.Error("api path not usable, the server cannot start", "err", pathErr)
+		os.Exit(1)
 	}
 	adminSrv := g.Admin.Server
 	frontSrv := g.Front.Server
@@ -353,8 +353,7 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 	if infra.Config.IsDev() { // playground never ships to production - it exposes schema + an unauthenticated query runner against /api/graphql
 		mux.Handle("/playground/admin", playground.Handler("Admin GraphQL", adminPath))
 		mux.Handle("/playground/front", playground.Handler("Storefront GraphQL", frontPath))
-		log.Printf("Admin GraphQL playground: http://localhost:%s/playground/admin", port)
-		log.Printf("Storefront GraphQL playground: http://localhost:%s/playground/front", port)
+		slog.Info("GraphQL playgrounds", "admin", "http://localhost:"+port+"/playground/admin", "storefront", "http://localhost:"+port+"/playground/front")
 	}
 
 	corsHandler := cors.New(cors.Options{
@@ -467,7 +466,8 @@ func pulseProxy(enabled bool) http.Handler {
 	}
 	target, err := url.Parse(raw)
 	if err != nil {
-		log.Fatalf("parse SIGNALS_URL: %v", err)
+		slog.Error("SIGNALS_URL does not parse, the server cannot start", "err", err)
+		os.Exit(1)
 	}
 	proxy := authpkg.Relay(target)
 	// A pixel is best-effort and a click must land somewhere - the process being down answers the
@@ -491,7 +491,8 @@ func beaconProxy(enabled bool) http.Handler {
 	}
 	target, err := url.Parse(raw)
 	if err != nil {
-		log.Fatalf("parse SIGNALS_INGEST_URL: %v", err)
+		slog.Error("SIGNALS_INGEST_URL does not parse, the server cannot start", "err", err)
+		os.Exit(1)
 	}
 	proxy := authpkg.Relay(target)
 	// A beacon is best-effort: the tier being down answers exactly as the suite switched off does, so a

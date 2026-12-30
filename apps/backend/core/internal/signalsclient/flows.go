@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -85,7 +85,7 @@ func (c *Client) Enroll(ctx context.Context, e Enrollment) (int, error) {
 		}
 		if refused(err) {
 			// The suite answered and refused - a bug on this side, and a definite answer: no flow took it
-			log.Printf("[signals] enroll %s on %s refused: %v", e.Trigger, e.ChannelID, err)
+			slog.WarnContext(ctx, "signals: enroll refused", "trigger", e.Trigger, "channel_id", e.ChannelID, "err", err)
 			return 0, nil
 		}
 		if !Unreachable(err) {

@@ -3,7 +3,7 @@ package notification
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -36,7 +36,7 @@ func (h *Hub) Publish(ctx context.Context, n Notification) {
 	if h.client != nil {
 		if b, err := json.Marshal(n); err == nil {
 			if err := h.client.Publish(ctx, hubChannel, b).Err(); err != nil {
-				log.Printf("notification hub: publish: %v", err)
+				slog.ErrorContext(ctx, "notification hub: publish failed", "err", err)
 			}
 			return // the Run loop delivers locally too - no double fan-out
 		}

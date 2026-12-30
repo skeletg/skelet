@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -365,7 +365,7 @@ func (s *Service) ChargeOffSession(ctx context.Context, providerSlug string, req
 	}); err != nil {
 		// An authorization nobody captures holds the customer's money until it expires - release it
 		if _, verr := reg.Provider.Void(ctx, VoidRequest{OrderID: req.OrderID, ChannelID: req.ChannelID, ProviderReference: auth.ProviderReference}); verr != nil {
-			log.Printf("[payment] void uncaptured off-session authorization %s: %v", auth.ProviderReference, verr)
+			slog.ErrorContext(ctx, "payment: uncaptured off-session authorization not voided", "provider_reference", auth.ProviderReference, "err", verr)
 		}
 		return "", fmt.Errorf("capture after authorize: %w", err)
 	}

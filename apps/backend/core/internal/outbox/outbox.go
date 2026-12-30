@@ -7,7 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -132,9 +132,9 @@ func (o *Outbox) Run(ctx context.Context) {
 		case <-cleanup.C:
 			cutoff := time.Now().Add(-deliveredRetention)
 			if n, err := o.queries.DeleteDeliveredOutboxBefore(ctx, cutoff); err != nil {
-				log.Printf("[outbox] cleanup: %v", err)
+				slog.ErrorContext(ctx, "outbox: cleanup failed", "err", err)
 			} else if n > 0 {
-				log.Printf("[outbox] swept %d delivered rows", n)
+				slog.InfoContext(ctx, "outbox: delivered rows swept", "count", n)
 			}
 		}
 	}
@@ -157,7 +157,7 @@ func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan stru
 			LeaseSeconds: leaseSeconds,
 		})
 		if err != nil {
-			log.Printf("[outbox] claim: %v", err)
+			slog.ErrorContext(ctx, "outbox: claim failed", "err", err)
 			return dispatched
 		}
 		for _, row := range rows {
@@ -175,7 +175,7 @@ func (o *Outbox) drainDue(ctx context.Context, wg *sync.WaitGroup, sem chan stru
 				// bookkeeping; the claim lease expires and the row redelivers
 				defer func() {
 					if rec := recover(); rec != nil {
-						log.Printf("[outbox] dispatch of row %s panicked: %v\n%s", row.ID, rec, debug.Stack())
+						slog.ErrorContext(ctx, "outbox: dispatch panicked", rowArgs(row, "panic", rec, "stack", string(debug.Stack()))...)
 					}
 				}()
 				o.dispatchRow(ctx, row)
@@ -193,11 +193,11 @@ func (o *Outbox) dispatchRow(ctx context.Context, row db.EventOutbox) {
 	e, ok := o.newEvent(row.EventType)
 	if ok {
 		if err := json.Unmarshal(row.Payload, e); err != nil {
-			log.Printf("[outbox] decode %s (row %s): %v", row.EventType, row.ID, err)
+			slog.ErrorContext(ctx, "outbox: event not decoded", rowArgs(row, "err", err)...)
 			ok = false
 		}
 	} else {
-		log.Printf("[outbox] no decoder registered for %s (row %s)", row.EventType, row.ID)
+		slog.ErrorContext(ctx, "outbox: no decoder registered for the event", rowArgs(row)...)
 	}
 	if !ok {
 		// Let the lease expire for a natural retry - a plugin re-registering its type fixes it - then drop after maxAttempts so it can't poison the queue forever
@@ -215,11 +215,11 @@ func (o *Outbox) dispatchRow(ctx context.Context, row db.EventOutbox) {
 			return
 		}
 		delay := retryDelay(row.Attempts)
-		log.Printf("[outbox] %s (row %s) subscriber failure, will replay in %s (attempt %d/%d): %v", row.EventType, row.ID, delay, row.Attempts, maxAttempts, err)
+		slog.ErrorContext(ctx, "outbox: subscriber failed, the event is replayed", rowArgs(row, "max_attempts", maxAttempts, "retry_in", delay, "err", err)...)
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if rerr := o.queries.RescheduleOutboxEvent(rctx, db.RescheduleOutboxEventParams{ID: row.ID, DelaySeconds: int32(delay / time.Second)}); rerr != nil {
-			log.Printf("[outbox] reschedule %s: %v (will replay after lease)", row.ID, rerr)
+			slog.ErrorContext(ctx, "outbox: row not rescheduled, it replays after its lease", rowArgs(row, "err", rerr)...)
 		}
 		return
 	}
@@ -228,14 +228,19 @@ func (o *Outbox) dispatchRow(ctx context.Context, row db.EventOutbox) {
 	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := o.queries.MarkOutboxDelivered(mctx, row.ID); err != nil {
-		log.Printf("[outbox] mark delivered %s: %v (will replay after lease)", row.ID, err)
+		slog.ErrorContext(ctx, "outbox: row not marked delivered, it replays after its lease", rowArgs(row, "err", err)...)
 	}
+}
+
+// rowArgs opens every line written about a row with what it is: the event, the row and the attempt this was
+func rowArgs(row db.EventOutbox, more ...any) []any {
+	return append([]any{"event_type", row.EventType, "outbox_row", row.ID, "attempt", row.Attempts}, more...)
 }
 
 // dropRow abandons a row after maxAttempts - marked delivered so it can't poison the queue, alerted
 // so the abandonment is an operator event rather than a grep exercise
 func (o *Outbox) dropRow(ctx context.Context, row db.EventOutbox, reason string) {
-	log.Printf("[outbox] DROPPING row %s (%s) after %d attempts: %s", row.ID, row.EventType, row.Attempts, reason)
+	slog.ErrorContext(ctx, "outbox: event dropped after its last attempt", rowArgs(row, "reason", reason)...)
 	// The relay's context may already be cancelled - the abandonment still has to be told and recorded
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -243,6 +248,6 @@ func (o *Outbox) dropRow(ctx context.Context, row db.EventOutbox, reason string)
 		o.dropAlert(ctx, row.EventType, row.ID, reason)
 	}
 	if err := o.queries.MarkOutboxDelivered(ctx, row.ID); err != nil {
-		log.Printf("[outbox] drop row %s: %v", row.ID, err)
+		slog.ErrorContext(ctx, "outbox: dropped row not removed", rowArgs(row, "err", err)...)
 	}
 }

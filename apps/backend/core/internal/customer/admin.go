@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -250,7 +250,7 @@ func (s *Service) afterAdminUpdate(ctx context.Context, before, after Customer) 
 	}
 	if emailChanged || (before.IsActive && !after.IsActive) {
 		if err := s.customerRefresh.RevokeAll(ctx, after.ID); err != nil {
-			log.Printf("[auth:warn] revoke customer %s sessions after admin update: %v", after.ID, err)
+			slog.WarnContext(ctx, "customer sessions not revoked after an admin update", "customer_id", after.ID, "err", err)
 		}
 	}
 	if emailChanged && !after.IsEmailVerified && after.IsActive {
@@ -300,12 +300,12 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	// The row is gone but its refresh tokens live in a separate store with their own 30-day TTL - leaving them would let a deleted account keep minting access tokens
 	if rerr := s.customerRefresh.RevokeAll(ctx, id); rerr != nil {
-		log.Printf("[auth:warn] revoke deleted customer %s sessions: %v", id, rerr)
+		slog.WarnContext(ctx, "deleted customer's sessions not revoked", "customer_id", id, "err", rerr)
 	}
 	s.revokeEmailLinks(ctx, id)
 	// Signals is a separate database with no FK cascade, so a hard delete leaves the email and identity mappings behind forever
 	if serr := s.repo.PurgeSignalsIdentity(ctx, id, pre.Email); serr != nil {
-		log.Printf("[gdpr:warn] purge signals identity for deleted customer %s: %v", id, serr)
+		slog.WarnContext(ctx, "deleted customer's identity not purged from the suite", "customer_id", id, "err", serr)
 	}
 	return nil
 }
@@ -320,7 +320,7 @@ func (s *Service) SetCustomerActive(ctx context.Context, id uuid.UUID, active bo
 	}
 	if !active {
 		if rerr := s.customerRefresh.RevokeAll(ctx, id); rerr != nil {
-			log.Printf("[auth:warn] revoke customer %s sessions after disable: %v", id, rerr)
+			slog.WarnContext(ctx, "customer sessions not revoked after disable", "customer_id", id, "err", rerr)
 		}
 	}
 	return c, nil

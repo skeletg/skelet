@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -377,7 +377,7 @@ func (s *Service) RecordCaptureFailure(ctx context.Context, orderID uuid.UUID, p
 		Type:    "payment_capture_failed",
 		Message: msg,
 	}); err != nil {
-		log.Printf("[order] record capture-failure event for order %s: %v", orderID, err)
+		slog.ErrorContext(ctx, "order event not recorded: capture failure", "order_id", orderID, "err", err)
 	}
 }
 

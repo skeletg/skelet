@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"slices"
 	"strings"
@@ -871,7 +870,7 @@ func keepPublicAttributeValues(values []*model.ProductAttributeValue, axisAttrs 
 func (r *Resolver) privateAttributeSlugs(ctx context.Context) (map[string]bool, bool) {
 	attrs, err := r.getAttributesCached(ctx)
 	if err != nil {
-		log.Printf("[browse] attribute visibility unavailable, stripping attribute filters and facets: %v", err)
+		slog.ErrorContext(ctx, "browse: attribute visibility unavailable, attribute filters and facets are stripped", "err", err)
 		return nil, false
 	}
 	out := map[string]bool{}
@@ -1408,7 +1407,7 @@ func (r *Resolver) browseFacetValues(ctx context.Context, slug string, query *st
 	})
 	if err != nil {
 		if !errors.Is(err, search.ErrFallbackSaturated) {
-			log.Printf("[search:error] facet values failed on every tier for store %s: %v", *storeID, err)
+			slog.ErrorContext(ctx, "search: facet values failed on every tier", "channel_id", *storeID, "err", err)
 		}
 		graphqlx.MarkUncacheable(ctx)
 		return empty, nil

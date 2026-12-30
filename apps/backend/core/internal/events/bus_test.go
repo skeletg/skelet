@@ -3,11 +3,16 @@ package events
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 )
 
 type testEvent struct {
@@ -317,5 +322,45 @@ func TestAtTheCapPublishRunsInline(t *testing.T) {
 	bus.Publish(context.Background(), &testEvent{name: "capped"})
 	if !ran.Load() {
 		t.Fatal("a publish at the cap returned before its handler ran")
+	}
+}
+
+// A fire-and-forget handler has nobody to return its error to: the log line is all that is left of the failure,
+// so it is an Error, it names the event, and it carries the id of the request that published it
+func TestAnAsyncHandlerThatFailsIsLoggedAtErrorWithItsEventType(t *testing.T) {
+	log := applogtest.Capture(t)
+	synctest.Test(t, func(t *testing.T) {
+		bus := NewBus()
+		bus.Subscribe("order.placed", func(context.Context, Event) error { return errors.New("smtp down") })
+		bus.Publish(applog.WithRequestID(context.Background(), "req-9"), &testEvent{name: "order.placed"})
+		synctest.Wait()
+	})
+
+	recs := log.Named("events: async handler failed (fire and forget, no retry)")
+	if len(recs) != 1 {
+		t.Fatalf("want one line, got:\n%s", log)
+	}
+	r := recs[0]
+	if r.Level != slog.LevelError || r.Text("event_type") != "order.placed" || r.Text("err") != "smtp down" || r.Text("request_id") != "req-9" {
+		t.Fatalf("the line does not say which event failed, why, and for which request: %+v", r)
+	}
+}
+
+func TestAHandlerThatPanicsIsLoggedAtErrorWithItsStack(t *testing.T) {
+	log := applogtest.Capture(t)
+	synctest.Test(t, func(t *testing.T) {
+		bus := NewBus()
+		bus.Subscribe("cart.updated", func(context.Context, Event) error { panic("boom") })
+		bus.Publish(context.Background(), &testEvent{name: "cart.updated"})
+		synctest.Wait()
+	})
+
+	recs := log.Named("events: async handler panicked")
+	if len(recs) != 1 {
+		t.Fatalf("want one line, got:\n%s", log)
+	}
+	r := recs[0]
+	if r.Level != slog.LevelError || r.Text("event_type") != "cart.updated" || r.Text("panic") != "boom" || !strings.Contains(r.Text("stack"), "bus_test.go") {
+		t.Fatalf("the line does not name the event, the panic and where it came from: %+v", r)
 	}
 }

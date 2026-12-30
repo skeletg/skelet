@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"net/url"
 	"slices"
@@ -102,7 +102,7 @@ func (s *Service) snapshot(ctx context.Context, channelID uuid.UUID) *snapshot {
 	}
 	snap, err := s.load(ctx, channelID)
 	if err != nil {
-		log.Printf("[searchmerch] load channel %s: %v", channelID, err)
+		slog.ErrorContext(ctx, "searchmerch: channel not loaded", "channel_id", channelID, "err", err)
 		return &snapshot{}
 	}
 	s.mu.Lock()
@@ -127,7 +127,7 @@ func (s *Service) load(ctx context.Context, channelID uuid.UUID) (*snapshot, err
 	}
 	for _, r := range redirects {
 		if !validTarget(r.TargetUrl) {
-			log.Printf("[searchmerch] redirect %q on channel %s has an unsafe target, skipped", r.Query, channelID)
+			slog.WarnContext(ctx, "searchmerch: redirect with an unsafe target skipped", "query", r.Query, "channel_id", channelID)
 			continue
 		}
 		snap.redirects[r.Query] = r.TargetUrl

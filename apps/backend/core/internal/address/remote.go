@@ -3,7 +3,7 @@ package address
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/remoteprovider"
@@ -52,7 +52,7 @@ func (r *remoteValidator) Validate(ctx context.Context, channelID uuid.UUID, in 
 	ch := channelID
 	p, ok, err := r.providers.ActiveFor(ctx, remoteprovider.KindAddressValidator, &ch) // the channel's own provider beats a global one
 	if err != nil {
-		log.Printf("[address] remote validator lookup failed on channel %s (treating as valid): %v", channelID, err) // no provider row, so no policy to honour
+		slog.ErrorContext(ctx, "address: remote validator lookup failed, the address is treated as valid", "channel_id", channelID, "err", err) // no provider row, so no policy to honour
 		return Result{Valid: true}, nil
 	}
 	if !ok {
@@ -68,7 +68,7 @@ func (r *remoteValidator) Validate(ctx context.Context, channelID uuid.UUID, in 
 		if p.FailurePolicy == remoteprovider.FailClosed {
 			return Result{}, fmt.Errorf("%w: provider %q: %w", ErrUnavailable, p.Slug, err)
 		}
-		log.Printf("[address] remote validator %q failed (treating as valid): %v", p.Slug, err)
+		slog.ErrorContext(ctx, "address: remote validator failed, the address is treated as valid", "provider", p.Slug, "err", err)
 		return Result{Valid: true}, nil
 	}
 	res := Result{Valid: resp.Valid, Messages: resp.Messages}
