@@ -92,7 +92,7 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{
-		conn:     conn,
+		conn:     nameOutages(conn), // boot above used the driver's own: a server that is not there at start stops the process, and says so in the driver's words
 		notify:   make(chan struct{}, 1),
 		closed:   make(chan struct{}),
 		ids:      map[string]pendingIdentity{},
