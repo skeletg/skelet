@@ -54,6 +54,11 @@ func signalsErr(err error) error {
 		return nil
 	}
 	if signalsclient.Unreachable(err) {
+		// The suite could not be reached, or said it cannot serve for now - its own database or ClickHouse being down travels as gRPC Unavailable.
+		// Asking again soon can help, and the answer says so. A call that ran out of time, or a deployment with no suite wired, keeps the code without that mark
+		if status.Code(err) == codes.Unavailable {
+			return apperr.Outage(apperr.DepSignals, "", err)
+		}
 		return apperr.New("SIGNALS_UNAVAILABLE", apperr.ClassUnavailable, "the Signals service is unavailable")
 	}
 	st, ok := status.FromError(err)

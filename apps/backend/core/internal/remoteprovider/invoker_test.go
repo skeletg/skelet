@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/circuit"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type fakeRepo struct {
@@ -303,5 +304,68 @@ func TestTheResponseCacheIsBounded(t *testing.T) {
 	}
 	if _, ok := c.m["first"]; ok {
 		t.Error("the entry closest to expiring survived while the cache was full")
+	}
+}
+
+// A provider that gives no answer is down, by name, and the caller may ask again. One that answers something useless, and one the breaker is holding back, are not that
+func TestAProviderThatGivesNoAnswerIsItsOutage(t *testing.T) {
+	isOutage := func(name string, err error) {
+		t.Helper()
+		v := apperr.Resolve(context.Background(), fmt.Errorf("quote tax: %w", err))
+		if v.Code != "REMOTE_PROVIDER_UNAVAILABLE" || v.Class != apperr.ClassUnavailable || v.Dependency != apperr.DepRemoteProvider {
+			t.Fatalf("%s: resolved to %s/%v (dependency %q): %v", name, v.Code, v.Class, v.Dependency, err)
+		}
+		if v.Err.ErrorExtensions()["retryable"] != true || v.Err.Op != "tax_provider/avatax-ish" {
+			t.Errorf("%s: retryable %v, call %q", name, v.Err.ErrorExtensions()["retryable"], v.Err.Op)
+		}
+	}
+
+	resetBreaker()
+	down := testProvider("http://127.0.0.1:1/tax", 0)
+	isOutage("a closed port", NewInvoker(NewService(newFakeRepo(down)), nil).Invoke(context.Background(), down, map[string]any{}, nil))
+
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { time.Sleep(300 * time.Millisecond) }))
+	defer slowSrv.Close()
+	slow := testProvider(slowSrv.URL, 0)
+	slow.TimeoutMs = 30
+	isOutage("past its own timeout", NewInvoker(NewService(newFakeRepo(slow)), nil).Invoke(context.Background(), slow, map[string]any{}, nil))
+
+	// The caller left: not the provider's
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := NewInvoker(NewService(newFakeRepo(down)), nil).Invoke(gone, down, map[string]any{"i": "gone"}, nil)
+	if dep, named := apperr.DependencyOf(err); err == nil || named {
+		t.Errorf("a caller that left was answered %v (outage of %q)", err, dep)
+	}
+
+	// An answer that is no use says so, with no promise that asking again helps
+	resetBreaker()
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer badSrv.Close()
+	bad := testProvider(badSrv.URL, 0)
+	inv := NewInvoker(NewService(newFakeRepo(bad)), nil)
+	err = inv.Invoke(context.Background(), bad, map[string]any{"i": 0}, nil)
+	if v := apperr.Resolve(context.Background(), err); v.Code != "PROVIDER_BAD_RESPONSE" || v.Dependency != "" || v.Err.ErrorExtensions()["retryable"] != nil {
+		t.Errorf("a 502 resolved to %s (dependency %q, extensions %v)", v.Code, v.Dependency, v.Err.ErrorExtensions())
+	}
+
+	// The breaker holding a failing provider back is the system protecting itself: its own code, and no retry mark
+	for i := 1; i < circuit.DefaultThreshold; i++ {
+		_ = inv.Invoke(context.Background(), bad, map[string]any{"i": i}, nil)
+	}
+	err = inv.Invoke(context.Background(), bad, map[string]any{"i": "open"}, nil)
+	if !errors.Is(err, ErrCircuitOpen) {
+		t.Fatalf("the circuit is not open: %v", err)
+	}
+	v := apperr.Resolve(context.Background(), err)
+	if v.Code != "REMOTE_PROVIDER_CIRCUIT_OPEN" || v.Class != apperr.ClassUnavailable {
+		t.Errorf("an open circuit resolved to %s/%v", v.Code, v.Class)
+	}
+	var ext interface{ ErrorExtensions() map[string]any }
+	if errors.As(err, &ext) && ext.ErrorExtensions()["retryable"] != nil {
+		t.Error("an open circuit is marked retryable")
+	}
+	if v.Err != nil && v.Err.ErrorExtensions()["retryable"] != nil {
+		t.Error("an open circuit is answered as retryable")
 	}
 }

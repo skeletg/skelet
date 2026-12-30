@@ -130,6 +130,7 @@ func (i *Invoker) roundTrip(ctx context.Context, p Provider, body []byte) ([]byt
 	if p.TimeoutMs > 0 {
 		timeout = time.Duration(p.TimeoutMs) * time.Millisecond
 	}
+	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -153,7 +154,7 @@ func (i *Invoker) roundTrip(ctx context.Context, p Provider, body []byte) ([]byt
 
 	resp, err := i.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("remote provider %s/%s: %w", p.Kind, p.Slug, err)
+		return nil, unanswered(caller, p, "", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -161,12 +162,23 @@ func (i *Invoker) roundTrip(ctx context.Context, p Provider, body []byte) ([]byt
 	}
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("remote provider %s/%s: read response: %w", p.Kind, p.Slug, err)
+		return nil, unanswered(caller, p, "read response: ", err)
 	}
 	if len(respBody) > maxResponseBodyBytes {
 		return nil, apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("remote provider %s/%s: response over %d bytes", p.Kind, p.Slug, maxResponseBodyBytes))
 	}
 	return respBody, nil
+}
+
+// unanswered is a provider that gave no answer: it could not be reached, or it ran past the timeout its registration gives it. That is the provider being down, by name
+// (REMOTE_PROVIDER_UNAVAILABLE, naming its kind and slug), and asking again can help. Two cases are not: a caller that has itself gone or run out of time, and a failure
+// something on the way already classified - the address guard refusing a private address is the registration's fault. Those keep the words they had.
+// An answer that is no use - a 502, a body over the limit - is PROVIDER_BAD_RESPONSE, said where it is read; a caller's failure policy treats all of them alike
+func unanswered(caller context.Context, p Provider, doing string, err error) error {
+	if caller.Err() != nil || apperr.ClassOf(err) != apperr.ClassUnknown {
+		return fmt.Errorf("remote provider %s/%s: %s%w", p.Kind, p.Slug, doing, err)
+	}
+	return apperr.Outage(apperr.DepRemoteProvider, string(p.Kind)+"/"+p.Slug, err)
 }
 
 // HMACs "<unix-ts>.<body>" - the same scheme as webhook deliveries, so receivers verify both with one helper

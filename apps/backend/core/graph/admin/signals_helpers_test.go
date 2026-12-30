@@ -3,12 +3,14 @@ package admin
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
@@ -46,6 +48,27 @@ func TestSignalsErrCodes(t *testing.T) {
 	}
 	if signalsErr(nil) != nil {
 		t.Error("nil must stay nil")
+	}
+}
+
+// A suite that cannot be reached, or that answers it cannot serve for now, is worth asking again; one that ran out of time, or is not wired at all, is not
+func TestOnlyAnUnreachableSuiteIsMarkedRetryable(t *testing.T) {
+	down := signalsErr(status.Error(codes.Unavailable, "the analytics store could not be reached"))
+	v := apperr.Resolve(context.Background(), down)
+	if v.Code != "SIGNALS_UNAVAILABLE" || v.Class != apperr.ClassUnavailable || v.Dependency != apperr.DepSignals || v.Err.ErrorExtensions()["retryable"] != true {
+		t.Errorf("an unreachable suite resolved to %s/%v (dependency %q, extensions %v)", v.Code, v.Class, v.Dependency, v.Err.ErrorExtensions())
+	}
+	if got := apperr.Describe(down); !strings.Contains(got, "the analytics store could not be reached") {
+		t.Errorf("what the suite said is not kept for the log: %q", got)
+	}
+	for name, err := range map[string]error{
+		"out of time": status.Error(codes.DeadlineExceeded, "context deadline exceeded"),
+		"not wired":   signalsclient.ErrUnavailable,
+	} {
+		v := apperr.Resolve(context.Background(), signalsErr(err))
+		if v.Code != "SIGNALS_UNAVAILABLE" || v.Dependency != "" || (v.Err != nil && v.Err.ErrorExtensions()["retryable"] != nil) {
+			t.Errorf("%s: resolved to %s (dependency %q)", name, v.Code, v.Dependency)
+		}
 	}
 }
 
