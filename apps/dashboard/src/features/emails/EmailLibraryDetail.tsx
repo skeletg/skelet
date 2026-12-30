@@ -170,7 +170,7 @@ export function EmailLibraryDetail() {
   }
   // A failed load or a missing record used to leave the editor's header over an empty body
   if (!isNew && !data?.libraryEmail && error) {
-    return <LoadError title="Couldn't load this email" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load this email" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!isNew && !data?.libraryEmail && !loading) return <NotFound />
   // A language's version has to be known before the canvas opens, or edits made while it loads are lost to the remount

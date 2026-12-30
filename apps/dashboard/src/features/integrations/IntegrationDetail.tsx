@@ -51,7 +51,7 @@ export function IntegrationDetail() {
       <div className="px-6 py-6">
         <LoadError
           title="Couldn't load integration"
-          message={error.message}
+          error={error}
           onRetry={() => void refetch()}
           retrying={loading}
         />

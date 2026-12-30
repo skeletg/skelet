@@ -78,7 +78,7 @@ export function CmsPageDetail() {
   const page = data?.cmsPage
 
   if (loading && !page) return <LoadingState label="Loading page…" />
-  if (error) return <LoadError title="Couldn't load page" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+  if (error) return <LoadError title="Couldn't load page" error={error} onRetry={() => void refetch()} retrying={loading} />
   if (!page) return <p className="text-sm text-muted-foreground">Page not found.</p>
 
   // The header's locale; in GLOBAL mode (no effective locale) the first existing translation, shown

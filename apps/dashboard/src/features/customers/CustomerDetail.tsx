@@ -75,7 +75,7 @@ export function CustomerDetail() {
         <EntityChannelForbidden entityLabel="customer" permission="customers.view" backTo="/customers" backLabel="Back to customers" />
       )
     }
-    return <LoadError title="Couldn't load customer" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load customer" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
 
   if (!customer) return <p className="text-sm text-muted-foreground">Customer not found.</p>

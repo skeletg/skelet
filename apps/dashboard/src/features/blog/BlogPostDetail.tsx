@@ -98,7 +98,7 @@ export function BlogPostDetail() {
   }
 
   if (loading && !post) return <LoadingState label="Loading post…" />
-  if (error) return <LoadError title="Couldn't load post" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+  if (error) return <LoadError title="Couldn't load post" error={error} onRetry={() => void refetch()} retrying={loading} />
   if (!post) return <p className="text-sm text-muted-foreground">Post not found.</p>
 
   const locale = override ?? editingLocaleFor(post, scopedLocale, globalDefaultLocale)

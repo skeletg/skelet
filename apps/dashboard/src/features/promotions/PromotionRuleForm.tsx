@@ -2,6 +2,7 @@ import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } fr
 import { useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '@tanstack/react-form'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { ErrorNotice } from '@/shared/errors/ErrorNotice'
 import { fieldErrorText } from '@/components/form/field-errors'
 import { RestoredDraftBanner } from '@/shared/saving/RestoredDraftBanner'
 import { SaveConfirmDialog } from '@/shared/saving/SaveConfirmDialog'
@@ -291,10 +292,7 @@ function RuleEditor({
         )}
         {submitError ? (
           <div className="px-6 py-4">
-            <Alert variant="destructive">
-              <AlertTitle>Create failed</AlertTitle>
-              <AlertDescription>{submitError}</AlertDescription>
-            </Alert>
+            <ErrorNotice error={submitError} fallback="Create failed." />
           </div>
         ) : null}
 

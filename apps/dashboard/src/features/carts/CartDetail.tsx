@@ -94,7 +94,7 @@ export function CartDetail() {
   if (loading && !cart) return <p className="text-sm text-muted-foreground">Loading cart…</p>
   if (error) {
     return (
-      <LoadError title="Couldn't load cart" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+      <LoadError title="Couldn't load cart" error={error} onRetry={() => void refetch()} retrying={loading} />
     )
   }
   if (!cart) return <p className="text-sm text-muted-foreground">Cart not found.</p>

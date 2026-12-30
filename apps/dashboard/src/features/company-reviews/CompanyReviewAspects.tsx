@@ -163,7 +163,7 @@ function AspectsEditor({ channel }: { channel: Channel }) {
           description={`Asked in this order on the review form, each rated 1 to 5. Up to ${MAX_ACTIVE_ASPECTS} at once - ${active} now. A retired aspect is no longer asked and is left out of the averages; its ratings are kept.`}
         >
           {error && !data ? (
-            <LoadError title="Couldn't load the aspects" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+            <LoadError title="Couldn't load the aspects" error={error} onRetry={() => void refetch()} retrying={loading} />
           ) : loading && !data ? (
             <LoadingState />
           ) : (

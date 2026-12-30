@@ -37,7 +37,7 @@ export function BlogCategoryEditor() {
   if (isNew) return <CategoryForm key="new" />
   if (loading) return <LoadingState label="Loading category…" />
   if (error) {
-    return <LoadError title="Couldn't load category" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load category" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!category) return <p className="text-sm text-muted-foreground">Category not found.</p>
   return <CategoryForm key={`${category.id}:${category.allContent.map((c) => c.locale).join(',')}`} category={category} />

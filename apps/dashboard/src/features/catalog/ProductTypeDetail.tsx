@@ -311,7 +311,7 @@ export function ProductTypeDetail({ productTypeId }: { productTypeId?: string } 
     return (
       <LoadError
         title="Couldn't load product type"
-        message={ptQuery.error.message}
+        error={ptQuery.error}
         onRetry={() => void ptQuery.refetch()}
         retrying={ptQuery.loading}
       />

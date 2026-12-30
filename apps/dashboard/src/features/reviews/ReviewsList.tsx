@@ -317,7 +317,7 @@ export function ReviewsList({
     return (
       <LoadError
         title="Couldn't load reviews"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

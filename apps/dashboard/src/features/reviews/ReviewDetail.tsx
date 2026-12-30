@@ -160,7 +160,7 @@ export function ReviewDetail() {
     return (
       <LoadError
         title="Couldn't load review"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

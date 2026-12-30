@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Trans, useLingui } from '@lingui/react/macro'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -10,7 +11,7 @@ import { readError } from './readError'
 // A server that could not be reached says so. errorText is the one-line form of the same
 export function ErrorNotice({
   error,
-  fallback = 'Something went wrong.',
+  fallback,
   className,
 }: {
   /** Whatever was thrown or handed back - read here, so a caller never touches its message */
@@ -19,8 +20,10 @@ export function ErrorNotice({
   fallback?: string
   className?: string
 }) {
+  const { t } = useLingui()
   const e = readError(error)
-  const sentence = e.kind === 'fault' ? fallback : e.message || fallback
+  const plain = fallback ?? t`Something went wrong.`
+  const sentence = e.kind === 'fault' ? plain : e.message || plain
   return (
     <div
       role="alert"
@@ -32,18 +35,18 @@ export function ErrorNotice({
         <>
           {e.requestId ? (
             <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-              <span>Reference</span>
+              <span><Trans>Reference</Trans></span>
               <code className="rounded bg-background/60 px-1 py-0.5 font-mono">{e.requestId}</code>
               <CopyReference value={e.requestId} />
             </p>
           ) : null}
           <details className="mt-1.5 text-xs">
-            <summary className="cursor-pointer select-none">Details</summary>
+            <summary className="cursor-pointer select-none"><Trans>Details</Trans></summary>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-              {e.code ? <Detail term="Code" value={e.code} /> : null}
-              {e.class ? <Detail term="Class" value={e.class} /> : null}
-              {e.status ? <Detail term="Status" value={String(e.status)} /> : null}
-              <Detail term="Message" value={e.raw ?? 'The server sent no message.'} />
+              {e.code ? <Detail term={t`Code`} value={e.code} /> : null}
+              {e.class ? <Detail term={t`Class`} value={e.class} /> : null}
+              {e.status ? <Detail term={t`Status`} value={String(e.status)} /> : null}
+              <Detail term={t`Message`} value={e.raw ?? t`The server sent no message.`} />
             </dl>
           </details>
         </>
@@ -62,6 +65,7 @@ function Detail({ term, value }: { term: string; value: string }) {
 }
 
 function CopyReference({ value }: { value: string }) {
+  const { t } = useLingui()
   const [copied, setCopied] = useState(false)
   async function copy() {
     try {
@@ -73,9 +77,9 @@ function CopyReference({ value }: { value: string }) {
     }
   }
   return (
-    <Button type="button" variant="ghost" size="xs" onClick={() => void copy()} aria-label="Copy reference">
+    <Button type="button" variant="ghost" size="xs" onClick={() => void copy()} aria-label={t`Copy reference`}>
       {copied ? <CheckIcon /> : <CopyIcon />}
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? t`Copied` : t`Copy`}
     </Button>
   )
 }

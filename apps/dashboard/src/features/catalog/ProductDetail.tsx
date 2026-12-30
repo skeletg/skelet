@@ -166,7 +166,7 @@ export function ProductDetail() {
     return (
       <LoadError
         title="Couldn't load product"
-        message={productQuery.error.message}
+        error={productQuery.error}
         onRetry={() => void productQuery.refetch()}
         retrying={productQuery.loading}
       />

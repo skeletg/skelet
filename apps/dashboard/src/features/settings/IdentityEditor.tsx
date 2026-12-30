@@ -49,7 +49,7 @@ export function IdentityEditor({ channelId }: { channelId: string }) {
       <DetailPageSection>
         <LoadError
           title="Couldn't load channel"
-          message={error?.message ?? 'Channel not found.'}
+          error={error ?? 'Channel not found.'}
           onRetry={() => void refetch()}
           retrying={loading}
         />

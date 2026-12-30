@@ -41,7 +41,7 @@ export function AdminDetail() {
     return (
       <LoadError
         title="Couldn't load admin"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

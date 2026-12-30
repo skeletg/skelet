@@ -96,7 +96,7 @@ export function MenuDetail({ menuId }: { menuId?: string } = {}) {
       <DetailPageLayout>
         <DetailPageHeader backTo="/menus" backLabel="Menus" title="Menu" />
         <div className="px-6 py-6">
-          <LoadError title="Couldn't load menu" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+          <LoadError title="Couldn't load menu" error={error} onRetry={() => void refetch()} retrying={loading} />
         </div>
       </DetailPageLayout>
     )

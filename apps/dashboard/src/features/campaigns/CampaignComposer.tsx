@@ -104,7 +104,7 @@ export function CampaignComposer() {
   }
   // A failed load or a missing record used to leave the editor's header over an empty body
   if (!isNew && !data?.emailCampaign && error) {
-    return <LoadError title="Couldn't load this campaign" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load this campaign" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!isNew && !data?.emailCampaign && !loading) return <NotFound />
   if (!isNew && !data?.emailCampaign) {

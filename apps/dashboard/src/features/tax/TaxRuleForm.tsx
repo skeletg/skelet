@@ -42,7 +42,7 @@ export function TaxRuleEditPage({ taxRuleId }: { taxRuleId?: string } = {}) {
   if (error) {
     return (
       <div className="px-6 py-6">
-        <LoadError title="Couldn't load tax rule" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+        <LoadError title="Couldn't load tax rule" error={error} onRetry={() => void refetch()} retrying={loading} />
       </div>
     )
   }

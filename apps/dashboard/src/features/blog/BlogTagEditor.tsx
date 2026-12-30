@@ -36,7 +36,7 @@ export function BlogTagEditor() {
 
   if (isNew) return <TagForm key="new" />
   if (loading) return <LoadingState label="Loading tag…" />
-  if (error) return <LoadError title="Couldn't load tag" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+  if (error) return <LoadError title="Couldn't load tag" error={error} onRetry={() => void refetch()} retrying={loading} />
   if (!tag) return <p className="text-sm text-muted-foreground">Tag not found.</p>
   return <TagForm key={`${tag.id}:${tag.allContent.map((c) => c.locale).join(',')}`} tag={tag} />
 }

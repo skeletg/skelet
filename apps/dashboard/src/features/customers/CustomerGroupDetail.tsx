@@ -90,7 +90,7 @@ export function CustomerGroupDetailPage() {
       <div className="px-6 py-6">
         <LoadError
           title="Couldn't load group"
-          message={groupQuery.error.message}
+          error={groupQuery.error}
           onRetry={() => void groupQuery.refetch()}
           retrying={groupQuery.loading}
         />

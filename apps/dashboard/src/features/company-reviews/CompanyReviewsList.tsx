@@ -194,7 +194,7 @@ export function CompanyReviewsList() {
         }
       >
         {error && !shown ? (
-          <LoadError title="Couldn't load company reviews" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+          <LoadError title="Couldn't load company reviews" error={error} onRetry={() => void refetch()} retrying={loading} />
         ) : (
           <DataTable
             target="company-reviews"

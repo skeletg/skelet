@@ -142,7 +142,7 @@ function SearchSettingsBody({ isDirty, saving, onSave }: { isDirty: boolean; sav
     return (
       <LoadError
         title="Couldn't load search settings"
-        message={error.message}
+        error={error}
         onRetry={() => void refetch()}
         retrying={loading}
       />

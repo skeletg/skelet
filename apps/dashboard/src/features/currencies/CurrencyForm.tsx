@@ -50,7 +50,7 @@ export function CurrencyEditPage() {
       <div className="px-6 py-6">
         <LoadError
           title="Couldn't load currency"
-          message={error.message}
+          error={error}
           onRetry={() => void refetch()}
           retrying={loading}
         />

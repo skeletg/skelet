@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { CombinedGraphQLErrors } from '@apollo/client/errors'
 import { ErrorNotice } from './ErrorNotice'
-import { UNREACHABLE_SENTENCE } from './readError'
+import { unreachableSentence } from './readError'
 
 const gql = (message: string, extensions: Record<string, unknown>) => new CombinedGraphQLErrors({ errors: [{ message, extensions }] })
 
@@ -56,7 +56,7 @@ describe('ErrorNotice', () => {
     render(<ErrorNotice error={new TypeError('Failed to fetch')} fallback="Save failed." />)
     const alert = screen.getByRole('alert')
     expect(alert.getAttribute('data-error-kind')).toBe('unreachable')
-    expect(alert.textContent).toBe(UNREACHABLE_SENTENCE)
+    expect(alert.textContent).toBe(unreachableSentence())
   })
 
   it("falls back to the caller's sentence when the error says nothing", () => {

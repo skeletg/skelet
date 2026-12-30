@@ -198,7 +198,7 @@ export function OrderDetail() {
     return (
       <LoadError
         title="Couldn't load order"
-        message={error.message}
+        error={error}
         onRetry={() => void refetchOrder()}
         retrying={loading}
       />

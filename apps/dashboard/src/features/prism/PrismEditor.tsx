@@ -75,7 +75,7 @@ export function PrismEditor() {
   }
   // A failed load or a missing record used to leave the editor's header over an empty body
   if (!isNew && !data?.experiment && error) {
-    return <LoadError title="Couldn't load this experiment" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load this experiment" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!isNew && !data?.experiment && !loading) return <NotFound />
   if (!isNew && !data?.experiment) {

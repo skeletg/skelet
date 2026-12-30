@@ -118,7 +118,7 @@ export function TrackingPage() {
         {!effectiveChannelId ? (
           <p className="p-6 text-sm text-muted-foreground">Pick a channel in the header - every destination belongs to one.</p>
         ) : error ? (
-          <LoadError title="Could not load tracking" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+          <LoadError title="Could not load tracking" error={error} onRetry={() => void refetch()} retrying={loading} />
         ) : (
           <>
             <DetailPageSection title="Your destinations" description={selectedChannel ? `Set up on ${selectedChannel.name}.` : undefined}>

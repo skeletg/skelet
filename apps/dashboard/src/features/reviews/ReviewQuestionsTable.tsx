@@ -166,7 +166,7 @@ export function ReviewQuestionsTable() {
         <DetailPageSection>
           <LoadError
             title="Couldn't load review questions"
-            message={error.message}
+            error={error}
             onRetry={() => void refetch()}
             retrying={loading}
           />

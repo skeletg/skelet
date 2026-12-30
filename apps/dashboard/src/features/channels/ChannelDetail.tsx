@@ -32,7 +32,7 @@ export function ChannelDetail() {
       <div className="px-6 py-6">
         <LoadError
           title="Couldn't load channel"
-          message={error.message}
+          error={error}
           onRetry={() => void refetch()}
           retrying={loading}
         />

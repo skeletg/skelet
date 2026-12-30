@@ -86,7 +86,7 @@ export function CollectionDetail() {
     return (
       <LoadError
         title="Couldn't load collection"
-        message={collectionQuery.error.message}
+        error={collectionQuery.error}
         onRetry={() => void collectionQuery.refetch()}
         retrying={collectionQuery.loading}
       />

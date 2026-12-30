@@ -41,7 +41,7 @@ export function TrackingSetupPage() {
     return (
       <DetailPageLayout>
         <DetailPageHeader backTo="/tracking" title="Set up tracking" />
-        <LoadError title="Could not load the platforms" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+        <LoadError title="Could not load the platforms" error={error} onRetry={() => void refetch()} retrying={loading} />
       </DetailPageLayout>
     )
   }

@@ -116,7 +116,7 @@ export function FormBuilder() {
   }
   // A failed load or a missing record used to leave the editor's header over an empty body
   if (!isNew && !data?.signupForm && error) {
-    return <LoadError title="Couldn't load this form" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load this form" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!isNew && !data?.signupForm && !loading) return <NotFound />
   if (!isNew && !data?.signupForm) {

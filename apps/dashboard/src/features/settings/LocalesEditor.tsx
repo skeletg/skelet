@@ -51,7 +51,7 @@ export function LocalesEditor({ channelId }: { channelId: string }) {
       <DetailPageSection>
         <LoadError
           title="Couldn't load channel"
-          message={channelQuery.error?.message ?? 'Channel not found.'}
+          error={channelQuery.error ?? 'Channel not found.'}
           onRetry={() => void channelQuery.refetch()}
           retrying={channelQuery.loading}
         />

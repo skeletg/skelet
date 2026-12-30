@@ -34,6 +34,7 @@ import {
   XIcon,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { ErrorNotice } from '@/shared/errors/ErrorNotice'
 import { Badge } from '@/components/ui/badge'
 import { DetailPageLayout } from '@/components/layout/detail-page'
 import { PluginSections } from '@/plugins/detail-sections'
@@ -826,10 +827,7 @@ function CategoryRecordForm({
           )}
           {submitError ? (
             <div className="px-6 py-4">
-              <Alert variant="destructive">
-                <AlertTitle>Create failed</AlertTitle>
-                <AlertDescription>{submitError}</AlertDescription>
-              </Alert>
+              <ErrorNotice error={submitError} fallback="Create failed." />
             </div>
           ) : null}
 

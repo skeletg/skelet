@@ -1,3 +1,4 @@
+import { t } from '@lingui/core/macro'
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from '@apollo/client/errors'
 import { HttpError, httpErrorFrom } from './httpError'
 
@@ -33,8 +34,9 @@ export type AppError = {
   raw: string | null
 }
 
-export const FAULT_SENTENCE = 'The server ran into a problem.'
-export const UNREACHABLE_SENTENCE = 'The server could not be reached. It may be restarting, or the connection dropped - try again in a moment.'
+// Read when the error is, not when this module loads: the admin's language arrives after the first import
+export const faultSentence = () => t`The server ran into a problem.`
+export const unreachableSentence = () => t`The server could not be reached. It may be restarting, or the connection dropped - try again in a moment.`
 
 const FAULT_CLASSES = new Set(['INTERNAL', 'UNAVAILABLE'])
 // What a proxy answers when the server behind it does not
@@ -70,7 +72,7 @@ function fromGraphQL(errors: readonly GraphQLErrorLike[], status: number | null)
     references: count(ext.references),
     status,
   }
-  if (fault) return make('fault', FAULT_SENTENCE, { ...fields, raw: text(fault.message) })
+  if (fault) return make('fault', faultSentence(), { ...fields, raw: text(fault.message) })
   // Several refusals are several sentences, each said once
   const sentences = [...new Set(errors.map((e) => text(e.message)).filter((m): m is string => m !== null))]
   return make('refusal', sentences.join('\n'), fields)
@@ -78,9 +80,9 @@ function fromGraphQL(errors: readonly GraphQLErrorLike[], status: number | null)
 
 function fromHttp(err: HttpError): AppError {
   const fields = { code: err.code, class: err.errorClass, requestId: err.requestId, field: err.field, status: err.status }
-  if (err.errorClass && FAULT_CLASSES.has(err.errorClass)) return make('fault', FAULT_SENTENCE, { ...fields, raw: err.serverMessage })
+  if (err.errorClass && FAULT_CLASSES.has(err.errorClass)) return make('fault', faultSentence(), { ...fields, raw: err.serverMessage })
   // No class means the backend did not write the body: a proxy's page, object storage's XML, nothing at all
-  if (!err.errorClass && (GATEWAY_STATUSES.has(err.status) || err.status === 0)) return make('unreachable', UNREACHABLE_SENTENCE, fields)
+  if (!err.errorClass && (GATEWAY_STATUSES.has(err.status) || err.status === 0)) return make('unreachable', unreachableSentence(), fields)
   return make('refusal', err.message, fields)
 }
 
@@ -100,7 +102,7 @@ function fromServerError(err: ServerError): AppError {
   const http = httpErrorFrom(status, type, err.bodyText, `The server refused the request (HTTP ${status}).`)
   const out = fromHttp(http)
   if (out.kind !== 'unreachable' && !http.errorClass && status >= 500) {
-    return make('fault', FAULT_SENTENCE, { status, requestId: text(err.response?.headers.get('x-request-id')), raw: http.serverMessage })
+    return make('fault', faultSentence(), { status, requestId: text(err.response?.headers.get('x-request-id')), raw: http.serverMessage })
   }
   if (!out.requestId) out.requestId = text(err.response?.headers.get('x-request-id'))
   return out
@@ -113,10 +115,10 @@ export function readError(err: unknown): AppError {
   if (err instanceof HttpError) return fromHttp(err)
   if (ServerError.is(err)) return fromServerError(err)
   // A 2xx that is not JSON did not come from the backend: a proxy's sign-in page, the app shell served for the API path
-  if (ServerParseError.is(err)) return make('unreachable', UNREACHABLE_SENTENCE, { status: err.statusCode })
+  if (ServerParseError.is(err)) return make('unreachable', unreachableSentence(), { status: err.statusCode })
   if (err instanceof Error) {
     if (err instanceof TypeError && (FETCH_FAILED.test(err.message) || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
-      return make('unreachable', UNREACHABLE_SENTENCE)
+      return make('unreachable', unreachableSentence())
     }
     return make('client', err.message)
   }

@@ -40,7 +40,8 @@ export function useRecordForm<T extends object>(opts: RecordFormOptions<T>) {
   const { isEdit, baseline, persist } = opts
   const registry = useSaveRegistry(opts.label)
   const confirm = useSaveConfirm(registry.saveAll)
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  // The error a create was refused with, as it was thrown - RecordFormPage's ErrorNotice reads it
+  const [submitError, setSubmitError] = useState<unknown>(null)
 
   const form = useAppForm({
     defaultValues: baseline,
@@ -108,7 +109,7 @@ export function useRecordForm<T extends object>(opts: RecordFormOptions<T>) {
     try {
       await submitForm(form)
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Something went wrong.')
+      setSubmitError(err ?? new Error(''))
     }
   }
 

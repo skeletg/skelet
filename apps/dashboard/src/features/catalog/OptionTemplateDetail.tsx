@@ -100,7 +100,7 @@ export function OptionTemplateDetail({ templateId }: { templateId?: string } = {
 
   if (loading && !template) return <p className="text-sm text-muted-foreground">Loading template…</p>
   if (error) {
-    return <LoadError title="Couldn't load the template" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load the template" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!template || !subject) return <p className="text-sm text-muted-foreground">Template not found.</p>
   const inUse = template.productCount > 0 || template.productTypeCount > 0

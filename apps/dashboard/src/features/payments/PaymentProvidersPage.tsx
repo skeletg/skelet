@@ -40,7 +40,7 @@ export function PaymentProvidersPage() {
           actions={<Button disabled={!registry.isDirty || saving} onClick={() => setConfirm(true)}>Save</Button>} />
         <DetailPageBody>
           <fieldset disabled={saving} className="min-w-0">
-            {providers.error ? <LoadError title="Could not load payment providers" message={providers.error.message} onRetry={() => void providers.refetch()} retrying={providers.loading} />
+            {providers.error ? <LoadError title="Could not load payment providers" error={providers.error} onRetry={() => void providers.refetch()} retrying={providers.loading} />
               : providers.loading && !providers.data ? <p className="p-6 text-sm text-muted-foreground">Loading payment providers…</p>
               : <>
                 <DetailPageSection title="Installed providers" description="Installation adds a plugin to the backend build. Its provider and setup fields appear here after the backend restarts."

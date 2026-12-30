@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from '@apollo/client/errors'
 import { errorText } from './errorText'
 import { HttpError, httpErrorFrom } from './httpError'
-import { FAULT_SENTENCE, UNREACHABLE_SENTENCE, isFault, readError } from './readError'
+import { faultSentence, isFault, readError, unreachableSentence } from './readError'
 
 const gql = (...errors: { message: string; extensions?: Record<string, unknown> }[]) => new CombinedGraphQLErrors({ errors })
 const response = (status: number, body: string, headers: Record<string, string> = {}) => new Response(body, { status, headers })
@@ -33,7 +33,7 @@ describe('readError', () => {
   it("never shows what the server said for a fault, and keeps it for whoever asks", () => {
     for (const cls of ['INTERNAL', 'UNAVAILABLE']) {
       const e = readError(gql({ message: 'pq: connection refused', extensions: { code: cls, class: cls, request_id: 'req-2' } }))
-      expect(e).toMatchObject({ kind: 'fault', message: FAULT_SENTENCE, raw: 'pq: connection refused', code: cls, class: cls, requestId: 'req-2' })
+      expect(e).toMatchObject({ kind: 'fault', message: faultSentence(), raw: 'pq: connection refused', code: cls, class: cls, requestId: 'req-2' })
     }
   })
 
@@ -77,7 +77,7 @@ describe('readError', () => {
     const fault = readError(
       httpErrorFrom(500, 'application/json', JSON.stringify({ error: { code: 'INTERNAL', class: 'INTERNAL', message: 'internal error', request_id: 'req-5' } }), 'Upload failed.'),
     )
-    expect(fault).toMatchObject({ kind: 'fault', message: FAULT_SENTENCE, raw: 'internal error', requestId: 'req-5', status: 500 })
+    expect(fault).toMatchObject({ kind: 'fault', message: faultSentence(), raw: 'internal error', requestId: 'req-5', status: 500 })
   })
 
   it('reads a body the backend did not write by its status', () => {
@@ -88,7 +88,7 @@ describe('readError', () => {
       status: 403,
     })
     for (const status of [502, 503, 504, 0]) {
-      expect(readError(httpErrorFrom(status, 'text/html', '<html>Bad Gateway</html>'))).toMatchObject({ kind: 'unreachable', message: UNREACHABLE_SENTENCE, status })
+      expect(readError(httpErrorFrom(status, 'text/html', '<html>Bad Gateway</html>'))).toMatchObject({ kind: 'unreachable', message: unreachableSentence(), status })
     }
   })
 
@@ -109,24 +109,24 @@ describe('readError', () => {
       response: response(502, '', { 'content-type': 'text/html' }),
       bodyText: '<html>Bad Gateway</html>',
     })
-    expect(readError(gateway)).toMatchObject({ kind: 'unreachable', message: UNREACHABLE_SENTENCE, status: 502 })
+    expect(readError(gateway)).toMatchObject({ kind: 'unreachable', message: unreachableSentence(), status: 502 })
 
     // A 500 with no body of ours is still the server's failure, and its header still names the request
     const bare = new ServerError('Response not successful: Received status code 500', {
       response: response(500, '', { 'content-type': 'text/plain', 'x-request-id': 'req-8' }),
       bodyText: 'boom',
     })
-    expect(readError(bare)).toMatchObject({ kind: 'fault', message: FAULT_SENTENCE, requestId: 'req-8', raw: 'boom', status: 500 })
+    expect(readError(bare)).toMatchObject({ kind: 'fault', message: faultSentence(), requestId: 'req-8', raw: 'boom', status: 500 })
   })
 
   it("reads a 2xx that is not JSON as something else answering in the server's place", () => {
     const parse = new ServerParseError(new SyntaxError('Unexpected token <'), { response: response(200, '', { 'content-type': 'text/html' }), bodyText: '<!doctype html>' })
-    expect(readError(parse)).toMatchObject({ kind: 'unreachable', message: UNREACHABLE_SENTENCE, status: 200 })
+    expect(readError(parse)).toMatchObject({ kind: 'unreachable', message: unreachableSentence(), status: 200 })
   })
 
   it('reads a request that never got an answer as unreachable, in every browser', () => {
     for (const said of ['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed']) {
-      expect(readError(new TypeError(said))).toMatchObject({ kind: 'unreachable', message: UNREACHABLE_SENTENCE })
+      expect(readError(new TypeError(said))).toMatchObject({ kind: 'unreachable', message: unreachableSentence() })
     }
   })
 
@@ -169,7 +169,7 @@ describe('errorText', () => {
   })
 
   it('words an unreachable server differently from a refusal', () => {
-    expect(errorText(new TypeError('Failed to fetch'), 'Save failed.')).toBe(UNREACHABLE_SENTENCE)
+    expect(errorText(new TypeError('Failed to fetch'), 'Save failed.')).toBe(unreachableSentence())
   })
 
   it("falls back to the caller's sentence when nothing was said", () => {

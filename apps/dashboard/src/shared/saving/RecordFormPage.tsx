@@ -5,9 +5,9 @@ import {
   DetailPageHeader,
   DetailPageLayout,
 } from '@/components/layout/detail-page'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { hasDetailSections } from '@/plugins/detail-section-registry'
+import { ErrorNotice } from '@/shared/errors/ErrorNotice'
 import { PluginAside, PluginSections } from '@/plugins/detail-sections'
 import { SaveConfirmDialog } from './SaveConfirmDialog'
 import { SaveRegistryContext, type SaveRegistryValue, type SectionRegistration } from './saveRegistry'
@@ -21,8 +21,8 @@ type RecordFormFrame = {
   form: AnyFormApi
   draft: PersistedForm
   registry: { contextValue: SaveRegistryValue; dirtySections: SectionRegistration[]; isDirty: boolean }
-  confirm: { dialogProps: { open: boolean; saving: boolean; error: string | null; onConfirm: () => void; onCancel: () => void } }
-  submitError: string | null
+  confirm: { dialogProps: { open: boolean; saving: boolean; error: unknown; onConfirm: () => void; onCancel: () => void } }
+  submitError: unknown
   save: () => void
   isEdit: boolean
   label: string
@@ -111,14 +111,11 @@ export function RecordFormPage({
               <RestoredDraftBanner draft={draft} labels={labels} />
             </div>
           )}
-          {submitError && (
+          {submitError ? (
             <div className="px-6 py-4">
-              <Alert variant="destructive">
-                <AlertTitle>{isEdit ? 'Update failed' : 'Create failed'}</AlertTitle>
-                <AlertDescription>{submitError}</AlertDescription>
-              </Alert>
+              <ErrorNotice error={submitError} fallback={isEdit ? 'Update failed.' : 'Create failed.'} />
             </div>
-          )}
+          ) : null}
           {/* display:contents keeps the section layout while one attribute disables every control */}
           <fieldset disabled={readOnly} className="contents">
             {children}

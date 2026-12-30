@@ -76,7 +76,7 @@ export function ShippingZoneEditPage({ zoneId }: { zoneId?: string } = {}) {
   if (error) {
     return (
       <div className="px-6 py-6">
-        <LoadError title="Couldn't load shipping zone" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+        <LoadError title="Couldn't load shipping zone" error={error} onRetry={() => void refetch()} retrying={loading} />
       </div>
     )
   }

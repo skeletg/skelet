@@ -1,6 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { ErrorNotice } from '@/shared/errors/ErrorNotice'
 
 import type { SectionDiffEntry } from './saveRegistry'
 
@@ -69,7 +69,8 @@ export function SaveConfirmDialog({
   scopeLabel: string
   sections: ChangeSection[]
   saving: boolean
-  error: string | null
+  /** Why the save did not go through: the error itself, or a sentence of the page's own. Nothing when it has not failed */
+  error: unknown
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -106,12 +107,7 @@ export function SaveConfirmDialog({
             )}
           </div>
 
-          {error ? (
-            <Alert variant="destructive">
-              <AlertTitle><Trans>Save failed</Trans></AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
+          {error ? <ErrorNotice error={error} fallback={t`Save failed.`} /> : null}
         </div>
 
         <AlertDialogFooter>

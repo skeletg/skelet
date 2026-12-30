@@ -98,7 +98,7 @@ export function FlowBuilder() {
   }
   // A failed load or a missing record used to leave the editor's header over an empty body
   if (!isNew && !data?.flow && error) {
-    return <LoadError title="Couldn't load this flow" message={error.message} onRetry={() => void refetch()} retrying={loading} />
+    return <LoadError title="Couldn't load this flow" error={error} onRetry={() => void refetch()} retrying={loading} />
   }
   if (!isNew && !data?.flow && !loading) return <NotFound />
   if (!isNew && !data?.flow) {
