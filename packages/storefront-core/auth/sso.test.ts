@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../graphql", () => ({
   gqlFetch: mocks.gqlFetch,
+  logUnlessBackend: () => {},
   GraphQLRequestError: class extends Error {
     errors: { extensions?: { code?: string } }[];
     constructor(code: string) {

@@ -46,7 +46,7 @@ import { errorMessage } from "../forms/reply";
 import { parseForm, replyReset, type FormResult } from "../forms/schema";
 import { SetConsentDocument } from "../auth/operations.gql";
 import { ConsentDefinitionsDocument } from "../customer/operations.gql";
-import { gqlFetch, GraphQLRequestError } from "../graphql";
+import { gqlFetch, GraphQLRequestError, logUnlessBackend } from "../graphql";
 import { withLocalePrefix } from "../locale/path";
 import { formatCouponError } from "../cart/coupon-errors";
 import { couponSchema } from "../cart/schemas";
@@ -459,6 +459,6 @@ async function optInToMarketing() {
         .map((d) => gqlFetch(SetConsentDocument, { kind: d.slug, optedIn: true })),
     );
   } catch (err) {
-    console.error("checkout marketing opt-in failed", err);
+    logUnlessBackend("checkout marketing opt-in failed", err);
   }
 }

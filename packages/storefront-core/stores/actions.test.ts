@@ -5,7 +5,7 @@ const readStoreProduct = vi.fn();
 const gqlFetch = vi.fn();
 let enabled = true;
 vi.mock("./read", () => ({ readPublicStores: (...a: unknown[]) => readPublicStores(...a), readStoreProduct: (...a: unknown[]) => readStoreProduct(...a) }));
-vi.mock("../graphql", () => ({ gqlFetch: (...a: unknown[]) => gqlFetch(...a) }));
+vi.mock("../graphql", () => ({ gqlFetch: (...a: unknown[]) => gqlFetch(...a), logUnlessBackend: () => {} }));
 vi.mock("../config/read", () => ({ getStoreAvailabilityEnabled: async () => enabled }));
 
 const { findStoresAction, pickStoreProductAction, searchStoreProductsAction } = await import("./actions");

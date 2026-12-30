@@ -11,6 +11,7 @@ import { shopperHeaders } from "./shopper-headers";
 import { isPublicOp } from "./public-ops";
 import { FRONT_API_URL } from "./backend-url";
 import { decodeOfferSession, OFFER_COOKIE, OFFER_HEADER } from "./cart/offer-cookie";
+import { randomId } from "./random-id";
 
 // The operation name drives the public-op check below, so an unnamed document is
 // treated as private rather than silently sharing a cache entry
@@ -30,12 +31,21 @@ export type GraphQLError = {
 };
 
 export class GraphQLRequestError extends Error {
+  // The id the backend logged this request under - what a shopper is given to quote, and the key to its log lines
+  readonly requestId: string | undefined;
+  // What Next hands error.tsx in place of a server error's message. It hashes one for an error that has none and
+  // keeps one that is already there, so naming the request id here is what puts the reference on the error page
+  readonly digest: string | undefined;
+
   constructor(
     message: string,
     readonly errors: GraphQLError[],
+    requestId?: string,
   ) {
     super(message);
     this.name = "GraphQLRequestError";
+    this.requestId = requestId;
+    this.digest = requestId;
   }
 }
 
@@ -45,9 +55,20 @@ const BACKEND_ERROR_MESSAGE =
   "We couldn't reach the store just now. Please try again in a moment.";
 
 export class BackendUnavailableError extends Error {
-  constructor(readonly detail: string) {
+  // The id this call was sent with, or the one the backend answered with - undefined for a cached read that never
+  // reached it, which is sent without one
+  readonly requestId: string | undefined;
+  // See GraphQLRequestError.digest
+  readonly digest: string | undefined;
+
+  constructor(
+    readonly detail: string,
+    requestId?: string,
+  ) {
     super(BACKEND_ERROR_MESSAGE);
     this.name = "BackendUnavailableError";
+    this.requestId = requestId;
+    this.digest = requestId;
   }
 }
 
@@ -77,16 +98,39 @@ export function isBackendFailure(err: unknown): boolean {
   return errorClass(err) === "UNAVAILABLE";
 }
 
-// For pages that render a load failure inline - the operator gets the whole error in the
-// server log, the shopper gets a sentence that names no host, status or query
+// A failed call to the backend is logged once, where it is made, with the operation, the code, the class and the
+// request id. This is for whoever catches it afterwards: it logs what did not come from the backend - a bug in the
+// action, a cookie that would not parse - and leaves the backend's refusals and outages to the line they already have
+export function logUnlessBackend(context: string, err: unknown): void {
+  if (err instanceof GraphQLRequestError || err instanceof BackendUnavailableError) return;
+  console.error(`${context}:`, err);
+}
+
+// For pages that render a load failure inline - the operator gets the error in the server log, the shopper gets a
+// sentence that names no host, status or query
 export function loadErrorMessage(
   context: string,
   err: unknown,
   fallback: string,
 ): string {
-   
-  console.error(`${context}:`, err);
+  logUnlessBackend(context, err);
   return fallback;
+}
+
+const FAULT_CLASSES = new Set(["INTERNAL", "UNAVAILABLE"]);
+
+const extension = (errors: GraphQLError[], key: string): string | undefined => {
+  for (const e of errors) {
+    const v = e.extensions?.[key];
+    if (typeof v === "string" && v !== "") return v;
+  }
+  return undefined;
+};
+
+// The one line a failed call leaves here. A refusal is a warning - a coupon that has run out is the shop working -
+// and a fault or a backend that could not be reached is an error, as the backend's own log has it
+function logFailedCall(level: "warn" | "error", op: string, what: string, f: { code?: string; class?: string; requestId?: string }) {
+  console[level](`backend call ${op} ${what} code=${f.code ?? "-"} class=${f.class ?? "-"} request_id=${f.requestId ?? "-"}`);
 }
 
 export type GqlResult<T> = {
@@ -157,6 +201,11 @@ export async function gqlFetch<TData, TVariables>(
     cached: hint !== undefined,
   });
   if (options.surface) headers["X-Skelet-Cache-Surface"] = options.surface;
+  // Each call names itself, and the backend logs and answers under that name - so a line here and a line there are
+  // found by the same id. Not on a read the framework caches: every header is part of its cache key, and an id of its
+  // own would give each call an entry nobody else ever hits. The backend names those itself, and says how in its answer
+  const sentId = hint === undefined ? randomId() : undefined;
+  if (sentId) headers["X-Request-Id"] = sentId;
   if (options.extraHeaders) {
     for (const [k, v] of Object.entries(options.extraHeaders)) {
       if (v) headers[k] = v;
@@ -185,15 +234,19 @@ export async function gqlFetch<TData, TVariables>(
     rethrowControlFlow(err);
     if (options.signal?.aborted) throw err;
     const detail = `GraphQL transport failure calling ${FRONT_API_URL} (${opName || "op"}): ${err instanceof Error ? err.message : String(err)}`;
-    console.error(detail);
-    throw new BackendUnavailableError(detail);
+    logFailedCall("error", opName, `could not reach ${FRONT_API_URL}: ${err instanceof Error ? err.message : String(err)}`, { requestId: sentId });
+    throw new BackendUnavailableError(detail, sentId);
   }
+
+  // The backend echoes the id it was sent and makes one up when it was sent none; a proxy in front of a backend that
+  // is down answers with neither, and the id this call was sent with is then all there is
+  const answeredId = res.headers.get("x-request-id") || sentId;
 
   if (!res.ok) {
     // Body deliberately not read into the message - pages render err.message to the shopper
     const detail = `GraphQL HTTP ${res.status} ${res.statusText} from ${FRONT_API_URL} (${opName || "op"})`;
-    console.error(detail);
-    throw new BackendUnavailableError(detail);
+    logFailedCall("error", opName, `answered HTTP ${res.status} ${res.statusText} from ${FRONT_API_URL}`, { requestId: answeredId });
+    throw new BackendUnavailableError(detail, answeredId);
   }
 
   const body = (await res.json()) as {
@@ -203,10 +256,15 @@ export async function gqlFetch<TData, TVariables>(
   if (body.errors?.length) {
     // Auth failures (UNAUTHENTICATED) are not retried here - the adapter's proxy keeps the
     // access token fresh before render
-    throw new GraphQLRequestError(
-      body.errors.map((e) => e.message).join("; "),
-      body.errors,
-    );
+    const requestId = extension(body.errors, "request_id") ?? answeredId;
+    const cls = extension(body.errors, "class");
+    const message = body.errors.map((e) => e.message).join("; ");
+    logFailedCall(cls && !FAULT_CLASSES.has(cls) ? "warn" : "error", opName, `was answered: ${message}`, {
+      code: extension(body.errors, "code"),
+      class: cls,
+      requestId,
+    });
+    throw new GraphQLRequestError(message, body.errors, requestId);
   }
   if (body.data === undefined) {
     throw new Error("GraphQL response had neither data nor errors");

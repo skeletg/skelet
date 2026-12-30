@@ -3,7 +3,7 @@ import { revalidateAccount } from "../revalidate";
 import { withLocalePrefix } from "../locale/path";
 import { getCurrentLocale } from "../locale/read";
 
-import { gqlFetch } from "../graphql";
+import { gqlFetch, logUnlessBackend } from "../graphql";
 import {
   DeleteMyPaymentMethodDocument,
   MyPaymentMethodsDocument,
@@ -42,7 +42,7 @@ export async function deletePaymentMethodAction(
   } catch (err) {
     // A card that silently refuses to go is the sort of thing people re-click forever
      
-    console.error("payment method delete failed:", err);
+    logUnlessBackend("payment method delete failed", err);
     ok = false;
   }
   revalidateAccount();
