@@ -72,7 +72,7 @@ func toDataResourceModel(ctx context.Context, reg *dataio.Registry, res dataio.R
 		// refuses on the missing required option, so nothing silently proceeds
 		resolved, err := reg.Choices(ctx, o)
 		if err != nil {
-			slog.Warn("data option choices could not be loaded", "resource", res.Slug, "option", o.Name, "error", err)
+			slog.WarnContext(ctx, "data option choices could not be loaded", "resource", res.Slug, "option", o.Name, "error", err)
 		}
 		choices := make([]*model.DataOptionChoice, len(resolved))
 		for j, c := range resolved {

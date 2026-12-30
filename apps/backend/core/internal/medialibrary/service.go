@@ -452,11 +452,11 @@ func (s *Service) discardUpload(ctx context.Context, st Storage, asset Asset) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardTimeout)
 	defer cancel()
 	if err := st.Delete(ctx, asset.ObjectKey); err != nil {
-		slog.Warn("media: an upload that is not its declared type could not be deleted", "asset", asset.ID, "key", asset.ObjectKey, "error", err)
+		slog.WarnContext(ctx, "media: an upload that is not its declared type could not be deleted", "asset", asset.ID, "key", asset.ObjectKey, "error", err)
 		return
 	}
 	if err := s.repo.DeleteAsset(ctx, asset.ID); err != nil {
-		slog.Warn("media: the row of a refused upload could not be deleted", "asset", asset.ID, "error", err)
+		slog.WarnContext(ctx, "media: the row of a refused upload could not be deleted", "asset", asset.ID, "error", err)
 	}
 }
 
@@ -583,11 +583,11 @@ func (s *Service) MoveAsset(ctx context.Context, input MoveAssetInput) (Asset, e
 	if moved {
 		if err := s.dropOld(ctx, from, oldKey, asset.MimeType); err != nil {
 			if was != Public || now != Private {
-				slog.Warn("media library: old object left behind", "key", oldKey, "err", err)
+				slog.WarnContext(ctx, "media library: old object left behind", "key", oldKey, "err", err)
 			} else {
 				// Still at its public address, so not private yet - it goes back where it was, for the admin to try again
 				if _, back := s.repo.UpdateAssetLocation(context.WithoutCancel(ctx), before.ID, before.DirectoryPrefix, before.Filename, oldKey, was, adminIDFromContext(ctx)); back != nil {
-					slog.Error("media library: a file made private is still in the public store", "key", oldKey, "err", err, "rollback", back)
+					slog.ErrorContext(ctx, "media library: a file made private is still in the public store", "key", oldKey, "err", err, "rollback", back)
 				} else {
 					dropCopy(ctx, to, newKey)
 				}
@@ -602,7 +602,7 @@ func (s *Service) MoveAsset(ctx context.Context, input MoveAssetInput) (Asset, e
 // A copy nothing points at - left in the public store it would be a private file at an address
 func dropCopy(ctx context.Context, st Storage, key string) {
 	if err := st.Delete(context.WithoutCancel(ctx), key); err != nil {
-		slog.Warn("media library: copy left behind by a failed move", "key", key, "err", err)
+		slog.WarnContext(ctx, "media library: copy left behind by a failed move", "key", key, "err", err)
 	}
 }
 
@@ -658,7 +658,7 @@ func (s *Service) dropOld(ctx context.Context, st Storage, key, mime string) err
 // Resized copies sit under derived/<size>/<the file's key>, and left behind they'd still be there to open
 func (s *Service) dropDerived(ctx context.Context, st Storage, keyOrPrefix string) {
 	if err := s.dropResizedCopies(context.WithoutCancel(ctx), st, keyOrPrefix); err != nil {
-		slog.Warn("media library: resized copies left behind", "of", keyOrPrefix, "err", err)
+		slog.WarnContext(ctx, "media library: resized copies left behind", "of", keyOrPrefix, "err", err)
 	}
 	s.sweepAgain(st, keyOrPrefix)
 }
@@ -837,7 +837,7 @@ func (s *Service) RenameDirectory(ctx context.Context, dirPath, newName string, 
 	}
 	for _, key := range keys {
 		if err := st.Delete(ctx, key); err != nil {
-			slog.Warn("media library: old object left behind", "key", key, "err", err)
+			slog.WarnContext(ctx, "media library: old object left behind", "key", key, "err", err)
 		}
 	}
 	s.dropDerived(ctx, st, oldPrefix)

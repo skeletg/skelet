@@ -74,7 +74,7 @@ func callPriceResolver(ctx context.Context, reg priceResolverReg, req sdk.PriceR
 		return 0, false
 	}
 	if cents < 0 {
-		slog.Warn("plugin: price resolver returned a negative price, falling back to list pricing", "plugin", reg.slug, "cents", cents)
+		slog.WarnContext(ctx, "plugin: price resolver returned a negative price, falling back to list pricing", "plugin", reg.slug, "cents", cents)
 		return 0, false
 	}
 	return cents, true

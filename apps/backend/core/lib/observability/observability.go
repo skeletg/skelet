@@ -36,14 +36,14 @@ func Init(ctx context.Context, env string) Telemetry {
 	// OTel first so the global TracerProvider exists before any middleware needs it - the LIFO drain then shuts OTel down after Sentry, so events fired during otel shutdown still reach Sentry
 	otelShutdown, err := otelx.Init(ctx, env)
 	if err != nil {
-		slog.Warn("observability: otel init failed; continuing without",
+		slog.WarnContext(ctx, "observability: otel init failed; continuing without",
 			"err", err)
 	}
 	shutdowns = append(shutdowns, otelShutdown)
 
 	reporter, sentryDown, err := initSentry(env)
 	if err != nil {
-		slog.Warn("observability: sentry init failed; continuing without",
+		slog.WarnContext(ctx, "observability: sentry init failed; continuing without",
 			"err", err)
 	}
 	shutdowns = append(shutdowns, sentryDown)

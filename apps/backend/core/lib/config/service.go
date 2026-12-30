@@ -111,7 +111,7 @@ func (s *Service) Get(ctx context.Context, path string, scope Scope) (Entry, err
 	if err != nil {
 		if repo == s.signals {
 			// Same reason as rowsInScope: a suite that cannot answer reads as the registered default, not as a failed request
-			slog.Warn("signals settings unavailable, using the registered default", "path", path, "err", err)
+			slog.WarnContext(ctx, "signals settings unavailable, using the registered default", "path", path, "err", err)
 			return Entry{Definition: def, Value: def.Default, IsDefault: true, Scope: DefaultScope}, nil
 		}
 		return Entry{}, err
@@ -418,7 +418,7 @@ func (s *Service) rowsInScope(ctx context.Context, scope Scope) ([]StoredValue, 
 	sigRows, err := s.signals.ListInScopes(ctx, scope)
 	if err != nil {
 		// The suite being unreachable must not blank the commerce half - its settings read as their defaults until it is back
-		slog.Warn("signals settings unavailable, showing registry defaults for them", "err", err)
+		slog.WarnContext(ctx, "signals settings unavailable, showing registry defaults for them", "err", err)
 		return rows, nil
 	}
 	return append(rows, sigRows...), nil

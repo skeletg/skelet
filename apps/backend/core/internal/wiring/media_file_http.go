@@ -91,7 +91,7 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		case err != nil:
-			slog.Error("media file", "asset", id, "err", err)
+			slog.ErrorContext(r.Context(), "media file", "asset", id, "err", err)
 			http.Error(w, "could not read the file", http.StatusBadGateway)
 			return
 		}
@@ -123,7 +123,7 @@ func serveMediaFile(files mediaFiles) http.HandlerFunc {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		case err != nil:
-			slog.Error("media file", "asset", id, "err", err)
+			slog.ErrorContext(r.Context(), "media file", "asset", id, "err", err)
 			http.Error(w, "could not read the file", http.StatusBadGateway)
 			return
 		}
@@ -141,7 +141,7 @@ func serveResized(w http.ResponseWriter, r *http.Request, files mediaFiles, asse
 	}
 	data, contentType, err := files.resize(r.Context(), asset, width)
 	if err != nil {
-		slog.Error("media file resize", "asset", asset.ID, "err", err)
+		slog.ErrorContext(r.Context(), "media file resize", "asset", asset.ID, "err", err)
 		http.Error(w, "could not make a smaller copy", http.StatusBadGateway)
 		return
 	}

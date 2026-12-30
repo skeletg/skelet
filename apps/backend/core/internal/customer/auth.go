@@ -321,7 +321,7 @@ func (s *Service) sendAsync(ctx context.Context, what string, send func(context.
 		mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mailSendTimeout)
 		defer cancel()
 		if err := send(mctx); err != nil {
-			slog.Error("account mail failed", "mail", what, "err", err)
+			slog.ErrorContext(ctx, "account mail failed", "mail", what, "err", err)
 		}
 	})
 }

@@ -138,7 +138,7 @@ func (s *Service) checkAndCopyOut(ctx context.Context, from Storage, asset Asset
 		return media.Inspection{}, err
 	}
 	if err := from.Delete(context.WithoutCancel(ctx), asset.ObjectKey); err != nil {
-		slog.Warn("media library: a published upload's staged copy was left behind", "key", asset.ObjectKey, "err", err)
+		slog.WarnContext(ctx, "media library: a published upload's staged copy was left behind", "key", asset.ObjectKey, "err", err)
 	}
 	return seen, nil
 }

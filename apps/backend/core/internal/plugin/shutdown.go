@@ -50,7 +50,7 @@ func Shutdown(ctx context.Context) {
 			hookCtx, cancel := context.WithTimeout(ctx, shutdownTimeout)
 			defer cancel()
 			if err := safeShutdown(hookCtx, hk.fn); err != nil {
-				slog.Warn("plugin shutdown hook", "plugin", hk.slug, "err", err)
+				slog.WarnContext(ctx, "plugin shutdown hook", "plugin", hk.slug, "err", err)
 			}
 		}()
 	}

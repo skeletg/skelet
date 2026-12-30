@@ -2,9 +2,9 @@ package media
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -97,6 +97,6 @@ func (k KeySetting) Template(ctx context.Context, cfg KeyConfig) KeyTemplate {
 			return t
 		}
 	}
-	applog.From(ctx).Warn("media: path template unusable, the default stands in", "path", k.Path, "err", err)
+	slog.WarnContext(ctx, "media: path template unusable, the default stands in", "path", k.Path, "err", err)
 	return keyDefaults[k.Path]
 }

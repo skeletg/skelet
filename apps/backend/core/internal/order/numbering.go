@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,7 +16,6 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -167,7 +167,7 @@ func (n *Numbering) free(ctx context.Context, number string) bool {
 	}
 	taken, err := n.taken(ctx, number)
 	if err != nil {
-		applog.From(ctx).Warn("order: couldn't check whether an order number is taken", "number", number, "err", err)
+		slog.WarnContext(ctx, "order: couldn't check whether an order number is taken", "number", number, "err", err)
 	}
 	return err != nil || !taken
 }
@@ -209,7 +209,7 @@ func (n *Numbering) Number(ctx context.Context, ch channel.Channel, now time.Tim
 		case ok && err == nil && usableNumber.MatchString(num) && n.free(ctx, num):
 			return num, nil
 		case ok:
-			applog.From(ctx).Warn("order: a plugin's order number is unusable or taken, the store's format names the order", "number", num, "err", err)
+			slog.WarnContext(ctx, "order: a plugin's order number is unusable or taken, the store's format names the order", "number", num, "err", err)
 		}
 	}
 	return n.storeNumber(ctx, ch, at)
@@ -234,10 +234,9 @@ func (n *Numbering) storeNumber(ctx context.Context, ch channel.Channel, at time
 		}
 		read[path] = v
 	}
-	log := applog.From(ctx)
 	f, err := parseNumberFormat(cmp.Or(read[numberFormatPath], DefaultNumberFormat))
 	if err != nil {
-		log.Warn("order: the order number format is unusable, the default stands in", "err", err)
+		slog.WarnContext(ctx, "order: the order number format is unusable, the default stands in", "err", err)
 		f, _ = parseNumberFormat(DefaultNumberFormat) //nolint:errcheck // the default is a constant, and TestTheDefaultNumberFormatParses holds it
 	}
 	count, period := "", ""
@@ -245,14 +244,14 @@ func (n *Numbering) storeNumber(ctx context.Context, ch channel.Channel, at time
 		if f.has("channel") {
 			count = ch.ID.String()
 		} else {
-			log.Warn("order: a count per channel needs {channel} in the format, so the store's count runs", "channel", ch.Slug)
+			slog.WarnContext(ctx, "order: a count per channel needs {channel} in the format, so the store's count runs", "channel", ch.Slug)
 		}
 	}
 	if read[numberResetPath] == "yearly" {
 		if f.has("yyyy", "yy") {
 			period = strconv.Itoa(at.Year())
 		} else {
-			log.Warn("order: a yearly restart needs {yyyy} or {yy} in the format, so the count runs on", "channel", ch.Slug)
+			slog.WarnContext(ctx, "order: a yearly restart needs {yyyy} or {yy} in the format, so the count runs on", "channel", ch.Slug)
 		}
 	}
 	var num string
@@ -265,6 +264,6 @@ func (n *Numbering) storeNumber(ctx context.Context, ch channel.Channel, at time
 			return num, nil
 		}
 	}
-	log.Error("order: every number drawn was already given out, so this one takes a random tail - check the number format", "number", num)
+	slog.ErrorContext(ctx, "order: every number drawn was already given out, so this one takes a random tail - check the number format", "number", num)
 	return num + "-" + rand.Text()[:6], nil
 }

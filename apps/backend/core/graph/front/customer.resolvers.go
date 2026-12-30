@@ -86,7 +86,7 @@ func (r *mutationResolver) CustomerRegister(ctx context.Context, input model.Cus
 	// Referral attach is best-effort - a bad or self-referencing code must never fail the registration itself
 	if input.ReferralCode != nil && *input.ReferralCode != "" {
 		if aerr := r.ReferralSvc.Attach(ctx, c.ID, *input.ReferralCode); aerr != nil {
-			slog.Warn("referral attach failed", "err", aerr)
+			slog.WarnContext(ctx, "referral attach failed", "err", aerr)
 		}
 	}
 	// Withhold the session when the channel gates on a verified address - Authenticate enforces this, and minting a token here would let anyone register with someone else's address and be signed in as a fresh account on it

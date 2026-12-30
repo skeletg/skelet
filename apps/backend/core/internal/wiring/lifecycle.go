@@ -29,13 +29,13 @@ func Serve(ctx context.Context, stop context.CancelFunc, port string, handler ht
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // tied to the signal ctx so an in-flight request sees shutdown via r.Context().Done()
 	}
 
-	slog.Info("admin GraphQL endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, adminAPIPath()))
+	slog.InfoContext(ctx, "admin GraphQL endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, adminAPIPath()))
 	if EnvBool("MCP_ENABLED", true) {
-		slog.Info("admin MCP endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, mcpPath(adminAPIPath())))
+		slog.InfoContext(ctx, "admin MCP endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, mcpPath(adminAPIPath())))
 	}
-	slog.Info("storefront GraphQL endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, frontAPIPath()))
+	slog.InfoContext(ctx, "storefront GraphQL endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, frontAPIPath()))
 	if EnvBool("MCP_FRONT_ENABLED", true) {
-		slog.Info("storefront MCP endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, mcpPath(frontAPIPath())))
+		slog.InfoContext(ctx, "storefront MCP endpoint", "url", fmt.Sprintf("http://localhost:%s%s", port, mcpPath(frontAPIPath())))
 	}
 
 	serveErr := make(chan error, 1) // goroutine so we can also block on the signal ctx - whichever fires first starts the shutdown
@@ -49,7 +49,7 @@ func Serve(ctx context.Context, stop context.CancelFunc, port string, handler ht
 	var listenErr error // a listener that never bound still drains - the loops are already running, and the caller's pool closes the moment this returns
 	select {
 	case <-ctx.Done():
-		slog.Info("shutdown signal received; draining HTTP server")
+		slog.InfoContext(ctx, "shutdown signal received; draining HTTP server")
 	case err := <-serveErr:
 		if err != nil {
 			listenErr = fmt.Errorf("http listen: %w", err)
@@ -60,7 +60,7 @@ func Serve(ctx context.Context, stop context.CancelFunc, port string, handler ht
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // Background, not the signal ctx - that one is already done, and the Close defers run LIFO after this
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		slog.Warn("http server shutdown", "err", err)
+		slog.WarnContext(ctx, "http server shutdown", "err", err)
 	}
 
 	drainBackground(bg, bus)
@@ -88,7 +88,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 		_, _ = w.Write([]byte("ok"))
 	})
 	if RegisterPprof(mux) {
-		slog.Info("worker pprof enabled", "url", fmt.Sprintf("http://localhost:%s/debug/pprof/", port))
+		slog.InfoContext(ctx, "worker pprof enabled", "url", fmt.Sprintf("http://localhost:%s/debug/pprof/", port))
 	}
 	srv := &http.Server{
 		Addr:              ":" + port,
@@ -99,7 +99,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
-	slog.Info("worker health endpoint", "url", fmt.Sprintf("http://localhost:%s/healthz", port))
+	slog.InfoContext(ctx, "worker health endpoint", "url", fmt.Sprintf("http://localhost:%s/healthz", port))
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -112,7 +112,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 	var listenErr error
 	select {
 	case <-ctx.Done():
-		slog.Info("shutdown signal received; draining worker")
+		slog.InfoContext(ctx, "shutdown signal received; draining worker")
 	case err := <-serveErr:
 		if err != nil {
 			listenErr = fmt.Errorf("worker health listen: %w", err) // drained below like the server's, and for the same reason
@@ -123,7 +123,7 @@ func ServeWorker(ctx context.Context, stop context.CancelFunc, port string, bg *
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		slog.Warn("worker health server shutdown", "err", err)
+		slog.WarnContext(ctx, "worker health server shutdown", "err", err)
 	}
 
 	drainBackground(bg, bus)

@@ -76,7 +76,7 @@ func mediaSVGHandler(lib *medialibrary.Service, adminSvc auth.ScopeAwareChecker)
 				httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": svgRejectionMessage(err)})
 				return
 			}
-			slog.Error("svg upload", "err", err)
+			slog.ErrorContext(r.Context(), "svg upload", "err", err)
 			httpx.WriteJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "could not store the file"})
 			return
 		}

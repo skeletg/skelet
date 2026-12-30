@@ -63,7 +63,7 @@ func removeUploadTempFiles(r *http.Request) {
 		return
 	}
 	if err := r.MultipartForm.RemoveAll(); err != nil {
-		slog.Warn("upload: temp files left behind", "path", r.URL.Path, "err", err)
+		slog.WarnContext(r.Context(), "upload: temp files left behind", "path", r.URL.Path, "err", err)
 	}
 }
 
@@ -164,7 +164,7 @@ func dataImportHandler(svc *datajob.Service, adminSvc *admin.Service) http.Handl
 			return
 		}
 		if apperr.ClassOf(err) == apperr.ClassInternal {
-			slog.Error("data import: queue", "resource", slug, "err", err)
+			slog.ErrorContext(r.Context(), "data import: queue", "resource", slug, "err", err)
 			http.Error(w, "could not store the upload right now", http.StatusInternalServerError)
 			return
 		}

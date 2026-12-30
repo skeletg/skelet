@@ -2,12 +2,11 @@ package checkouttext
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
-
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 type Service struct {
@@ -65,7 +64,7 @@ func (s *Service) In(ctx context.Context, subject Subject, ids []uuid.UUID, loca
 	}
 	all, err := s.repo.List(ctx, subject, ids)
 	if err != nil {
-		applog.From(ctx).Warn("checkout text: translation lookup failed, the untranslated wording is shown", "subject", string(subject), "locale", locale, "err", err)
+		slog.WarnContext(ctx, "checkout text: translation lookup failed, the untranslated wording is shown", "subject", string(subject), "locale", locale, "err", err)
 		return nil
 	}
 	out := make(map[uuid.UUID]Text, len(all))

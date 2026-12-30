@@ -438,7 +438,7 @@ func (s *Sink) score(ctx context.Context, traceID string, outcomes []Outcome) {
 			}
 		}
 		if status >= 300 {
-			slog.Warn("aitrace: Langfuse refused a score", "trace", traceID, "status", status)
+			slog.WarnContext(ctx, "aitrace: Langfuse refused a score", "trace", traceID, "status", status)
 		}
 	}()
 }
@@ -456,7 +456,7 @@ func (s *Sink) post(ctx context.Context, url, auth string, body any) int {
 	req.Header.Set("Authorization", "Basic "+auth)
 	res, err := s.http.Do(req)
 	if err != nil {
-		slog.Warn("aitrace: a score didn't reach Langfuse", "err", err)
+		slog.WarnContext(ctx, "aitrace: a score didn't reach Langfuse", "err", err)
 		return 0
 	}
 	_ = res.Body.Close()

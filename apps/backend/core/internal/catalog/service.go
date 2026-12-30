@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -14,7 +15,6 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
 	"github.com/skeletg/skelet/apps/backend/core/internal/slug"
 	"github.com/skeletg/skelet/apps/backend/core/internal/urlrewrite"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/cache"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
@@ -190,7 +190,7 @@ func (s *core) SetURLCollisionRecorder(r URLCollisionRecorder) { s.urlCollisions
 
 // noteURLCollision reports that `requested` was taken so `assigned` (a suffixed path) was used - Always logs a warning - also writes a durable audit record when a recorder is wired, so an operator can find + fix it later
 func (s *core) noteURLCollision(ctx context.Context, entityType, sku string, entityID uuid.UUID, requested, assigned string) {
-	applog.From(ctx).Warn("url path taken; assigned a suffixed path instead",
+	slog.WarnContext(ctx, "url path taken; assigned a suffixed path instead",
 		"entity_type", entityType, "sku", sku, "entity_id", entityID,
 		"requested", requested, "assigned", assigned)
 	if s.urlCollisions != nil {
@@ -237,7 +237,7 @@ func (s *core) createRenameRedirect(ctx context.Context, oldPath, entityType str
 		return
 	}
 	if err := s.urlRewrites.CreateRedirect(ctx, oldPath, entityType, entityID, s.renameRedirectType(ctx)); err != nil {
-		applog.From(ctx).Error("leave redirect after url change",
+		slog.ErrorContext(ctx, "leave redirect after url change",
 			"entity_type", entityType, "entity_id", entityID, "from", oldPath, "err", err)
 	}
 }
@@ -557,7 +557,7 @@ func (s *core) productsCarryingAttribute(ctx context.Context, attr Attribute) []
 	}
 	ids, err := s.repo.ListProductIDsCarryingAttribute(ctx, attr.ID, attr.Slug)
 	if err != nil {
-		applog.From(ctx).Error("list products carrying attribute", "attribute_id", attr.ID, "err", err)
+		slog.ErrorContext(ctx, "list products carrying attribute", "attribute_id", attr.ID, "err", err)
 	}
 	return ids
 }
@@ -568,7 +568,7 @@ func (s *core) productsCarryingValue(ctx context.Context, valueID uuid.UUID) []u
 	}
 	ids, err := s.repo.ListProductIDsCarryingAttributeValue(ctx, valueID)
 	if err != nil {
-		applog.From(ctx).Error("list products carrying attribute value", "value_id", valueID, "err", err)
+		slog.ErrorContext(ctx, "list products carrying attribute value", "value_id", valueID, "err", err)
 	}
 	return ids
 }
@@ -1061,7 +1061,7 @@ func (s *core) productIDsOfType(ctx context.Context, productTypeID uuid.UUID) []
 	}
 	products, err := s.repo.ListProductsByType(ctx, productTypeID)
 	if err != nil {
-		applog.From(ctx).Error("list products of type", "product_type_id", productTypeID, "err", err)
+		slog.ErrorContext(ctx, "list products of type", "product_type_id", productTypeID, "err", err)
 		return nil
 	}
 	ids := make([]uuid.UUID, len(products))

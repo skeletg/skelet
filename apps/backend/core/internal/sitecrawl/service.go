@@ -146,11 +146,11 @@ func (s *Service) Start(ctx context.Context, in StartInput) (db.SeoCrawl, error)
 		// take the server down
 		defer func() {
 			if rec := recover(); rec != nil {
-				s.log.Error("site crawl panicked", "channel", in.ChannelID, "crawl", row.ID, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+				s.log.ErrorContext(ctx, "site crawl panicked", "channel", in.ChannelID, "crawl", row.ID, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 				if err := s.queries.FinishSeoCrawl(context.WithoutCancel(ctx), db.FinishSeoCrawlParams{
 					ID: row.ID, Status: "failed", Error: "crawl panicked - see server logs",
 				}); err != nil {
-					s.log.Error("site crawl finish after panic failed", "crawl", row.ID, "err", err)
+					s.log.ErrorContext(ctx, "site crawl finish after panic failed", "crawl", row.ID, "err", err)
 				}
 			}
 		}()
@@ -239,7 +239,7 @@ func (s *Service) run(ctx context.Context, row db.SeoCrawl, crawler *Crawler, lo
 		ID: row.ID, Status: status, Error: message, HitBudget: run.HitBudget,
 		PagesCrawled: int32(run.Pages), LinksFound: int32(buf.links),
 	}); err != nil {
-		s.log.Error("site crawl finish failed", "crawl", row.ID, "err", err)
+		s.log.ErrorContext(ctx, "site crawl finish failed", "crawl", row.ID, "err", err)
 		return
 	}
 	if status == "completed" && s.onComplete != nil {
@@ -267,7 +267,7 @@ func (s *Service) OptedInChannels(ctx context.Context, wants func(channelID uuid
 		case errors.Is(err, ErrAlreadyRunning):
 			continue
 		case err != nil:
-			s.log.Error("nightly site crawl failed to start", "channel", ch.ID, "err", err)
+			s.log.ErrorContext(ctx, "nightly site crawl failed to start", "channel", ch.ID, "err", err)
 			continue
 		}
 		started++

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -19,7 +20,6 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/currency"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
@@ -257,21 +257,20 @@ func (s *Service) logo(ctx context.Context, address string) ([]byte, image.Point
 
 // settled is false on a failure worth trying again, which isn't remembered
 func (s *Service) loadLogo(ctx context.Context, key string) (logo cachedLogo, settled bool) {
-	log := applog.From(ctx)
 	size, _, exists, err := s.files.Head(ctx, key)
 	switch {
 	case err != nil:
-		log.Warn("documents: couldn't read the logo", "key", key, "err", err)
+		slog.WarnContext(ctx, "documents: couldn't read the logo", "key", key, "err", err)
 		return cachedLogo{}, false
 	case !exists:
 		return cachedLogo{}, true
 	case size > maxLogoBytes:
-		log.Warn("documents: the logo is too large to print", "key", key, "bytes", size)
+		slog.WarnContext(ctx, "documents: the logo is too large to print", "key", key, "bytes", size)
 		return cachedLogo{}, true
 	}
 	raw, err := s.files.GetBytes(ctx, key)
 	if err != nil {
-		log.Warn("documents: couldn't read the logo", "key", key, "err", err)
+		slog.WarnContext(ctx, "documents: couldn't read the logo", "key", key, "err", err)
 		return cachedLogo{}, false
 	}
 	if len(raw) > maxLogoBytes {

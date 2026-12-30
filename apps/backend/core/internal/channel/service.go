@@ -169,7 +169,7 @@ func (s *Service) Create(ctx context.Context, input CreateChannelInput) (Channel
 	// New channels inherit the shared-warehouse stock by default - best-effort, since the channel itself exists
 	if s.locations != nil {
 		if err := s.locations.AssignDefaultLocation(ctx, sv.ID); err != nil {
-			slog.Error("channel: assign default inventory location", "channel_id", sv.ID, "err", err)
+			slog.ErrorContext(ctx, "channel: assign default inventory location", "channel_id", sv.ID, "err", err)
 		}
 	}
 	s.invalidate(ctx)

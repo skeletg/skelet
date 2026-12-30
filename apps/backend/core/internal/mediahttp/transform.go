@@ -85,12 +85,12 @@ func NewTransformHandler(t *media.Transformer, opts Options) http.Handler {
 		case err == nil:
 		case errors.Is(err, media.ErrSourceTooLarge):
 			// Not retryable - the original itself is out of bounds
-			slog.Warn("media transform rejected", "key", key, "err", err)
+			slog.WarnContext(r.Context(), "media transform rejected", "key", key, "err", err)
 			http.Error(w, "source image too large", http.StatusUnprocessableEntity)
 			return
 		case errors.Is(err, media.ErrUnsupportedSource):
 			// HEIC and the like - the original exists, this build just can't draw it, which no retry changes
-			slog.Warn("media transform: unsupported source", "key", key, "err", err)
+			slog.WarnContext(r.Context(), "media transform: unsupported source", "key", key, "err", err)
 			http.Error(w, "image format can't be resized", http.StatusUnsupportedMediaType)
 			return
 		case errors.Is(err, media.ErrBusy):
@@ -101,13 +101,13 @@ func NewTransformHandler(t *media.Transformer, opts Options) http.Handler {
 			// Client went away mid-render, nothing to say
 			return
 		case errors.Is(err, objstore.ErrObjectNotFound):
-			slog.Warn("media transform: original missing", "key", key)
+			slog.WarnContext(r.Context(), "media transform: original missing", "key", key)
 			http.NotFound(w, r)
 			return
 		default:
 			// A storage outage answered 404, so the CDN cached "this image doesn't exist" and the picture stayed
 			// gone long after the store came back - 502 with no-store keeps the failure uncacheable
-			slog.Error("media transform failed", "key", key, "w", spec.w, "h", spec.h, "err", err)
+			slog.ErrorContext(r.Context(), "media transform failed", "key", key, "w", spec.w, "h", spec.h, "err", err)
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "image unavailable", http.StatusBadGateway)
 			return

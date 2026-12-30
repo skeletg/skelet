@@ -88,12 +88,12 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 			}
 			if pluginhost.IsTransientHookError(err) { // transient (kill switch, rate limit, DB blip) answers 5xx so the gateway retries - 400 reads as permanent, and a provider's own reject stays 400
 
-				slog.Warn("payment webhook deferred (transient)", "provider", slug, "err", err)
+				slog.WarnContext(r.Context(), "payment webhook deferred (transient)", "provider", slug, "err", err)
 				w.Header().Set("Retry-After", "60")
 				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			slog.Warn("payment webhook rejected", "provider", slug, "err", err) // response is deliberately opaque - unauthenticated, and the error carries the plugin slug, kill-switch state and whatever the provider said, so echoing it lets anyone enumerate installed gateways
+			slog.WarnContext(r.Context(), "payment webhook rejected", "provider", slug, "err", err) // response is deliberately opaque - unauthenticated, and the error carries the plugin slug, kill-switch state and whatever the provider said, so echoing it lets anyone enumerate installed gateways
 			http.Error(w, "webhook rejected", http.StatusBadRequest)
 			return
 		}
@@ -127,7 +127,7 @@ func newRootHandler(infra Infra, s Svcs, tel observability.Telemetry, rl RateLim
 		err := healthErr
 		healthMu.Unlock()
 		if err != nil {
-			slog.Warn("health check failed", "err", err) // unauthenticated probe - the cause names the datastore and often its host, so the body stays generic
+			slog.WarnContext(r.Context(), "health check failed", "err", err) // unauthenticated probe - the cause names the datastore and often its host, so the body stays generic
 			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
@@ -443,7 +443,7 @@ func merchantFeedHandler(feed *catalogio.MerchantFeed) http.HandlerFunc { // pri
 			Title:        sv.Name,
 		})
 		if err != nil {
-			slog.Error("render merchant feed", "channel", sv.ID, "err", err)
+			slog.ErrorContext(ctx, "render merchant feed", "channel", sv.ID, "err", err)
 			http.Error(w, "feed unavailable", http.StatusInternalServerError)
 			return
 		}
@@ -473,7 +473,7 @@ func pulseProxy(enabled bool) http.Handler {
 	// A pixel is best-effort and a click must land somewhere - the process being down answers the
 	// pixel with nothing and the click with a plain error rather than a broken page
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		slog.Warn("tracking proxy", "path", r.URL.Path, "err", err)
+		slog.WarnContext(r.Context(), "tracking proxy", "path", r.URL.Path, "err", err)
 		http.Error(w, "temporarily unavailable", http.StatusBadGateway)
 	}
 	return proxy
@@ -498,7 +498,7 @@ func beaconProxy(enabled bool) http.Handler {
 	// A beacon is best-effort: the tier being down answers exactly as the suite switched off does, so a
 	// shopper's page never sees a tracking hiccup and the SDKs fall back on the GETs
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		slog.Warn("beacon proxy", "path", r.URL.Path, "err", err)
+		slog.WarnContext(r.Context(), "beacon proxy", "path", r.URL.Path, "err", err)
 		if r.Method == http.MethodGet {
 			http.NotFound(w, r)
 			return
@@ -572,7 +572,7 @@ func emailEventsHandler(token string, signalsOn bool, cfg deliverabilityConfig, 
 			return
 		}
 		if suppressErr != nil {
-			slog.Error("suppression write failed", "type", ev.Type, "subtype", ev.Subtype, "err", suppressErr)
+			slog.ErrorContext(r.Context(), "suppression write failed", "type", ev.Type, "subtype", ev.Subtype, "err", suppressErr)
 			http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
 			return
 		}

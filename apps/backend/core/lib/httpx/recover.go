@@ -2,12 +2,12 @@ package httpx
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"strings"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // Catches panics in handlers downstream and converts them into a structured 500 - the full stack is logged, and the client sees only request_id plus a generic message
@@ -28,7 +28,7 @@ func Recover(next http.Handler) http.Handler {
 			if requestID == "" {
 				requestID = w.Header().Get(HeaderRequestID)
 			}
-			applog.From(r.Context()).Error(
+			slog.ErrorContext(r.Context(),
 				"http panic recovered",
 				"err", err.Error(),
 				"path", r.URL.Path,

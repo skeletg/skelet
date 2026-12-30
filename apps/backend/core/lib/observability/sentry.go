@@ -55,7 +55,7 @@ func sentryShutdown(ctx context.Context) error {
 		}
 	}
 	if ok := sentry.Flush(timeout); !ok {
-		slog.Warn("observability: sentry flush did not complete before deadline", "timeout", timeout)
+		slog.WarnContext(ctx, "observability: sentry flush did not complete before deadline", "timeout", timeout)
 	}
 	return nil
 }

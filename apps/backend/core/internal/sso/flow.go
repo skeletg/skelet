@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -23,7 +24,6 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/auth"
 	"github.com/skeletg/skelet/apps/backend/core/lib/urlguard"
 )
@@ -99,7 +99,7 @@ func (f *flow) discover(ctx context.Context, issuer string) (*oidc.Provider, err
 		err = checkEndpoints(p.Endpoint())
 	}
 	if err != nil {
-		applog.From(ctx).Warn("sso: provider discovery failed", "issuer", issuer, "err", err)
+		slog.WarnContext(ctx, "sso: provider discovery failed", "issuer", issuer, "err", err)
 		return nil, ErrUnavailable
 	}
 	f.mu.Lock()
@@ -235,13 +235,13 @@ func (f *flow) complete(ctx context.Context, a Audience, channelID uuid.UUID, st
 
 // A fault on this side goes to the log - whoever is signing in isn't signed in yet, so they see none of it
 func unavailable(ctx context.Context, step string, err error) error {
-	applog.From(ctx).Error("sso: sign-in failed", "step", step, "err", err)
+	slog.ErrorContext(ctx, "sso: sign-in failed", "step", step, "err", err)
 	return ErrUnavailable
 }
 
 // The provider's own words go to the log, never to the person signing in
 func refused(ctx context.Context, step string, err error) error {
-	applog.From(ctx).Warn("sso: sign-in refused", "step", step, "err", err)
+	slog.WarnContext(ctx, "sso: sign-in refused", "step", step, "err", err)
 	return ErrRefused
 }
 

@@ -54,9 +54,9 @@ func (g segmentGuard) record(ctx context.Context, ticket *circuit.Ticket, err er
 	}
 	switch g.breaker.Info(segmentCircuit).State {
 	case circuit.Open, circuit.HalfOpen:
-		slog.Warn("signals segment reads failing, skipping them for a cooldown - segment-gated promotions and blocks drop out meanwhile", "cooldown", segmentCooldown, "err", err)
+		slog.WarnContext(ctx, "signals segment reads failing, skipping them for a cooldown - segment-gated promotions and blocks drop out meanwhile", "cooldown", segmentCooldown, "err", err)
 	default:
-		slog.Info("signals segment reads recovered")
+		slog.InfoContext(ctx, "signals segment reads recovered")
 	}
 }
 

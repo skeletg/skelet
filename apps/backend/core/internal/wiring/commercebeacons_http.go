@@ -158,7 +158,7 @@ func (d commerceBeaconDeps) submitForm(w http.ResponseWriter, r *http.Request, c
 			errors.Is(err, signupform.ErrFormNotFound):
 			httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		default:
-			slog.Error("signup form submit", "channel", channelID, "form", b.Form, "err", err)
+			slog.ErrorContext(r.Context(), "signup form submit", "channel", channelID, "form", b.Form, "err", err)
 			httpx.WriteJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "could not submit right now"})
 		}
 		return

@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 // OutboxTypes is the registry half of the outbox, satisfied by *outbox.Outbox
@@ -43,7 +43,7 @@ func (s *core) publishUndurably(ctx context.Context, e events.Event, handle func
 		return
 	}
 	if err := handle(ctx, e); err != nil {
-		applog.From(ctx).Error("catalog async reaction", "event", e.Type(), "err", err)
+		slog.ErrorContext(ctx, "catalog async reaction", "event", e.Type(), "err", err)
 	}
 }
 
@@ -106,7 +106,7 @@ func (s *categoryService) publishCategoryMovedUndurably(ctx context.Context, e *
 		return
 	}
 	if err := s.onCategoryMoved(ctx, e); err != nil {
-		applog.From(ctx).Error("regenerate product urls under moved category", "category_id", e.CategoryID, "err", err)
+		slog.ErrorContext(ctx, "regenerate product urls under moved category", "category_id", e.CategoryID, "err", err)
 	}
 }
 

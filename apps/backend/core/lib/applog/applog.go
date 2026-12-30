@@ -1,5 +1,5 @@
 // Package applog is the slog wiring - one logger built at boot by Setup(env) and stamped onto slog.Default, and a scope kept on the context: what is known about the work in hand (the request's id, the operation, the caller, the channel, a job's run id) is added once with With and written on every line logged with that context
-// Log with the context - slog.InfoContext(ctx, ...) or applog.From(ctx).Info(...) - and the line carries the scope. Nobody passes ids by hand (scope.go)
+// Log with the context - slog.InfoContext(ctx, ...) - and the line carries the scope. Nobody passes ids by hand (scope.go), and the linter refuses a line that has a context in reach and does not pass it
 package applog
 
 import (

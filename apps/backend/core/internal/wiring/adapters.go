@@ -15,7 +15,6 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/objstore"
 
 	"github.com/google/uuid"
@@ -368,7 +367,7 @@ func (a CartCatalogAdapter) resolveSimple(ctx context.Context, channelID uuid.UU
 	tiers, terr := a.svc.ApplicableGroupPrices(ctx, p.ID, &channelID, groupID)
 	if terr != nil {
 		// list price still sells the line, but a buyer losing their quantity break has to be visible
-		applog.From(ctx).Warn("cart: tier price lookup failed, pricing at list", "sku", sku, "err", terr)
+		slog.WarnContext(ctx, "cart: tier price lookup failed, pricing at list", "sku", sku, "err", terr)
 	}
 	for _, t := range tiers {
 		out.Tiers = append(out.Tiers, pricing.Tier{MinQty: t.MinQty, Price: t.Price})
@@ -380,7 +379,7 @@ func (a CartCatalogAdapter) resolveSimple(ctx context.Context, channelID uuid.UU
 func (a CartCatalogAdapter) productName(ctx context.Context, p catalog.Product) string {
 	content, err := a.svc.LoadProductsContent(ctx, []uuid.UUID{p.ID}, locale.Active(ctx, nil))
 	if err != nil {
-		applog.From(ctx).Warn("cart: product name lookup failed, the line is named by its SKU", "sku", p.SKU, "err", err)
+		slog.WarnContext(ctx, "cart: product name lookup failed, the line is named by its SKU", "sku", p.SKU, "err", err)
 		return p.SKU
 	}
 	return cmp.Or(content[p.ID].Name, p.SKU)

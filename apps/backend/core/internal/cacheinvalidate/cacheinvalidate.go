@@ -205,7 +205,7 @@ func Register(bus *events.Bus, purger Purger, queue Rebuilder, paths PathResolve
 		// which setting and not which channel it was for, so this one reaches every channel's
 		if strings.HasPrefix(def.Path, companyReviewSettings) {
 			if err := r.companyReviews(ctx, nil, "setting changed: "+def.Path); err != nil {
-				slog.Warn("cacheinvalidate: company review pages", "setting", def.Path, "err", err)
+				slog.WarnContext(ctx, "cacheinvalidate: company review pages", "setting", def.Path, "err", err)
 			}
 		}
 	})

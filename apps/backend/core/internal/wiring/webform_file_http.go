@@ -82,7 +82,7 @@ func serveWebformFile(svc webformFiles, allowed func(r *http.Request, channelID 
 			http.Error(w, "that file isn't there", http.StatusNotFound)
 			return
 		case err != nil:
-			slog.Error("form upload", "submission", id, "field", fieldKey, "err", err)
+			slog.ErrorContext(r.Context(), "form upload", "submission", id, "field", fieldKey, "err", err)
 			http.Error(w, "could not read the file", http.StatusBadGateway)
 			return
 		}

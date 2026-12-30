@@ -198,7 +198,7 @@ func Instrument(ctx context.Context, slug, hook string, channelID uuid.UUID, opt
 				attribute.String("hook", hook),
 				attribute.String("kind", "panic"),
 			))
-			applog.From(ctx).Error("plugin hook panicked",
+			slog.ErrorContext(ctx, "plugin hook panicked",
 				"err", recErr.Error(),
 				"stack", string(debug.Stack()),
 			)

@@ -48,7 +48,7 @@ func downloadTicketHandler(keys auth.AdminKeys) http.HandlerFunc {
 		}
 		ticket, err := auth.GenerateDownloadTicket(claims, target.Path, keys, downloadTicketTTL)
 		if err != nil {
-			slog.Error("download ticket", "err", err)
+			slog.ErrorContext(r.Context(), "download ticket", "err", err)
 			http.Error(w, "couldn't make a download link", http.StatusInternalServerError)
 			return
 		}

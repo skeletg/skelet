@@ -26,7 +26,7 @@ func Up(ctx context.Context, dsn string) error {
 
 	applied, err := migrate.Postgres(ctx, conn, "commerce", migrations.FS)
 	if len(applied) > 0 {
-		slog.Info("commerce schema migrated", "applied", applied)
+		slog.InfoContext(ctx, "commerce schema migrated", "applied", applied)
 	}
 	if err != nil {
 		return err
@@ -36,7 +36,7 @@ func Up(ctx context.Context, dsn string) error {
 	}
 	res, err := datapatch.Run(ctx, db.New(conn), txrunner.New(conn))
 	if len(res.Applied) > 0 {
-		slog.Info("data patches applied", "applied", res.Applied)
+		slog.InfoContext(ctx, "data patches applied", "applied", res.Applied)
 	}
 	return err
 }

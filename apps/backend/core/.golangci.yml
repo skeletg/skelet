@@ -24,7 +24,14 @@ linters:
     - depguard
     # A //nolint has to name the linter it silences and say why - the reason is the whole point of a discard that is allowed
     - nolintlint
+    # A log line written while a context is in scope has to be given it: the context is where the request's id, the
+    # job's run id and the trace id come from, and a line without them cannot be tied to what was happening
+    - sloglint
   settings:
+    sloglint:
+      # Only the rule above. How the attributes are spelled (pairs or slog.Attr) is left to the call
+      context: scope
+      no-mixed-args: false
     errcheck:
       # An error assigned to _ is a decision somebody made, and the line has to carry it: returned, logged with the record it
       # concerns, or //nolint:errcheck // <why it is safe>. Tests are let off below - what they discard decides nothing
@@ -105,6 +112,10 @@ linters:
           - errcheck
         path: _test\.go
         source: (^|\W)_(\W.*)?=
+      # A test logs to see what the code under it does with a line, context or not
+      - linters:
+          - sloglint
+        path: _test\.go
       # QF1001 ("apply De Morgan's law") is a quickfix that often hurts readability as much as it helps
       - linters:
           - staticcheck

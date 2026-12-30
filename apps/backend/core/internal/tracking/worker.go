@@ -52,7 +52,7 @@ func NewWorker(s *Service, client *http.Client) *Worker {
 		Prepare: w.prepare,
 		Hourly: func(ctx context.Context) {
 			if _, err := w.store.Prune(ctx, time.Now().Add(-logRetention), time.Now().Add(-replayWindow)); err != nil {
-				slog.Warn("prune tracking deliveries", "err", err)
+				slog.WarnContext(ctx, "prune tracking deliveries", "err", err)
 			}
 		},
 	}
@@ -87,7 +87,7 @@ func (w *Worker) prepare(ctx context.Context, due []Delivery) func(context.Conte
 		}
 		defer func() {
 			if rec := recover(); rec != nil { // a kind's mapping bug must not retry forever - it takes the ladder like any failure
-				slog.Error("tracking send panicked", "delivery", item.ID, "kind", d.Kind, "panic", rec, "stack", string(debug.Stack()))
+				slog.ErrorContext(ctx, "tracking send panicked", "delivery", item.ID, "kind", d.Kind, "panic", rec, "stack", string(debug.Stack()))
 				w.fail(ctx, item, &d, apperr.Internalf("send panicked: %v", rec))
 			}
 		}()
@@ -117,7 +117,7 @@ func (w *Worker) deliver(ctx context.Context, item Delivery, d Destination) {
 		return
 	}
 	if err := w.store.MarkSent(ctx, item.ID); err != nil {
-		slog.Warn("mark tracking delivery sent", "delivery", item.ID, "err", err) // the lease replays it, and the platform dedupes on the event id
+		slog.WarnContext(ctx, "mark tracking delivery sent", "delivery", item.ID, "err", err) // the lease replays it, and the platform dedupes on the event id
 	}
 }
 
@@ -135,13 +135,13 @@ func (w *Worker) fail(ctx context.Context, item Delivery, d *Destination, err er
 		return
 	}
 	if err := w.store.Reschedule(ctx, item.ID, time.Now().Add(delay), reason); err != nil {
-		slog.Warn("reschedule tracking delivery", "delivery", item.ID, "err", err)
+		slog.WarnContext(ctx, "reschedule tracking delivery", "delivery", item.ID, "err", err)
 	}
 }
 
 func (w *Worker) dead(ctx context.Context, item Delivery, d Destination, reason string) {
 	if err := w.store.MarkDead(ctx, item.ID, redact(reason, &d)); err != nil {
-		slog.Warn("mark tracking delivery dead", "delivery", item.ID, "err", err)
+		slog.WarnContext(ctx, "mark tracking delivery dead", "delivery", item.ID, "err", err)
 	}
 }
 

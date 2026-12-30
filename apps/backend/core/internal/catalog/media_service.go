@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skeletg/skelet/apps/backend/core/internal/media"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 const (
@@ -103,7 +103,7 @@ func (s *mediaService) ConfirmMediaUpload(ctx context.Context, input ConfirmMedi
 	if errors.Is(err, ErrTypeMismatch) {
 		if s.removeRefused(ctx, m.S3Key) {
 			if derr := s.repo.DeleteProductMedia(ctx, m.ID); derr != nil {
-				applog.From(ctx).Warn("media: the row of a refused upload could not be deleted", "media", m.ID, "err", derr)
+				slog.WarnContext(ctx, "media: the row of a refused upload could not be deleted", "media", m.ID, "err", derr)
 			}
 		}
 		return ProductMedia{}, ErrTypeMismatch
@@ -199,11 +199,11 @@ func (s *mediaService) asyncDeleteS3(key string) {
 		defer cancel()
 		defer func() {
 			if rec := recover(); rec != nil {
-				applog.From(ctx).Error("media: async s3 delete panicked", "key", key, "panic", fmt.Sprint(rec))
+				slog.ErrorContext(ctx, "media: async s3 delete panicked", "key", key, "panic", fmt.Sprint(rec))
 			}
 		}()
 		if err := s.media.Delete(ctx, key); err != nil {
-			applog.From(ctx).Error("media: orphan s3 object after db delete", "key", key, "err", err)
+			slog.ErrorContext(ctx, "media: orphan s3 object after db delete", "key", key, "err", err)
 		}
 	}()
 }
@@ -232,13 +232,13 @@ func (s *mediaService) CleanupPendingMedia(ctx context.Context, olderThan time.D
 	}
 	rows, err := s.repo.DeletePendingMediaOlderThan(ctx, time.Now().Add(-olderThan))
 	if err != nil {
-		applog.From(ctx).Error("media: cleanup delete pending rows", "err", err)
+		slog.ErrorContext(ctx, "media: cleanup delete pending rows", "err", err)
 		return
 	}
 	if len(rows) == 0 {
 		return
 	}
-	applog.From(ctx).Info("media: cleanup removed orphaned pending rows", "count", len(rows))
+	slog.InfoContext(ctx, "media: cleanup removed orphaned pending rows", "count", len(rows))
 	// Bounded fan-out: a large sweep could otherwise open hundreds of S3 connections at once - Cap concurrency and wait for the batch so the work is visible to the caller's lifecycle (the cleanup ticker, which graceful shutdown drains) rather than leaking detached goroutines
 	sem := make(chan struct{}, s3DeleteConcurrency)
 	var wg sync.WaitGroup
@@ -251,14 +251,14 @@ func (s *mediaService) CleanupPendingMedia(ctx context.Context, olderThan time.D
 			defer func() { <-sem }()
 			defer func() {
 				if rec := recover(); rec != nil {
-					applog.From(ctx).Error("media: prune delete panicked", "key", key, "panic", fmt.Sprint(rec))
+					slog.ErrorContext(ctx, "media: prune delete panicked", "key", key, "panic", fmt.Sprint(rec))
 				}
 			}()
 			// Detach from the ticker ctx's cancellation so an in-flight delete finishes, but keep its values and bound it with a hard timeout
 			delCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s3DeleteTimeout)
 			defer cancel()
 			if err := s.media.Delete(delCtx, key); err != nil {
-				applog.From(delCtx).Error("media: cleanup orphan s3 delete failed", "key", key, "err", err)
+				slog.ErrorContext(delCtx, "media: cleanup orphan s3 delete failed", "key", key, "err", err)
 			}
 		}()
 	}

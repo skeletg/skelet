@@ -164,7 +164,7 @@ func runProbes(ctx context.Context, probes []probe) []probeResult {
 			}
 			if err != nil {
 				// These endpoints are unauthenticated - a gateway probe error carries hostnames, key prefixes and upstream messages, so the detail goes to the log and the body says which probe failed, nothing more
-				slog.Warn("plugin health probe failed", "probe", name, "plugin", p.pluginSlug, "err", err)
+				slog.WarnContext(ctx, "plugin health probe failed", "probe", name, "plugin", p.pluginSlug, "err", err)
 				results[i].Error = "probe failed - see server logs"
 			}
 		}()

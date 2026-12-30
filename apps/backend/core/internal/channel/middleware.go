@@ -40,7 +40,7 @@ func resolveAdminScope(ctx context.Context, svc *Service, r *http.Request) (*Cha
 	if raw := strings.TrimSpace(r.Header.Get(HeaderChannelID)); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			slog.Debug("channel: admin scope: malformed channel id header", "value", raw)
+			slog.DebugContext(ctx, "channel: admin scope: malformed channel id header", "value", raw)
 			return nil, false
 		}
 		sv, err := svc.GetByID(ctx, id)
@@ -74,7 +74,7 @@ func resolve(ctx context.Context, svc *Service, r *http.Request) (*Channel, bool
 	if raw := strings.TrimSpace(r.Header.Get(HeaderChannelID)); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			slog.Debug("channel: malformed channel id header", "value", raw)
+			slog.DebugContext(ctx, "channel: malformed channel id header", "value", raw)
 			return nil, false
 		}
 		sv, err := svc.GetByID(ctx, id)
@@ -101,7 +101,7 @@ func resolve(ctx context.Context, svc *Service, r *http.Request) (*Channel, bool
 		return &sv, true
 	}
 	if err != nil && !errors.Is(err, ErrChannelNotFound) {
-		slog.Error("channel: resolve default", "err", err)
+		slog.ErrorContext(ctx, "channel: resolve default", "err", err)
 	}
 	return nil, false
 }

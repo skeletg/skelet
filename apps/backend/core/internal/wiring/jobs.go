@@ -241,7 +241,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 		func(ctx context.Context) error {
 			n, err := d.SignalsClient.ProcessDueCampaigns(ctx, engineTickBudget)
 			if n > 0 {
-				slog.Info("campaign-send: recipients handled", "count", n)
+				slog.InfoContext(ctx, "campaign-send: recipients handled", "count", n)
 			}
 			return err
 		})
@@ -249,7 +249,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 		func(ctx context.Context) error {
 			n, err := d.SignalsClient.AdvanceFlowRuns(ctx, engineTickBudget)
 			if n > 0 {
-				slog.Info("flow-engine: runs advanced", "count", n)
+				slog.InfoContext(ctx, "flow-engine: runs advanced", "count", n)
 			}
 			return err
 		})
@@ -309,7 +309,7 @@ func newJobScheduler(d jobDeps) (*scheduler.Service, error) {
 				return err
 			}
 			if c.Total() > 0 {
-				slog.Info("auth token prune", "auth_tokens", c.AuthTokens, "refresh_tokens", c.RefreshTokens, "successors", c.Successors, "admin_sessions", c.Sessions)
+				slog.InfoContext(ctx, "auth token prune", "auth_tokens", c.AuthTokens, "refresh_tokens", c.RefreshTokens, "successors", c.Successors, "admin_sessions", c.Sessions)
 			}
 			return nil
 		})

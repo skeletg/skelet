@@ -76,7 +76,7 @@ func unsubscribeHandler(verify func(string) (uuid.UUID, error), consents consent
 			return
 		}
 		if _, err := consents.SetConsent(r.Context(), customerID, consentkind.MarketingEmail, false, consent.SourceUnsubscribeLink); err != nil {
-			slog.Error("unsubscribe: record opt-out", "customer", customerID, "err", err)
+			slog.ErrorContext(r.Context(), "unsubscribe: record opt-out", "customer", customerID, "err", err)
 			pageFailed(w)
 			return
 		}
@@ -103,7 +103,7 @@ func signupConfirmHandler(forms signupConfirmer, allow requestAllower) http.Hand
 			ok, err := forms.ConfirmationPending(r.Context(), token)
 			switch {
 			case err != nil:
-				slog.Error("signup confirm: look up link", "err", err)
+				slog.ErrorContext(r.Context(), "signup confirm: look up link", "err", err)
 				pageFailed(w)
 			case !ok:
 				invalid(w)
@@ -117,7 +117,7 @@ func signupConfirmHandler(forms signupConfirmer, allow requestAllower) http.Hand
 				invalid(w)
 				return
 			}
-			slog.Error("signup confirm: subscribe", "err", err)
+			slog.ErrorContext(r.Context(), "signup confirm: subscribe", "err", err)
 			pageFailed(w)
 			return
 		}

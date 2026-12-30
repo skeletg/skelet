@@ -560,7 +560,7 @@ func attachAsyncHandler(bus *events.Bus, slug, eventType string, handler sdk.Asy
 		}
 		payload, err := json.Marshal(e)
 		if err != nil {
-			slog.Error("plugin: marshal event for subscriber",
+			slog.ErrorContext(ctx, "plugin: marshal event for subscriber",
 				"event_type", eventType, "err", err)
 			return nil
 		}
@@ -570,7 +570,7 @@ func attachAsyncHandler(bus *events.Bus, slug, eventType string, handler sdk.Asy
 			defer cancel()
 		}
 		if err := callAsync(ctx, handler, payload); err != nil {
-			slog.Error("plugin: async event handler returned error",
+			slog.ErrorContext(ctx, "plugin: async event handler returned error",
 				"plugin", slug, "event_type", eventType, "err", err, "redelivered", retry)
 			recordAsyncFailure(slug, eventType, err) // the notification scan drains this - a log line alone is invisible
 			if retry {

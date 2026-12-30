@@ -2,6 +2,7 @@ package sso
 
 import (
 	"context"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -9,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
-	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -117,7 +117,7 @@ func providerFor(ctx context.Context, s Settings, a Audience, channelID uuid.UUI
 	}
 	// A secret inherited from another level belongs to that level's issuer, never to one set here
 	if secret.Value != "" && config.FormatScope(secret.Scope) != config.FormatScope(issuer.Scope) {
-		applog.From(ctx).Warn("sso: the client secret is set at another level than the issuer, so the provider stays off", "group", g)
+		slog.WarnContext(ctx, "sso: the client secret is set at another level than the issuer, so the provider stays off", "group", g)
 		return provider{}, false
 	}
 	p := provider{Issuer: strings.TrimSpace(issuer.Value), ClientID: read("oidc_client_id"), ClientSecret: strings.TrimSpace(secret.Value), Label: read("oidc_button_label")}

@@ -95,7 +95,7 @@ func (s *Service) storeRates(ctx context.Context, list []Currency, base string, 
 		default:
 			rate, ok := rates[c.Code]
 			if !ok || rate <= 0 {
-				slog.Info("currency-rates: no rate for currency; skipping", "code", c.Code, "base", base)
+				slog.InfoContext(ctx, "currency-rates: no rate for currency; skipping", "code", c.Code, "base", base)
 				continue
 			}
 			if err := s.repo.SetRate(ctx, c.Code, rate); err != nil {

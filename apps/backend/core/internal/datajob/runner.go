@@ -45,7 +45,7 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			if err := s.tick(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				slog.Error("data job tick failed", "error", err)
+				slog.ErrorContext(ctx, "data job tick failed", "error", err)
 			}
 		}
 	}
@@ -67,10 +67,10 @@ func (s *Service) tick(ctx context.Context) error {
 				return err // shutting down - the lease lapses and another process picks it up
 			}
 			if errors.Is(err, errLostLease) {
-				slog.Warn("data job finished after losing its lease, result dropped", "job", job.ID, "resource", job.Resource)
+				slog.WarnContext(ctx, "data job finished after losing its lease, result dropped", "job", job.ID, "resource", job.Resource)
 				continue
 			}
-			slog.Error("data job failed", "job", job.ID, "resource", job.Resource, "direction", job.Direction, "error", err)
+			slog.ErrorContext(ctx, "data job failed", "job", job.ID, "resource", job.Resource, "direction", job.Direction, "error", err)
 			s.fail(ctx, job, err)
 		}
 	}
@@ -106,7 +106,7 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 		defer func() {
 			if rec := recover(); rec != nil {
 				err = apperr.Internalf("data job panicked: %v", rec)
-				slog.Error("datajob panicked", "job", job.ID, "resource", job.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+				slog.ErrorContext(ctx, "datajob panicked", "job", job.ID, "resource", job.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 			}
 		}()
 		if job.Direction == dataio.DirectionExport {
@@ -118,7 +118,7 @@ func (s *Service) execute(ctx context.Context, job Job) error {
 	<-beatDone
 	// CancelDataJob already wrote the terminal row, so a run that stopped because of it is not a failure
 	if cancelled.Load() {
-		slog.Info("data job cancelled mid-run", "job", job.ID, "resource", job.Resource)
+		slog.InfoContext(ctx, "data job cancelled mid-run", "job", job.ID, "resource", job.Resource)
 		return nil
 	}
 	return err
@@ -157,7 +157,7 @@ func (s *Service) heartbeat(ctx context.Context, id uuid.UUID, processed, total 
 		})
 		if err != nil {
 			if ctx.Err() == nil {
-				slog.Warn("data job lease renewal failed", "job", id, "error", err)
+				slog.WarnContext(ctx, "data job lease renewal failed", "job", id, "error", err)
 			}
 			continue
 		}
@@ -192,7 +192,7 @@ func (s *Service) runExport(ctx context.Context, job Job, run dataio.Run) error 
 			defer func() {
 				if rec := recover(); rec != nil {
 					err = apperr.Internalf("export panicked: %v", rec)
-					slog.Error("datajob export panicked", "resource", run.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+					slog.ErrorContext(ctx, "datajob export panicked", "resource", run.Resource, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 				}
 			}()
 			res, err = s.reg.Export(ctx, run, pw)
@@ -248,7 +248,7 @@ func (s *Service) dropUnrecorded(ctx context.Context, id uuid.UUID, key string) 
 		return
 	}
 	if err := s.blobs.Delete(ctx, key); err != nil {
-		slog.Warn("an export's file could not be removed after its result was not recorded", "job", id, "key", key, "error", err)
+		slog.WarnContext(ctx, "an export's file could not be removed after its result was not recorded", "job", id, "key", key, "error", err)
 	}
 }
 
@@ -287,7 +287,7 @@ func (s *Service) runImport(ctx context.Context, job Job, run dataio.Run) error 
 		return err
 	}
 	if err := s.saveErrors(ctx, job.ID, res.Errors); err != nil {
-		slog.Warn("data job error rows could not be stored", "job", job.ID, "error", err)
+		slog.WarnContext(ctx, "data job error rows could not be stored", "job", job.ID, "error", err)
 	}
 
 	// A file where every row failed is a failed job, not a successful one that happens to have done nothing
@@ -343,7 +343,7 @@ func (s *Service) fail(ctx context.Context, job Job, cause error) {
 		ByteSize:     job.ByteSize,
 	})
 	if err != nil && !errors.Is(err, errLostLease) {
-		slog.Error("could not mark data job failed", "job", job.ID, "error", err)
+		slog.ErrorContext(ctx, "could not mark data job failed", "job", job.ID, "error", err)
 	}
 }
 
@@ -363,9 +363,9 @@ func (s *Service) Sweep(ctx context.Context) error {
 	}
 	// A job whose runner died past its retry budget would otherwise read as running forever
 	if n, err := s.q.ReapStuckDataJobs(ctx, maxAttempts); err != nil {
-		slog.Warn("could not reap stuck data jobs", "error", err)
+		slog.WarnContext(ctx, "could not reap stuck data jobs", "error", err)
 	} else if n > 0 {
-		slog.Warn("marked stuck data jobs failed", "count", n)
+		slog.WarnContext(ctx, "marked stuck data jobs failed", "count", n)
 	}
 
 	// The rows outlive their files by design, but not forever - and never the other way round. A row leaving the history
@@ -391,7 +391,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 // of orphaning the file
 func (s *Service) dropArtifact(ctx context.Context, id uuid.UUID, key string) error {
 	if err := s.blobs.Delete(ctx, key); err != nil {
-		slog.Warn("could not delete a data job artifact", "job", id, "key", key, "error", err)
+		slog.WarnContext(ctx, "could not delete a data job artifact", "job", id, "key", key, "error", err)
 		return nil
 	}
 	return s.q.ClearDataJobArtifact(ctx, db.ClearDataJobArtifactParams{ID: id, ObjectKey: key})

@@ -52,7 +52,7 @@ func (r Runner[T]) RunOnce(ctx context.Context) int {
 	for ctx.Err() == nil {
 		items, err := r.Claim(ctx, r.Batch, r.Lease)
 		if err != nil {
-			slog.Warn("claim due rows", "queue", r.Name, "err", err)
+			slog.WarnContext(ctx, "claim due rows", "queue", r.Name, "err", err)
 			return done
 		}
 		done += len(items)
@@ -82,7 +82,7 @@ func (r Runner[T]) send(ctx context.Context, items []T) {
 			// A send handles untrusted responses - a panic must not take the process down; the lease replays the row
 			defer func() {
 				if rec := recover(); rec != nil {
-					slog.Error("queue send panicked", "queue", r.Name, "panic", rec, "stack", string(debug.Stack()))
+					slog.ErrorContext(ctx, "queue send panicked", "queue", r.Name, "panic", rec, "stack", string(debug.Stack()))
 				}
 			}()
 			deliver(ctx, item)

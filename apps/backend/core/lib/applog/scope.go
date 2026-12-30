@@ -126,7 +126,8 @@ func Attrs(ctx context.Context) []slog.Attr {
 	return out
 }
 
-// From is a logger bound to ctx, for the callers that log without passing one: applog.From(ctx).Warn(...) carries the scope exactly as slog.WarnContext(ctx, ...) does
+// From is a logger bound to ctx, to hand to code that takes a *slog.Logger and never sees the context: what it logs carries the scope exactly as slog.WarnContext(ctx, ...) does.
+// Code that has the context logs with slog.WarnContext itself
 func From(ctx context.Context) *slog.Logger {
 	if ctx == nil || (scopeOf(ctx) == nil && !trace.SpanContextFromContext(ctx).HasTraceID()) {
 		return slog.Default()

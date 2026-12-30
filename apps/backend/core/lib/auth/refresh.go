@@ -152,7 +152,7 @@ func (s *RefreshStore) Rotate(ctx context.Context, oldToken string) (newToken st
 	default: // RotateInvalid
 		if owner, ok := s.backend.RotatedOwner(ctx, oldHash); ok { // a post-grace replay of a token we remember rotating is the stolen-token fingerprint - revoking the family logs out thief and victim, so the victim re-authenticates
 			if err := s.RevokeAll(ctx, owner); err != nil {
-				slog.Error("revoke refresh family after token reuse", "owner", owner, "err", err) // the reuse signal fired and the family survived - a stolen token is still live, so this needs an operator
+				slog.ErrorContext(ctx, "revoke refresh family after token reuse", "owner", owner, "err", err) // the reuse signal fired and the family survived - a stolen token is still live, so this needs an operator
 			}
 			s.publish(ctx, &RefreshRevoked{Subject: s.subject(), SubjectID: owner, Reason: "reuse_detected"})
 		}

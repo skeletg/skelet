@@ -105,7 +105,7 @@ func (e frontRespEpochs) bump(ctx context.Context, surface string) {
 		surface = frontRespAllSurfaces
 	}
 	if err := e.rdb.Set(ctx, frontRespEpochKey(surface), uuid.NewString(), 0).Err(); err != nil {
-		slog.Warn("frontresp epoch bump", "surface", surface, "err", err)
+		slog.WarnContext(ctx, "frontresp epoch bump", "surface", surface, "err", err)
 	}
 }
 

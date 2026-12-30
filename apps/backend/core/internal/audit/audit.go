@@ -83,7 +83,7 @@ func (s *Service) Record(ctx context.Context, e Entry) { // redacts secret-ish k
 		Success:       e.Success,
 		DurationMs:    e.DurationMS,
 	}); err != nil {
-		slog.Error("audit: insert failed", "action", e.Action, "err", err)
+		slog.ErrorContext(ctx, "audit: insert failed", "action", e.Action, "err", err)
 	}
 }
 

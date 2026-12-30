@@ -30,7 +30,7 @@ func SuperviseLoop(ctx context.Context, run func(context.Context)) {
 			defer func() {
 				if rec := recover(); rec != nil {
 					panicked = true
-					slog.Error("background loop panicked - restarting",
+					slog.ErrorContext(ctx, "background loop panicked - restarting",
 						"panic", fmt.Sprint(rec),
 						"stack", string(debug.Stack()),
 					)
@@ -83,7 +83,7 @@ func parkLoops(lc fx.Lifecycle, rc RootContext, bg BackgroundWaitGroup, what str
 			select {
 			case <-done:
 			case <-stopCtx.Done():
-				slog.Warn("background loops did not stop before the shutdown deadline", "loops", what)
+				slog.WarnContext(stopCtx, "background loops did not stop before the shutdown deadline", "loops", what)
 			}
 			return nil
 		},
@@ -111,7 +111,7 @@ func startBackgroundLoops(
 	if bool(enabled) {
 		lc.Append(fx.Hook{OnStart: func(ctx context.Context) error {
 			if err := roster.PushChannels(ctx, chans, cfg, signals); err != nil {
-				slog.Warn("channel roster push at boot failed - the scheduled push retries", "err", err)
+				slog.WarnContext(ctx, "channel roster push at boot failed - the scheduled push retries", "err", err)
 			}
 			return nil
 		}})
