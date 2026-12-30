@@ -472,3 +472,46 @@ func TestADroppedRowIsLoggedAtErrorWithTheEventItsRowAndTheAttempt(t *testing.T)
 		t.Fatalf("the line does not say which event and row were dropped, after which attempt, and why: %+v", rec)
 	}
 }
+
+// What a subscriber logs while it handles a row says which row it was handling, without the subscriber knowing:
+// the relay puts the event, the row, the attempt and a run id on the context it hands over
+func TestASubscribersOwnLinesSayWhichRowTheyAreAbout(t *testing.T) {
+	conn := testDB(t)
+	r := newRelay(t, conn)
+	log := applogtest.Capture(t)
+	failing := "outbox.failing." + uuid.NewString()
+	r.RegisterType(failing, func() events.Event { return &dbProbe{} })
+	r.bus.Subscribe(failing, func(ctx context.Context, _ events.Event) error {
+		slog.WarnContext(ctx, "inside the subscriber")
+		return errors.New("smtp down")
+	})
+	t.Cleanup(func() { _, _ = conn.Exec(`DELETE FROM event_outbox WHERE event_type = $1`, failing) })
+	tx, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enqueue(context.Background(), tx, &dbProbe{Kind: failing}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	r.DrainPending(context.Background())
+
+	var row uuid.UUID
+	if err := conn.QueryRow(`SELECT id FROM event_outbox WHERE event_type = $1`, failing).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	inside, relayed := log.Named("inside the subscriber"), log.Named("outbox: subscriber failed, the event is replayed")
+	if len(inside) != 1 || len(relayed) != 1 {
+		t.Fatalf("want the subscriber's line and the relay's, got:\n%s", log)
+	}
+	in := inside[0]
+	if in.Text("event_type") != failing || in.Text("outbox_row") != row.String() || in.Text("attempt") == "" || in.Text("run") != "outbox" || in.Text("run_id") == "" {
+		t.Fatalf("the subscriber's line does not say which row it was handling: %+v", in)
+	}
+	if relayed[0].Text("run_id") != in.Text("run_id") {
+		t.Fatalf("the relay's line and the subscriber's are not tied by one run id: %+v and %+v", relayed[0], in)
+	}
+}

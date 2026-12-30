@@ -15,6 +15,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/leasequeue"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/sdk"
 )
 
@@ -80,6 +81,7 @@ func (w *Worker) prepare(ctx context.Context, due []Delivery) func(context.Conte
 		dests[item.DestinationID] = d
 	}
 	return func(ctx context.Context, item Delivery) {
+		ctx = applog.With(ctx, "delivery", item.ID, "destination_id", item.DestinationID, "event", item.EventName, "attempt", item.Attempts)
 		d, ok := dests[item.DestinationID]
 		if !ok {
 			w.fail(ctx, item, nil, failed[item.DestinationID])

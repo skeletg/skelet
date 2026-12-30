@@ -91,6 +91,10 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 	if err != nil || len(tasks) == 0 {
 		return 0, err
 	}
+	// The queue is drained by the cache-rebuild job, whose run id the context already carries; drained by anything else, the pass gets one of its own
+	if applog.Value(ctx, "run_id") == "" && applog.RequestID(ctx) == "" {
+		ctx = applog.NewRun(ctx, "revalidate")
+	}
 	warmCtx, cancel := context.WithTimeout(ctx, rebuildWarmBudget)
 	defer cancel()
 	sem := make(chan struct{}, concurrency)
@@ -106,6 +110,7 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 		go func(t db.CacheRebuildTask) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			ctx, warmCtx := taskScope(ctx, t), taskScope(warmCtx, t)
 			defer func() {
 				if rec := recover(); rec != nil {
 					slog.ErrorContext(ctx, "revalidate: warm task panicked", "task_id", t.ID, "panic", rec)
@@ -138,6 +143,11 @@ func (qu *Queue) ProcessDue(ctx context.Context, batch, concurrency int) (int, e
 	}
 	wg.Wait()
 	return len(tasks), errors.Join(bookErrs...)
+}
+
+// taskScope says which task a line is about
+func taskScope(ctx context.Context, t db.CacheRebuildTask) context.Context {
+	return applog.With(ctx, "task_id", t.ID, "surface", t.Surface, "path", t.Path, "attempt", t.Attempts)
 }
 
 // status to number of tasks, for the admin queue panel

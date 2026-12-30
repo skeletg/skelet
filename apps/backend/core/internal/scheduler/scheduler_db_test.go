@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	dbsqlc "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog/applogtest"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
 
@@ -320,4 +322,65 @@ func TestAnInterruptedRunStaysDue(t *testing.T) {
 	if !due.Valid || time.Until(due.Time) > time.Minute {
 		t.Errorf("an interrupted run was rescheduled to %v, want it still due", due)
 	}
+}
+
+// Nobody's request is behind a job, so a run has an id of its own: what the handler logs and what the scheduler
+// logs about the run can be read together, and two runs of the same job can be told apart
+func TestAJobRunHasAnIdOfItsOwnOnEveryLineItWrites(t *testing.T) {
+	svc, conn, _ := newDBService(t)
+	log := applogtest.Capture(t)
+	ctx := context.Background()
+
+	name := "test-run-id-" + uuid.NewString()
+	svc.Register(name, "@every 1h", "test", func(ctx context.Context) error {
+		slog.InfoContext(ctx, "inside the job")
+		return errors.New("upstream down")
+	})
+	if err := svc.Seed(ctx); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	t.Cleanup(func() {
+		svc.runWG.Wait()
+		_, _ = conn.Exec(`DELETE FROM scheduled_jobs WHERE name = $1`, name)
+	})
+
+	runOnce := func(want int) {
+		t.Helper()
+		markDue(t, conn, name)
+		waitFor(t, 10*time.Second, "the job never ran", func() bool {
+			tickReturns(t, svc, ctx)
+			svc.runWG.Wait()
+			return len(mine(log.Named("scheduler: job failed"), name)) >= want
+		})
+	}
+	runOnce(1)
+	runOnce(2)
+
+	inside, failed := mine(log.Named("inside the job"), name), mine(log.Named("scheduler: job failed"), name)
+	if len(inside) != 2 || len(failed) != 2 {
+		t.Fatalf("want two runs, each with the handler's line and the scheduler's, got %d and %d:\n%s", len(inside), len(failed), log)
+	}
+	for i := range 2 {
+		id := inside[i].Text("run_id")
+		if id == "" || inside[i].Text("run") != "job" || inside[i].Text("attempt") == "" {
+			t.Fatalf("the handler's line does not say which run of which job it belongs to: %+v", inside[i])
+		}
+		if failed[i].Text("run_id") != id || failed[i].Level != slog.LevelError || failed[i].Text("err") != "upstream down" {
+			t.Fatalf("the scheduler's line about run %d is not tied to the handler's (run_id %q): %+v", i, id, failed[i])
+		}
+	}
+	if inside[0].Text("run_id") == inside[1].Text("run_id") {
+		t.Fatalf("two runs share the id %q", inside[0].Text("run_id"))
+	}
+}
+
+// mine keeps the records of one job - other tests' jobs may be due in the same database
+func mine(recs []applogtest.Record, job string) []applogtest.Record {
+	var out []applogtest.Record
+	for _, r := range recs {
+		if r.Text("job") == job {
+			out = append(out, r)
+		}
+	}
+	return out
 }

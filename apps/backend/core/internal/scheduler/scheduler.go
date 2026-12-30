@@ -20,6 +20,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/secrets"
 )
 
@@ -275,6 +276,8 @@ func (s *Service) runOne(ctx context.Context, row db.ScheduledJob) {
 	}()
 	start := time.Now()
 	attempt := row.CurrentAttempt + 1 // 1-based attempt of the current occurrence
+	// No request is behind a job, so the run gets an id of its own: every line the handler and the bookkeeping write carries it, with the job and the attempt
+	ctx = applog.With(applog.NewRun(ctx, "job"), "job", row.Name, "job_id", row.ID, "attempt", attempt)
 
 	// Derived from ctx so a shutdown signal cancels the in-flight run promptly, with the job's own timeout still bounding a wedged handler
 	// This used WithoutCancel before, so a long job ignored shutdown and pinned bg.Wait()'s grace period until the pool closed

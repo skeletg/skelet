@@ -10,6 +10,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 )
 
 type Runner[T any] struct {
@@ -79,6 +81,7 @@ func (r Runner[T]) send(ctx context.Context, items []T) {
 		}
 		wg.Go(func() {
 			defer func() { <-sem }()
+			ctx := applog.NewRun(ctx, r.Name) // the work on one row is one run - what the queue adds to its lines says which row
 			// A send handles untrusted responses - a panic must not take the process down; the lease replays the row
 			defer func() {
 				if rec := recover(); rec != nil {

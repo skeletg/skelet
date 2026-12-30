@@ -62,6 +62,7 @@ func (s *Service) tick(ctx context.Context) error {
 	}
 	for _, row := range rows {
 		job := toJob(row)
+		ctx := applog.With(applog.NewRun(ctx, "datajob"), "job", job.ID, "resource", job.Resource, "direction", job.Direction)
 		if err := s.execute(ctx, job); err != nil {
 			if errors.Is(err, context.Canceled) {
 				return err // shutting down - the lease lapses and another process picks it up

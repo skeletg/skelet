@@ -20,6 +20,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/signalsclient/roster"
 	"github.com/skeletg/skelet/apps/backend/core/internal/tracking"
 	"github.com/skeletg/skelet/apps/backend/core/internal/webhook"
+	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
 
@@ -70,7 +71,7 @@ func parkLoops(lc fx.Lifecycle, rc RootContext, bg BackgroundWaitGroup, what str
 				go func() {
 					defer own.Done()
 					defer bg.Done()
-					SuperviseLoop(ctx, run) // the signal ctx's child, never the hook's - that one dies the moment Start returns
+					SuperviseLoop(applog.With(ctx, "loops", what), run) // the signal ctx's child, never the hook's - that one dies the moment Start returns
 				}()
 			}
 			slog.Info("background loops started in this process", "loops", what)
