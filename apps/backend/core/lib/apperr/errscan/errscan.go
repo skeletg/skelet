@@ -214,10 +214,12 @@ type fileScan struct {
 	dir     string
 	imports map[string]string // the name a file uses for a package -> its import path
 	first   int               // index of this file's first directive in t.Directives
+	own     bool              // the file is one of the apperr package's own, where New and the classes are written with no qualifier
 }
 
 func (t *Tree) readFile(fset *token.FileSet, file string, f *ast.File, src []byte) {
 	s := &fileScan{t: t, fset: fset, file: file, dir: path.Dir(file), imports: map[string]string{}, first: len(t.Directives)}
+	s.own = strings.HasSuffix("/"+s.dir, apperrSuffix)
 	t.Dirs = append(t.Dirs, s.dir)
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
@@ -792,6 +794,9 @@ func (s *fileScan) isRefuse(call *ast.CallExpr) bool {
 }
 
 func (s *fileScan) apperrCall(call *ast.CallExpr) (string, bool) {
+	if id, ok := call.Fun.(*ast.Ident); ok && s.own && id.Name == "New" { // the codes the library builds itself - a timeout, an outage - are read where it builds them
+		return "New", true
+	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || !s.isApperr(sel.X) {
 		return "", false
@@ -800,6 +805,9 @@ func (s *fileScan) apperrCall(call *ast.CallExpr) (string, bool) {
 }
 
 func (s *fileScan) class(x ast.Expr) string {
+	if id, ok := x.(*ast.Ident); ok && s.own && strings.HasPrefix(id.Name, "Class") {
+		return id.Name
+	}
 	sel, ok := x.(*ast.SelectorExpr)
 	if !ok || !s.isApperr(sel.X) || !strings.HasPrefix(sel.Sel.Name, "Class") {
 		return ""

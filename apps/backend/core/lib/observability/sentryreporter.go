@@ -51,6 +51,9 @@ func (r *sentryReporter) CaptureAppError(ctx context.Context, ae *apperr.Error) 
 				caller = caller || a.Key == "caller_kind"
 			}
 		}
+		if dep, ok := apperr.DependencyOf(ae); ok { // an outage: every call that met it is the same incident
+			scope.SetTag("dependency", string(dep))
+		}
 		if fault, ok := applog.FaultFor(ctx, ae); ok {
 			scope.SetTag("db.query", truncate(fault.Query, sentryTagValueMax))
 			scope.SetTag("db.origin", truncate(fault.Origin, sentryTagValueMax))

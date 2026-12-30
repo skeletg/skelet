@@ -284,6 +284,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 	// Map domain errors → GraphQL extensions {code, class, op, origin, request_id}; recover panics into ClassInternal apperr errors that flow through the same presenter - admin surface, so trusted callers see op/origin for triage - Sentry reporter is nil when the SDK isn't initialised, in which case the presenter behaves as before
 	adminSrv.SetErrorPresenter(graphqlx.Presenter(graphqlx.SurfaceAdmin, graphqlx.WithReporter(tel.Reporter), graphqlx.WithDevDetails(infra.Config.IsDev())))
 	adminSrv.SetRecoverFunc(graphqlx.RecoverFunc(graphqlx.SurfaceAdmin, graphqlx.WithReporter(tel.Reporter)))
+	adminSrv.AroundResponses(graphqlx.Summary(graphqlx.SurfaceAdmin, graphqlx.WithReporter(tel.Reporter))) // an operation its deadline cut, or its caller left, says so once
 	// OTel: one span per GraphQL operation + top-level field spans - no-op when OTel is not initialised
 	adminSrv.Use(graphqlx.OTelMiddleware())
 
@@ -386,6 +387,7 @@ func newGQL(infra Infra, s Svcs, tel observability.Telemetry, rl RateLimiters, h
 	// Front surface - public callers - presenter scrubs Message for ClassInternal and never includes op/origin in extensions
 	frontSrv.SetErrorPresenter(graphqlx.Presenter(graphqlx.SurfaceFront, graphqlx.WithReporter(tel.Reporter), graphqlx.WithDevDetails(infra.Config.IsDev())))
 	frontSrv.SetRecoverFunc(graphqlx.RecoverFunc(graphqlx.SurfaceFront, graphqlx.WithReporter(tel.Reporter)))
+	frontSrv.AroundResponses(graphqlx.Summary(graphqlx.SurfaceFront, graphqlx.WithReporter(tel.Reporter)))
 	frontSrv.Use(graphqlx.OTelMiddleware())
 	return GQL{Admin: AdminGQL{Server: adminSrv, resolver: adminResolver}, Front: FrontGQL{Server: frontSrv, resolver: frontResolver}}
 }

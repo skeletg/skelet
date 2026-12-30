@@ -30,7 +30,7 @@ func same(t *testing.T, what string, got, want []string) {
 
 func TestScanReadsOnlyHandWrittenSource(t *testing.T) {
 	tree := scan(t)
-	same(t, "package directories", tree.Dirs, []string{"testdata/tree/other", "testdata/tree/shop"})
+	same(t, "package directories", tree.Dirs, []string{"testdata/tree/lib/apperr", "testdata/tree/other", "testdata/tree/shop"})
 	for _, s := range tree.Sites {
 		if base := path.Base(s.File); base != "service.go" {
 			t.Errorf("a site was read from %s: generated files, tests and testdata below the root are skipped", s.File)
@@ -109,7 +109,7 @@ func TestScanReadsTheMessageACodeIsBuiltWith(t *testing.T) {
 	tree := scan(t)
 	var got []string
 	for _, c := range tree.Codes {
-		if path.Base(c.File) == "gate.go" || c.Code == "" {
+		if path.Base(c.File) == "gate.go" || path.Base(c.File) == "own.go" || c.Code == "" {
 			continue
 		}
 		got = append(got, c.Via+" "+c.Code+": "+c.Message)
@@ -156,7 +156,7 @@ func TestScanReadsTheMessageACodeIsBuiltWith(t *testing.T) {
 func TestScanFindsEveryCodeWithItsClass(t *testing.T) {
 	var got []string
 	for _, c := range scan(t).Codes {
-		if path.Base(c.File) == "gate.go" { // the computed codes and the leaks, read in their own tests
+		if path.Base(c.File) == "gate.go" || path.Base(c.File) == "own.go" { // the computed codes, the leaks and the library's own codes, read in their own tests
 			continue
 		}
 		got = append(got, path.Base(c.Dir)+" "+c.Via+" "+c.Code+" "+c.Class)
@@ -173,6 +173,18 @@ func TestScanFindsEveryCodeWithItsClass(t *testing.T) {
 		"shop httpx.Refuse SHOP_UPLOAD_TOO_LARGE ClassValidation", // a handler's refusal, read where it is called
 		"other New SHOP_CLOSED ClassValidation",
 	})
+}
+
+// The codes the library answers with on its own - a request out of time, a dependency that is down - are built inside the package, where
+// New and the classes carry no qualifier. They are read there and nowhere else: a bare New in any other package is somebody's own function
+func TestScanReadsTheCodesTheLibraryBuildsItself(t *testing.T) {
+	var got []string
+	for _, c := range scan(t).Codes {
+		if path.Base(c.File) == "own.go" {
+			got = append(got, path.Base(c.Dir)+" "+c.Via+" "+c.Code+" "+c.Class+": "+c.Message)
+		}
+	}
+	same(t, "the library's own codes", got, []string{"apperr New OWN_SLOW ClassUnavailable: it took too long"})
 }
 
 func TestClashesNamesACodeUsedWithTwoClasses(t *testing.T) {

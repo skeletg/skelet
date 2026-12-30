@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -38,7 +39,7 @@ func Recover(next http.Handler) http.Handler {
 			)
 			if !ww.wrote {
 				// The body every endpoint answers an error with; the line above has said what happened, stack included
-				e, _ := errorFieldsOf(err)
+				e, _, _ := errorFieldsOf(context.WithoutCancel(ctx), err) // a panic is a fault whatever became of the request's deadline
 				writeErrorBody(w, r.WithContext(ctx), http.StatusInternalServerError, e)
 			}
 		}()

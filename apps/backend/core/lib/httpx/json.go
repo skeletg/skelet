@@ -15,7 +15,7 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "response body did not encode", "path", r.URL.Path, "err", err)
-		e, _ := errorFieldsOf(apperr.Internal("response body did not encode"))
+		e, _, _ := errorFieldsOf(r.Context(), apperr.Internal("response body did not encode"))
 		writeErrorBody(w, r, http.StatusInternalServerError, e)
 		return
 	}
