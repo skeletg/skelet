@@ -3,7 +3,8 @@ package effects
 
 import (
 	"encoding/json"
-	"fmt"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Integer division truncates, which under-collects up to a cent per line per rule and always in the customer's favour - both operands are non-negative here, so a plain +d/2 is round-half-up
@@ -19,7 +20,7 @@ func unmarshalParams(raw json.RawMessage, target any) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, target); err != nil {
-		return fmt.Errorf("decode params: %w", err)
+		return apperr.Invalidf("decode params: %s", apperr.Quote(err)) // the params are what the admin saved: a wrong type in them is theirs to correct
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // SubscribeToOrderEvents wires the reward trigger: when a pending referee's first order is paid for - at placement for a card, on the payment advance for COD or bank transfer - both sides get store credit and the referral flips to 'rewarded' (durable via the outbox) - The locked status flip makes at-least-once delivery safe
@@ -72,7 +73,7 @@ func (s *Service) reverseForOrder(ctx context.Context, orderID uuid.UUID) error 
 			currency = o.CurrencyCode
 		}
 		if currency == "" {
-			return fmt.Errorf("no currency for referral reversal on order %s", orderID)
+			return apperr.Internalf("no currency for referral reversal on order %s", orderID)
 		}
 		if ref.ReferrerRewardCents > 0 {
 			if _, err := s.credit.ClawbackTx(ctx, t, ref.ReferrerCustomerID, ref.ReferrerRewardCents, currency,
@@ -129,7 +130,7 @@ func (s *Service) reward(ctx context.Context, orderID uuid.UUID) error {
 
 func (s *Service) rewardForOrder(ctx context.Context, orderID uuid.UUID) error {
 	if s.orders == nil {
-		return errors.New("referral: no order lookup wired, cannot tell whether the order is paid for")
+		return apperr.Unavailable("referral: no order lookup wired, cannot tell whether the order is paid for")
 	}
 	o, err := s.orders.GetByID(ctx, orderID)
 	if err != nil {

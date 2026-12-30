@@ -358,7 +358,7 @@ func guardedQuote(ctx context.Context, reg CarrierRegistration, req RateRequest)
 	defer cancel()
 	defer func() {
 		if r := recover(); r != nil {
-			methods, err = nil, fmt.Errorf("carrier %q quote panicked: %v", reg.Slug, r)
+			methods, err = nil, apperr.Internalf("carrier %q quote panicked: %v", reg.Slug, r)
 		}
 	}()
 	return reg.Carrier.Quote(qctx, req)

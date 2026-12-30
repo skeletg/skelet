@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -406,5 +407,5 @@ func validateDateValue(inputType, text string) error { // no-op for non-date typ
 			return nil
 		}
 	}
-	return fmt.Errorf("invalid %s value %q", inputType, text)
+	return apperr.Invalidf("invalid %s value %q", inputType, text)
 }

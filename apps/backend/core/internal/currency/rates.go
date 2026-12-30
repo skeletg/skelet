@@ -11,6 +11,8 @@ import (
 	"math"
 	"net/http"
 	"time"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -26,7 +28,7 @@ var ratesEndpoint = defaultRatesEndpoint
 func (s *Service) RefreshRates(ctx context.Context, base string) error {
 	base = normalizeCode(base)
 	if base == "" {
-		return fmt.Errorf("refresh rates: empty base currency")
+		return apperr.Invalid("refresh rates: empty base currency")
 	}
 	list, err := s.repo.List(ctx, true)
 	if err != nil {
@@ -66,7 +68,7 @@ func (s *Service) RefreshRates(ctx context.Context, base string) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("refresh rates: provider status %d", resp.StatusCode)
+		return apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("refresh rates: provider status %d", resp.StatusCode))
 	}
 	var payload struct {
 		Base  string             `json:"base"`

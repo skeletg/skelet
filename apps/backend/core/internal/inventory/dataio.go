@@ -9,6 +9,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -72,7 +73,7 @@ func LevelResource(queries *db.Queries, svc *Service, skus SKULookup, scope Stoc
 		},
 		NewImporter: func(ctx context.Context, o dataio.Opts) (dataio.Importer, error) {
 			if scope == nil {
-				return nil, errors.New("the stock import has no rule for whose stock it may change")
+				return nil, apperr.Internal("the stock import has no rule for whose stock it may change")
 			}
 			im := &levelImporter{svc: svc, skus: skus, scope: scope, opts: o, locations: map[string]uuid.UUID{}, items: map[uuid.UUID]Item{}, refused: map[uuid.UUID]bool{}}
 			locs, err := svc.ListLocations(ctx)
@@ -162,7 +163,7 @@ func (im *levelImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome
 	sku := r.Str(colInvSKU)
 	r.Ref = sku
 	if sku == "" {
-		return dataio.OutcomeSkipped, errors.New("missing sku")
+		return dataio.OutcomeSkipped, apperr.Invalid("missing sku")
 	}
 	productID, err := im.skus.ProductIDBySKU(ctx, sku)
 	if err != nil {
@@ -188,11 +189,11 @@ func (im *levelImporter) Row(ctx context.Context, r *dataio.Row) (dataio.Outcome
 	if !im.flat {
 		slug := r.Str(colInvLocation)
 		if slug == "" {
-			return dataio.OutcomeSkipped, errors.New("location is required unless the store runs in flat mode")
+			return dataio.OutcomeSkipped, apperr.Invalid("location is required unless the store runs in flat mode")
 		}
 		var ok bool
 		if locationID, ok = im.locations[slug]; !ok {
-			return dataio.OutcomeSkipped, fmt.Errorf("unknown location %q", slug)
+			return dataio.OutcomeSkipped, apperr.NotFoundf("unknown location %q", slug)
 		}
 	}
 	if im.opts.DryRun {

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Where a transfer is on its way from one location to another. A draft has moved nothing; in transit its stock has left
@@ -657,7 +659,7 @@ func (s *Service) transferLines(ctx context.Context, inputs []TransferLineInput)
 		ids[i] = in.ProductID
 	}
 	if s.products == nil {
-		return nil, errors.New("inventory: transfers need a product lookup")
+		return nil, apperr.Unavailable("inventory: transfers need a product lookup")
 	}
 	skus, err := s.products.ProductSKUs(ctx, ids)
 	if err != nil {

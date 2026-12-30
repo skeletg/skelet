@@ -3,9 +3,9 @@ package effects
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/tax"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Applies a rate to the base PLUS all tax so far, modelling jurisdictions like Quebec's QST historically applying on the GST-inclusive amount - give it a higher priority number so it runs after the taxes it compounds on
@@ -39,7 +39,7 @@ func (compound) ValidateParams(raw json.RawMessage) error {
 		return err
 	}
 	if p.BPS < 0 || p.BPS > 100000 {
-		return fmt.Errorf("bps must be in 0..100000")
+		return apperr.Invalid("bps must be in 0..100000")
 	}
 	return nil
 }

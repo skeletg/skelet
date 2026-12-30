@@ -22,6 +22,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/internal/mailsend"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ordermail"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 )
@@ -102,7 +103,7 @@ type Request struct {
 func (s *Service) Record(ctx context.Context, r Request) error { // stores or re-arms a request - idempotent per (channel, product, email)
 	em := strings.ToLower(strings.TrimSpace(r.Email))
 	if em == "" || r.ProductID == uuid.Nil || r.ChannelID == uuid.Nil {
-		return fmt.Errorf("channel, product and email are required")
+		return apperr.Invalid("channel, product and email are required")
 	}
 	if a, err := mail.ParseAddress(em); err != nil || a.Address != em {
 		return ErrInvalidEmail

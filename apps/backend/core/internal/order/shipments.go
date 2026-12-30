@@ -14,6 +14,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
 	"github.com/skeletg/skelet/apps/backend/core/internal/promotion"
 	shippingpkg "github.com/skeletg/skelet/apps/backend/core/internal/shipping"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/money"
 )
 
@@ -84,7 +85,7 @@ func (s *Service) priceShipments(ctx context.Context, cc *checkoutContext, shipm
 		for _, sl := range sh.Lines {
 			j, ok := byID[sl.CartLineID]
 			if !ok {
-				return nil, fmt.Errorf("shipment %s: line %s is not in the cart", sh.GroupKey, sl.CartLineID)
+				return nil, apperr.Internalf("shipment %s: line %s is not in the cart", sh.GroupKey, sl.CartLineID)
 			}
 			groupSub[sh.GroupKey] += money.LineTotal(cc.cart.Lines[j].UnitPrice, cc.cart.Lines[j].Quantity)
 		}

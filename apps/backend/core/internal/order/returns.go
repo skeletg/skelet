@@ -576,7 +576,7 @@ func (s *Service) createExchangeDraft(ctx context.Context, o Order, ret OrderRet
 		lines = append(lines, CreateDraftLine{ProductSku: sku, Quantity: rl.Quantity, UnitPriceCents: &zero})
 	}
 	if len(lines) == 0 {
-		return Order{}, fmt.Errorf("no exchangeable lines resolved")
+		return Order{}, apperr.Conflict("no exchangeable lines resolved")
 	}
 	draft, err := s.CreateDraftOrder(ctx, CreateDraftOrderInput{
 		ChannelID:       o.ChannelID,

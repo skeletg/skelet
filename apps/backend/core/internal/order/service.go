@@ -236,7 +236,7 @@ func NewService(d Deps) (*Service, error) {
 	}
 	if len(missing) > 0 {
 		sort.Strings(missing)
-		return nil, fmt.Errorf("order.NewService: %s not wired", strings.Join(missing, ", "))
+		return nil, apperr.Internalf("order.NewService: %s not wired", strings.Join(missing, ", "))
 	}
 	return &Service{
 		repo: d.Repo, cartRepo: d.CartRepo, customerSvc: d.Customer, tx: d.Tx, bus: d.Bus,

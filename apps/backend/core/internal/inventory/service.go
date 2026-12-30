@@ -15,6 +15,7 @@ import (
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/slug"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/phone"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
@@ -861,7 +862,7 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 			routed, known := locationByID[routedID]
 			if !known {
 				// A routed pick outside the channel's locations is a subscriber bug - fail loudly rather than ship from a location the store can't fulfill from
-				return ReservationResult{}, fmt.Errorf("allocation routing for line %s targets location %s outside channel %s", line.OrderLineID, routedID, channelID)
+				return ReservationResult{}, apperr.Internalf("allocation routing for line %s targets location %s outside channel %s", line.OrderLineID, routedID, channelID)
 			}
 			lineLocations = []Location{routed}
 		}

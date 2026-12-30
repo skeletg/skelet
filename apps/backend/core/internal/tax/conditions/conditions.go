@@ -3,7 +3,8 @@ package conditions
 
 import (
 	"encoding/json"
-	"fmt"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 func unmarshalParams(raw json.RawMessage, target any) error {
@@ -11,7 +12,7 @@ func unmarshalParams(raw json.RawMessage, target any) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, target); err != nil {
-		return fmt.Errorf("decode params: %w", err)
+		return apperr.Invalidf("decode params: %s", apperr.Quote(err)) // the params are what the admin saved: a wrong type in them is theirs to correct
 	}
 	return nil
 }

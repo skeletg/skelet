@@ -3,12 +3,12 @@ package tax
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/dataio"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 const (
@@ -48,7 +48,7 @@ func RateResource(svc *Service) dataio.Resource {
 		},
 		NewImporter: func(_ context.Context, o dataio.Opts) (dataio.Importer, error) {
 			if o.ChannelID == uuid.Nil {
-				return nil, errors.New("a rate table is imported into one channel - pick one for this run")
+				return nil, apperr.Invalid("a rate table is imported into one channel - pick one for this run")
 			}
 			return &rateImporter{svc: svc, opts: o}, nil
 		},

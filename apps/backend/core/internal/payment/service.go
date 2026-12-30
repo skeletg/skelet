@@ -337,7 +337,7 @@ func (s *Service) ChargeOffSession(ctx context.Context, providerSlug string, req
 		return "", err
 	}
 	if reg.IsOffline {
-		return "", fmt.Errorf("provider %q cannot charge off-session", providerSlug)
+		return "", apperr.New("PAYMENT_METHOD_OFFLINE", apperr.ClassConflict, fmt.Sprintf("provider %q cannot charge off-session", providerSlug))
 	}
 	method, err := s.repo.GetPaymentMethod(ctx, req.ChannelID, providerSlug)
 	if err != nil {
@@ -352,7 +352,7 @@ func (s *Service) ChargeOffSession(ctx context.Context, providerSlug string, req
 	}
 	if auth.Action.Required() {
 		// No client is present to run a challenge, so treat it as declined and let dunning schedule a retry - the issuer may approve a later attempt
-		return "", fmt.Errorf("gateway requires customer action (3DS) - cannot complete off-session")
+		return "", apperr.New("PAYMENT_ACTION_REQUIRED", apperr.ClassConflict, "gateway requires customer action (3DS) - cannot complete off-session")
 	}
 	// The amount was missing, leaving it to each gateway what a capture of nothing means, and the key named only the invoice - a dunning retry is a new authorization under the same key, which a gateway answers from the first attempt or refuses
 	if _, err := reg.Provider.Capture(ctx, CaptureRequest{

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/txrunner"
 )
 
@@ -274,7 +275,7 @@ func generateUniqueCode(ctx context.Context, r Repository) (string, error) {
 			return "", err
 		}
 	}
-	return "", fmt.Errorf("gift card: could not generate a unique code")
+	return "", apperr.Internal("gift card: could not generate a unique code")
 }
 
 // A grouped 12-symbol code, e.g. "GC-A7K2-9MTX-PQ4R"

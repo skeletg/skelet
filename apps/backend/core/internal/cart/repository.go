@@ -14,6 +14,7 @@ import (
 
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
 	"github.com/skeletg/skelet/apps/backend/core/internal/db/sqlnull"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 type postgresRepository struct {
@@ -297,7 +298,7 @@ func (r *postgresRepository) ReassignCart(ctx context.Context, cartID, customerI
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return Cart{}, fmt.Errorf("cart not eligible for adoption")
+			return Cart{}, apperr.Conflict("cart not eligible for adoption")
 		}
 		return Cart{}, fmt.Errorf("reassign cart: %w", err)
 	}
@@ -376,7 +377,7 @@ func underParents(lines []CartLine) []CartLine {
 
 func (r *postgresRepository) RemoveAddOnLine(ctx context.Context, line CartLine) error {
 	if line.ParentLineID == nil || line.ParentValueID == nil {
-		return fmt.Errorf("remove add-on line: %s belongs to no line", line.ID)
+		return apperr.Internalf("remove add-on line: %s belongs to no line", line.ID)
 	}
 	// Two writes - the caller runs them in one transaction
 	if err := r.queries.DeleteCartLineOptionByValue(ctx, db.DeleteCartLineOptionByValueParams{CartLineID: *line.ParentLineID, OptionValueID: uuid.NullUUID{UUID: *line.ParentValueID, Valid: true}}); err != nil {

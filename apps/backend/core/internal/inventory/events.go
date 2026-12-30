@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/events"
 	"github.com/skeletg/skelet/apps/backend/core/internal/order"
@@ -104,7 +105,7 @@ func (e *Allocating) ApplyWebhookResponse(body []byte) (bool, string, error) {
 			return false, "", fmt.Errorf("routing line id %q: %w", lineStr, err)
 		}
 		if _, ok := lineIDs[lineID]; !ok {
-			return false, "", fmt.Errorf("routing line id %s is not part of this allocation", lineID)
+			return false, "", apperr.New("PROVIDER_BAD_RESPONSE", apperr.ClassUnavailable, fmt.Sprintf("routing line id %s is not part of this allocation", lineID))
 		}
 		locID, err := uuid.Parse(locStr)
 		if err != nil {

@@ -940,7 +940,7 @@ func (r *postgresRepository) AddOrderLine(ctx context.Context, line OrderLine) (
 
 func (r *postgresRepository) SetOrderLineMoney(ctx context.Context, orderID uuid.UUID, lineIDs []uuid.UUID, discounts, taxes []int64) error {
 	if len(lineIDs) != len(discounts) || len(lineIDs) != len(taxes) {
-		return fmt.Errorf("set order line money: %d lines, %d discounts, %d taxes", len(lineIDs), len(discounts), len(taxes))
+		return apperr.Internalf("set order line money: %d lines, %d discounts, %d taxes", len(lineIDs), len(discounts), len(taxes))
 	}
 	if err := r.queries.SetOrderLineMoney(ctx, db.SetOrderLineMoneyParams{OrderID: orderID, Ids: lineIDs, Discounts: discounts, Taxes: taxes}); err != nil {
 		return fmt.Errorf("set order line money: %w", err)

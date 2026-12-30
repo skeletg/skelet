@@ -6,6 +6,8 @@ import (
 	"sort"
 
 	"github.com/google/uuid"
+
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 )
 
 // Engine evaluates tax rules against an Environment - Stateless beyond the repo
@@ -109,7 +111,7 @@ func (e *Engine) matches(ctx context.Context, env Environment, rule Rule) (bool,
 	for _, c := range rule.Conditions {
 		impl, ok := e.registry.LookupCondition(c.Type)
 		if !ok {
-			return false, fmt.Errorf("unknown condition type %q", c.Type)
+			return false, apperr.Internalf("unknown condition type %q", c.Type)
 		}
 		pass, err := impl.Evaluate(ctx, env, c.Params)
 		if err != nil {
@@ -126,7 +128,7 @@ func (e *Engine) applyEffects(ctx context.Context, env Environment, rule Rule, l
 	for _, ef := range rule.Effects {
 		impl, ok := e.registry.LookupEffect(ef.Type)
 		if !ok {
-			return fmt.Errorf("unknown effect type %q", ef.Type)
+			return apperr.Internalf("unknown effect type %q", ef.Type)
 		}
 		if err := impl.Apply(ctx, env, ef.Params, ledger); err != nil {
 			return fmt.Errorf("effect %q: %w", ef.Type, err)

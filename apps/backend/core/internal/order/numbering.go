@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 	"github.com/skeletg/skelet/apps/backend/core/lib/applog"
 	"github.com/skeletg/skelet/apps/backend/core/lib/config"
 )
@@ -63,7 +63,7 @@ func parseNumberFormat(s string) (numberFormat, error) {
 	var out numberFormat
 	literal := func(t string) error {
 		if !numberLiteral.MatchString(t) {
-			return fmt.Errorf("%q: only letters, digits and - _ . / # go around the placeholders", t)
+			return apperr.Invalidf("%q: only letters, digits and - _ . / # go around the placeholders", t)
 		}
 		if t != "" {
 			out = append(out, numberPart{text: t})
@@ -81,13 +81,13 @@ func parseNumberFormat(s string) (numberFormat, error) {
 		}
 		switch {
 		case token == "seq" && width > 12:
-			return nil, errors.New("{seq} pads to at most 12 digits")
+			return nil, apperr.Invalid("{seq} pads to at most 12 digits")
 		case token == "seq":
 			counted = true
 		case token != "yyyy" && token != "yy" && token != "mm" && token != "channel":
-			return nil, fmt.Errorf("{%s} isn't a placeholder - {seq}, {yyyy}, {yy}, {mm} and {channel} are", token)
+			return nil, apperr.Invalidf("{%s} isn't a placeholder - {seq}, {yyyy}, {yy}, {mm} and {channel} are", token)
 		case m[4] >= 0:
-			return nil, fmt.Errorf("only {seq} takes a width, not {%s}", token)
+			return nil, apperr.Invalidf("only {seq} takes a width, not {%s}", token)
 		}
 		out = append(out, numberPart{token: token, width: width})
 		last = m[1]
@@ -96,7 +96,7 @@ func parseNumberFormat(s string) (numberFormat, error) {
 		return nil, err
 	}
 	if !counted {
-		return nil, errors.New("the format needs {seq}, or two orders could share a number")
+		return nil, apperr.Invalid("the format needs {seq}, or two orders could share a number")
 	}
 	return out, nil
 }

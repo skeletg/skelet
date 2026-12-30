@@ -1,8 +1,8 @@
 package cart
 
 import (
-	"fmt"
 	"github.com/skeletg/skelet/apps/backend/core/internal/ptr"
+	"github.com/skeletg/skelet/apps/backend/core/lib/apperr"
 
 	"github.com/google/uuid"
 )
@@ -21,7 +21,7 @@ func (e *LineAdding) LineUnitPriceCents() int64  { return ptr.Deref(e.UnitPrice)
 
 func (e *LineAdding) SetLineUnitPrice(cents int64) error {
 	if cents < 0 || cents > MaxLinePriceCents {
-		return fmt.Errorf("cart line unit price must be from 0 to %d, got %d", int64(MaxLinePriceCents), cents)
+		return apperr.Internalf("cart line unit price must be from 0 to %d, got %d", int64(MaxLinePriceCents), cents)
 	}
 	e.UnitPrice = &cents
 	e.setPriced()
@@ -32,7 +32,7 @@ func (e *LineAdding) SetLinePromotionsApply(apply bool) { e.promotionsApply = ap
 
 func (e *LineAdding) SetLineQuantity(qty float64) error {
 	if qty <= 0 {
-		return fmt.Errorf("cart line quantity must be > 0, got %v", qty)
+		return apperr.Internalf("cart line quantity must be > 0, got %v", qty)
 	}
 	e.Quantity = &qty
 	return nil
@@ -47,7 +47,7 @@ func (e *LineUpdating) LineQuantity() float64      { return ptr.Deref(e.Quantity
 
 func (e *LineUpdating) SetLineQuantity(qty float64) error {
 	if qty <= 0 {
-		return fmt.Errorf("cart line quantity must be > 0, got %v", qty)
+		return apperr.Internalf("cart line quantity must be > 0, got %v", qty)
 	}
 	e.Quantity = &qty
 	return nil
@@ -57,7 +57,7 @@ func (e *LineUpdating) LineUnitPriceCents() int64 { return ptr.Deref(e.UnitPrice
 
 func (e *LineUpdating) SetLineUnitPrice(cents int64) error {
 	if cents < 0 || cents > MaxLinePriceCents {
-		return fmt.Errorf("cart line unit price must be from 0 to %d, got %d", int64(MaxLinePriceCents), cents)
+		return apperr.Internalf("cart line unit price must be from 0 to %d, got %d", int64(MaxLinePriceCents), cents)
 	}
 	e.UnitPrice = &cents
 	e.setPriced()
@@ -77,7 +77,7 @@ func (e *BundleAdding) LineUnitPriceCents() int64  { return ptr.Deref(e.UnitPric
 
 func (e *BundleAdding) SetLineUnitPrice(cents int64) error {
 	if cents < 0 || cents > MaxLinePriceCents {
-		return fmt.Errorf("cart line unit price must be from 0 to %d, got %d", int64(MaxLinePriceCents), cents)
+		return apperr.Internalf("cart line unit price must be from 0 to %d, got %d", int64(MaxLinePriceCents), cents)
 	}
 	e.UnitPrice = &cents
 	return nil
@@ -87,7 +87,7 @@ func (e *BundleAdding) SetLinePromotionsApply(apply bool) { e.promotionsApply = 
 
 func (e *BundleAdding) SetLineQuantity(qty float64) error {
 	if qty <= 0 {
-		return fmt.Errorf("cart line quantity must be > 0, got %v", qty)
+		return apperr.Internalf("cart line quantity must be > 0, got %v", qty)
 	}
 	e.Quantity = &qty
 	return nil

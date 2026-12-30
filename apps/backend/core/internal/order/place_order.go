@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/skeletg/skelet/apps/backend/core/internal/address"
 	"github.com/skeletg/skelet/apps/backend/core/internal/cart"
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
@@ -789,7 +790,7 @@ var errGiftNotSalable = errors.New("not salable")
 // quantity. One answer for placement, which adds the line, and for the cart, which offers the gift - so the two can't disagree
 func (s *Service) grantableGift(ctx context.Context, channelID uuid.UUID, sku string, qty float64) (SimplePricing, error) {
 	if s.pricer == nil {
-		return SimplePricing{}, errors.New("no product pricer")
+		return SimplePricing{}, apperr.Unavailable("no product pricer")
 	}
 	pricing, err := s.pricer.ResolveSimplePricing(ctx, channelID, sku)
 	if err != nil {
