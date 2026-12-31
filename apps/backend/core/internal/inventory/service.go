@@ -553,7 +553,8 @@ func (s *Service) NetReservationsForItem(ctx context.Context, itemID uuid.UUID) 
 
 // ==================== Salable / Reserve ====================
 
-// The per-channel salable quantity for one product - returns -1 ("always in stock") when no inventory item exists, the raw physical sum for untracked items, and the sum minus net reservations for tracked ones
+// The per-channel salable quantity for one product - returns -1 ("always in stock") when no inventory item exists, the physical sum for untracked items, and the sum minus net reservations for tracked ones
+// Below zero is the sentinel and nothing else: a location holding more than it has on hand counts as zero, so an oversold product reads as 0, never as a negative every caller would take for "always in stock"
 func (s *Service) Salable(ctx context.Context, productID, channelID uuid.UUID) (float64, error) {
 	m, err := s.SalableByProductIDs(ctx, []uuid.UUID{productID}, channelID)
 	if err != nil {
@@ -726,7 +727,8 @@ func (s *Service) salableNative(ctx context.Context, productIDs []uuid.UUID, cha
 				out[pid] = -1
 				continue
 			}
-			out[pid] = item.Quantity
+			// A backordered quantity sits below zero - nothing is left to sell, and reserveFlat refuses a non-backorderable line there
+			out[pid] = max(0, item.Quantity)
 		}
 		return out, nil
 	}
@@ -767,16 +769,17 @@ func (s *Service) salableNative(ctx context.Context, productIDs []uuid.UUID, cha
 		trackedByItem[item.ID] = item.Tracked
 	}
 	// Sum salable per item over the channel's locations - tracked subtract the reserved counter off the row, untracked use raw physical, and no level is 0 salable
+	// Each location counts for what an order could take from it, floored at zero exactly as allocateLine floors it - held past on-hand (a count below the holds, a backorder parked there) must not eat another location's free stock, and a negative total would read as the sentinel
 	salableByItem := make(map[uuid.UUID]float64, len(itemIDs))
 	for _, lvl := range levels {
 		if _, ok := locationSet[lvl.LocationID]; !ok {
 			continue
 		}
+		free := lvl.Quantity
 		if trackedByItem[lvl.InventoryItemID] {
-			salableByItem[lvl.InventoryItemID] += lvl.Quantity - clampReserved(lvl.ReservedQuantity)
-		} else {
-			salableByItem[lvl.InventoryItemID] += lvl.Quantity
+			free -= clampReserved(lvl.ReservedQuantity)
 		}
+		salableByItem[lvl.InventoryItemID] += max(0, free)
 	}
 	for _, item := range items {
 		out[itemToProduct[item.ID]] = salableByItem[item.ID]

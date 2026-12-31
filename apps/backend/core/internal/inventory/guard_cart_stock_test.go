@@ -98,6 +98,19 @@ func TestGuardCartStockRefusesOnlyADefiniteShortage(t *testing.T) {
 	}
 }
 
+// Oversold is a shortage like any other - the negative figure used to read as "always in stock" and let any quantity into the cart, which placement then refused
+func TestGuardCartStockRefusesAnOversoldProduct(t *testing.T) {
+	item := tracked(false)
+	s, ch := guardSvc(item, 2, 5) // 5 held against 2 on hand
+
+	if code := apperr.CodeOf(s.guardCartStock(context.Background(), ch, "sku", 1)); code != "CART_INSUFFICIENT_STOCK" {
+		t.Errorf("adding 1 of an oversold product = %q, want CART_INSUFFICIENT_STOCK", code)
+	}
+	if code := apperr.CodeOf(s.guardCartStock(context.Background(), ch, "sku", 100)); code != "CART_INSUFFICIENT_STOCK" {
+		t.Errorf("adding 100 of an oversold product = %q, want CART_INSUFFICIENT_STOCK", code)
+	}
+}
+
 func contains2(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {

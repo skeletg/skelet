@@ -358,6 +358,43 @@ func TestReserveTxSplitsALineAcrossLocations(t *testing.T) {
 	}
 }
 
+// Salable is the promise the storefront makes and Reserve is what keeps it, so the two must agree to the unit - also when one location holds more than it has, where the old sum went negative and read as "always in stock"
+func TestSalableIsExactlyWhatOneOrderCanReserve(t *testing.T) {
+	conn := recomputeDB(t)
+	itemID, locA := seedLevel(t, conn, 2, 5) // oversold: 5 held against 2 on hand
+	locB := seedSecondLocation(t, conn, itemID, 4)
+	pid := productOf(t, conn, itemID)
+	ch := someChannel(t, conn)
+	attachLocation(t, conn, ch, locA, 0)
+	attachLocation(t, conn, ch, locB, 1)
+	s := reserveSvc(t, conn, nil)
+	ctx := context.Background()
+
+	salable, err := s.Salable(ctx, pid, ch)
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if salable != 4 {
+		t.Fatalf("Salable = %v, want the 4 free at the second location", salable)
+	}
+
+	over := seedOrder(t, conn, ch)
+	if _, err := s.Reserve(ctx, ch, over, []ReserveLine{
+		{ProductID: pid, OrderLineID: seedOrderLine(t, conn, over, salable+1), Quantity: salable + 1},
+	}); !errors.Is(err, ErrInsufficientStock) {
+		t.Fatalf("Reserve of one more than salable = %v, want ErrInsufficientStock", err)
+	}
+	exact := seedOrder(t, conn, ch)
+	if _, err := s.Reserve(ctx, ch, exact, []ReserveLine{
+		{ProductID: pid, OrderLineID: seedOrderLine(t, conn, exact, salable), Quantity: salable},
+	}); err != nil {
+		t.Fatalf("Reserve of exactly salable: %v", err)
+	}
+	if after, _ := s.Salable(ctx, pid, ch); after != 0 {
+		t.Errorf("Salable after reserving it all = %v, want 0", after)
+	}
+}
+
 // ReconcileReserved rebuilds the denormalized counter from the ledger, which is what repairs drift - Salable reads the counter, so a broken recompute makes every availability answer wrong silently
 func TestReconcileReservedRepairsADriftedCounter(t *testing.T) {
 	conn := recomputeDB(t)
