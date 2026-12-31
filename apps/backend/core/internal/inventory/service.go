@@ -873,6 +873,10 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 	if err != nil {
 		return ReservationResult{}, err
 	}
+	// Before the first level row is locked - two orders with the same products in opposite line order each held a row the other was waiting for
+	if err := r.LockItems(ctx, trackedItemIDs(itemsByProduct)); err != nil {
+		return ReservationResult{}, err
+	}
 	// Preload which (item, location) cells have level rows at all - allocateLine then only FOR-UPDATEs real cells, instead of paying two queries per empty location per line (stock only exists where a level row does, so a rowless cell can never allocate)
 	stocked, err := stockedCells(ctx, r, itemsByProduct)
 	if err != nil {
@@ -939,6 +943,14 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 // Reserve's flat-mode path - decrements inventory_items.quantity per tracked line, failing the whole order with ErrInsufficientStock on any non-backorderable shortage, and passing untracked lines through
 // The repo must be tx-bound so a partial decrement rolls back cleanly, and the item is read FOR UPDATE because the stock check is check-then-act - without the lock two concurrent orders both pass and drive quantity negative
 func (s *Service) reserveFlat(ctx context.Context, r Repository, lines []ReserveLine) (ReservationResult, error) {
+	// The item rows below are locked in cart-line order, which two orders can have the other way round - the item locks come first, in one order
+	items, err := r.ListItemsByProductIDs(ctx, reserveLineProductIDs(lines))
+	if err != nil {
+		return ReservationResult{}, err
+	}
+	if err := r.LockItems(ctx, trackedItemIDs(items)); err != nil {
+		return ReservationResult{}, err
+	}
 	for _, line := range lines {
 		item, err := r.GetItemByProductIDForUpdate(ctx, line.ProductID)
 		if err != nil {
@@ -978,6 +990,17 @@ func (s *Service) releaseForOrderFlat(ctx context.Context, orderID uuid.UUID, re
 		// No ledger says what went back, so this marker does - a replayed cancel restored the stock a second time without it
 		first, err := r.MarkFlatRestored(ctx, orderID, reason)
 		if err != nil || !first {
+			return err
+		}
+		productIDs := make([]uuid.UUID, 0, len(lines))
+		for _, line := range lines {
+			productIDs = append(productIDs, line.ProductID)
+		}
+		items, err := r.ListItemsByProductIDs(ctx, productIDs)
+		if err != nil {
+			return err
+		}
+		if err := r.LockItems(ctx, trackedItemIDs(items)); err != nil {
 			return err
 		}
 		for _, line := range lines {
@@ -1022,6 +1045,26 @@ func reserveLineProductIDs(lines []ReserveLine) []uuid.UUID {
 		}
 		seen[line.ProductID] = struct{}{}
 		ids = append(ids, line.ProductID)
+	}
+	return ids
+}
+
+// The items a stock write is about to touch, for LockItems - an untracked item is never written, so it is left out
+func trackedItemIDs(items map[uuid.UUID]Item) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		if it.Tracked {
+			ids = append(ids, it.ID)
+		}
+	}
+	return ids
+}
+
+// The items an order's ledger names, for LockItems
+func reservationItemIDs(rows []Reservation) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.InventoryItemID)
 	}
 	return ids
 }
@@ -1149,6 +1192,10 @@ func (s *Service) ReleaseForOrder(ctx context.Context, orderID uuid.UUID, reason
 		if err != nil {
 			return err
 		}
+		// The chains below are walked in map order - see LockItems
+		if err := r.LockItems(ctx, reservationItemIDs(rows)); err != nil {
+			return err
+		}
 		net := make(map[chainKey]float64)
 		for _, row := range rows {
 			net[chainKeyFor(row)] += row.QuantityDelta
@@ -1273,6 +1320,24 @@ func (s *Service) ReReserveForEditTx(ctx context.Context, sqlTx *sql.Tx, channel
 	if err != nil {
 		return err
 	}
+	// The new line set is resolved before anything is written, so the items it will reserve are locked together with the ones being released - ReserveTx below would otherwise ask for new items while this transaction already holds the old ones' rows. Bundle and kit decomposition is handled by linesFromCart
+	var lines []ReserveLine
+	if s.products != nil {
+		if lines, err = s.linesFromCart(ctx, c); err != nil {
+			return err
+		}
+	}
+	lockIDs := reservationItemIDs(rows)
+	if len(lines) > 0 {
+		next, err := r.ListItemsByProductIDs(ctx, reserveLineProductIDs(lines))
+		if err != nil {
+			return err
+		}
+		lockIDs = append(lockIDs, trackedItemIDs(next)...)
+	}
+	if err := r.LockItems(ctx, lockIDs); err != nil {
+		return err
+	}
 	net := make(map[chainKey]float64)
 	for _, row := range rows {
 		net[chainKeyFor(row)] += row.QuantityDelta // by-value key - see ReleaseForOrder
@@ -1299,13 +1364,9 @@ func (s *Service) ReReserveForEditTx(ctx context.Context, sqlTx *sql.Tx, channel
 	if _, err := s.restoreDeducted(ctx, r, orderID, rows, ReasonOrderEdited); err != nil {
 		return err
 	}
-	// Reserve the new line set - bundle and kit decomposition is handled by linesFromCart
+	// Reserve the new line set, resolved above
 	if s.products == nil {
 		return nil
-	}
-	lines, err := s.linesFromCart(ctx, c)
-	if err != nil {
-		return err
 	}
 	// Deduct-at-placement re-deducts below, but shipped units already left at fulfillment and must not be charged twice - trim each line to its unshipped share (component rows scale uniformly, since shipments are per order line). Fulfillment mode keeps full holds, as it always has
 	if s.deductAtPlacement(ctx) && s.orders != nil && len(lines) > 0 {
@@ -1372,7 +1433,20 @@ func (s *Service) reReserveForEditFlat(ctx context.Context, r Repository, orderI
 	}
 
 	// Every product on either side - one dropped from the edit still has stock to give back
-	for productID := range unionProductIDs(was, wants) {
+	touched := unionProductIDs(was, wants)
+	productIDs := make([]uuid.UUID, 0, len(touched))
+	for productID := range touched {
+		productIDs = append(productIDs, productID)
+	}
+	items, err := r.ListItemsByProductIDs(ctx, productIDs)
+	if err != nil {
+		return err
+	}
+	// The item rows below are locked in map order - see LockItems
+	if err := r.LockItems(ctx, trackedItemIDs(items)); err != nil {
+		return err
+	}
+	for productID := range touched {
 		h := was[productID]
 		// The new deduction can't fall below what already shipped
 		target := max(wants[productID], h.shipped)
@@ -1440,6 +1514,10 @@ func (s *Service) FulfillLines(ctx context.Context, orderID uuid.UUID, lines []F
 		}
 		rows, err := r.ListReservationsForOrder(ctx, orderID)
 		if err != nil {
+			return err
+		}
+		// The cells below are walked in map order - see LockItems
+		if err := r.LockItems(ctx, reservationItemIDs(rows)); err != nil {
 			return err
 		}
 		// held[lineID][cell] = net reservation, negative while stock is held
@@ -1631,6 +1709,10 @@ func (s *Service) RestockReturn(ctx context.Context, orderID, returnID uuid.UUID
 		}
 		rows, err := r.ListReservationsForOrder(ctx, orderID)
 		if err != nil {
+			return err
+		}
+		// The cells below are walked in map order - see LockItems
+		if err := r.LockItems(ctx, reservationItemIDs(rows)); err != nil {
 			return err
 		}
 		ratios, err := s.lineItemRatios(ctx, r, orderID)

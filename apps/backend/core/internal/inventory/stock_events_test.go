@@ -337,6 +337,8 @@ func TestOnOrderPlacedFoldsPlacementHolds(t *testing.T) {
 
 func (r *stockEventRepo) LockOrder(context.Context, uuid.UUID) error { return nil }
 
+func (r *stockEventRepo) LockItems(context.Context, []uuid.UUID) error { return nil }
+
 func (r *stockEventRepo) MarkFlatRestored(context.Context, uuid.UUID, Reason) (bool, error) {
 	return true, nil
 }

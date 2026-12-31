@@ -1609,6 +1609,16 @@ func (q *Queries) ListStockHistory(ctx context.Context, arg ListStockHistoryPara
 	return items, nil
 }
 
+const lockInventoryItem = `-- name: LockInventoryItem :exec
+SELECT pg_advisory_xact_lock(hashtextextended('inventory-item:' || $1::uuid::text, 0))
+`
+
+// One item's stock, for the transaction - every write that touches more than one stock row takes these first, in item-id order, so no two of them can each hold a row the other is waiting for
+func (q *Queries) LockInventoryItem(ctx context.Context, itemID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, lockInventoryItem, itemID)
+	return err
+}
+
 const lockOrderLedger = `-- name: LockOrderLedger :exec
 SELECT pg_advisory_xact_lock(hashtextextended('inventory-order:' || $1::uuid::text, 0))
 `

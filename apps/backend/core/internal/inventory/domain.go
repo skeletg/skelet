@@ -355,6 +355,8 @@ type Repository interface {
 	ListReservationsForOrder(ctx context.Context, orderID uuid.UUID) ([]Reservation, error)
 	// Holds a transaction-scoped lock on one order's ledger - every read-then-compensate pass takes it first
 	LockOrder(ctx context.Context, orderID uuid.UUID) error
+	// Holds a transaction-scoped lock on each item's stock, taken in id order - a write that touches more than one stock row calls it once, for every item it will touch, before its first stock write
+	LockItems(ctx context.Context, itemIDs []uuid.UUID) error
 	// Records that a flat-mode order's stock went back, false when it already had
 	MarkFlatRestored(ctx context.Context, orderID uuid.UUID, reason Reason) (bool, error)
 	// Deletes the chains of every order that nets to zero and has been quiet since the cutoff, returning how many orders
