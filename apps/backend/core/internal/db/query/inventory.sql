@@ -70,6 +70,17 @@ JOIN inventory_locations l ON l.id = svl.location_id
 WHERE svl.channel_id = $1
 ORDER BY svl.priority ASC, l.name ASC;
 
+-- name: ListChannelIDsForLocation :many
+-- The channels a location is assigned to - the ones whose availability moves when it is switched on or off
+SELECT channel_id FROM inventory_channel_locations WHERE location_id = $1;
+
+-- name: ListProductIDsStockedAtLocations :many
+-- Products with units on the shelf at any of the locations - the ones whose availability moves when a location joins or leaves what a channel sells from
+SELECT DISTINCT i.product_id
+FROM inventory_levels l
+JOIN inventory_items i ON i.id = l.inventory_item_id
+WHERE l.location_id = ANY(sqlc.arg(location_ids)::uuid[]) AND l.quantity > 0;
+
 -- name: DeleteChannelLocations :exec
 DELETE FROM inventory_channel_locations WHERE channel_id = $1;
 

@@ -769,6 +769,34 @@ func (q *Queries) InsertInventoryReservation(ctx context.Context, arg InsertInve
 	return i, err
 }
 
+const listChannelIDsForLocation = `-- name: ListChannelIDsForLocation :many
+SELECT channel_id FROM inventory_channel_locations WHERE location_id = $1
+`
+
+// The channels a location is assigned to - the ones whose availability moves when it is switched on or off
+func (q *Queries) ListChannelIDsForLocation(ctx context.Context, locationID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, listChannelIDsForLocation, locationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var channel_id uuid.UUID
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChannelLocations = `-- name: ListChannelLocations :many
 
 SELECT l.id, l.slug, l.name, l.is_active, l.metadata, l.created_at, l.updated_at, l.line1, l.line2, l.city, l.region, l.postal_code, l.country_code, l.latitude, l.longitude, l.type, l.timezone, l.hours, l.email, l.phone, l.contact_name, l.external_reference, l.pickup_enabled, l.pickup_instructions, l.storefront_visible, svl.priority
@@ -1422,6 +1450,37 @@ func (q *Queries) ListLowStockLevels(ctx context.Context, lim int32) ([]ListLowS
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProductIDsStockedAtLocations = `-- name: ListProductIDsStockedAtLocations :many
+SELECT DISTINCT i.product_id
+FROM inventory_levels l
+JOIN inventory_items i ON i.id = l.inventory_item_id
+WHERE l.location_id = ANY($1::uuid[]) AND l.quantity > 0
+`
+
+// Products with units on the shelf at any of the locations - the ones whose availability moves when a location joins or leaves what a channel sells from
+func (q *Queries) ListProductIDsStockedAtLocations(ctx context.Context, locationIds []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, listProductIDsStockedAtLocations, pq.Array(locationIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var product_id uuid.UUID
+		if err := rows.Scan(&product_id); err != nil {
+			return nil, err
+		}
+		items = append(items, product_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

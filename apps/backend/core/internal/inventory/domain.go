@@ -321,6 +321,10 @@ type Repository interface {
 
 	ListChannelLocations(ctx context.Context, channelID uuid.UUID) ([]Location, error)
 	SetChannelLocations(ctx context.Context, channelID uuid.UUID, assignments []LocationAssignment) error
+	// The channels a location is assigned to
+	ListChannelIDsForLocation(ctx context.Context, locationID uuid.UUID) ([]uuid.UUID, error)
+	// The products with units on the shelf at any of the locations
+	ListProductIDsStockedAt(ctx context.Context, locationIDs []uuid.UUID) ([]uuid.UUID, error)
 
 	CreateItem(ctx context.Context, productID uuid.UUID, tracked, backorderable bool, lowStock float64) (Item, error)
 	GetItemByID(ctx context.Context, id uuid.UUID) (Item, error)

@@ -323,6 +323,22 @@ func (r *postgresRepository) SetChannelLocations(ctx context.Context, channelID 
 	})
 }
 
+func (r *postgresRepository) ListChannelIDsForLocation(ctx context.Context, locationID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.queries.ListChannelIDsForLocation(ctx, locationID)
+	if err != nil {
+		return nil, fmt.Errorf("list channels for location: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *postgresRepository) ListProductIDsStockedAt(ctx context.Context, locationIDs []uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.queries.ListProductIDsStockedAtLocations(ctx, locationIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list products stocked at locations: %w", err)
+	}
+	return ids, nil
+}
+
 // ==================== Items ====================
 
 func (r *postgresRepository) CreateItem(ctx context.Context, productID uuid.UUID, tracked, backorderable bool, lowStock float64) (Item, error) {

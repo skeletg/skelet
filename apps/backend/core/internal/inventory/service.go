@@ -273,7 +273,29 @@ func (s *Service) UpdateLocation(ctx context.Context, input UpdateLocationInput)
 			return Location{}, err
 		}
 	}
-	return s.repo.UpdateLocation(ctx, input)
+	// Switching a location on or off changes what every channel assigned to it can sell - read the flag first, to say so only when it really flipped
+	var wasActive *bool
+	if input.IsActive != nil && s.bus != nil {
+		current, err := s.repo.GetLocationByID(ctx, input.ID)
+		if err != nil {
+			return Location{}, err
+		}
+		wasActive = &current.IsActive
+	}
+	loc, err := s.repo.UpdateLocation(ctx, input)
+	if err != nil {
+		return Location{}, err
+	}
+	if wasActive != nil && *wasActive != loc.IsActive && !s.flatModeEnabled(ctx) {
+		channelIDs, cerr := s.repo.ListChannelIDsForLocation(ctx, loc.ID)
+		if cerr != nil {
+			// The location is saved - its channels' search and cached pages catch up on the next stock movement
+			slog.ErrorContext(ctx, "inventory: availability event - the location's channels not read", "location_id", loc.ID, "err", cerr)
+		} else {
+			s.publishChannelAvailability(ctx, channelIDs, []uuid.UUID{loc.ID})
+		}
+	}
+	return loc, nil
 }
 
 // Refused while the location holds anything an order or a shelf depends on - its levels and ledger rows cascade with it, so open orders lost their holds and a later shipment deducted nothing
@@ -289,8 +311,69 @@ func (s *Service) DeleteLocation(ctx context.Context, id uuid.UUID) error {
 }
 
 // Replaces a channel's whole assignment list - lower priority is preferred
+// What the channel can sell follows the list, and nothing else says it changed - so the locations that joined or left what it sells from are announced, for search's is_in_stock, the cached product pages and the back-in-stock lists, which otherwise kept the old answer until each product's next stock movement
 func (s *Service) SetChannelLocations(ctx context.Context, channelID uuid.UUID, assignments []LocationAssignment) error {
-	return s.repo.SetChannelLocations(ctx, channelID, assignments)
+	announce := s.bus != nil && !s.flatModeEnabled(ctx) // flat mode sells the item's own quantity, whatever the list says
+	var before []Location
+	if announce {
+		var err error
+		if before, err = s.repo.ListChannelLocations(ctx, channelID); err != nil {
+			return err
+		}
+	}
+	if err := s.repo.SetChannelLocations(ctx, channelID, assignments); err != nil {
+		return err
+	}
+	if !announce {
+		return nil
+	}
+	after, err := s.repo.ListChannelLocations(ctx, channelID)
+	if err != nil {
+		// The list is saved - the channel's search and cached pages catch up on the next stock movement
+		slog.ErrorContext(ctx, "inventory: availability event - the channel's locations not read back", "channel_id", channelID, "err", err)
+		return nil
+	}
+	if changed := sellableDifference(before, after); len(changed) > 0 {
+		s.publishChannelAvailability(ctx, []uuid.UUID{channelID}, changed)
+	}
+	return nil
+}
+
+// The locations that sell in one list and not in the other - a reorder, or an inactive location coming or going, changes nothing a channel can sell
+func sellableDifference(before, after []Location) []uuid.UUID {
+	was := make(map[uuid.UUID]bool, len(before))
+	for _, l := range sellableLocations(before) {
+		was[l.ID] = true
+	}
+	var changed []uuid.UUID
+	for _, l := range sellableLocations(after) {
+		if !was[l.ID] {
+			changed = append(changed, l.ID)
+		}
+		delete(was, l.ID)
+	}
+	for id := range was {
+		changed = append(changed, id)
+	}
+	return changed
+}
+
+// One ChannelAvailabilityChanged per channel, naming the products with units at the locations - callers MUST have committed already. A failed read is logged and nothing more: the change it follows stands
+func (s *Service) publishChannelAvailability(ctx context.Context, channelIDs, locationIDs []uuid.UUID) {
+	if s.bus == nil || len(channelIDs) == 0 || len(locationIDs) == 0 {
+		return
+	}
+	productIDs, err := s.repo.ListProductIDsStockedAt(ctx, locationIDs)
+	if err != nil {
+		slog.ErrorContext(ctx, "inventory: availability event - the products at the locations not read", "err", err)
+		return
+	}
+	if len(productIDs) == 0 {
+		return
+	}
+	for _, channelID := range channelIDs {
+		s.bus.Publish(ctx, &ChannelAvailabilityChanged{ChannelID: channelID, ProductIDs: productIDs})
+	}
 }
 
 // Wires a new channel to the configured default location at priority 0, the shared-warehouse channel-create hook - nil when no location is configured or the configured slug no longer resolves
