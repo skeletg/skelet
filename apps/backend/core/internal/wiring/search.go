@@ -221,6 +221,13 @@ func registerSearchSubscribers(root context.Context, bus *events.Bus, products p
 		stockChanges.add(e.(*inventory.StockChanged).ProductID)
 		return nil
 	})
+	// A channel's locations changing moves is_in_stock without moving a quantity - the products stocked there take the same coalesced path a stock change does
+	bus.Subscribe(inventory.EventChannelAvailabilityChanged, func(_ context.Context, e events.Event) error {
+		for _, id := range e.(*inventory.ChannelAvailabilityChanged).ProductIDs {
+			stockChanges.add(id)
+		}
+		return nil
+	})
 
 	// Collection membership lands in the doc's collection_ids, which the collection landing page filters on - the event was published but nothing consumed it, so products dragged into a collection never appeared there until some unrelated edit happened to re-stamp them
 	bus.Subscribe(catalog.EventCollectionProductsChanged, func(ctx context.Context, e events.Event) error {
