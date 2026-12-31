@@ -179,6 +179,39 @@ func TestStockChangeFollowsItsOwnToggle(t *testing.T) {
 	}
 }
 
+// A channel's locations changing moves what its product pages say about stock, with no stock change to carry the purge
+func TestAChannelLocationChangePurgesEveryProductItNames(t *testing.T) {
+	changed := &inventory.ChannelAvailabilityChanged{ChannelID: uuid.New(), ProductIDs: []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}}
+	for _, tc := range []struct {
+		name                   string
+		mode                   string
+		triggerOn              bool
+		wantTags, wantEnqueued int
+	}{
+		{"invalidate purges each product", "invalidate", true, 3, 0},
+		{"rebuild enqueues each product", "rebuild", true, 0, 3},
+		{"mode off does nothing", "off", true, 0, 0},
+		{"the stock trigger off does nothing", "invalidate", false, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(tc.mode, map[string]bool{catalog.CacheProductOnStock: tc.triggerOn})
+			if err := r.fire(t, changed); err != nil {
+				t.Fatalf("fire: %v", err)
+			}
+			tags := 0
+			for _, p := range r.purger.on(catalog.CacheSurfaceProduct) {
+				tags += len(p.tags)
+			}
+			if tags != tc.wantTags {
+				t.Errorf("product tags purged = %d, want %d", tags, tc.wantTags)
+			}
+			if len(r.queue.enqueued) != tc.wantEnqueued {
+				t.Errorf("enqueued = %d, want %d", len(r.queue.enqueued), tc.wantEnqueued)
+			}
+		})
+	}
+}
+
 // A deleted product can't be re-rendered, so rebuild mode must still invalidate
 func TestDeleteNeverRebuilds(t *testing.T) {
 	r := newRig("rebuild", map[string]bool{catalog.CacheProductOnDelete: true})
