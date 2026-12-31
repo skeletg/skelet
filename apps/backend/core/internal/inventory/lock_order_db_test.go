@@ -33,12 +33,10 @@ func placeTogether(t *testing.T, s *Service, conn *sql.DB, orders ...togetherOrd
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := range orders {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			_, errs[i] = s.Reserve(context.Background(), orders[i].channel, ids[i], lines[i])
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()
