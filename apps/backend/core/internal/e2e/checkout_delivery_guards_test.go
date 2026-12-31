@@ -79,7 +79,7 @@ func TestSplitPackagesShareTheGroupsFreeShipping(t *testing.T) {
 	h := newHarness(t)
 	f := h.NewStore(t, 10, 3000)
 	h.addFlatShipping(t, f, 500, 5000)
-	second, err := h.D.Inventory.CreateLocation(h.Ctx, inventory.CreateLocationInput{Slug: "e2e-loc2-" + uuid.NewString()[:8], Name: "Second warehouse"})
+	second, err := h.D.Inventory.CreateLocation(h.Ctx, inventory.CreateLocationInput{Slug: "e2e-loc2-" + uuid.NewString()[:8], Name: "Second warehouse", IsActive: true})
 	if err != nil {
 		t.Fatalf("location: %v", err)
 	}
