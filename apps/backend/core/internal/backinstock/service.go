@@ -181,6 +181,7 @@ func (s *Service) Register(bus *events.Bus) { // also retains the bus, so Record
 	}
 	s.bus = bus
 	bus.Subscribe(inventory.EventStockChanged, s.onStockChanged)
+	bus.Subscribe(inventory.EventChannelAvailabilityChanged, s.onChannelAvailabilityChanged)
 }
 
 func (s *Service) onStockChanged(ctx context.Context, e events.Event) error { // re-checks per-channel salability against the configured minimum first, so a transient 1-unit blip that instantly re-sells doesn't notify
@@ -193,22 +194,52 @@ func (s *Service) onStockChanged(ctx context.Context, e events.Event) error { //
 		slog.ErrorContext(ctx, "back in stock: channels with pending requests not listed", "product_id", ev.ProductID, "err", err)
 		return nil
 	}
-	minQty := 1.0
-	if n, cerr := s.config.GetInt(ctx, "outreach/triggers/back_in_stock_min_qty", config.DefaultScope); cerr == nil && n > 0 {
-		minQty = float64(n)
-	}
+	minQty := s.minQty(ctx)
 	for _, chID := range channels {
-		salable, serr := s.inv.Salable(ctx, ev.ProductID, chID) // -1 means an always-in-stock untracked product, so treat that as available
-		if serr != nil {
-			slog.ErrorContext(ctx, "back in stock: salable quantity not read", "product_id", ev.ProductID, "channel_id", chID, "err", serr)
-			continue
-		}
-		if salable >= 0 && salable < minQty {
-			continue // back below the notify threshold, or still zero
-		}
-		s.notifyChannel(ctx, ev.ProductID, chID)
+		s.notifyIfSalable(ctx, ev.ProductID, chID, minQty)
 	}
 	return nil
+}
+
+// A location joining a channel, or being switched back on, brings its products back there without any stock moving - the shoppers waiting on that channel are told under the same minimum a restock uses. The event also fires when a location leaves, where nothing came back and the salable check says so
+func (s *Service) onChannelAvailabilityChanged(ctx context.Context, e events.Event) error {
+	ev, ok := e.(*inventory.ChannelAvailabilityChanged)
+	if !ok || ev.ChannelID == uuid.Nil || len(ev.ProductIDs) == 0 {
+		return nil
+	}
+	waiting, err := s.q.PendingBackInStockProductsForChannel(ctx, db.PendingBackInStockProductsForChannelParams{ChannelID: ev.ChannelID, ProductIds: ev.ProductIDs})
+	if err != nil {
+		slog.ErrorContext(ctx, "back in stock: products with pending requests not listed", "channel_id", ev.ChannelID, "err", err)
+		return nil
+	}
+	minQty := s.minQty(ctx)
+	for _, productID := range waiting {
+		s.notifyIfSalable(ctx, productID, ev.ChannelID, minQty)
+	}
+	return nil
+}
+
+// How many must be salable before anyone is told - one, unless the store set more
+func (s *Service) minQty(ctx context.Context) float64 {
+	if s.config != nil {
+		if n, cerr := s.config.GetInt(ctx, "outreach/triggers/back_in_stock_min_qty", config.DefaultScope); cerr == nil && n > 0 {
+			return float64(n)
+		}
+	}
+	return 1
+}
+
+// Notifies one channel's waiting shoppers when the product is salable there at or above the minimum
+func (s *Service) notifyIfSalable(ctx context.Context, productID, channelID uuid.UUID, minQty float64) {
+	salable, serr := s.inv.Salable(ctx, productID, channelID) // -1 means an always-in-stock untracked product, so treat that as available
+	if serr != nil {
+		slog.ErrorContext(ctx, "back in stock: salable quantity not read", "product_id", productID, "channel_id", channelID, "err", serr)
+		return
+	}
+	if salable >= 0 && salable < minQty {
+		return // back below the notify threshold, or still zero
+	}
+	s.notifyChannel(ctx, productID, channelID)
 }
 
 func (s *Service) notifyChannel(ctx context.Context, productID, channelID uuid.UUID) {

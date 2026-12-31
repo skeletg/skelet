@@ -16,6 +16,13 @@ ON CONFLICT (channel_id, product_id, email) DO UPDATE
 SELECT DISTINCT channel_id FROM back_in_stock_requests
 WHERE product_id = sqlc.arg(product_id) AND notified_at IS NULL;
 
+-- name: PendingBackInStockProductsForChannel :many
+-- Of the given products, the ones shoppers are waiting for on this channel (a
+-- location joining the channel can bring many products back at once)
+SELECT DISTINCT product_id FROM back_in_stock_requests
+WHERE channel_id = sqlc.arg(channel_id) AND notified_at IS NULL
+  AND product_id = ANY(sqlc.arg(product_ids)::uuid[]);
+
 -- name: ListPendingBackInStock :many
 -- Waiting requests for a (product, channel), to notify
 SELECT id, email, customer_id, sku

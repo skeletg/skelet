@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const backInStockProduct = `-- name: BackInStockProduct :one
@@ -199,6 +200,42 @@ func (q *Queries) PendingBackInStockChannels(ctx context.Context, productID uuid
 			return nil, err
 		}
 		items = append(items, channel_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingBackInStockProductsForChannel = `-- name: PendingBackInStockProductsForChannel :many
+SELECT DISTINCT product_id FROM back_in_stock_requests
+WHERE channel_id = $1 AND notified_at IS NULL
+  AND product_id = ANY($2::uuid[])
+`
+
+type PendingBackInStockProductsForChannelParams struct {
+	ChannelID  uuid.UUID   `json:"channel_id"`
+	ProductIds []uuid.UUID `json:"product_ids"`
+}
+
+// Of the given products, the ones shoppers are waiting for on this channel (a
+// location joining the channel can bring many products back at once)
+func (q *Queries) PendingBackInStockProductsForChannel(ctx context.Context, arg PendingBackInStockProductsForChannelParams) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, pendingBackInStockProductsForChannel, arg.ChannelID, pq.Array(arg.ProductIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var product_id uuid.UUID
+		if err := rows.Scan(&product_id); err != nil {
+			return nil, err
+		}
+		items = append(items, product_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
