@@ -208,6 +208,54 @@ func TestSalableInFlatModeIsZeroBelowZero(t *testing.T) {
 	}
 }
 
+// An inactive location keeps its stock and its place in the channel's list, and sells none of it until it is active again
+func TestSalableLeavesOutAnInactiveLocation(t *testing.T) {
+	item := tracked(false)
+	locA, locB := loc("a"), loc("b")
+	locB.IsActive = false
+	levels := []Level{
+		{InventoryItemID: item.ID, LocationID: locA.ID, Quantity: 3},
+		{InventoryItemID: item.ID, LocationID: locB.ID, Quantity: 10},
+	}
+
+	got, err := salableSvc(fakeSalableRepo{item: item, locations: []Location{locA, locB}, levels: levels}).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 3 {
+		t.Errorf("Salable with 10 at an inactive location = %v, want only the active location's 3", got)
+	}
+
+	locB.IsActive = true
+	got, err = salableSvc(fakeSalableRepo{item: item, locations: []Location{locA, locB}, levels: levels}).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 13 {
+		t.Errorf("Salable once the location is active again = %v, want 13", got)
+	}
+}
+
+// With every assigned location inactive there is nowhere to sell from - zero, like a channel with no locations, and not the sentinel
+func TestSalableIsZeroWhenEveryLocationIsInactive(t *testing.T) {
+	item := tracked(false)
+	locA := loc("a")
+	locA.IsActive = false
+	repo := fakeSalableRepo{
+		item:      item,
+		locations: []Location{locA},
+		levels:    []Level{{InventoryItemID: item.ID, LocationID: locA.ID, Quantity: 10}},
+	}
+
+	got, err := salableSvc(repo).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 0 {
+		t.Errorf("Salable with only an inactive location = %v, want 0", got)
+	}
+}
+
 // A channel with no locations can't ship anything, so it sells nothing - not the in-stock sentinel
 func TestSalableIsZeroForAChannelWithNoLocations(t *testing.T) {
 	item := tracked(false)

@@ -215,12 +215,23 @@ func (s *Service) PickupLocations(ctx context.Context, channelID uuid.UUID) ([]L
 		return nil, err
 	}
 	out := make([]Location, 0, len(locs))
-	for _, l := range locs {
-		if l.PickupEnabled && l.IsActive {
+	for _, l := range sellableLocations(locs) {
+		if l.PickupEnabled {
 			out = append(out, l)
 		}
 	}
 	return out, nil
+}
+
+// The locations a channel sells from: the ones assigned to it that are active, in priority order. An inactive location keeps its stock and its place in the list, and sells nothing until it is active again - salable, allocation and the checkout's origin preview all read the channel's list through here
+func sellableLocations(assigned []Location) []Location {
+	out := make([]Location, 0, len(assigned))
+	for _, l := range assigned {
+		if l.IsActive {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func (s *Service) UpdateLocation(ctx context.Context, input UpdateLocationInput) (Location, error) {
@@ -733,12 +744,13 @@ func (s *Service) salableNative(ctx context.Context, productIDs []uuid.UUID, cha
 		return out, nil
 	}
 
-	locations, err := s.repo.ListChannelLocations(ctx, channelID)
+	assigned, err := s.repo.ListChannelLocations(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
+	locations := sellableLocations(assigned)
 	if len(locations) == 0 {
-		// No assigned locations means zero stock for every tracked product - untracked keep the sentinel
+		// Nowhere to sell from - no location assigned, or none of them active - means zero stock for every tracked product - untracked keep the sentinel
 		for pid := range items {
 			out[pid] = 0
 		}
@@ -832,13 +844,20 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 		}
 	}
 
-	locations, err := r.ListChannelLocations(ctx, channelID)
+	assigned, err := r.ListChannelLocations(ctx, channelID)
 	if err != nil {
 		return ReservationResult{}, err
 	}
-	if len(locations) == 0 {
+	if len(assigned) == 0 {
 		// No locations means nothing to reserve from - treat it as ungated, like "no item row = always in stock"
 		return ReservationResult{}, nil
+	}
+	// Stock is taken only from the active ones - with none active the list below is empty and a tracked line that can't be backordered is a shortage, which is what the storefront already shows for it
+	locations := sellableLocations(assigned)
+	// A backorder is a hold with no stock behind it, parked at the top location that sells - and at the top assigned one when none does, so the hold is on the books either way
+	parking := assigned[0]
+	if len(locations) > 0 {
+		parking = locations[0]
 	}
 	locationByID := make(map[uuid.UUID]Location, len(locations))
 	for _, loc := range locations {
@@ -860,16 +879,16 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 		return ReservationResult{}, err
 	}
 	for _, line := range lines {
-		lineLocations := locations
+		lineLocations, lineParking := locations, parking
 		if routedID, ok := routing[line.OrderLineID]; ok {
 			routed, known := locationByID[routedID]
 			if !known {
-				// A routed pick outside the channel's locations is a subscriber bug - fail loudly rather than ship from a location the store can't fulfill from
-				return ReservationResult{}, apperr.Internalf("allocation routing for line %s targets location %s outside channel %s", line.OrderLineID, routedID, channelID)
+				// A routed pick outside the locations the channel sells from - unassigned, or inactive - is a subscriber bug - fail loudly rather than ship from a location the store can't fulfill from
+				return ReservationResult{}, apperr.Internalf("allocation routing for line %s targets location %s, which channel %s does not sell from", line.OrderLineID, routedID, channelID)
 			}
-			lineLocations = []Location{routed}
+			lineLocations, lineParking = []Location{routed}, routed
 		}
-		alloc, err := s.allocateLine(ctx, r, line, lineLocations, planned, itemsByProduct, stocked)
+		alloc, err := s.allocateLine(ctx, r, line, lineLocations, lineParking, planned, itemsByProduct, stocked)
 		if err != nil {
 			return ReservationResult{}, err
 		}
@@ -1025,7 +1044,7 @@ func stockedCells(ctx context.Context, r Repository, items map[uuid.UUID]Item) (
 	return out, nil
 }
 
-func (s *Service) allocateLine(ctx context.Context, r Repository, line ReserveLine, locations []Location, planned map[allocKey]float64, items map[uuid.UUID]Item, stocked map[allocKey]bool) ([]ReserveAllocation, error) {
+func (s *Service) allocateLine(ctx context.Context, r Repository, line ReserveLine, locations []Location, parking Location, planned map[allocKey]float64, items map[uuid.UUID]Item, stocked map[allocKey]bool) ([]ReserveAllocation, error) {
 	// item comes from the ReserveTx preload and is non-locking - the stock lock is GetLevelForUpdate below - Missing means no row, so untracked, so no reservation
 	item, ok := items[line.ProductID]
 	if !ok {
@@ -1077,10 +1096,10 @@ func (s *Service) allocateLine(ctx context.Context, r Repository, line ReserveLi
 		if !item.Backorderable {
 			return nil, fmt.Errorf("%w: product=%s short=%g", ErrInsufficientStock, line.ProductID, remaining)
 		}
-		// Backorder - park the shortfall at the top location - It's phantom stock, so deliberately NOT added to planned, since only real takes consume the pool
+		// Backorder - park the shortfall at the location the caller names, the top one the channel sells from - It's phantom stock, so deliberately NOT added to planned, since only real takes consume the pool
 		plan = append(plan, ReserveAllocation{
 			InventoryItemID: item.ID,
-			LocationID:      locations[0].ID,
+			LocationID:      parking.ID,
 			OrderLineID:     line.OrderLineID,
 			Quantity:        remaining,
 		})

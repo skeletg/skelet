@@ -126,7 +126,7 @@ func TestAllocateLineSkipsUnstockedCellsWithoutLocking(t *testing.T) { // the pr
 	locs := []Location{loc("empty-1"), loc("empty-2"), loc("empty-3"), stockedLoc}
 	s := &Service{}
 	line := ReserveLine{ProductID: item.ProductID, OrderLineID: uuid.New(), Quantity: 4}
-	plan, err := s.allocateLine(context.Background(), repo, line, locs, map[allocKey]float64{}, itemsFor(repo.fakeAllocRepo), stockedFor(repo.fakeAllocRepo))
+	plan, err := s.allocateLine(context.Background(), repo, line, locs, locs[0], map[allocKey]float64{}, itemsFor(repo.fakeAllocRepo), stockedFor(repo.fakeAllocRepo))
 	if err != nil {
 		t.Fatalf("allocateLine: %v", err)
 	}
