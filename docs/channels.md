@@ -104,6 +104,18 @@ Three of these surprise people:
   item; a junction of (channel, location, priority) decides which locations a channel sells
   from and in what order they're drawn down. Two channels can serve different warehouses
   without duplicating stock, and the same warehouse can back both.
+  - *What a channel can sell* is the sum over its **active** assigned locations of what is
+    free at each: on hand minus held, and never less than zero. A location switched off sells
+    nothing and is allocated nothing until it is switched back on, though a hold placed there
+    before still ships from it. An oversold location counts as empty rather than eating into
+    another's stock, so a product oversold everywhere reads as out of stock - `-1` means only
+    "not tracked, always available".
+  - *Changing where a channel sells from* - its location list, or a location on it being
+    switched on or off - moves no quantity, so no `inventory.stock.changed` says it.
+    `inventory.channel_availability.changed` does: search re-indexes the products stocked at
+    those locations, their cached product pages are purged or rebuilt under the same settings
+    a stock change follows, and shoppers waiting for one of them on that channel get their
+    back-in-stock notice. See [inventory.md](inventory.md#for-plugin-authors).
 - **Content is per-locale, never per-channel** - covered above, and the single most common
   source of "why did editing the EU store change the US one?"
 
