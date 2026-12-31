@@ -1,11 +1,13 @@
 package inventory
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -319,6 +321,22 @@ func (r *postgresRepository) SetChannelLocations(ctx context.Context, channelID 
 		}
 		return nil
 	})
+}
+
+func (r *postgresRepository) ListChannelIDsForLocation(ctx context.Context, locationID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.queries.ListChannelIDsForLocation(ctx, locationID)
+	if err != nil {
+		return nil, fmt.Errorf("list channels for location: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *postgresRepository) ListProductIDsStockedAt(ctx context.Context, locationIDs []uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.queries.ListProductIDsStockedAtLocations(ctx, locationIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list products stocked at locations: %w", err)
+	}
+	return ids, nil
 }
 
 // ==================== Items ====================
@@ -952,6 +970,18 @@ func (r *postgresRepository) EnsureLevel(ctx context.Context, itemID, locationID
 func (r *postgresRepository) LockOrder(ctx context.Context, orderID uuid.UUID) error {
 	if err := r.queries.LockOrderLedger(ctx, orderID); err != nil {
 		return fmt.Errorf("lock order ledger: %w", err)
+	}
+	return nil
+}
+
+// Orders placed together used to lock stock rows in cart-line and channel-priority order, and a cancel or a shipment in map order, so two of them could each hold a row the other wanted and Postgres killed one after a second. One lock per item, always in the same order and always before the rows, leaves no such pair - whatever order the rows are then touched in
+func (r *postgresRepository) LockItems(ctx context.Context, itemIDs []uuid.UUID) error {
+	ids := slices.Clone(itemIDs)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	for _, id := range slices.Compact(ids) {
+		if err := r.queries.LockInventoryItem(ctx, id); err != nil {
+			return fmt.Errorf("lock inventory item: %w", err)
+		}
 	}
 	return nil
 }

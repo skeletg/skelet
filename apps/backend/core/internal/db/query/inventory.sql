@@ -70,6 +70,17 @@ JOIN inventory_locations l ON l.id = svl.location_id
 WHERE svl.channel_id = $1
 ORDER BY svl.priority ASC, l.name ASC;
 
+-- name: ListChannelIDsForLocation :many
+-- The channels a location is assigned to - the ones whose availability moves when it is switched on or off
+SELECT channel_id FROM inventory_channel_locations WHERE location_id = $1;
+
+-- name: ListProductIDsStockedAtLocations :many
+-- Products with units on the shelf at any of the locations - the ones whose availability moves when a location joins or leaves what a channel sells from
+SELECT DISTINCT i.product_id
+FROM inventory_levels l
+JOIN inventory_items i ON i.id = l.inventory_item_id
+WHERE l.location_id = ANY(sqlc.arg(location_ids)::uuid[]) AND l.quantity > 0;
+
 -- name: DeleteChannelLocations :exec
 DELETE FROM inventory_channel_locations WHERE channel_id = $1;
 
@@ -419,6 +430,10 @@ WHERE r.inventory_item_id = sqlc.arg(inventory_item_id)
 -- name: LockOrderLedger :exec
 -- Serialises every read-then-compensate pass over one order's ledger - a replayed or racing event must see the winner's rows, which READ COMMITTED alone does not promise
 SELECT pg_advisory_xact_lock(hashtextextended('inventory-order:' || sqlc.arg(order_id)::uuid::text, 0));
+
+-- name: LockInventoryItem :exec
+-- One item's stock, for the transaction - every write that touches more than one stock row takes these first, in item-id order, so no two of them can each hold a row the other is waiting for
+SELECT pg_advisory_xact_lock(hashtextextended('inventory-item:' || sqlc.arg(item_id)::uuid::text, 0));
 
 -- name: MarkFlatRestored :execrows
 INSERT INTO inventory_flat_restores (order_id, reason) VALUES ($1, $2)

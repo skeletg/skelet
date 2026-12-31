@@ -53,7 +53,7 @@ func runAllocate(t *testing.T, repo fakeAllocRepo, locs []Location, qty float64)
 	t.Helper()
 	s := &Service{}
 	line := ReserveLine{ProductID: repo.item.ProductID, OrderLineID: uuid.New(), Quantity: qty}
-	return s.allocateLine(context.Background(), repo, line, locs, map[allocKey]float64{}, itemsFor(repo), stockedFor(repo))
+	return s.allocateLine(context.Background(), repo, line, locs, locs[0], map[allocKey]float64{}, itemsFor(repo), stockedFor(repo))
 }
 
 func TestAllocateLine_UntrackedItemSkipped(t *testing.T) {
@@ -190,7 +190,7 @@ func TestAllocateLine_PlannedDiscountsAcrossLines(t *testing.T) {
 
 	// Line 1 takes 4 of the 5 on hand
 	line1 := ReserveLine{ProductID: item.ProductID, OrderLineID: uuid.New(), Quantity: 4}
-	plan1, err := s.allocateLine(context.Background(), repo, line1, locs, planned, itemsFor(repo), stockedFor(repo))
+	plan1, err := s.allocateLine(context.Background(), repo, line1, locs, locs[0], planned, itemsFor(repo), stockedFor(repo))
 	if err != nil {
 		t.Fatalf("line 1: unexpected error: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestAllocateLine_PlannedDiscountsAcrossLines(t *testing.T) {
 	// Line 2 wants 3 more, but only 1 real unit remains (5 − 4 planned)
 	// Not backorderable → must fail rather than allocate a phantom 3
 	line2 := ReserveLine{ProductID: item.ProductID, OrderLineID: uuid.New(), Quantity: 3}
-	_, err = s.allocateLine(context.Background(), repo, line2, locs, planned, itemsFor(repo), stockedFor(repo))
+	_, err = s.allocateLine(context.Background(), repo, line2, locs, locs[0], planned, itemsFor(repo), stockedFor(repo))
 	if !errors.Is(err, ErrInsufficientStock) {
 		t.Fatalf("line 2: got %v, want ErrInsufficientStock (planned should have discounted line 1's take)", err)
 	}
@@ -216,11 +216,11 @@ func TestAllocateLine_PlannedAllowsSecondLineWithinRemaining(t *testing.T) {
 	locs := []Location{a}
 
 	line1 := ReserveLine{ProductID: item.ProductID, OrderLineID: uuid.New(), Quantity: 4}
-	if _, err := s.allocateLine(context.Background(), repo, line1, locs, planned, itemsFor(repo), stockedFor(repo)); err != nil {
+	if _, err := s.allocateLine(context.Background(), repo, line1, locs, locs[0], planned, itemsFor(repo), stockedFor(repo)); err != nil {
 		t.Fatalf("line 1: unexpected error: %v", err)
 	}
 	line2 := ReserveLine{ProductID: item.ProductID, OrderLineID: uuid.New(), Quantity: 1}
-	plan2, err := s.allocateLine(context.Background(), repo, line2, locs, planned, itemsFor(repo), stockedFor(repo))
+	plan2, err := s.allocateLine(context.Background(), repo, line2, locs, locs[0], planned, itemsFor(repo), stockedFor(repo))
 	if err != nil {
 		t.Fatalf("line 2: unexpected error: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestAllocateLine_PropagatesUnexpectedLevelError(t *testing.T) {
 	repo := fakeAllocErrRepo{fakeAllocRepo{item: item, levels: map[uuid.UUID]float64{a.ID: 5}}, boom} // the cell must read as stocked, or the preload skip means the erroring level read is never reached
 	s := &Service{}
 	line := ReserveLine{ProductID: item.ProductID, OrderLineID: uuid.New(), Quantity: 1}
-	_, err := s.allocateLine(context.Background(), repo, line, []Location{a}, map[allocKey]float64{}, itemsFor(repo.fakeAllocRepo), stockedFor(repo.fakeAllocRepo))
+	_, err := s.allocateLine(context.Background(), repo, line, []Location{a}, a, map[allocKey]float64{}, itemsFor(repo.fakeAllocRepo), stockedFor(repo.fakeAllocRepo))
 	if !errors.Is(err, boom) {
 		t.Fatalf("got %v, want the underlying db error", err)
 	}

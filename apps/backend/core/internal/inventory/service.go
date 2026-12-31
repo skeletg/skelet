@@ -215,12 +215,23 @@ func (s *Service) PickupLocations(ctx context.Context, channelID uuid.UUID) ([]L
 		return nil, err
 	}
 	out := make([]Location, 0, len(locs))
-	for _, l := range locs {
-		if l.PickupEnabled && l.IsActive {
+	for _, l := range sellableLocations(locs) {
+		if l.PickupEnabled {
 			out = append(out, l)
 		}
 	}
 	return out, nil
+}
+
+// The locations a channel sells from: the ones assigned to it that are active, in priority order. An inactive location keeps its stock and its place in the list, and sells nothing until it is active again - salable, allocation and the checkout's origin preview all read the channel's list through here
+func sellableLocations(assigned []Location) []Location {
+	out := make([]Location, 0, len(assigned))
+	for _, l := range assigned {
+		if l.IsActive {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func (s *Service) UpdateLocation(ctx context.Context, input UpdateLocationInput) (Location, error) {
@@ -262,7 +273,29 @@ func (s *Service) UpdateLocation(ctx context.Context, input UpdateLocationInput)
 			return Location{}, err
 		}
 	}
-	return s.repo.UpdateLocation(ctx, input)
+	// Switching a location on or off changes what every channel assigned to it can sell - read the flag first, to say so only when it really flipped
+	var wasActive *bool
+	if input.IsActive != nil && s.bus != nil {
+		current, err := s.repo.GetLocationByID(ctx, input.ID)
+		if err != nil {
+			return Location{}, err
+		}
+		wasActive = &current.IsActive
+	}
+	loc, err := s.repo.UpdateLocation(ctx, input)
+	if err != nil {
+		return Location{}, err
+	}
+	if wasActive != nil && *wasActive != loc.IsActive && !s.flatModeEnabled(ctx) {
+		channelIDs, cerr := s.repo.ListChannelIDsForLocation(ctx, loc.ID)
+		if cerr != nil {
+			// The location is saved - its channels' search and cached pages catch up on the next stock movement
+			slog.ErrorContext(ctx, "inventory: availability event - the location's channels not read", "location_id", loc.ID, "err", cerr)
+		} else {
+			s.publishChannelAvailability(ctx, channelIDs, []uuid.UUID{loc.ID})
+		}
+	}
+	return loc, nil
 }
 
 // Refused while the location holds anything an order or a shelf depends on - its levels and ledger rows cascade with it, so open orders lost their holds and a later shipment deducted nothing
@@ -278,8 +311,69 @@ func (s *Service) DeleteLocation(ctx context.Context, id uuid.UUID) error {
 }
 
 // Replaces a channel's whole assignment list - lower priority is preferred
+// What the channel can sell follows the list, and nothing else says it changed - so the locations that joined or left what it sells from are announced, for search's is_in_stock, the cached product pages and the back-in-stock lists, which otherwise kept the old answer until each product's next stock movement
 func (s *Service) SetChannelLocations(ctx context.Context, channelID uuid.UUID, assignments []LocationAssignment) error {
-	return s.repo.SetChannelLocations(ctx, channelID, assignments)
+	announce := s.bus != nil && !s.flatModeEnabled(ctx) // flat mode sells the item's own quantity, whatever the list says
+	var before []Location
+	if announce {
+		var err error
+		if before, err = s.repo.ListChannelLocations(ctx, channelID); err != nil {
+			return err
+		}
+	}
+	if err := s.repo.SetChannelLocations(ctx, channelID, assignments); err != nil {
+		return err
+	}
+	if !announce {
+		return nil
+	}
+	after, err := s.repo.ListChannelLocations(ctx, channelID)
+	if err != nil {
+		// The list is saved - the channel's search and cached pages catch up on the next stock movement
+		slog.ErrorContext(ctx, "inventory: availability event - the channel's locations not read back", "channel_id", channelID, "err", err)
+		return nil
+	}
+	if changed := sellableDifference(before, after); len(changed) > 0 {
+		s.publishChannelAvailability(ctx, []uuid.UUID{channelID}, changed)
+	}
+	return nil
+}
+
+// The locations that sell in one list and not in the other - a reorder, or an inactive location coming or going, changes nothing a channel can sell
+func sellableDifference(before, after []Location) []uuid.UUID {
+	was := make(map[uuid.UUID]bool, len(before))
+	for _, l := range sellableLocations(before) {
+		was[l.ID] = true
+	}
+	var changed []uuid.UUID
+	for _, l := range sellableLocations(after) {
+		if !was[l.ID] {
+			changed = append(changed, l.ID)
+		}
+		delete(was, l.ID)
+	}
+	for id := range was {
+		changed = append(changed, id)
+	}
+	return changed
+}
+
+// One ChannelAvailabilityChanged per channel, naming the products with units at the locations - callers MUST have committed already. A failed read is logged and nothing more: the change it follows stands
+func (s *Service) publishChannelAvailability(ctx context.Context, channelIDs, locationIDs []uuid.UUID) {
+	if s.bus == nil || len(channelIDs) == 0 || len(locationIDs) == 0 {
+		return
+	}
+	productIDs, err := s.repo.ListProductIDsStockedAt(ctx, locationIDs)
+	if err != nil {
+		slog.ErrorContext(ctx, "inventory: availability event - the products at the locations not read", "err", err)
+		return
+	}
+	if len(productIDs) == 0 {
+		return
+	}
+	for _, channelID := range channelIDs {
+		s.bus.Publish(ctx, &ChannelAvailabilityChanged{ChannelID: channelID, ProductIDs: productIDs})
+	}
 }
 
 // Wires a new channel to the configured default location at priority 0, the shared-warehouse channel-create hook - nil when no location is configured or the configured slug no longer resolves
@@ -553,7 +647,8 @@ func (s *Service) NetReservationsForItem(ctx context.Context, itemID uuid.UUID) 
 
 // ==================== Salable / Reserve ====================
 
-// The per-channel salable quantity for one product - returns -1 ("always in stock") when no inventory item exists, the raw physical sum for untracked items, and the sum minus net reservations for tracked ones
+// The per-channel salable quantity for one product - returns -1 ("always in stock") when no inventory item exists, the physical sum for untracked items, and the sum minus net reservations for tracked ones
+// Below zero is the sentinel and nothing else: a location holding more than it has on hand counts as zero, so an oversold product reads as 0, never as a negative every caller would take for "always in stock"
 func (s *Service) Salable(ctx context.Context, productID, channelID uuid.UUID) (float64, error) {
 	m, err := s.SalableByProductIDs(ctx, []uuid.UUID{productID}, channelID)
 	if err != nil {
@@ -726,17 +821,19 @@ func (s *Service) salableNative(ctx context.Context, productIDs []uuid.UUID, cha
 				out[pid] = -1
 				continue
 			}
-			out[pid] = item.Quantity
+			// A backordered quantity sits below zero - nothing is left to sell, and reserveFlat refuses a non-backorderable line there
+			out[pid] = max(0, item.Quantity)
 		}
 		return out, nil
 	}
 
-	locations, err := s.repo.ListChannelLocations(ctx, channelID)
+	assigned, err := s.repo.ListChannelLocations(ctx, channelID)
 	if err != nil {
 		return nil, err
 	}
+	locations := sellableLocations(assigned)
 	if len(locations) == 0 {
-		// No assigned locations means zero stock for every tracked product - untracked keep the sentinel
+		// Nowhere to sell from - no location assigned, or none of them active - means zero stock for every tracked product - untracked keep the sentinel
 		for pid := range items {
 			out[pid] = 0
 		}
@@ -767,16 +864,17 @@ func (s *Service) salableNative(ctx context.Context, productIDs []uuid.UUID, cha
 		trackedByItem[item.ID] = item.Tracked
 	}
 	// Sum salable per item over the channel's locations - tracked subtract the reserved counter off the row, untracked use raw physical, and no level is 0 salable
+	// Each location counts for what an order could take from it, floored at zero exactly as allocateLine floors it - held past on-hand (a count below the holds, a backorder parked there) must not eat another location's free stock, and a negative total would read as the sentinel
 	salableByItem := make(map[uuid.UUID]float64, len(itemIDs))
 	for _, lvl := range levels {
 		if _, ok := locationSet[lvl.LocationID]; !ok {
 			continue
 		}
+		free := lvl.Quantity
 		if trackedByItem[lvl.InventoryItemID] {
-			salableByItem[lvl.InventoryItemID] += lvl.Quantity - clampReserved(lvl.ReservedQuantity)
-		} else {
-			salableByItem[lvl.InventoryItemID] += lvl.Quantity
+			free -= clampReserved(lvl.ReservedQuantity)
 		}
+		salableByItem[lvl.InventoryItemID] += max(0, free)
 	}
 	for _, item := range items {
 		out[itemToProduct[item.ID]] = salableByItem[item.ID]
@@ -829,13 +927,20 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 		}
 	}
 
-	locations, err := r.ListChannelLocations(ctx, channelID)
+	assigned, err := r.ListChannelLocations(ctx, channelID)
 	if err != nil {
 		return ReservationResult{}, err
 	}
-	if len(locations) == 0 {
+	if len(assigned) == 0 {
 		// No locations means nothing to reserve from - treat it as ungated, like "no item row = always in stock"
 		return ReservationResult{}, nil
+	}
+	// Stock is taken only from the active ones - with none active the list below is empty and a tracked line that can't be backordered is a shortage, which is what the storefront already shows for it
+	locations := sellableLocations(assigned)
+	// A backorder is a hold with no stock behind it, parked at the top location that sells - and at the top assigned one when none does, so the hold is on the books either way
+	parking := assigned[0]
+	if len(locations) > 0 {
+		parking = locations[0]
 	}
 	locationByID := make(map[uuid.UUID]Location, len(locations))
 	for _, loc := range locations {
@@ -851,22 +956,26 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 	if err != nil {
 		return ReservationResult{}, err
 	}
+	// Before the first level row is locked - two orders with the same products in opposite line order each held a row the other was waiting for
+	if err := r.LockItems(ctx, trackedItemIDs(itemsByProduct)); err != nil {
+		return ReservationResult{}, err
+	}
 	// Preload which (item, location) cells have level rows at all - allocateLine then only FOR-UPDATEs real cells, instead of paying two queries per empty location per line (stock only exists where a level row does, so a rowless cell can never allocate)
 	stocked, err := stockedCells(ctx, r, itemsByProduct)
 	if err != nil {
 		return ReservationResult{}, err
 	}
 	for _, line := range lines {
-		lineLocations := locations
+		lineLocations, lineParking := locations, parking
 		if routedID, ok := routing[line.OrderLineID]; ok {
 			routed, known := locationByID[routedID]
 			if !known {
-				// A routed pick outside the channel's locations is a subscriber bug - fail loudly rather than ship from a location the store can't fulfill from
-				return ReservationResult{}, apperr.Internalf("allocation routing for line %s targets location %s outside channel %s", line.OrderLineID, routedID, channelID)
+				// A routed pick outside the locations the channel sells from - unassigned, or inactive - is a subscriber bug - fail loudly rather than ship from a location the store can't fulfill from
+				return ReservationResult{}, apperr.Internalf("allocation routing for line %s targets location %s, which channel %s does not sell from", line.OrderLineID, routedID, channelID)
 			}
-			lineLocations = []Location{routed}
+			lineLocations, lineParking = []Location{routed}, routed
 		}
-		alloc, err := s.allocateLine(ctx, r, line, lineLocations, planned, itemsByProduct, stocked)
+		alloc, err := s.allocateLine(ctx, r, line, lineLocations, lineParking, planned, itemsByProduct, stocked)
 		if err != nil {
 			return ReservationResult{}, err
 		}
@@ -917,6 +1026,14 @@ func (s *Service) ReserveTx(ctx context.Context, t *sql.Tx, channelID uuid.UUID,
 // Reserve's flat-mode path - decrements inventory_items.quantity per tracked line, failing the whole order with ErrInsufficientStock on any non-backorderable shortage, and passing untracked lines through
 // The repo must be tx-bound so a partial decrement rolls back cleanly, and the item is read FOR UPDATE because the stock check is check-then-act - without the lock two concurrent orders both pass and drive quantity negative
 func (s *Service) reserveFlat(ctx context.Context, r Repository, lines []ReserveLine) (ReservationResult, error) {
+	// The item rows below are locked in cart-line order, which two orders can have the other way round - the item locks come first, in one order
+	items, err := r.ListItemsByProductIDs(ctx, reserveLineProductIDs(lines))
+	if err != nil {
+		return ReservationResult{}, err
+	}
+	if err := r.LockItems(ctx, trackedItemIDs(items)); err != nil {
+		return ReservationResult{}, err
+	}
 	for _, line := range lines {
 		item, err := r.GetItemByProductIDForUpdate(ctx, line.ProductID)
 		if err != nil {
@@ -956,6 +1073,17 @@ func (s *Service) releaseForOrderFlat(ctx context.Context, orderID uuid.UUID, re
 		// No ledger says what went back, so this marker does - a replayed cancel restored the stock a second time without it
 		first, err := r.MarkFlatRestored(ctx, orderID, reason)
 		if err != nil || !first {
+			return err
+		}
+		productIDs := make([]uuid.UUID, 0, len(lines))
+		for _, line := range lines {
+			productIDs = append(productIDs, line.ProductID)
+		}
+		items, err := r.ListItemsByProductIDs(ctx, productIDs)
+		if err != nil {
+			return err
+		}
+		if err := r.LockItems(ctx, trackedItemIDs(items)); err != nil {
 			return err
 		}
 		for _, line := range lines {
@@ -1004,6 +1132,26 @@ func reserveLineProductIDs(lines []ReserveLine) []uuid.UUID {
 	return ids
 }
 
+// The items a stock write is about to touch, for LockItems - an untracked item is never written, so it is left out
+func trackedItemIDs(items map[uuid.UUID]Item) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		if it.Tracked {
+			ids = append(ids, it.ID)
+		}
+	}
+	return ids
+}
+
+// The items an order's ledger names, for LockItems
+func reservationItemIDs(rows []Reservation) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.InventoryItemID)
+	}
+	return ids
+}
+
 // Slices a line's quantity across the priority-ordered locations, returning ErrInsufficientStock when tracked, non-backorderable and uncoverable
 // planned carries stock already allocated to earlier lines in this call, so repeated products can't double-spend the same units
 func stockedCells(ctx context.Context, r Repository, items map[uuid.UUID]Item) (map[allocKey]bool, error) {
@@ -1022,7 +1170,7 @@ func stockedCells(ctx context.Context, r Repository, items map[uuid.UUID]Item) (
 	return out, nil
 }
 
-func (s *Service) allocateLine(ctx context.Context, r Repository, line ReserveLine, locations []Location, planned map[allocKey]float64, items map[uuid.UUID]Item, stocked map[allocKey]bool) ([]ReserveAllocation, error) {
+func (s *Service) allocateLine(ctx context.Context, r Repository, line ReserveLine, locations []Location, parking Location, planned map[allocKey]float64, items map[uuid.UUID]Item, stocked map[allocKey]bool) ([]ReserveAllocation, error) {
 	// item comes from the ReserveTx preload and is non-locking - the stock lock is GetLevelForUpdate below - Missing means no row, so untracked, so no reservation
 	item, ok := items[line.ProductID]
 	if !ok {
@@ -1074,10 +1222,10 @@ func (s *Service) allocateLine(ctx context.Context, r Repository, line ReserveLi
 		if !item.Backorderable {
 			return nil, fmt.Errorf("%w: product=%s short=%g", ErrInsufficientStock, line.ProductID, remaining)
 		}
-		// Backorder - park the shortfall at the top location - It's phantom stock, so deliberately NOT added to planned, since only real takes consume the pool
+		// Backorder - park the shortfall at the location the caller names, the top one the channel sells from - It's phantom stock, so deliberately NOT added to planned, since only real takes consume the pool
 		plan = append(plan, ReserveAllocation{
 			InventoryItemID: item.ID,
-			LocationID:      locations[0].ID,
+			LocationID:      parking.ID,
 			OrderLineID:     line.OrderLineID,
 			Quantity:        remaining,
 		})
@@ -1125,6 +1273,10 @@ func (s *Service) ReleaseForOrder(ctx context.Context, orderID uuid.UUID, reason
 		}
 		rows, err := r.ListReservationsForOrder(ctx, orderID)
 		if err != nil {
+			return err
+		}
+		// The chains below are walked in map order - see LockItems
+		if err := r.LockItems(ctx, reservationItemIDs(rows)); err != nil {
 			return err
 		}
 		net := make(map[chainKey]float64)
@@ -1251,6 +1403,24 @@ func (s *Service) ReReserveForEditTx(ctx context.Context, sqlTx *sql.Tx, channel
 	if err != nil {
 		return err
 	}
+	// The new line set is resolved before anything is written, so the items it will reserve are locked together with the ones being released - ReserveTx below would otherwise ask for new items while this transaction already holds the old ones' rows. Bundle and kit decomposition is handled by linesFromCart
+	var lines []ReserveLine
+	if s.products != nil {
+		if lines, err = s.linesFromCart(ctx, c); err != nil {
+			return err
+		}
+	}
+	lockIDs := reservationItemIDs(rows)
+	if len(lines) > 0 {
+		next, err := r.ListItemsByProductIDs(ctx, reserveLineProductIDs(lines))
+		if err != nil {
+			return err
+		}
+		lockIDs = append(lockIDs, trackedItemIDs(next)...)
+	}
+	if err := r.LockItems(ctx, lockIDs); err != nil {
+		return err
+	}
 	net := make(map[chainKey]float64)
 	for _, row := range rows {
 		net[chainKeyFor(row)] += row.QuantityDelta // by-value key - see ReleaseForOrder
@@ -1277,13 +1447,9 @@ func (s *Service) ReReserveForEditTx(ctx context.Context, sqlTx *sql.Tx, channel
 	if _, err := s.restoreDeducted(ctx, r, orderID, rows, ReasonOrderEdited); err != nil {
 		return err
 	}
-	// Reserve the new line set - bundle and kit decomposition is handled by linesFromCart
+	// Reserve the new line set, resolved above
 	if s.products == nil {
 		return nil
-	}
-	lines, err := s.linesFromCart(ctx, c)
-	if err != nil {
-		return err
 	}
 	// Deduct-at-placement re-deducts below, but shipped units already left at fulfillment and must not be charged twice - trim each line to its unshipped share (component rows scale uniformly, since shipments are per order line). Fulfillment mode keeps full holds, as it always has
 	if s.deductAtPlacement(ctx) && s.orders != nil && len(lines) > 0 {
@@ -1350,7 +1516,20 @@ func (s *Service) reReserveForEditFlat(ctx context.Context, r Repository, orderI
 	}
 
 	// Every product on either side - one dropped from the edit still has stock to give back
-	for productID := range unionProductIDs(was, wants) {
+	touched := unionProductIDs(was, wants)
+	productIDs := make([]uuid.UUID, 0, len(touched))
+	for productID := range touched {
+		productIDs = append(productIDs, productID)
+	}
+	items, err := r.ListItemsByProductIDs(ctx, productIDs)
+	if err != nil {
+		return err
+	}
+	// The item rows below are locked in map order - see LockItems
+	if err := r.LockItems(ctx, trackedItemIDs(items)); err != nil {
+		return err
+	}
+	for productID := range touched {
 		h := was[productID]
 		// The new deduction can't fall below what already shipped
 		target := max(wants[productID], h.shipped)
@@ -1418,6 +1597,10 @@ func (s *Service) FulfillLines(ctx context.Context, orderID uuid.UUID, lines []F
 		}
 		rows, err := r.ListReservationsForOrder(ctx, orderID)
 		if err != nil {
+			return err
+		}
+		// The cells below are walked in map order - see LockItems
+		if err := r.LockItems(ctx, reservationItemIDs(rows)); err != nil {
 			return err
 		}
 		// held[lineID][cell] = net reservation, negative while stock is held
@@ -1609,6 +1792,10 @@ func (s *Service) RestockReturn(ctx context.Context, orderID, returnID uuid.UUID
 		}
 		rows, err := r.ListReservationsForOrder(ctx, orderID)
 		if err != nil {
+			return err
+		}
+		// The cells below are walked in map order - see LockItems
+		if err := r.LockItems(ctx, reservationItemIDs(rows)); err != nil {
 			return err
 		}
 		ratios, err := s.lineItemRatios(ctx, r, orderID)

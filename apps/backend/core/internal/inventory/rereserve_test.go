@@ -255,3 +255,5 @@ func TestReReserveStampsTheEditedOrder(t *testing.T) {
 }
 
 func (r *rereserveRepo) LockOrder(context.Context, uuid.UUID) error { return nil }
+
+func (r *rereserveRepo) LockItems(context.Context, []uuid.UUID) error { return nil }

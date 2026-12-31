@@ -103,9 +103,10 @@ func (h *Harness) NewStoreOpt(t TB, stock float64, priceCents int64, mutate func
 
 	// Salable = levels at the channel's locations - a fresh channel has none, so build the chain
 	loc, err := h.D.Inventory.CreateLocation(ctx, inventory.CreateLocationInput{
-		Slug: "e2e-loc-" + suffix,
-		Name: "E2E Location " + suffix,
-		Type: inventory.LocationRetail, // pickup tests enable click-and-collect here, which needs a retail store
+		Slug:     "e2e-loc-" + suffix,
+		Name:     "E2E Location " + suffix,
+		IsActive: true,                     // a location that is switched off sells nothing - the dashboard's create defaults to on, the Go zero value is off
+		Type:     inventory.LocationRetail, // pickup tests enable click-and-collect here, which needs a retail store
 	})
 	if err != nil {
 		t.Fatalf("create location: %v", err)

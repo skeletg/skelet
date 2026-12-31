@@ -536,6 +536,14 @@ func lockTransferCells(ctx context.Context, r Repository, lines []TransferLine, 
 		moves = append(moves, transferMove{line: line, item: item})
 	}
 	sort.Slice(moves, func(i, j int) bool { return bytes.Compare(moves[i].item.ID[:], moves[j].item.ID[:]) < 0 })
+	// The cells are locked in item order, but an order locks its items first and then cells in its own order - so a transfer takes the item locks too
+	itemIDs := make([]uuid.UUID, len(moves))
+	for i := range moves {
+		itemIDs[i] = moves[i].item.ID
+	}
+	if err := r.LockItems(ctx, itemIDs); err != nil {
+		return nil, nil, err
+	}
 	for i := range moves {
 		if err := r.EnsureLevel(ctx, moves[i].item.ID, locationID); err != nil {
 			return nil, nil, err

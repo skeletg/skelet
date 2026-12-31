@@ -11,6 +11,7 @@ import (
 
 	"github.com/skeletg/skelet/apps/backend/core/internal/channel"
 	db "github.com/skeletg/skelet/apps/backend/core/internal/db/sqlc"
+	"github.com/skeletg/skelet/apps/backend/core/internal/inventory"
 	"github.com/skeletg/skelet/apps/backend/core/lib/email"
 	"github.com/skeletg/skelet/apps/backend/core/lib/testdb"
 )
@@ -126,6 +127,46 @@ func TestConcurrentRestocksNotifyEachShopperOnce(t *testing.T) {
 	wg.Wait()
 	if len(sender.sent) != 3 {
 		t.Errorf("sent %v, want each of the three shoppers exactly once", sender.sent)
+	}
+}
+
+type fixedSalable float64
+
+func (f fixedSalable) Salable(context.Context, uuid.UUID, uuid.UUID) (float64, error) {
+	return float64(f), nil
+}
+
+// A location joining a channel brings its products back there with no stock moving, so no restock event tells the shoppers waiting on that channel
+func TestALocationChangeNotifiesTheShoppersWaitingOnThatChannel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		salable  float64
+		channel  func(f fixture) uuid.UUID
+		wantSent int
+	}{
+		"salable on the channel":      {5, func(f fixture) uuid.UUID { return f.channelID }, 1},
+		"still nothing to sell there": {0, func(f fixture) uuid.UUID { return f.channelID }, 0},
+		"a change on another channel": {5, func(fixture) uuid.UUID { return uuid.New() }, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			sender := &lockedSender{}
+			s := f.service(sender, customersByEmail{})
+			s.inv = fixedSalable(tc.salable)
+			f.record(t, s, "a@shop.test", nil)
+
+			if err := s.onChannelAvailabilityChanged(context.Background(), &inventory.ChannelAvailabilityChanged{
+				ChannelID:  tc.channel(f),
+				ProductIDs: []uuid.UUID{f.productID, uuid.New()},
+			}); err != nil {
+				t.Fatalf("onChannelAvailabilityChanged: %v", err)
+			}
+			if len(sender.sent) != tc.wantSent {
+				t.Errorf("sent %v, want %d notices", sender.sent, tc.wantSent)
+			}
+			if waiting := len(f.pending(t)); waiting != 1-tc.wantSent {
+				t.Errorf("%d still waiting, want %d", waiting, 1-tc.wantSent)
+			}
+		})
 	}
 }
 

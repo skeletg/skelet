@@ -200,3 +200,23 @@ transfer's timeline name the integration that did it.
 
 The two new lists are list targets like any other: `inventory.transfers` and
 `inventory.adjustment-reasons` - see [plugins.md](plugins.md).
+
+**`inventory.channel_availability.changed`** is a bus event, not a webhook: what a channel can
+sell changed with no stock moving. It fires after the write commits, when an active location
+joins or leaves a channel's list (`SetChannelLocations`) and when a location on a channel's
+list is switched on or off (`UpdateLocation`, once per channel it is assigned to). It carries
+`ChannelID` and `ProductIDs` - the products with units at the locations concerned. A reorder,
+an inactive location coming or going, a location with nothing on it, and flat mode publish
+nothing. Subscribe to it wherever you subscribe to `inventory.stock.changed` in order to keep
+something about a product's availability on a channel current; core's search indexer, cache
+reactor and back-in-stock notifier all do.
+
+**A write that touches more than one stock row takes its item locks first.** Two transactions
+that each hold a row the other wants are a deadlock, and Postgres ends one of them a second
+later with an error nobody can act on. So every such write - placing, cancelling, editing,
+shipping or returning an order, and shipping, receiving or cancelling a transfer - calls
+`Repository.LockItems` with the ids of every inventory item it will write, before its first
+`UPDATE` or `SELECT ... FOR UPDATE` on `inventory_levels` or `inventory_items`. The locks are
+advisory, per item, held to the end of the transaction, and always taken in item-id order,
+which is what makes two writers queue instead of crossing. A new write path over several
+stock rows has to do the same, or it brings the deadlock back for everybody else.

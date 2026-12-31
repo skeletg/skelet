@@ -276,9 +276,14 @@ type ChannelSource interface {
 	GetByID(ctx context.Context, id uuid.UUID) (channel.Channel, error)
 }
 
-// SalableByProductIDs returns -1 for untracked ("always in stock"), 0 for out of stock, >0 for in stock
+// StockByProductIDs returns, per product, the salable quantity (-1 for untracked "always in stock", 0 for none left) and whether it may be ordered past zero
 type InventorySource interface {
-	SalableByProductIDs(ctx context.Context, productIDs []uuid.UUID, channelID uuid.UUID) (map[uuid.UUID]float64, error)
+	StockByProductIDs(ctx context.Context, productIDs []uuid.UUID, channelID uuid.UUID) (map[uuid.UUID]float64, map[uuid.UUID]bool, error)
+}
+
+// The is_in_stock flag, and the answer the product page gives for a product's own stock: untracked (-1), something left, or orderable past zero - a backorderable product at zero was indexed as out while its page said in stock and took the order
+func indexedInStock(salable float64, backorderable bool) bool {
+	return salable != 0 || backorderable
 }
 
 // Optional - without it sales_30d indexes as 0 and the ranking boost is a no-op
@@ -763,16 +768,20 @@ func (i *ProductIndexer) reindexPage(
 	}
 
 	// Salable is per channel, so one query per channel for the whole page
-	inStockByChannel := map[uuid.UUID]map[uuid.UUID]float64{}
+	inStockByChannel := map[uuid.UUID]map[uuid.UUID]bool{}
 	if i.inventory != nil {
 		for chID := range channelByID {
-			salable, serr := i.inventory.SalableByProductIDs(ctx, ids, chID)
+			salable, backorderable, serr := i.inventory.StockByProductIDs(ctx, ids, chID)
 			if serr != nil {
 				// Soft-degrade to in-stock, same as the single-product path
 				slog.WarnContext(ctx, "search: salable quantities not read, the page is indexed as in stock", "channel_id", chID, "err", serr)
 				continue
 			}
-			inStockByChannel[chID] = salable
+			flags := make(map[uuid.UUID]bool, len(ids))
+			for _, id := range ids {
+				flags[id] = indexedInStock(salable[id], backorderable[id])
+			}
+			inStockByChannel[chID] = flags
 		}
 	}
 
@@ -801,8 +810,8 @@ func (i *ProductIndexer) reindexPage(
 				continue // Listing references a deleted store
 			}
 			inStock := true
-			if salable, ok := inStockByChannel[lst.ChannelID]; ok {
-				inStock = salable[p.ID] != 0
+			if flags, ok := inStockByChannel[lst.ChannelID]; ok {
+				inStock = flags[p.ID]
 			}
 			for _, locale := range localeCodes(sv) {
 				doc := i.buildDoc(
@@ -849,17 +858,17 @@ func (i *ProductIndexer) pageSalesVelocity(ctx context.Context, skus []string) m
 	return out
 }
 
-// Salable -1 (untracked) and >0 count as in stock, only a tracked 0 is out - soft-degrades to in-stock so search can't wedge on an inventory blip
+// Salable -1 (untracked) and >0 count as in stock, and so does a backorderable product at zero - only a tracked 0 that can't be ordered is out. Soft-degrades to in-stock so search can't wedge on an inventory blip
 func (i *ProductIndexer) productInStock(ctx context.Context, productID, channelID uuid.UUID) bool {
 	if i.inventory == nil {
 		return true
 	}
-	salable, err := i.inventory.SalableByProductIDs(ctx, []uuid.UUID{productID}, channelID)
+	salable, backorderable, err := i.inventory.StockByProductIDs(ctx, []uuid.UUID{productID}, channelID)
 	if err != nil {
 		slog.WarnContext(ctx, "search: salable quantity not read, the product is indexed as in stock", "product_id", productID, "channel_id", channelID, "err", err)
 		return true
 	}
-	return salable[productID] != 0
+	return indexedInStock(salable[productID], backorderable[productID])
 }
 
 // Falls back to the store default locale then the product's raw fields so docs are never blank-name - returns a map so dynamic attr_<slug> fields splat alongside the static columns content and slugRows are passed in rather than fetched: buildDoc runs once per (channel, locale), so querying them here made a two-locale product pay for four round trips that the bulk reindex loads once for a whole page

@@ -19,7 +19,9 @@ func (s *Service) PlanOrigins(ctx context.Context, channelID uuid.UUID, lines []
 	if len(lines) == 0 {
 		return out, nil
 	}
-	locations, err := s.repo.ListChannelLocations(ctx, channelID)
+	assigned, err := s.repo.ListChannelLocations(ctx, channelID)
+	// An inactive location ships nothing, so it is no origin either
+	locations := sellableLocations(assigned)
 	if err != nil || len(locations) == 0 {
 		return out, err
 	}

@@ -20,6 +20,8 @@ const (
 	EventStockOut     = "inventory.stock_out"
 	EventStockChanged = "inventory.stock.changed"
 	EventAllocating   = "inventory.allocating"
+	// Not a webhook topic - no quantity moved, and integrators are told of stock, not of where a channel sells it from
+	EventChannelAvailabilityChanged = "inventory.channel_availability.changed"
 )
 
 // Fires when a level crosses low_stock_threshold, from above it to at-or-below while still positive - async
@@ -57,6 +59,15 @@ type StockChanged struct {
 }
 
 func (*StockChanged) Type() string { return EventStockChanged }
+
+// Fires AFTER a change to WHERE a channel sells from commits, async - a location joined or left the channel's list, or one on it was switched on or off. No quantity moved, so no StockChanged says it, yet what the channel can sell of every product stocked there did - ProductIDs are those products, for the subscribers that key off a product the way they do for a stock change (search's is_in_stock, the cached product pages, back-in-stock)
+type ChannelAvailabilityChanged struct {
+	ChannelID  uuid.UUID
+	ProductIDs []uuid.UUID
+}
+
+func (*ChannelAvailabilityChanged) Type() string                { return EventChannelAvailabilityChanged }
+func (e *ChannelAvailabilityChanged) EventChannelID() uuid.UUID { return e.ChannelID }
 
 // Fires BEFORE reserving for a placing order - sync handlers can abort, or override the per-line warehouse through Routing (line id to location id) for warehouse-routing plugins
 // A nil Routing uses the built-in allocation, and a routed line allocates from exactly that location, so a shortage or off-channel location fails it

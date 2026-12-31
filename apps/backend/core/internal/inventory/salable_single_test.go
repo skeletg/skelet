@@ -132,6 +132,130 @@ func TestSalableClampsADriftedNegativeReservation(t *testing.T) {
 	}
 }
 
+// A location holding more than it has - a count that came in under the holds - is worth nothing, not less than nothing: the negative read as the "always in stock" sentinel to the cart, the product page and search
+func TestSalableIsZeroForAnOversoldProduct(t *testing.T) {
+	item := tracked(false)
+	locA := loc("a")
+	repo := fakeSalableRepo{
+		item:      item,
+		locations: []Location{locA},
+		levels:    []Level{{InventoryItemID: item.ID, LocationID: locA.ID, Quantity: 2, ReservedQuantity: 5}},
+	}
+
+	got, err := salableSvc(repo).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 0 {
+		t.Errorf("Salable with 2 on hand and 5 held = %v, want 0", got)
+	}
+}
+
+// The floor is per location, because that is what an order can reserve - one location's shortfall doesn't eat another's free stock
+func TestSalableFloorsEachLocationOnItsOwn(t *testing.T) {
+	item := tracked(false)
+	locA, locB := loc("a"), loc("b")
+	repo := fakeSalableRepo{
+		item:      item,
+		locations: []Location{locA, locB},
+		levels: []Level{
+			{InventoryItemID: item.ID, LocationID: locA.ID, Quantity: 2, ReservedQuantity: 5},
+			{InventoryItemID: item.ID, LocationID: locB.ID, Quantity: 10},
+		},
+	}
+
+	got, err := salableSvc(repo).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 10 {
+		t.Errorf("Salable with one oversold location and 10 free at another = %v, want 10", got)
+	}
+}
+
+// An untracked item's rows are plain counts, and a negative one is still not the sentinel
+func TestSalableIsNeverNegativeForAnUntrackedRow(t *testing.T) {
+	item := Item{ID: uuid.New(), ProductID: uuid.New(), Tracked: false}
+	locA := loc("a")
+	repo := fakeSalableRepo{
+		item:      item,
+		locations: []Location{locA},
+		levels:    []Level{{InventoryItemID: item.ID, LocationID: locA.ID, Quantity: -2}},
+	}
+
+	got, err := salableSvc(repo).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 0 {
+		t.Errorf("Salable with -2 counted = %v, want 0", got)
+	}
+}
+
+// Flat mode's quantity goes below zero on a backorder, and that is zero to sell
+func TestSalableInFlatModeIsZeroBelowZero(t *testing.T) {
+	item := tracked(false)
+	item.Quantity = -3
+	svc := salableSvc(fakeSalableRepo{item: item})
+	svc.SetFlatModeToggle(stubFlatMode{on: true})
+
+	got, err := svc.Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 0 {
+		t.Errorf("Salable in flat mode at -3 = %v, want 0", got)
+	}
+}
+
+// An inactive location keeps its stock and its place in the channel's list, and sells none of it until it is active again
+func TestSalableLeavesOutAnInactiveLocation(t *testing.T) {
+	item := tracked(false)
+	locA, locB := loc("a"), loc("b")
+	locB.IsActive = false
+	levels := []Level{
+		{InventoryItemID: item.ID, LocationID: locA.ID, Quantity: 3},
+		{InventoryItemID: item.ID, LocationID: locB.ID, Quantity: 10},
+	}
+
+	got, err := salableSvc(fakeSalableRepo{item: item, locations: []Location{locA, locB}, levels: levels}).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 3 {
+		t.Errorf("Salable with 10 at an inactive location = %v, want only the active location's 3", got)
+	}
+
+	locB.IsActive = true
+	got, err = salableSvc(fakeSalableRepo{item: item, locations: []Location{locA, locB}, levels: levels}).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 13 {
+		t.Errorf("Salable once the location is active again = %v, want 13", got)
+	}
+}
+
+// With every assigned location inactive there is nowhere to sell from - zero, like a channel with no locations, and not the sentinel
+func TestSalableIsZeroWhenEveryLocationIsInactive(t *testing.T) {
+	item := tracked(false)
+	locA := loc("a")
+	locA.IsActive = false
+	repo := fakeSalableRepo{
+		item:      item,
+		locations: []Location{locA},
+		levels:    []Level{{InventoryItemID: item.ID, LocationID: locA.ID, Quantity: 10}},
+	}
+
+	got, err := salableSvc(repo).Salable(context.Background(), item.ProductID, uuid.New())
+	if err != nil {
+		t.Fatalf("Salable: %v", err)
+	}
+	if got != 0 {
+		t.Errorf("Salable with only an inactive location = %v, want 0", got)
+	}
+}
+
 // A channel with no locations can't ship anything, so it sells nothing - not the in-stock sentinel
 func TestSalableIsZeroForAChannelWithNoLocations(t *testing.T) {
 	item := tracked(false)

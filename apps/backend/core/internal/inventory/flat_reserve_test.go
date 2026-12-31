@@ -215,6 +215,18 @@ func TestReleaseForOrderFlatModeSkipsShippedQuantity(t *testing.T) {
 
 func (f *flatRepo) LockOrder(context.Context, uuid.UUID) error { return nil }
 
+func (f *flatRepo) LockItems(context.Context, []uuid.UUID) error { return nil }
+
+func (f *flatRepo) ListItemsByProductIDs(_ context.Context, pids []uuid.UUID) (map[uuid.UUID]Item, error) {
+	out := make(map[uuid.UUID]Item, len(pids))
+	for _, pid := range pids {
+		if it, ok := f.items[pid]; ok {
+			out[pid] = *it
+		}
+	}
+	return out, nil
+}
+
 func (f *flatRepo) MarkFlatRestored(_ context.Context, orderID uuid.UUID, _ Reason) (bool, error) {
 	if f.restored == nil {
 		f.restored = map[uuid.UUID]bool{}

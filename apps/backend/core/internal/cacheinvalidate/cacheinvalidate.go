@@ -100,6 +100,15 @@ func Register(bus *events.Bus, purger Purger, queue Rebuilder, paths PathResolve
 	on(bus, inventory.EventStockChanged, func(ctx context.Context, e *inventory.StockChanged) error {
 		return r.product(ctx, e.ProductID, catalog.CacheProductOnStock, "stock changed")
 	})
+	// A location joining or leaving a channel, or being switched on or off, changes the stock a product page shows without any quantity moving - same toggle as a stock change, since to the page it is one
+	on(bus, inventory.EventChannelAvailabilityChanged, func(ctx context.Context, e *inventory.ChannelAvailabilityChanged) error {
+		for _, id := range e.ProductIDs {
+			if err := r.product(ctx, id, catalog.CacheProductOnStock, "channel locations changed"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	on(bus, catalog.EventProductDeleted, func(ctx context.Context, e *catalog.ProductDeleted) error {
 		r.grids("product deleted")
 		r.productDeleted(ctx, e.ProductID)
